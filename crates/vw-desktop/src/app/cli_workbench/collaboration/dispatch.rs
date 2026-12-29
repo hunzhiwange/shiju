@@ -13,7 +13,6 @@ pub(in crate::app::cli_workbench) struct Run {
     pub(in crate::app::cli_workbench) ticket: Id,
     pub(in crate::app::cli_workbench) pending: bool,
     pub(in crate::app::cli_workbench) view: CollaborationView,
-    pub(super) expanded: bool,
 }
 
 impl Editor {
@@ -71,20 +70,42 @@ impl Editor {
             }
             run.ticket = Id::unique();
             run.pending = true;
+            if let Some(snapshot) = run.view.snapshot() {
+                let parent = snapshot.run.parent_session_id.clone();
+                let id = snapshot.run.run_id.clone();
+                let ticket = run.ticket.clone();
+                let directory = key.directory.clone();
+                return Task::perform(
+                    async move {
+                        client.collaboration_snapshot(&parent, &id, Some(&directory)).await.ok()
+                    },
+                    move |snapshot| {
+                        update::response(
+                            key.window,
+                            key.scope,
+                            Work::Collaboration(Action::Progress(
+                                key.clone(),
+                                ticket.clone(),
+                                snapshot,
+                                true,
+                            )),
+                        )
+                    },
+                );
+            }
         } else {
             let Some(body) = self.new_request() else { return Task::none() };
             let Ok(request) = ordered_id::ascending(ordered_id::Prefix::Message, None) else {
                 self.error = true;
                 return Task::none();
             };
-            self.detail = None;
+            self.reset_selection(None);
             self.run = Some(Run {
                 request,
                 body,
                 ticket: Id::unique(),
                 pending: true,
                 view: CollaborationView::default(),
-                expanded: true,
             });
         }
         let run = self.run.as_ref().unwrap();

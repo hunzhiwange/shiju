@@ -1,4 +1,5 @@
 mod dispatch;
+mod observe;
 use super::{
     App, CliWorkbenchDeliveryCapability, CliWorkbenchTarget, Dialog, Message, SessionKey, Surface,
     Tab, Workbench, composer,
@@ -16,8 +17,10 @@ use iced::{
     widget::{Id, column, container, operation, row, text, text_editor},
     window,
 };
+pub(super) use observe::RunRef;
 use session_ui_types::CollaborationDraft;
 use std::collections::HashMap;
+use vw_api_session::CollaborationRun;
 use vw_api_session::CollaborationSnapshot;
 use vw_api_session::{CollaborationAgent, CollaborationCatalog, CollaborationError};
 use vw_api_types::cli_workbench::CliWorkbenchDraft;
@@ -42,7 +45,7 @@ pub(crate) struct Key {
 }
 
 impl Key {
-    fn current(&self, state: &Workbench, window: window::Id) -> bool {
+    pub(super) fn current(&self, state: &Workbench, window: window::Id) -> bool {
         self.window == window
             && self.surface == state.surface
             && self.scope == state.scope_generation
@@ -91,6 +94,7 @@ pub(super) struct Editor {
     pub(super) run: Option<dispatch::Run>,
     pub(super) preview: Option<dispatch::Preview>,
     detail: Option<Target>,
+    observer: observe::Observer,
 }
 
 pub(super) type State = HashMap<Key, Editor>;
@@ -98,13 +102,20 @@ pub(super) type State = HashMap<Key, Editor>;
 #[derive(Clone)]
 pub(crate) enum Action {
     Open(Key),
+    Restore(Key, RunRef),
     Shortcut(Key, String),
     Excerpt(Id, String),
     Insert(Id),
     Submit(Id),
     Retry(Id),
     Progress(Key, Id, Option<CollaborationSnapshot>, bool),
-    Graph(Id, GraphAction),
+    Graph(Id, String, u64, GraphAction),
+    History(Id, bool),
+    Page(Id, Id, Option<(Vec<CollaborationRun>, Option<String>)>),
+    Select(Id, CollaborationRun),
+    Refresh(Id),
+    Read(Key, Id, Option<CollaborationSnapshot>),
+    Report(Key, Id, Option<String>),
     Preview(Id),
     Confirm(Id, Id),
     Abandon(Id, Id),
@@ -170,13 +181,58 @@ pub(super) fn update(
     visible: bool,
 ) -> Task<Message> {
     // Responses belong to the source editor, even after dismissal or a project switch.
-    if let Action::Progress(key, ticket, snapshot, done) = action {
-        if key.window == window
-            && key.scope == state.scope_generation
-            && key.surface == state.surface
-            && let Some(editor) = state.collaboration.get_mut(&key)
+    if let Action::Progress(ref key, ..) | Action::Read(ref key, ..) | Action::Report(ref key, ..) =
+        action
+    {
+        if key.window != window
+            || key.scope != state.scope_generation
+            || key.surface != state.surface
+            || !update::current_scope(state)
         {
-            editor.progress(ticket, snapshot, done);
+            return Task::none();
+        }
+        let Some(editor) = state.collaboration.get_mut(key) else { return Task::none() };
+        match action {
+            Action::Progress(_, ticket, snapshot, done) => {
+                if !editor.run.as_ref().is_some_and(|r| r.ticket == ticket) {
+                    return Task::none();
+                }
+                editor.progress(ticket, snapshot, done);
+                if !done || editor.observer.selected.is_some() {
+                    return Task::none();
+                }
+            }
+            Action::Read(_, ticket, snapshot) => {
+                if editor.observer.reading.as_ref() != Some(&ticket) {
+                    return Task::none();
+                }
+                editor.received(ticket, snapshot);
+            }
+            Action::Report(_, ticket, report) => {
+                if let Some((id, value)) = &mut editor.observer.child
+                    && *id == ticket
+                {
+                    *value = report;
+                }
+                return Task::none();
+            }
+            _ => unreachable!(),
+        }
+        if matches!(&state.dialog, Some(Dialog::Collaboration(active,_)) if active == key)
+            && state.selected.as_deref() == Some(key.project.as_str())
+            && state
+                .projects
+                .get(&key.project)
+                .is_some_and(|p| !p.disconnected && p.directory == key.directory)
+            && matches!(editor.catalog, Some(Ok(_)))
+            && !editor.observer.failed
+            && editor.observer.reading.is_none()
+            && editor
+                .selected_view()
+                .is_some_and(|v| v.snapshot().is_some() && v.terminal().is_none())
+            && let Some(client) = state.client.clone()
+        {
+            return editor.read(key.clone(), client, None, true);
         }
         return Task::none();
     }
@@ -230,21 +286,26 @@ pub(super) fn update(
         }
         return Task::none();
     }
-    if matches!(action, Action::Open(_) | Action::Shortcut(..)) {
-        let (key, excerpt) = match action {
-            Action::Open(key) => (key, None),
-            Action::Shortcut(key, text) => (key, Some(text)),
+    if matches!(action, Action::Open(_) | Action::Shortcut(..) | Action::Restore(..)) {
+        let (key, excerpt, restore) = match action {
+            Action::Open(key) => (key, None, None),
+            Action::Restore(key, run) => (key, None, Some(run)),
+            Action::Shortcut(key, text) => (key, Some(text), None),
             _ => unreachable!(),
         };
         if !visible
-            || state.dialog.is_some()
+            || (state.dialog.is_some()
+                && !(restore.is_some()
+                    && matches!(&state.dialog,Some(Dialog::Collaboration(active,_)) if active == &key)))
             || !key.current(state, window)
             || key.directory.is_empty()
             || state.projects[&key.project].disconnected
         {
             return Task::none();
         }
-        if let Source::Gateway(Some(session)) = &key.source {
+        if restore.is_none()
+            && let Source::Gateway(Some(session)) = &key.source
+        {
             let project = state.projects.get_mut(&key.project).unwrap();
             let Some(tab) = project.tabs.get(session) else { return Task::none() };
             if project.layout_with_tab(tab.view_id) != Some(key.layout) {
@@ -257,7 +318,18 @@ pub(super) fn update(
         }
         let token = Id::unique();
         let editor = state.collaboration.entry(key.clone()).or_default();
+        if let Some(run) = restore {
+            editor.reset_selection(Some(run));
+        }
         editor.catalog = None;
+        editor.observer.page.clear();
+        editor.observer.cursor = None;
+        editor.observer.listing = None;
+        editor.observer.reading = None;
+        editor.observer.stopping = false;
+        editor.observer.child = None;
+        editor.detail = None;
+        editor.observer.failed = editor.selected_view().is_some_and(|v| v.snapshot().is_some());
         editor.excerpt = None;
         if editor.preview.as_ref().is_some_and(|p| !p.pending && !p.failed) {
             editor.preview = None;
@@ -285,6 +357,9 @@ pub(super) fn update(
                         }
                         client.collaboration_agents(Some(&directory)).await.map_err(|e| match e {
                             CollaborationClientError::Business(reason) => Some(reason),
+                            CollaborationClientError::Http(401 | 403) => {
+                                Some(CollaborationError::Denied)
+                            }
                             CollaborationClientError::Http(404 | 405) => {
                                 Some(CollaborationError::InsufficientCapability)
                             }
@@ -315,7 +390,10 @@ pub(super) fn update(
     let native = tab.filter(|t| connected && state.terminal_available && manual(t));
     let Some(editor) = state.collaboration.get_mut(key) else { return Task::none() };
     if editor.preview.is_some()
-        && !matches!(action, Action::Loaded(..) | Action::Confirm(..) | Action::Abandon(..))
+        && !matches!(
+            action,
+            Action::Loaded(..) | Action::Page(..) | Action::Confirm(..) | Action::Abandon(..)
+        )
     {
         return Task::none();
     }
@@ -341,48 +419,51 @@ pub(super) fn update(
                 return editor.start(key.clone(), client, matches!(action, Action::Retry(_)));
             }
         }
-        Action::Graph(id, click) if connected && id == *token => {
-            let Some(run) = editor.run.as_mut() else { return Task::none() };
-            let Some(snapshot) = run.view.snapshot().filter(|s| s.run.run_id == click.run_id)
-            else {
-                return Task::none();
-            };
-            match click.target {
-                Target::Expand(value) => run.expanded = value,
-                Target::Stop => {
-                    if !run.view.actions().contains(&vw_api_session::CollaborationAction::Stop) {
-                        return Task::none();
-                    }
-                    let Some(client) = state.client.clone() else { return Task::none() };
-                    let key = key.clone();
-                    let ticket = run.ticket.clone();
-                    let parent = snapshot.run.parent_session_id.clone();
-                    let seq = snapshot.run.seq;
-                    let directory = key.directory.clone();
-                    return Task::perform(
-                        async move {
-                            client
-                                .stop_collaboration(&parent, &click.run_id, Some(&directory), seq)
-                                .await
-                                .ok()
-                        },
-                        move |snapshot| {
-                            update::response(
-                                window,
-                                key.scope,
-                                Work::Collaboration(Action::Progress(
-                                    key.clone(),
-                                    ticket.clone(),
-                                    snapshot,
-                                    false,
-                                )),
-                            )
-                        },
-                    );
+        Action::History(id, next)
+            if connected && id == *token && matches!(editor.catalog, Some(Ok(_))) =>
+        {
+            if let Some(client) = state.client.clone() {
+                return editor.list(key.clone(), id, client, next);
+            }
+        }
+        Action::Page(id, ticket, page)
+            if id == *token && editor.observer.listing.as_ref() == Some(&ticket) =>
+        {
+            editor.observer.listing = None;
+            if let Some((runs, cursor)) = page {
+                if editor.selected_view().is_none() {
+                    editor.observer.failed = false;
                 }
-                target => {
-                    editor.detail = (editor.detail.as_ref() != Some(&target)).then_some(target)
-                }
+                editor.observer.page = runs;
+                editor.observer.cursor = cursor;
+            } else {
+                editor.observer.page.clear();
+                editor.observer.cursor = None;
+                editor.observer.failed = true;
+                editor.observer.reading = None;
+                editor.observer.child = None;
+            }
+        }
+        Action::Select(id, run)
+            if connected && id == *token && editor.observer.page.contains(&run) =>
+        {
+            if let Some(client) = state.client.clone() {
+                editor.reset_selection(Some(RunRef::from(&run)));
+                return editor.read(key.clone(), client, None, false);
+            }
+        }
+        Action::Refresh(id)
+            if connected && id == *token && matches!(editor.catalog, Some(Ok(_))) =>
+        {
+            if let Some(client) = state.client.clone() {
+                return editor.read(key.clone(), client, None, false);
+            }
+        }
+        Action::Graph(id, parent, seq, click)
+            if connected && id == *token && matches!(editor.catalog, Some(Ok(_))) =>
+        {
+            if let Some(client) = state.client.clone() {
+                return editor.graph(key.clone(), client, &parent, seq, click);
             }
         }
         Action::Preview(id)
@@ -427,7 +508,20 @@ pub(super) fn update(
             editor.preview = None
         }
         Action::Loaded(id, result) if id == *token && editor.catalog.is_none() => {
+            let denied = matches!(result, Err(Some(CollaborationError::Denied)));
+            let authorized = result.is_ok();
             editor.catalog = Some(result);
+            if authorized
+                && !project.disconnected
+                && let Some(client) = state.client.clone()
+            {
+                return editor.read(key.clone(), client, None, false);
+            }
+            if denied {
+                editor.excerpt = None;
+                editor.observer = Default::default();
+                editor.run = None;
+            }
         }
         Action::Edit(id, edit) if visible && id == *token => {
             editor.error = edit.apply(&mut editor.draft, &mut editor.content).is_err();
@@ -516,7 +610,7 @@ pub(super) fn view<'a>(
             _ => None,
         };
         let mut content = column![
-            text(ui.label("待提交草稿")).size(17),
+            text(ui.label("待人工发送")).size(17),
             text(format!(
                 "{} · {} · {}",
                 project.name,
@@ -564,44 +658,110 @@ pub(super) fn view<'a>(
     } else if matches!(key.source, Source::Chat(_)) && editor.draft.body().trim().is_empty() {
         body = body.push(text(reason(ui, CollaborationError::MissingContext)).size(13));
     }
-    if let Some(run) = &editor.run {
-        if let Some(snapshot) = run.view.snapshot() {
+    if !project.disconnected && matches!(editor.catalog, Some(Ok(_))) {
+        let observer = &editor.observer;
+        let mut history = row![control(
+            ui.label("查看协作历史"),
+            observer.listing.is_none().then(|| action(Action::History(token.clone(), false))),
+            false
+        )]
+        .spacing(8);
+        if observer.cursor.is_some() {
+            history = history.push(control(
+                ui.label("下一页"),
+                observer.listing.is_none().then(|| action(Action::History(token.clone(), true))),
+                false,
+            ));
+        }
+        body = body.push(history);
+        for item in &observer.page {
+            body = body.push(control(
+                format!("{} · {}", item.parent_session_id, item.run_id),
+                Some(action(Action::Select(token.clone(), item.clone()))),
+                false,
+            ));
+        }
+        if observer.failed {
+            body = body.push(
+                text(ui.label(if observer.reading.is_some() {
+                    "加载中"
+                } else {
+                    "请求失败"
+                }))
+                .size(13),
+            );
+            if observer.reading.is_none() && editor.identity().is_some() {
+                body = body.push(control(
+                    ui.label("刷新状态"),
+                    Some(action(Action::Refresh(token.clone()))),
+                    false,
+                ));
+            }
+        } else if let Some(view) = editor.selected_view()
+            && let Some(snapshot) = view.snapshot()
+        {
             let id = token.clone();
+            let seq = snapshot.run.seq;
+            body = body.push(
+                row![
+                    text(snapshot.run.run_id.as_str()).size(13).width(Length::Fill),
+                    control(
+                        ui.label("刷新状态"),
+                        (observer.reading.is_none() && !observer.stopping)
+                            .then(|| action(Action::Refresh(token.clone()))),
+                        false
+                    ),
+                ]
+                .spacing(8),
+            );
+            if let Some(error) = snapshot.run.error {
+                body = body.push(text(reason(ui, error)).size(13));
+            }
+            for node in view.current() {
+                body = body.push(
+                    text(format!(
+                        "{} · {} · {}",
+                        ui.label("当前步骤"),
+                        node.agent_key,
+                        node.step_id
+                    ))
+                    .size(13),
+                );
+            }
             body = body.push(
                 iced::widget::responsive(move |size| {
                     let id = id.clone();
-                    Graph::new(&run.view, ui.i18n, size.width, run.expanded, |_| Default::default())
+                    Graph::new(view, ui.i18n, size.width, observer.expanded, |_| Default::default())
                         .element()
                         .map(move |click| {
-                            ui.msg(Work::Collaboration(Action::Graph(id.clone(), click)))
+                            ui.msg(Work::Collaboration(Action::Graph(
+                                id.clone(),
+                                snapshot.run.parent_session_id.clone(),
+                                seq,
+                                click,
+                            )))
                         })
                 })
                 .height(Length::Shrink),
             );
-            let detail = match &editor.detail {
-                Some(Target::Summary) => Some(snapshot.run.summary.clone()),
-                Some(Target::Details(node)) => {
-                    run.view.node(&node.step, node.attempt).map(|n| n.summary.clone())
-                }
-                Some(Target::Evidence(node)) => {
-                    run.view.node(&node.step, node.attempt).map(|n| n.evidence_refs.join("\n"))
-                }
-                _ => None,
-            };
-            if let Some(detail) = detail {
+            if let Some(detail) = editor.details(view, ui) {
                 body = body.push(text(detail).size(13));
             }
-        } else if run.pending {
+        } else if observer.reading.is_some() || editor.run.as_ref().is_some_and(|r| r.pending) {
             body = body.push(text(ui.label("加载中")));
         }
-        if !run.pending && run.view.terminal().is_none() {
+        if observer.selected.is_none()
+            && let Some(run) = &editor.run
+            && !run.pending
+            && run.view.snapshot().is_none()
+        {
             body = body.push(text(ui.label("请求失败")).size(13));
             if let Ok(Some(intent)) = run.body.collaboration() {
                 body = body.push(text(intent.body).size(13));
             }
             body = body.push(control(
                 ui.label("重试"),
-                (!project.disconnected).then(|| action(Action::Retry(token.clone()))),
+                Some(action(Action::Retry(token.clone()))),
                 false,
             ));
         }
@@ -696,7 +856,7 @@ pub(super) fn view<'a>(
                     let target =
                         SessionKey { project: key.project.clone(), session: session.clone() };
                     body = body.push(control(
-                        ui.label("待提交草稿"),
+                        ui.label("待人工发送"),
                         Some(ui.msg(Work::ShowDraft(target, draft.id.request_id.clone()))),
                         false,
                     ));

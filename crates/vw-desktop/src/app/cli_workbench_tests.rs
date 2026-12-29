@@ -4309,3 +4309,278 @@ fn collab_33_created_draft_still_requires_a_separate_manual_paste() {
     assert_eq!(tab.drafts.len(), 1);
     assert!(tab.turns.is_empty() && state.collaboration[&key].run.is_none());
 }
+
+fn collab_38_snapshot(id: &str, seq: u64) -> vw_api_session::CollaborationSnapshot {
+    serde_json::from_value(serde_json::json!({
+        "parent_session_id":"parent","parent_message_id":format!("message-{id}"),
+        "request_id":format!("request-{id}"),"run_id":id,"seq":seq,"plan_version":1,
+        "status":"running","created_at_ms":1,"updated_at_ms":seq,
+        "summary":"","actions":["stop"],"attempts":[]
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn collab_38_command_history_restart_reads_only_selected_run_without_creation() {
+    use collaboration::{Action as Edit, Source};
+    use serde_json::json;
+    let first = collab_38_snapshot("command-a", 1);
+    let second = collab_38_snapshot("command-b", 2);
+    for _ in 0..2 {
+        let mut app = App::new().0;
+        let window = setup_agent_launch(&mut app, Surface::Workbench);
+        let key = collab_editor_key(&app.cli_workbench, window, Source::Gateway(None));
+        let (client, server) = workbench_recovery_desktop_gateway(vec![
+            ("200 OK", json!({"runs":[first.run],"next_cursor":"page2"})),
+            ("200 OK", json!({"runs":[second.run],"next_cursor":null})),
+            ("200 OK", json!(second)),
+            ("200 OK", json!(second)),
+        ]);
+        app.cli_workbench.client = Some(client);
+        let token = open_collab_editor(&mut app.cli_workbench, &key);
+        let send = |app: &mut App, action| {
+            update::update_window(
+                &mut app.cli_workbench,
+                window,
+                Action::Collaboration(action),
+                true,
+            )
+        };
+        let _ = send(
+            &mut app,
+            Edit::Loaded(
+                token.clone(),
+                Ok(serde_json::from_value(json!({"modes":[],"agents":[],"actions":[]})).unwrap()),
+            ),
+        );
+        for event in [
+            Edit::History(token.clone(), false),
+            Edit::History(token.clone(), true),
+            Edit::Select(token.clone(), second.run.clone()),
+        ] {
+            let task = send(&mut app, event);
+            apply_launch_outputs(&mut app, task).await;
+        }
+        let editor = &app.cli_workbench.collaboration[&key];
+        assert_eq!(editor.selected_view().unwrap().snapshot().unwrap(), &second);
+        assert!(editor.run.is_none());
+        let history = history::HistoryPage::current(&app, Surface::Workbench);
+        let _ = update::update_window(&mut app.cli_workbench, window, Action::Dismiss, true);
+        assert!(history.available(&app));
+        let _ = history.restore(&mut app);
+        let Some(Dialog::Collaboration(_, restored)) = &app.cli_workbench.dialog else {
+            panic!("missing restored editor")
+        };
+        let restored = restored.clone();
+        assert_ne!(restored, token);
+        let task = send(
+            &mut app,
+            Edit::Loaded(
+                restored,
+                Ok(serde_json::from_value(json!({"modes":[],"agents":[],"actions":[]})).unwrap()),
+            ),
+        );
+        apply_launch_outputs(&mut app, task).await;
+        assert_eq!(
+            app.cli_workbench.collaboration[&key]
+                .selected_view()
+                .unwrap()
+                .snapshot(),
+            Some(&second)
+        );
+        let _ = recovery::account_updated(&mut app, Some(false), false);
+        assert!(!history.available(&app));
+        assert!(app.cli_workbench.collaboration.is_empty());
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 4);
+        assert_eq!(requests[2].0, requests[3].0);
+        assert!(requests.iter().all(|(line, _)| line.starts_with("GET ")));
+        assert!(
+            requests[0]
+                .0
+                .starts_with("GET /v1/chat/collaboration/runs?")
+        );
+        assert!(requests[1].0.contains("cursor=page2"));
+        assert!(
+            requests[2]
+                .0
+                .starts_with("GET /v1/session/parent/collaborations/command-b?")
+        );
+    }
+}
+
+#[tokio::test]
+async fn collab_38_dock_background_selection_stale_stop_and_failure_preserve_draft() {
+    use collaboration::{Action as Edit, Source};
+    use desktop_chat_view::collaboration::{GraphAction, Target};
+    use serde_json::json;
+    let mut app = App::new().0;
+    let window = setup_agent_launch(&mut app, Surface::Terminal);
+    let state = &mut app.terminal_ssh;
+    let key = collab_editor_key(state, window, Source::Local(None));
+    let first = collab_38_snapshot("first", 1);
+    let second = collab_38_snapshot("second", 3);
+    let mut failure = second.clone();
+    failure.run.seq = 4;
+    failure.run.status = vw_api_session::CollaborationStatus::Failed;
+    failure.run.finished_at_ms = Some(4);
+    failure.run.actions.clear();
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        (
+            "200 OK",
+            json!({"runs":[first.run,second.run],"next_cursor":null}),
+        ),
+        ("200 OK", json!(second)),
+        ("200 OK", json!(failure)),
+    ]);
+    state.client = Some(client);
+    let token = open_collab_editor(state, &key);
+    type_collab(state, window, token.clone(), '稿');
+    let send = |state: &mut Workbench, action| {
+        update::update_window(state, window, Action::Collaboration(action), true)
+    };
+    let _ = send(
+        state,
+        Edit::Loaded(
+            token.clone(),
+            Ok(serde_json::from_value(json!({"modes":[],"agents":[],"actions":[]})).unwrap()),
+        ),
+    );
+    let page = send(state, Edit::History(token.clone(), false));
+    apply_launch_outputs(&mut app, page.map(|m| Surface::Terminal.route_message(m))).await;
+    let state = &mut app.terminal_ssh;
+    let _old = send(state, Edit::Select(token.clone(), first.run.clone()));
+    let task = send(state, Edit::Select(token.clone(), second.run.clone()));
+    state.selected = None;
+    apply_launch_outputs(&mut app, task.map(|m| Surface::Terminal.route_message(m))).await;
+    let state = &mut app.terminal_ssh;
+    state.selected = Some("a".into());
+    let stop = |id: &str, seq| {
+        Edit::Graph(
+            token.clone(),
+            "parent".into(),
+            seq,
+            GraphAction {
+                run_id: id.into(),
+                target: Target::Stop,
+            },
+        )
+    };
+    assert_eq!(send(state, stop("first", 1)).units(), 0);
+    assert_eq!(send(state, stop("second", 2)).units(), 0);
+    assert_eq!(
+        update::update_window(
+            state,
+            window::Id::unique(),
+            Action::Collaboration(stop("second", 3)),
+            true
+        )
+        .units(),
+        0
+    );
+    let task = send(state, stop("second", 3));
+    assert_eq!(send(state, stop("second", 3)).units(), 0);
+    let _ = update::update_window(state, window, Action::Dismiss, true);
+    apply_launch_outputs(&mut app, task.map(|m| Surface::Terminal.route_message(m))).await;
+    let editor = &app.terminal_ssh.collaboration[&key];
+    assert_eq!(
+        editor.selected_view().unwrap().snapshot().unwrap(),
+        &failure
+    );
+    assert_eq!(editor.draft.body(), "稿");
+    assert!(app.terminal_ssh.dialog.is_none());
+    let requests = server.join().unwrap();
+    assert_eq!(requests[2].1, r#"{"expected_seq":3}"#);
+    assert!(
+        requests[2]
+            .0
+            .starts_with("POST /v1/session/parent/collaborations/second/stop?")
+    );
+}
+
+#[tokio::test]
+async fn collab_38_native_delivery_and_duplicate_reads_do_not_complete_a_run() {
+    use collaboration::{Action as Edit, Source};
+    use serde_json::json;
+    let mut app = App::new().0;
+    let window = setup_agent_launch(&mut app, Surface::Workbench);
+    let state = &mut app.cli_workbench;
+    let mut native = session("a", "managed", Process::Running);
+    native.target = CliWorkbenchTarget::ManagedCodex {
+        model: "configured".into(),
+    };
+    native.capabilities.delivery = CliWorkbenchDeliveryCapability::Draft;
+    native.capabilities.terminal = true;
+    let mut p = project("a", vec![native]);
+    p.select("managed");
+    let draft = CliWorkbenchDraft {
+        id: CliWorkbenchMessageId {
+            request_id: "delivery".into(),
+            sender_user_id: "user".into(),
+            target_session_id: "managed".into(),
+        },
+        text: "manual".into(),
+    };
+    p.tabs
+        .get_mut("managed")
+        .unwrap()
+        .drafts
+        .push(draft.clone());
+    state.projects.insert("a".into(), p);
+    let key = collab_editor_key(state, window, Source::Gateway(Some("managed".into())));
+    let snapshot = collab_38_snapshot("independent", 5);
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        ("200 OK", json!({"runs":[snapshot.run],"next_cursor":null})),
+        ("200 OK", json!(snapshot)),
+        ("200 OK", json!(snapshot)),
+        ("403 Forbidden", json!({"error":"denied"})),
+    ]);
+    state.client = Some(client);
+    let token = open_collab_editor(state, &key);
+    let send = |state: &mut Workbench, action| {
+        update::update_window(state, window, Action::Collaboration(action), true)
+    };
+    let _ = send(
+        state,
+        Edit::Loaded(
+            token.clone(),
+            Ok(serde_json::from_value(json!({"modes":[],"agents":[],"actions":[]})).unwrap()),
+        ),
+    );
+    for action in [
+        Edit::History(token.clone(), false),
+        Edit::Select(token.clone(), snapshot.run.clone()),
+        Edit::Refresh(token.clone()),
+    ] {
+        let task = send(&mut app.cli_workbench, action);
+        apply_launch_outputs(&mut app, task).await;
+    }
+    let view = app.cli_workbench.collaboration[&key]
+        .selected_view()
+        .unwrap();
+    assert_eq!(view.seq(), 5);
+    assert!(view.terminal().is_none());
+    let task = send(&mut app.cli_workbench, Edit::Refresh(token.clone()));
+    apply_launch_outputs(&mut app, task).await;
+    let stop = Edit::Graph(
+        token,
+        "parent".into(),
+        5,
+        desktop_chat_view::collaboration::GraphAction {
+            run_id: "independent".into(),
+            target: desktop_chat_view::collaboration::Target::Stop,
+        },
+    );
+    assert_eq!(send(&mut app.cli_workbench, stop).units(), 0);
+    let tab = &app.cli_workbench.projects["a"].tabs["managed"];
+    assert_eq!(tab.drafts.len(), 1);
+    assert_eq!(tab.drafts[0].id, draft.id);
+    assert!(tab.turns.is_empty());
+    assert!(
+        server
+            .join()
+            .unwrap()
+            .iter()
+            .all(|(line, _)| line.starts_with("GET "))
+    );
+}

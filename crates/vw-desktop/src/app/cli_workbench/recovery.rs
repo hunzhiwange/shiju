@@ -109,6 +109,15 @@ pub(in crate::app) fn account_updated(
     loaded: Option<bool>,
     identity_changed: bool,
 ) -> Task<Message> {
+    if identity_changed || loaded == Some(false) {
+        for state in [&mut app.cli_workbench, &mut app.terminal_ssh] {
+            state.collaboration.clear();
+            state.collaboration_shortcut = None;
+            if matches!(state.dialog, Some(super::Dialog::Collaboration(..))) {
+                state.dialog = None;
+            }
+        }
+    }
     let round = &mut app.cli_workbench.recovery_round;
     if identity_changed {
         round.invalidate_account();

@@ -226,6 +226,7 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         autonomy_level,
         max_iterations,
         max_history_messages,
+        ..
     } = defaults.command
     else {
         panic!("expected agent command");
@@ -436,4 +437,46 @@ fn shiju_cli_version_and_update_use_product_contract() {
     assert!(matches!(check.command, crate::Commands::Update { apply: false }));
     let apply = crate::Cli::try_parse_from(["shiju", "update", "--apply"]).unwrap();
     assert!(matches!(apply.command, crate::Commands::Update { apply: true }));
+}
+
+#[test]
+fn collab_31_clap_preserves_order_and_rejects_local_options() {
+    use crate::cli::{Cli, Commands};
+    for args in [vec!["shiju", "agent"], vec!["shiju", "agent", "-m", "hello"]] {
+        assert!(matches!(
+            Cli::try_parse_from(args).unwrap().command,
+            Commands::Agent { collaborate: false, jsonl: false, .. }
+        ));
+    }
+    let base = ["shiju", "agent", "--collaborate", "-m", "review"];
+    assert!(Cli::try_parse_from(base).is_ok());
+    let parsed = Cli::try_parse_from(base.into_iter().chain([
+        "--with-agent",
+        "a",
+        "--with-agent",
+        "b",
+        "--with-agent",
+        "a",
+        "--jsonl",
+    ]))
+    .unwrap();
+    assert!(
+        matches!(parsed.command, Commands::Agent { collaborate:true, jsonl:true, with_agent, .. } if with_agent == ["a","b","a"])
+    );
+    for pair in [
+        ["--temperature", "0.7"],
+        ["--provider", "p"],
+        ["--model", "m"],
+        ["--peripheral", "port"],
+        ["--autonomy-level", "full"],
+        ["--max-iterations", "1"],
+        ["--max-history-messages", "2"],
+    ] {
+        assert!(Cli::try_parse_from(base.into_iter().chain(pair)).is_err(), "{pair:?}");
+    }
+    for args in
+        [vec!["--collaborate"], vec!["-m", "x", "--jsonl"], vec!["-m", "x", "--with-agent", "a"]]
+    {
+        assert!(Cli::try_parse_from(["shiju", "agent"].into_iter().chain(args)).is_err());
+    }
 }

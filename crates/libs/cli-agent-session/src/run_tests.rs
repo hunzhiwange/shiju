@@ -128,7 +128,7 @@ pub(super) async fn run_interactive(
     Ok(())
 }
 
-fn reset_recording() {
+pub(super) fn reset_recording() {
     CALLS.with(|calls| calls.borrow_mut().clear());
     EVENTS.with(|events| events.borrow_mut().clear());
 }
@@ -307,4 +307,16 @@ async fn run_interactive_error_propagates_without_completion_event() {
     assert_eq!(error.to_string(), "test interactive failure");
     assert!(matches!(recorded_calls().as_slice(), [RunCall::Setup { .. }, RunCall::Interactive]));
     assert!(recorded_events().is_empty());
+}
+
+pub(super) fn assert_no_local_agent_calls() {
+    assert!(recorded_calls().is_empty());
+    assert!(recorded_events().is_empty());
+}
+
+#[tokio::test]
+async fn collab_31_invalid_body_never_initializes_local_agent() {
+    reset_recording();
+    assert!(super::run_collaboration("  ", &[], false).await.is_err());
+    assert_no_local_agent_calls();
 }

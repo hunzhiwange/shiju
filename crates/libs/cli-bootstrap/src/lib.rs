@@ -70,6 +70,15 @@ pub fn is_relax_gateway_port_conflict(error: &anyhow::Error) -> bool {
 #[cfg(unix)]
 pub use vw_agent::try_run_workbench_pty_host;
 
+fn collaboration_args(command: &Commands) -> Option<(&str, &[String], bool)> {
+    match command {
+        Commands::Agent { collaborate: true, message, with_agent, jsonl, .. } => {
+            Some((message.as_deref().unwrap_or_default(), with_agent, *jsonl))
+        }
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 pub async fn run() -> Result<()> {
     #[cfg(unix)]
@@ -132,6 +141,11 @@ pub async fn run() -> Result<()> {
         return cli_gateway_commands::cli_workbench::run(args).await;
     }
 
+    // The gateway owns model setup and the session owns both output streams.
+    if let Some((message, keys, jsonl)) = collaboration_args(&cli.command) {
+        return Box::pin(cli_agent_session::run_collaboration(message, keys, jsonl)).await;
+    }
+
     let acp_mode = matches!(&cli.command, Commands::Acp);
     let interactive_agent_mode = matches!(&cli.command, Commands::Agent { message: None, .. });
 
@@ -168,6 +182,7 @@ pub async fn run() -> Result<()> {
             autonomy_level,
             max_iterations,
             max_history_messages,
+            ..
         } => {
             if let Some(level) = autonomy_level {
                 config.autonomy.level = level;

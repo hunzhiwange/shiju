@@ -76,9 +76,24 @@ Examples:
   shiju agent -m \"Summarize today's logs\"  # single message
   shiju agent -p anthropic --model claude-sonnet-4-20250514
   shiju agent --peripheral nucleo-f401re:/dev/ttyACM0
+  shiju agent --collaborate --with-agent reviewer --with-agent coder -m \"Review and implement\"
+  shiju agent --collaborate --jsonl -m \"Plan a review\"
   shiju agent --autonomy-level full
   shiju agent -m \"quick task\"")]
     Agent {
+        /// Use the running project gateway for a single message. Approvals require another client.
+        #[arg(long, requires = "message", conflicts_with_all = ["provider", "model", "temperature",
+            "peripheral", "autonomy_level", "max_iterations", "max_history_messages"])]
+        collaborate: bool,
+
+        /// Require an agent by stable key. Repeat in dispatch order.
+        #[arg(long, requires = "collaborate", value_name = "KEY")]
+        with_agent: Vec<String>,
+
+        /// Emit collaboration progress and one final result as newline-delimited JSON.
+        #[arg(long, requires = "collaborate")]
+        jsonl: bool,
+
         #[arg(short, long)]
         message: Option<String>,
 

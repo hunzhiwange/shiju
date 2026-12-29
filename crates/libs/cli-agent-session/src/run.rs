@@ -46,3 +46,22 @@ pub async fn run(
 
     Ok(final_output)
 }
+
+pub async fn run_collaboration(message: &str, keys: &[String], jsonl: bool) -> Result<()> {
+    use super::collaboration::{execute, failure, finish};
+    use cli_gateway_transport::collaboration::CollaborationExit;
+
+    let request = uuid::Uuid::new_v4().to_string();
+    let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+    let runtime = if message.trim().is_empty() {
+        Err((CollaborationExit::Rejected, "--collaborate requires a non-empty message"))
+    } else {
+        super::setup::collaboration_gateway().await.map_err(|_| {
+            (CollaborationExit::Unavailable, "gateway configuration or project unavailable")
+        })
+    };
+    match runtime {
+        Ok(rt) => execute(&rt, &request, message, keys, jsonl, &mut out, &mut err).await,
+        Err((exit, reason)) => finish(failure(&request, exit, reason), jsonl, &mut out, &mut err),
+    }
+}

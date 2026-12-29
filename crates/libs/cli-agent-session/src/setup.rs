@@ -230,3 +230,21 @@ pub(crate) fn setup_gateway_runtime(
     let request_root = std::env::current_dir().unwrap_or_else(|_| config.workspace_dir.clone());
     GatewayUiRuntime::from_endpoint(endpoint, GatewaySessionSeed::new(request_root))
 }
+
+pub(crate) async fn collaboration_gateway()
+-> Result<cli_gateway_transport::gateway::GatewayUiRuntime> {
+    use cli_gateway_transport::gateway::{
+        GatewayClientBootstrapConfig, GatewaySessionSeed, GatewayUiRuntime,
+    };
+    use vw_agent::config::schema::{
+        config_load::config_json_path, default_config_and_workspace_dirs,
+        resolve_runtime_config_dirs,
+    };
+
+    let project = std::env::current_dir()?;
+    let (config, workspace) = default_config_and_workspace_dirs()?;
+    let (dir, _, _) = resolve_runtime_config_dirs(&config, &workspace).await?;
+    let endpoint = GatewayClientBootstrapConfig::load(&config_json_path(&dir)).endpoint();
+    GatewayUiRuntime::from_endpoint(endpoint, GatewaySessionSeed::new(project))
+        .map_err(anyhow::Error::msg)
+}

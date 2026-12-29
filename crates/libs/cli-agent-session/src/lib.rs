@@ -17,4 +17,8 @@ pub(crate) mod stats;
 #[path = "stats_tests.rs"]
 mod stats_tests;
 
-pub use run::run;
+mod collaboration;
+#[cfg(test)]
+mod collaboration_tests;
+
+pub use run::{run, run_collaboration};

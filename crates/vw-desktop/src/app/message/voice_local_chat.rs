@@ -219,8 +219,10 @@ fn send_request(app: &mut App, input: String, caption: String) -> Task<Message> 
     let send = if let Some(session_id) = &session_id {
         ChatMessage::SendToSession { session_id: session_id.clone(), input }
     } else {
-        app.current_session_runtime_mut().input_editor =
-            iced::widget::text_editor::Content::with_text(&input);
+        let runtime = app.current_session_runtime_mut();
+        runtime.clear_input();
+        runtime.input_editor = iced::widget::text_editor::Content::with_text(&input);
+        runtime.sync_collaboration();
         ChatMessage::SendPressed
     };
     let task = chat::update(app, send);

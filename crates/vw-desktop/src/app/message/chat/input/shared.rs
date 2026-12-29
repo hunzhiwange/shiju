@@ -12,6 +12,7 @@ pub(super) fn close_input_context_menu(app: &mut App) {
 }
 
 pub(super) fn sync_global_input_editor_if_needed(app: &mut App) {
+    app.current_session_runtime_mut().sync_collaboration();
     if app.session_state.active_session_id.is_none() {
         app.session_state.input_editor = app.current_session_runtime_mut().input_editor.clone();
     }

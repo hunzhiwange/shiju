@@ -677,6 +677,7 @@ pub(crate) fn append_file_references(app: &mut App, references: String) -> iced:
         crate::app::ui::chat::insert_at_cursor(&mut runtime.input_editor, " ");
     }
     crate::app::ui::chat::insert_at_cursor(&mut runtime.input_editor, &references);
+    runtime.sync_collaboration();
     if app.session_state.active_session_id.is_none() {
         app.session_state.input_editor = app.current_session_runtime().input_editor;
     }

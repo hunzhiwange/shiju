@@ -134,12 +134,17 @@ fn capture_step(
 }
 pub(super) fn paste(app: &mut App, text: String, restore_cursor: bool) {
     let cursor = app.voice.cursor;
-    let editor = &mut app.current_session_runtime_mut().input_editor;
-    desktop_voice_ui::message::voice::paste(
-        editor,
-        if restore_cursor { cursor } else { None },
-        text,
-    );
+    let runtime = app.current_session_runtime_mut();
+    runtime.sync_collaboration();
+    if let Some(cursor) = cursor.filter(|_| restore_cursor) {
+        runtime.input_editor.move_to(cursor);
+    }
+    use iced::widget::text_editor::{Action, Edit};
+    let action = Action::Edit(Edit::Paste(std::sync::Arc::new(text)));
+    let _ = desktop_chat_input::input_panel::input_editor::AgentEdit::Action(action)
+        .apply(&mut runtime.collaboration, &mut runtime.input_editor);
+    runtime.sync_collaboration();
+    app.input_suggestions.clear_files();
     if app.session_state.active_session_id.is_none() {
         app.session_state.input_editor = app.current_session_runtime_mut().input_editor.clone();
     }

@@ -90,6 +90,7 @@ fn work_sidebar_shows_running_draft_until_history_is_available() {
     app.navigation_workspace.work_expanded_spaces.insert(path.into());
     let runtime = app.get_session_runtime_mut(id);
     runtime.draft = Some(crate::app::state::SessionDraft {
+        collaboration: Default::default(),
         project_path: path.into(),
         directory: directory.into(),
         history_len: 0,

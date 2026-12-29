@@ -405,7 +405,9 @@ pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
             task_mode_reasoning_effort,
         )
     });
-    let file_mentions = extract_file_mentions(&input_text);
+    let file_mentions = runtime.filter(|r| r.collaboration.body() == input_text)
+        .map(|r| desktop_chat_input::input_panel::file_references::extract_draft_file_mentions(&r.collaboration))
+        .unwrap_or_else(|| extract_file_mentions(&input_text));
 
     let file_refs = (!file_mentions.is_empty()).then(|| {
         render_file_references(i18n, &file_mentions, app.input_suggestions.file_ref_hovered_index)

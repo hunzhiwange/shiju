@@ -619,6 +619,7 @@ fn reset_draft_locally_marks_boundary_and_next_send_uses_trimmed_history() {
     app.session_state.active_session_id = Some("s1".to_string());
     app.navigation_tabs.project_path = Some("/repo".to_string());
     app.current_session_runtime_mut().draft = Some(crate::app::state::SessionDraft {
+        collaboration: Default::default(),
         project_path: "/repo".into(),
         directory: "/repo".into(),
         history_len: 3,
@@ -747,6 +748,7 @@ fn agent_unified_selection_locks_chat_queue_and_active_request() {
 
         if case != "persisted" {
             app.current_session_runtime_mut().draft = Some(crate::app::state::SessionDraft {
+                collaboration: Default::default(),
                 project_path: "/repo".into(),
                 directory: "/repo".into(),
                 history_len: 0,

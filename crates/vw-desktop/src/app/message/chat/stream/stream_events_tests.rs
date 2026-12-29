@@ -235,6 +235,7 @@ fn running_first_response_reopens_from_refreshed_sidebar_without_resending() {
     let request = agent_request(42, id);
     let runtime = app.get_session_runtime_mut(id);
     runtime.draft = Some(crate::app::state::SessionDraft {
+        collaboration: Default::default(),
         project_path: project_path.into(),
         directory: directory.into(),
         history_len: 0,

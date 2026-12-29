@@ -61,6 +61,7 @@ fn running_draft_title_uses_first_non_empty_input_line() {
     let (mut app, _) = App::new();
     let runtime = app.get_session_runtime_mut("draft");
     runtime.draft = Some(SessionDraft {
+        collaboration: Default::default(),
         project_path: "/project".into(),
         directory: "/project".into(),
         history_len: 0,

@@ -26,6 +26,7 @@ fn model_catalog_uses_the_draft_worktree_then_the_project_directory() {
 
     app.session_state.active_session_id = Some("draft".into());
     app.get_session_runtime_mut("draft").draft = Some(crate::app::state::SessionDraft {
+        collaboration: Default::default(),
         project_path: "/project".into(),
         directory: "/project/worktree".into(),
         history_len: 0,

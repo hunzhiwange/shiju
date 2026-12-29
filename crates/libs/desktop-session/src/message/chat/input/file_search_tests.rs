@@ -181,3 +181,38 @@ fn chinese_file_query_replaces_active_mention() {
 fn normalize_file_search_query_trims_slashes_and_case() {
     assert_eq!(super::file_search::normalize_file_search_query("  Src\\Main.RS  "), "src/main.rs");
 }
+
+#[test]
+fn collab_21_cursor_token_respects_utf8_suffix_and_bound_ranges() {
+    let mut draft = session_ui_types::CollaborationDraft::default();
+    draft.paste("前文\n让@审查，继续 @other").unwrap();
+    draft.select_chars(6..6).unwrap();
+    let range = mention_token(&draft).unwrap();
+    assert_eq!(&draft.body()[range], "@审查");
+    draft.select_chars(4..7).unwrap();
+    draft
+        .insert_agent(&vw_api_session::CollaborationAgent {
+            key: "review".into(),
+            display_name: "审查".into(),
+            runtime: "native".into(),
+            effective_model: None,
+            model_source: vw_api_session::CollaborationModelSource::Inherited,
+            unavailable_reason: None,
+        })
+        .unwrap();
+    assert_eq!(mention_token(&draft), None);
+    assert_eq!(draft.body(), "前文\n让@审查，继续 @other");
+}
+
+#[test]
+fn collab_21_draft_snapshot_tracks_clear_and_external_edit() {
+    let mut runtime = crate::session::agent::SessionRuntimeState::<()>::default();
+    runtime.open_draft("root".into(), "work".into());
+    runtime.input_editor = iced::widget::text_editor::Content::with_text("@plain");
+    runtime.sync_collaboration();
+    assert_eq!(runtime.draft.as_ref().unwrap().collaboration.body, "@plain");
+    assert!(runtime.collaboration.mentions().is_empty());
+    runtime.clear_input();
+    assert!(runtime.collaboration.body().is_empty());
+    assert!(runtime.draft.unwrap().collaboration.body.is_empty());
+}

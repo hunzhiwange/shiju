@@ -302,6 +302,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     iced::widget::text_editor::Motion::DocumentEnd,
                 ));
                 crate::app::ui::chat::insert_at_cursor(&mut runtime.input_editor, &mention);
+                runtime.sync_collaboration();
                 if app.session_state.active_session_id.is_none() {
                     let runtime = app.current_session_runtime();
                     app.session_state.input_editor = runtime.input_editor;

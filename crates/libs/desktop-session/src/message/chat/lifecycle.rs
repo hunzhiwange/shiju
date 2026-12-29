@@ -20,7 +20,7 @@ pub fn gate_start<R>(
     if runtime.full_access_saving || runtime.full_access_save_failed {
         runtime.request_lifecycle.queue.push(item);
         if !keep {
-            runtime.input_editor = iced::widget::text_editor::Content::new();
+            runtime.clear_input();
         }
         return Err(StartGate::PermissionQueued);
     }
@@ -45,7 +45,7 @@ pub fn initialize_draft<R>(
         .as_ref()
         .filter(|draft| draft.project_path == project_path)
         .map_or_else(|| project_path.clone(), |draft| draft.directory.clone());
-    runtime.draft = Some(SessionDraft { project_path, directory, history_len });
+    runtime.draft = Some(SessionDraft { collaboration: runtime.collaboration.snapshot(), project_path, directory, history_len });
 }
 
 pub struct PreparedRequest {
@@ -232,7 +232,7 @@ pub fn dispatch<R>(
                 crate::session::agent::clear_pending_guide_handoff(request.id);
             }
             runtime.request_lifecycle.queue.insert(0, item);
-            runtime.input_editor = iced::widget::text_editor::Content::new();
+            runtime.clear_input();
             DispatchEffect::StopActive
         }
         DispatchKind::Replace => {
@@ -259,12 +259,12 @@ pub fn dispatch<R>(
                     crate::session::agent::mark_pending_guide_handoff(request.id);
                 }
             runtime.request_lifecycle.queue.insert(0, item);
-            runtime.input_editor = iced::widget::text_editor::Content::new();
+            runtime.clear_input();
             DispatchEffect::None
         }
         DispatchKind::Queue => {
             runtime.request_lifecycle.queue.push(item);
-            runtime.input_editor = iced::widget::text_editor::Content::new();
+            runtime.clear_input();
             DispatchEffect::None
         }
         DispatchKind::Start => {

@@ -351,3 +351,18 @@ impl CollaborationDraft {
         Ok(intent)
     }
 }
+
+impl std::fmt::Debug for CollaborationDraftSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CollaborationDraftSnapshot")
+            .field("mentions", &self.mentions.len())
+            .field("unresolved", &self.unresolved.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for CollaborationDraft {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.current.fmt(f)
+    }
+}

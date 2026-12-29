@@ -19,6 +19,7 @@ pub struct ForkSessionLoaded<PreparedOpen> {
 
 #[derive(Debug, Clone)]
 pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlacement, GitAction, Media = ()> {
+    Mention(super::input::popovers::MentionEvent),
     InputChanged(String),
     Media(Media),
     MediaShortcutMenuChanged(bool),

@@ -24,7 +24,7 @@ pub fn apply_inline_mode_command<R>(
     command: InlineModeCommand,
 ) {
     runtime.task_mode_enabled = command == InlineModeCommand::TaskMode;
-    runtime.input_editor = iced::widget::text_editor::Content::new();
+    runtime.clear_input();
     runtime.draft_media_prompt = None;
     runtime.pending_media_model = None;
     let _ = runtime.tool_selector.knowledge.take_draft();

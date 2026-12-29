@@ -40,6 +40,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::RecommendedPromptMenuChanged(_)
             | ChatMessage::ToggleShijuSkillMenu
             | ChatMessage::SelectShijuSkill(_)
+            | ChatMessage::Mention(_)
             | ChatMessage::InputEditorAction(_)
             | ChatMessage::Media(_)
             | ChatMessage::MediaShortcutMenuChanged(_)

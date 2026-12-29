@@ -86,6 +86,58 @@ pub fn file_search_overlay(
         list = list.push(text(status).size(13).style(empty_file_search_text_style));
     }
 
+    menu_frame(highlighted_query, scroll_id, list)
+}
+
+use desktop_session::message::chat::input::popovers::MentionChoice;
+
+pub struct MenuRow {
+    pub icon: Option<Icon>,
+    pub label: String,
+    pub choice: Option<MentionChoice>,
+}
+
+pub fn mention_overlay<M: Clone + 'static>(
+    rows: Vec<MenuRow>,
+    query: &str,
+    selected: usize,
+    scroll_id: iced::widget::Id,
+    map: impl Fn(MentionChoice) -> M,
+) -> Element<'static, M> {
+    let mut list = column![].spacing(4);
+    let mut index = 0;
+    for item in rows {
+        let Some(icon) = item.icon else {
+            list = list.push(text(item.label).size(12).style(file_search_query_text_style));
+            continue;
+        };
+        let content = row![
+            svg::Svg::<Theme>::new(assets::get_icon(icon))
+                .width(14)
+                .height(14)
+                .style(file_search_icon_style),
+            text(item.label).size(13).width(Length::Fill)
+        ]
+        .spacing(8)
+        .align_y(iced::alignment::Vertical::Center);
+        let active = item.choice.is_some() && selected == index;
+        index += usize::from(item.choice.is_some());
+        list = list.push(
+            button(content)
+                .width(Length::Fill)
+                .padding([6, 10])
+                .style(move |theme, status| file_search_entry_style(theme, status, active))
+                .on_press_maybe(item.choice.map(&map)),
+        );
+    }
+    menu_frame(highlighted_file_search_query(query), scroll_id, list)
+}
+
+fn menu_frame<M: 'static>(
+    highlighted_query: String,
+    scroll_id: iced::widget::Id,
+    list: iced::widget::Column<'static, M>,
+) -> Element<'static, M> {
     container(
         column![
             container(text(highlighted_query).size(12).style(file_search_query_text_style))

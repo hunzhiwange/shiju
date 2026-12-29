@@ -160,3 +160,41 @@ impl InputPopoverState {
         }
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MentionRequest {
+    pub window: Option<iced::window::Id>,
+    pub account: u64,
+    pub navigation: u64,
+    pub project: Option<String>,
+    pub root: Option<String>,
+    pub directory: String,
+    pub session: Option<String>,
+    pub sequence: u64,
+}
+
+#[derive(Debug, Clone)]
+pub enum MentionCatalog {
+    Loading,
+    Ready(Vec<vw_api_session::CollaborationAgent>),
+    Denied,
+    Failed,
+    MissingProject,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MentionChoice {
+    Agent(String),
+    File(String),
+    Skill(String),
+    Retry,
+}
+
+#[derive(Debug, Clone)]
+pub enum MentionEvent {
+    Loaded(MentionRequest, MentionCatalog),
+    Choose(MentionRequest, MentionChoice),
+    Select(std::ops::Range<usize>),
+    Undo,
+    Redo,
+}

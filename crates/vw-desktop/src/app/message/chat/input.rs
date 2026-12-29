@@ -2,7 +2,7 @@ mod clipboard;
 mod context_menus;
 pub(crate) mod file_menu;
 mod editor_actions;
-mod file_search;
+pub(crate) mod file_search;
 mod shared;
 mod slash_palette;
 pub(crate) mod task_mode;
@@ -66,6 +66,7 @@ pub(crate) fn fill_new_chat_draft(app: &mut App, draft: String) -> Task<Message>
     let runtime = app.current_session_runtime_mut();
     runtime.task_mode_enabled = false;
     runtime.workflow_mode_enabled = false;
+    runtime.clear_input();
     runtime.input_editor = iced::widget::text_editor::Content::with_text(&draft);
     runtime.draft_media_prompt = None;
     runtime.pending_media_model = None;
@@ -161,6 +162,7 @@ pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
         message,
         ChatMessage::InputChanged(_)
             | ChatMessage::ShortcutSearchChanged(_)
+            | ChatMessage::Mention(_)
             | ChatMessage::InputEditorAction(_)
             | ChatMessage::FileSearchInputChanged(_)
             | ChatMessage::FileSearchRefreshDue
@@ -460,6 +462,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             editor.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
             let runtime = app.current_session_runtime_mut();
             let previous_editor = std::mem::replace(&mut runtime.input_editor, editor);
+            let previous_collaboration = std::mem::take(&mut runtime.collaboration);
             let previous_media_model = runtime.pending_media_model.take();
             if needs_argument {
                 app.input_suggestions.clear_files();
@@ -474,6 +477,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 let task = super::session::update(app, ChatMessage::SendPressed);
                 let runtime = app.current_session_runtime_mut();
                 runtime.input_editor = previous_editor;
+                runtime.collaboration = previous_collaboration;
                 runtime.pending_media_model = previous_media_model;
                 app.session_state.files = previous_files;
                 shared::sync_global_input_editor_if_needed(app);
@@ -574,6 +578,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             context_menus::handle_clipboard_paste_resolved(app, payload)
         }
         ChatMessage::SelectAllInput => context_menus::handle_select_all_input(app),
+        ChatMessage::Mention(event) => file_search::handle_mention(app, event),
         ChatMessage::InputEditorAction(action) => {
             file_search::handle_input_editor_action(app, action)
         }

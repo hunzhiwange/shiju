@@ -20,19 +20,22 @@ pub(crate) fn open_session_draft(
 ) -> iced::Task<Message> {
     app.session_state.parked_project_tab_sessions.remove(&project_path);
     let terminal = restore_chat_terminal(app, &project_path);
+    app.input_suggestions.clear_files();
     app.session_state.session_view_cache.navigation_generation += 1;
     app.cache_active_session_chat();
     app.session_state.agent_stream_id = app.session_state.agent_stream_id.wrapping_add(1);
     app.session_state.active_session_id = None;
     let runtime = app.current_session_runtime_mut();
     let parked = runtime.parked_input_files.take();
-    let editor = parked.as_ref().map(|_| runtime.input_editor.clone());
+    let editor = parked.as_ref().map(|_| (runtime.input_editor.clone(), runtime.collaboration.clone()));
     if parked.is_none() {
         runtime.tool_selector.knowledge = Default::default();
     }
     runtime.open_draft(project_path, directory.clone());
-    if let Some(editor) = editor {
+    if let Some((editor, collaboration)) = editor {
         runtime.input_editor = editor;
+        runtime.collaboration = collaboration;
+        runtime.sync_collaboration();
     }
     app.session_state.files = parked.unwrap_or_default();
     reset_draft_view(app);
@@ -86,6 +89,7 @@ pub(crate) fn open_project_session(
     }
     app.navigation_sidebar.pending_new_session_placement = None;
     app.session_state.parked_project_tab_sessions.remove(&project_path);
+    app.input_suggestions.clear_files();
     app.session_state.session_view_cache.navigation_generation += 1;
     app.session_state.agent_stream_id = app.session_state.agent_stream_id.wrapping_add(1);
     app.session_state.input_popovers.close_recommendation_menus();
@@ -238,6 +242,7 @@ pub(crate) fn open_project_session(
 }
 
 fn request_session_navigation(app: &mut App, path: String, id: String) -> iced::Task<Message> {
+    app.input_suggestions.clear_files();
     app.session_state.session_view_cache.navigation_generation += 1;
     let generation = app.session_state.session_view_cache.navigation_generation;
     let requesting_draft = app.session_state.session_runtime_states

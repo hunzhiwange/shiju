@@ -287,7 +287,9 @@ fn send_to_existing_session(app: &mut App, session_id: String, input: String) ->
 
     if app.session_state.active_session_id.as_deref() == Some(session_id.as_str()) {
         let runtime = app.get_session_runtime_mut(&session_id);
+        runtime.clear_input();
         runtime.input_editor = iced::widget::text_editor::Content::with_text(&input);
+        runtime.sync_collaboration();
         return send_current_session_text_only(app);
     }
 
@@ -306,7 +308,9 @@ fn send_to_existing_session(app: &mut App, session_id: String, input: String) ->
     restore_cached_chat_for_session(app, &session_id);
     app.invalidate_chat_ui_state();
     let runtime = app.get_session_runtime_mut(&session_id);
+    runtime.clear_input();
     runtime.input_editor = iced::widget::text_editor::Content::with_text(&input);
+    runtime.sync_collaboration();
 
     let task = send_background_session_text_only(app);
     app.store_session_chat_snapshot(
@@ -538,8 +542,10 @@ fn generate_git_commit_message(
         }
         GitCommitPreparation::Send(prompt) => prompt,
     };
+    app.current_session_runtime_mut().clear_input();
     app.current_session_runtime_mut().input_editor =
         iced::widget::text_editor::Content::with_text(&prompt);
+    app.current_session_runtime_mut().sync_collaboration();
     let task = send_current_session_text_only(app);
     let Some(source_session_id) = app.session_state.active_session_id.clone() else {
         return task;
@@ -592,6 +598,11 @@ fn check_agent_installation(app: &App, backend: String, query: Option<String>) -
 }
 
 fn send_current_session_input(app: &mut App) -> Task<Message> {
+    let runtime = app.current_session_runtime_mut();
+    runtime.sync_collaboration();
+    if !runtime.collaboration.unresolved().is_empty() {
+        return app.show_localized_toast(crate::app::state::ToastKind::Error, "智能体身份已变更，请刷新列表并重新点名", vec![]);
+    }
     #[cfg(not(target_arch = "wasm32"))]
     if crate::app::digital_employees::chat_picker::is_open(app) {
         return app.show_localized_toast(crate::app::state::ToastKind::Warning, "请先选择要对话的数字员工", vec![]);
@@ -1321,7 +1332,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                         }
                     }
                     let runtime = app.current_session_runtime_mut();
+                    runtime.clear_input();
                     runtime.input_editor = iced::widget::text_editor::Content::with_text(&query);
+                    runtime.sync_collaboration();
                     runtime.pending_media_model = media_model;
                     if app.session_state.active_session_id.is_none() {
                         app.session_state.input_editor = app.current_session_runtime().input_editor;
@@ -1412,8 +1425,10 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 Some(info),
                 Some(prepared),
             );
+            app.current_session_runtime_mut().clear_input();
             app.current_session_runtime_mut().input_editor =
                 iced::widget::text_editor::Content::with_text(&dialog.prompt);
+            app.current_session_runtime_mut().sync_collaboration();
             app.session_state.input_text = dialog.prompt;
             let toast = app.show_localized_toast(
                 ToastKind::Success,
@@ -1627,7 +1642,7 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         if !runtime.stream_save.dirty_records.is_empty() {
             runtime.request_lifecycle.queue.insert(0, item);
             if !keep {
-                runtime.input_editor = Default::default();
+                runtime.clear_input();
             }
             runtime.stream_save.failures = 0;
             return stream::flush_workflow_history(app, &session_id);
@@ -1696,7 +1711,7 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
             scope.project = app.workspace_state.project_id.clone();
         }
         app.current_session_runtime_mut().acp_options_state.clear_native();
-        app.current_session_runtime_mut().input_editor = Default::default();
+        app.current_session_runtime_mut().clear_input();
         app.session_state.input_editor = Default::default();
         app.session_state.input_text.clear();
         app.session_state.session_runtime_states.insert(id.clone(), runtime);
@@ -1750,7 +1765,7 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         );
     }
     if !keep {
-        app.current_session_runtime_mut().input_editor = Default::default();
+        app.current_session_runtime_mut().clear_input();
     }
 
     if let Some(session_id) = app.session_state.active_session_id.clone() {

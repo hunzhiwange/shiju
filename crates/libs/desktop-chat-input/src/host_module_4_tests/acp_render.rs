@@ -51,6 +51,7 @@ fn fixture() -> Fixture {
     let mut app = Fixture::default();
     let runtime = app.current_session_runtime_mut();
     runtime.draft = Some(desktop_session::session::agent::SessionDraft {
+        collaboration: Default::default(),
         project_path: "/workspace".into(),
         directory: "/workspace".into(),
         history_len: 0,

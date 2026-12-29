@@ -245,3 +245,34 @@ pub fn replace_or_append_file_mention(text: &str, mention_with_at: &str) -> Stri
 pub fn normalize_file_search_query(query: &str) -> String {
     query.trim().replace('\\', "/").to_ascii_lowercase()
 }
+
+/// Replace the token under the caret, including the untyped suffix after a cursor move.
+pub fn mention_token(
+    draft: &session_ui_types::CollaborationDraft,
+) -> Option<std::ops::Range<usize>> {
+    let selection = draft.selection_chars();
+    if !selection.is_empty() {
+        return None;
+    }
+    let caret = draft.char_to_byte(selection.start)?;
+    let body = draft.body();
+    let prefix = &body[..caret];
+    let query = active_file_search_query(prefix)?;
+    let start = caret - query.len() - 1;
+    let end = caret
+        + body[caret..]
+            .chars()
+            .take_while(|c| is_file_search_char(*c))
+            .map(char::len_utf8)
+            .sum::<usize>();
+    (!draft.mentions().iter().any(|m| m.start < end && start < m.end)).then_some(start..end)
+}
+
+pub fn path_token(root: Option<&str>, path: &str) -> String {
+    let relative = root
+        .and_then(|root| std::path::Path::new(path).strip_prefix(root).ok())
+        .and_then(|p| p.to_str())
+        .unwrap_or(path)
+        .replace('\\', "/");
+    format!("{} ", file_mention(&relative))
+}

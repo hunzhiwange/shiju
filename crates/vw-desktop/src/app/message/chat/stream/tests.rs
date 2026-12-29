@@ -374,6 +374,7 @@ fn desktop_first_response_late_success_publishes_to_the_original_project_once() 
 
     let runtime = app.get_session_runtime_mut("draft");
     runtime.draft = Some(crate::app::state::SessionDraft {
+        collaboration: Default::default(),
         directory: "/project/worktree".into(),
         project_path: "/project".into(),
         history_len: 0,
@@ -473,6 +474,7 @@ fn completed_draft_can_reopen_and_reconcile_publication_after_gateway_read_fails
     app.navigation_tabs.project_path = Some("/other".into());
     let runtime = app.get_session_runtime_mut(id);
     runtime.draft = Some(crate::app::state::SessionDraft {
+        collaboration: Default::default(),
         directory: directory.into(),
         project_path: path.into(),
         history_len: 0,

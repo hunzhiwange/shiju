@@ -71,6 +71,7 @@ fn fixture() -> App {
     app.session_state.active_session_id = Some("fixture-a".into());
     let runtime = app.current_session_runtime_mut();
     runtime.draft = Some(crate::app::state::SessionDraft {
+        collaboration: Default::default(),
         project_path: "/workspace".into(),
         directory: "/workspace".into(),
         history_len: 0,

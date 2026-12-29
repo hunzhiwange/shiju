@@ -457,6 +457,7 @@ fn current_session_started_covers_chat_active_request_and_queue() {
 
     assert!(app.current_session_has_started());
     app.current_session_runtime_mut().draft = Some(crate::session::agent::SessionDraft {
+        collaboration: Default::default(),
         project_path: "/repo".into(),
         directory: "/repo".into(),
         history_len: 0,

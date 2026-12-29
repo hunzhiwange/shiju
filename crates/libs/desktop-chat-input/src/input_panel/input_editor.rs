@@ -171,6 +171,8 @@ pub fn binding_from_key_press(
             iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowDown) => {
                 Some(iced::widget::text_editor::Binding::Custom(Message::FileSearchNavigateDown))
             }
+            iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter) if kp.modifiers.is_empty() =>
+                Some(iced::widget::text_editor::Binding::Custom(Message::FileSearchSelectCurrent)),
             iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) => {
                 Some(iced::widget::text_editor::Binding::Custom(Message::FileSearchSelectCurrent))
             }

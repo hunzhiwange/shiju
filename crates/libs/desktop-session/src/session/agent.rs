@@ -28,6 +28,7 @@ pub fn clear_pending_guide_handoff(request_id: u64) {
 
 #[derive(Debug, Clone)]
 pub struct SessionDraft {
+    pub collaboration: session_ui_types::CollaborationDraftSnapshot,
     pub project_path: String,
     pub directory: String,
     pub history_len: usize,
@@ -61,6 +62,7 @@ pub struct SessionRuntimeState<RenderState> {
     pub pending_compaction_status_index: Option<usize>,
     pub stream_tail_state: StreamTailState,
     pub stream_render_state: RenderState,
+    pub collaboration: session_ui_types::CollaborationDraft,
     pub input_editor: text_editor::Content,
     pub draft_media_prompt: Option<(vw_api_media::MediaOperation, String)>,
     pub pending_media_model: Option<crate::message::chat::request::PendingMediaModel>,
@@ -139,6 +141,7 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
             pending_compaction_status_index: None,
             stream_tail_state: StreamTailState::default(),
             stream_render_state: RenderState::default(),
+            collaboration: Default::default(),
             input_editor: text_editor::Content::new(),
             draft_media_prompt: None,
             pending_media_model: None,
@@ -206,6 +209,25 @@ pub fn collect_agent_subscription_requests<RenderState>(
 }
 
 impl<R> SessionRuntimeState<R> {
+    pub fn sync_collaboration(&mut self) {
+        let body = self.input_editor.text();
+        if body.is_empty() && !self.collaboration.body().is_empty() {
+            self.collaboration = Default::default();
+        } else if self.collaboration.body() != body {
+            // Partial external replacements remain unresolved until explicitly selected.
+            let _ = self.collaboration.rebuild(&body);
+        }
+        if let Some(draft) = &mut self.draft {
+            draft.collaboration = self.collaboration.snapshot();
+        }
+    }
+
+    pub fn clear_input(&mut self) {
+        self.input_editor = Default::default();
+        self.collaboration = Default::default();
+        if let Some(draft) = &mut self.draft { draft.collaboration = Default::default(); }
+    }
+
     pub fn has_reopenable_draft(&self) -> bool {
         self.draft.is_some()
             && (self.request_lifecycle.is_requesting
@@ -245,7 +267,7 @@ impl<R> SessionRuntimeState<R> {
         self.clear_employee_chat();
         self.draft_publication_pending = false;
         self.draft_request_failed = false;
-        self.input_editor = text_editor::Content::new();
+        self.clear_input();
         self.fork_execution_started = None;
         self.fork_request_submitted = false;
         self.fork_agent_selected = false;
@@ -254,7 +276,7 @@ impl<R> SessionRuntimeState<R> {
         self.acp_options_state.source_request_id = None;
         self.acp_options_state.option_request_id = None;
         self.acp_options_state.pending = false;
-        self.draft = Some(SessionDraft { project_path, directory, history_len: 0 });
+        self.draft = Some(SessionDraft { collaboration: Default::default(), project_path, directory, history_len: 0 });
     }
     pub fn apply_open_execution_state(&mut self, started: Option<bool>) {
         self.fork_execution_started = started;

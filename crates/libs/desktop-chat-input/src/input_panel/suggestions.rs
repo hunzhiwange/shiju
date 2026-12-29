@@ -13,6 +13,7 @@ const FILE_SEARCH_DEBOUNCE: Duration = Duration::from_millis(120);
 
 #[derive(Debug, Default)]
 pub struct State {
+    pub mentions: Option<(desktop_session::message::chat::input::popovers::MentionRequest, desktop_session::message::chat::input::popovers::MentionCatalog)>,
     pub tool_files_filter: String,
     pub(crate) file_search_index: FileSearchIndex,
     pub(crate) file_search_deadline: Option<Instant>,
@@ -39,6 +40,7 @@ pub struct Effects {
 }
 impl State {
     pub fn clear_files(&mut self) {
+        self.mentions = None;
         self.show_file_search = false;
         self.file_search_query.clear();
         self.file_search_selected_index = 0;

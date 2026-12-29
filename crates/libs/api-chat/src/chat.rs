@@ -97,7 +97,7 @@ pub struct ChatStreamRequest {
 
 pub const INHERIT_MCP_TOOLS: &str = "mcp__*";
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct GatewayChatStreamRequest {
     #[serde(default)]
@@ -118,8 +118,33 @@ pub struct GatewayChatStreamRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_allowed_tools: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(deserialize_with = "deserialize_chat_options")]
     pub options: Option<serde_json::Value>,
+}
+
+impl<'de> Deserialize<'de> for GatewayChatStreamRequest {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // Validate the intent against the message after both fields are available,
+        // independent of their order in the incoming JSON.
+        #[derive(Deserialize)]
+        #[serde(remote = "GatewayChatStreamRequest", deny_unknown_fields)]
+        struct Wire {
+            #[serde(default)]
+            acp_model_source: vw_api_acp_model::acp_model_source::AcpModelSource,
+            session_id: Option<SessionId>,
+            messages: Vec<serde_json::Value>,
+            system: Option<Vec<String>>,
+            model: Option<String>,
+            reasoning_effort: Option<ReasoningEffortDto>,
+            agent: Option<String>,
+            allowed_tools: Option<Vec<String>>,
+            acp_allowed_tools: Option<Vec<String>>,
+            #[serde(default, deserialize_with = "deserialize_chat_options")]
+            options: Option<serde_json::Value>,
+        }
+        let request = Wire::deserialize(deserializer)?;
+        request.collaboration().map_err(serde::de::Error::custom)?;
+        Ok(request)
+    }
 }
 
 const DATASET_IDS: &str = "knowledge_dataset_ids";

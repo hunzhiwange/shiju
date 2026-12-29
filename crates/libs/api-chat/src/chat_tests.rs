@@ -188,3 +188,153 @@ fn acp_native_05_rejects_forged_permission_and_invalid_write() {
     assert!(body.set_acp_native_selection(Some(&invalid)).is_err());
     assert_eq!(body, before);
 }
+
+use crate::collaboration::*;
+use vw_api_session::{
+    CollaborationDelta, CollaborationIntent, CollaborationMode, CollaborationSelection,
+};
+
+fn collab_request(content: serde_json::Value) -> GatewayChatStreamRequest {
+    GatewayChatStreamRequest {
+        messages: vec![json!({"role":"user","content":content})],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn collab_06_roundtrip_repeated_mentions_and_attachments() {
+    let body = "请@审e\u{301} then @审e\u{301}";
+    let label = "@审e\u{301}";
+    let mentions = body.match_indices(label).map(|(start,_)| {
+        json!({"key":"reviewer","label":label,"start":start,"end":start+label.len()})
+    }).collect::<Vec<_>>();
+    let input = json!({"mode":"direct","body":body,"selection":{"mentions":mentions}});
+    let mut req = collab_request(json!([
+        {"type":"text","text":body},{"type":"image","mimeType":"image/png","data":"AQ=="},
+        {"type":"resource","resource":{"uri":"file:///x","text":"@other"}}
+    ]));
+    req.set_knowledge_dataset_ids(vec!["docs".into()]).unwrap();
+    req.set_acp_native_selection(None).unwrap();
+    req.set_collaboration(&serde_json::from_value(input.clone()).unwrap()).unwrap();
+    let decoded: GatewayChatStreamRequest = serde_json::from_value(json!(req)).unwrap();
+    assert_eq!(json!(decoded.collaboration().unwrap()), input);
+    assert_eq!(decoded.knowledge_dataset_ids().unwrap(), ["docs"]);
+    assert!(matches!(decoded.acp_native_selection(), Ok(Some(None))));
+}
+
+#[test]
+fn collab_06_rejects_substituted_sources_and_invalid_ranges() {
+    let input = json!({"mode":"direct","body":"请@审","selection":{"mentions":[
+        {"key":"a","label":"@审","start":3,"end":7}
+    ]}});
+    for content in [
+        json!("改@审"),
+        json!("正文\n请@审"),
+        json!([{"type":"resource","resource":{"text":"请@审"}}]),
+        json!([{"type":"text","text":"正文"},{"type":"text","text":"请@审"}]),
+        json!([{"type":"text","text":"请@审","source":"file"}]),
+    ] {
+        let mut req = collab_request(content);
+        req.messages.insert(0, json!({"role":"user","content":"请@审"}));
+        req.system = Some(vec!["请@审".into()]);
+        req.options = Some(json!({"collaboration":input}));
+        assert!(req.collaboration().is_err());
+        assert!(serde_json::from_value::<GatewayChatStreamRequest>(json!(req)).is_err());
+    }
+    for (start, end) in [(1, 7), (3, 6), (3, 8), (3, 7)] {
+        let mut bad = input.clone();
+        let ranges = bad["selection"]["mentions"].as_array_mut().unwrap();
+        if (start, end) == (3, 7) {
+            ranges.push(ranges[0].clone());
+        }
+        ranges[0]["start"] = json!(start);
+        ranges[0]["end"] = json!(end);
+        assert!(read_collaboration(&json!({"collaboration":bad})).is_err());
+    }
+}
+
+#[test]
+fn collab_06_strict_intent_and_ordinary_chat() {
+    let mut req = collab_request(json!("plan"));
+    req.options = Some(json!({"models":["a","b"]}));
+    assert!(matches!(req.collaboration(), Ok(None)));
+    for field in ["plan", "skip", "allow_return", "approved", "models", "run_id"] {
+        let mut input = json!({"mode":"plan","body":"plan"});
+        input[field] = json!(true);
+        assert!(read_collaboration(&json!({"collaboration":input})).is_err());
+    }
+    for input in [json!(null), json!({"mode":"direct","body":"plan"}), json!({"models":["a","b"]})]
+    {
+        req.options = Some(json!({"collaboration":input}));
+        assert!(serde_json::from_value::<GatewayChatStreamRequest>(json!(req)).is_err());
+    }
+    req.options = None;
+    req.set_collaboration(&CollaborationIntent {
+        body: "plan".into(),
+        mode: CollaborationMode::Plan,
+        selection: None,
+    })
+    .unwrap();
+    assert!(req.collaboration().unwrap().unwrap().selection.is_none());
+}
+
+#[test]
+fn collab_06_limits_on_read_and_write() {
+    for intent in [
+        CollaborationIntent {
+            mode: CollaborationMode::Plan,
+            body: "x".repeat(MAX_COLLABORATION_BODY_BYTES + 1),
+            selection: None,
+        },
+        CollaborationIntent {
+            mode: CollaborationMode::Direct,
+            body: "x".into(),
+            selection: Some(CollaborationSelection::Keys(vec![
+                "x".into();
+                MAX_COLLABORATION_REFERENCES + 1
+            ])),
+        },
+        CollaborationIntent {
+            mode: CollaborationMode::Direct,
+            body: "x".into(),
+            selection: Some(CollaborationSelection::Keys(vec![
+                "x".repeat(MAX_COLLABORATION_REFERENCE_BYTES + 1),
+            ])),
+        },
+    ] {
+        let mut req = collab_request(json!(intent.body));
+        assert!(req.set_collaboration(&intent).is_err());
+        assert!(req.options.is_none());
+        assert!(read_collaboration(&json!({"collaboration":intent})).is_err());
+    }
+}
+
+#[test]
+fn collab_06_event_roundtrip_absent_unknown_corrupt_and_oversize() {
+    let mut delta: CollaborationDelta = serde_json::from_value(json!({
+        "parent_session_id":"s","parent_message_id":"m","request_id":"q","run_id":"r",
+        "seq":1,"plan_version":1,"status":"accepted","created_at_ms":1,"updated_at_ms":1,
+        "summary":"","actions":[],"changed_attempts":[]
+    }))
+    .unwrap();
+    let value = encode_collaboration_event(&delta).unwrap();
+    let event = GatewayChatStreamEvent::Other(value.clone());
+    assert!(event.is_collaboration());
+    assert_eq!(event.collaboration().unwrap(), Some(delta.clone()));
+    assert_eq!(
+        GatewayChatStreamEvent::Delta("chat.collaboration".into()).collaboration(),
+        Ok(None)
+    );
+    assert_eq!(decode_collaboration_event(&json!({"type":"chat.future"})), Ok(None));
+    assert_eq!(decode_collaboration_event(&json!({})), Ok(None));
+    for field in ["seq", "run_id", "changed_attempts", "approved"] {
+        let mut bad = value.clone();
+        bad[field] = json!(false);
+        assert!(decode_collaboration_event(&bad).is_err());
+    }
+    delta.run.summary = "长".repeat(MAX_COLLABORATION_EVENT_BYTES / 3 + 1);
+    assert!(encode_collaboration_event(&delta).is_err());
+    let mut bad = value;
+    bad["summary"] = json!(delta.run.summary);
+    assert!(decode_collaboration_event(&bad).is_err());
+}

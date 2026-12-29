@@ -455,7 +455,13 @@ fn apply_effects(app: &mut App, effects: Vec<Effect>) -> Task<Message> {
             Effect::OpenExpertHub => { open_expert_hub_tab(app); Task::none() }
             Effect::OpenSkills => { open_shiju_skills_tab(app); Task::none() }
             Effect::CloseAccountMenu => { app.account.menu_open = false; app.account.details_open = false; Task::none() }
-            Effect::ClearAccount(id) => { app.shiju_apps.clear_for_account(id); Task::none() }
+            Effect::ClearAccount(id) => {
+                for window in app.main_windows.inactive_mut() {
+                    window.shiju_apps.clear_for_account(id.clone());
+                }
+                app.shiju_apps.clear_for_account(id);
+                Task::none()
+            }
             Effect::EnsurePublic => public::ensure_loaded(app),
             Effect::SelectPublicSuites => public::update(app, PublicSkillMessage::SelectTab(crate::app::skill_hub::PublicSkillTab::Suites)),
             Effect::EnsureConnectors => connectors::ensure_loaded(app),

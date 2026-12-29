@@ -421,7 +421,7 @@ pub(crate) fn shutdown(app: &mut App, window_id: Option<iced::window::Id>) -> Ta
     let preference_saves = app.desktop_preferences_persistence.wait_for_idle();
     app.web_install.runtime.shutdown();
     super::work_browser::shutdown(app);
-    crate::app::shiju_apps::preview::close(app);
+    crate::app::shiju_apps::preview::close_all(app);
     if let Some(manager) = app.lsp_manager.as_mut() {
         manager.shutdown_all();
     }

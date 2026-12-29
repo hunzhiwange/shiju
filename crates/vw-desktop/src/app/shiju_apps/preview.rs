@@ -69,6 +69,15 @@ enum ProcessEvent {
     FocusRequested,
 }
 
+impl Drop for Preview {
+    fn drop(&mut self) {
+        if let PreviewProcess::Running { child, .. } = &mut self.process {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 impl Preview {
     pub(crate) fn new(
         target: ShijuAppLaunchDto,
@@ -634,9 +643,16 @@ pub(crate) fn close(app: &mut App) {
         if preview.owns_launch(&app.shiju_apps.launch) {
             app.shiju_apps.launch = ShijuAppLaunchState::Idle;
         }
-        if let PreviewProcess::Running { mut child, .. } = preview.process {
-            let _ = child.kill();
-            let _ = child.wait();
+    }
+}
+
+pub(crate) fn close_all(app: &mut App) {
+    close(app);
+    for window in app.main_windows.inactive_mut() {
+        if let Some(preview) = window.shiju_app_preview.take()
+            && preview.owns_launch(&window.shiju_apps.launch)
+        {
+            window.shiju_apps.launch = ShijuAppLaunchState::Idle;
         }
     }
 }

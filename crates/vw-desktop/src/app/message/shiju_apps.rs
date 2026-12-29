@@ -6,6 +6,11 @@ pub(crate) fn update(app: &mut App, message: ShijuAppsMessage) -> Task<Message> 
     if !Screen::ShijuApps.visible() && matches!(&message, ShijuAppsMessage::Open | ShijuAppsMessage::OpenStudio) {
         return Task::none();
     }
+    if matches!(&message, ShijuAppsMessage::Open) && app.shiju_app_preview.is_some() {
+        app.expert_hub.install_guide.close();
+        open_shiju_apps_tab(app);
+        return super::view::panel::sync_work_browser(app);
+    }
     let mut input = desktop_apps_ui::shiju_apps::Input {
         i18n: desktop_i18n::I18n::new(app.general_settings.desktop_locale),
         shiju_apps: &mut app.shiju_apps,

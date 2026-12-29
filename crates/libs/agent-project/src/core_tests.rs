@@ -499,6 +499,29 @@ async fn independent_clones_ignore_copied_project_id_and_preserve_registered_pro
 }
 
 #[tokio::test]
+async fn plain_directory_inside_git_checkout_keeps_its_own_project_on_reopen() {
+    let temp = TempDir::new().expect("tempdir");
+    let root = temp.path().join("bloodshot");
+    Repository::init(&root).expect("init parent repository");
+    let child = root.join("target/talk");
+    std::fs::create_dir_all(&child).expect("create nested directory");
+    let tenant = crate::default_tenant_scope();
+    let (parent, _) = from_directory(&tenant, &root).await.expect("open parent");
+    let (project, sandbox) = from_directory_with_work_properties(&tenant, &child, None)
+        .await
+        .expect("register nested directory");
+    assert_ne!(project.id, parent.id);
+    assert_eq!(project.worktree, child.to_str().unwrap());
+    assert_eq!(sandbox, project.worktree);
+    assert_eq!(project.vcs, None);
+    let (reopened, _) = from_directory(&tenant, &child).await.expect("reopen nested directory");
+    assert_eq!(reopened.id, project.id);
+
+    crate::remove_local_test_project(&project.id).expect("remove child");
+    crate::remove_local_test_project(&parent.id).expect("remove parent");
+}
+
+#[tokio::test]
 async fn plain_project_copies_have_separate_ids_and_reopen_by_directory() {
     let temp = TempDir::new().expect("tempdir");
     let first = temp.path().join("first");

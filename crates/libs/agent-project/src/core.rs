@@ -221,6 +221,11 @@ async fn discover_directory(
     let (sandbox, worktree, vcs, legacy_submodule_parent) =
         tokio::task::spawn_blocking(move || {
             match git_repository::discover(&directory)
+                // Only a checkout root can supply the project's Git identity.
+                .filter(|repo| {
+                    repo.workdir == directory
+                        || directory.canonicalize().is_ok_and(|path| path == repo.workdir)
+                })
                 .filter(|repo| !builtin_workspace || repo.common_root == directory)
             {
                 Some(repo) => {

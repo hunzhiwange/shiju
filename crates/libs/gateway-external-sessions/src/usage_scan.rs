@@ -72,7 +72,7 @@ fn cycle_inner() -> anyhow::Result<()> {
     }
     drop(schedules);
     for (owner, instances, schedule, job) in executions {
-            let mut all_files: HashMap<ScanAdapter, Vec<PathBuf>> = HashMap::new();
+            let mut codex = None;
             let mut pending: HashMap<ScanAdapter, std::vec::IntoIter<Work>> = HashMap::new();
             schedule.execute(&job, |adapter| {
                 let Some((_, app, provider)) = ADAPTERS.iter().find(|(a,_,_)| *a == adapter) else {
@@ -81,11 +81,16 @@ fn cycle_inner() -> anyhow::Result<()> {
                 if let std::collections::hash_map::Entry::Vacant(e) = pending.entry(adapter) {
                     let discovered = discover(&owner.scope, &host, *provider, &instances);
                     match discovered {
-                        Ok(files) => { all_files.insert(adapter, files.iter().map(|work| work.path.clone()).collect()); e.insert(files.into_iter()); }
+                        Ok(files) => {
+                            if adapter == ScanAdapter::Codex {
+                                let paths = files.iter().map(|work| work.path.clone()).collect();
+                                codex = Some(usage::codex_lineage::CodexLineage::new(paths));
+                            }
+                            e.insert(files.into_iter());
+                        }
                         Err(_) => return ScanStep::Failed(ScanFailure::SourceUnavailable),
                     }
                 }
-                let all = all_files.get(&adapter).cloned().unwrap_or_default();
                 let Some(work) = pending.get_mut(&adapter).and_then(Iterator::next) else { return ScanStep::End };
                 let key = usage::cursors::UsageCursorKey { target_host: host.clone(), app: (*app).into(),
                     instance_id: work.identity.instance_id.clone(), file_identity: match &work.identity.source {
@@ -94,7 +99,7 @@ fn cycle_inner() -> anyhow::Result<()> {
                             work.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| relative_path.clone()),
                         SessionSource::File { relative_path } => relative_path.clone(),
                     } };
-                match dispatch(&mut connection, &owner.scope, &key, &work, all) {
+                match dispatch(&mut connection, &owner.scope, &key, &work, codex.as_mut()) {
                     Ok(imported) => ScanStep::Committed(ScanCounts { imported: imported as u64, files_scanned: 1, ..Default::default() }),
                     Err(error) if adapter == ScanAdapter::Codex => {
                         use usage::cursors::UsageCursorError;
@@ -174,13 +179,18 @@ pub fn discover(scope: &ProjectScope, host: &str, provider: SessionProvider,
 }
 
 fn dispatch(connection: &mut rusqlite::Connection, scope: &ProjectScope,
-    key: &usage::cursors::UsageCursorKey, work: &Work, all: Vec<PathBuf>) -> anyhow::Result<usize> {
+    key: &usage::cursors::UsageCursorKey, work: &Work,
+    codex: Option<&mut std::io::Result<usage::codex_lineage::CodexLineage>>) -> anyhow::Result<usize> {
     let source = work.registry.resolve(&work.identity)?;
     let path = source.path();
     let file = || std::fs::File::open(path);
     Ok(match work.identity.provider {
         SessionProvider::Claude => usage::claude_scan::scan_session(connection, &work.registry, &work.identity)?.records,
-        SessionProvider::Codex => usage::snapshot_scan::scan_codex(connection, scope, key, path, all)?,
+        SessionProvider::Codex => {
+            let lineage = codex.ok_or_else(|| anyhow::anyhow!("missing Codex index"))?
+                .as_mut().map_err(|error| usage::cursors::UsageCursorError::Io(error.kind().into()))?;
+            usage::snapshot_scan::scan_codex_indexed(connection, scope, key, path, lineage)?
+        }
         SessionProvider::Pi | SessionProvider::Omp => usage::snapshot_scan::scan_pi(connection, scope, key, path)?,
         SessionProvider::Gemini => usage::gemini::scan_gemini_file(connection, scope, key, &mut file()?, |_| Ok(None))?.imported,
         SessionProvider::Grokbuild => usage::grokbuild::scan_grokbuild_file(connection, scope, key, &mut file()?, runtime_time::unix_seconds(), |_| Ok(None))?.imported,

@@ -177,14 +177,30 @@ fn query_usage_logs_inner(
         None => resolved,
     };
     let transaction = connection.unchecked_transaction().map_err(storage)?;
+    // Match the usage_records_dedup_time expression index. The id breaks ties
+    // in the same order as the cursor, including at page boundaries.
     let mut statement = transaction.prepare(
-        "SELECT payload_json FROM usage_records WHERE scope_key=?1 ORDER BY record_id"
+        "SELECT payload_json FROM usage_records
+         WHERE scope_key=?1
+           AND json_extract(payload_json, '$.record.started_at_unix_seconds') >= ?2
+           AND json_extract(payload_json, '$.record.started_at_unix_seconds') < ?3
+         ORDER BY json_extract(payload_json, '$.record.started_at_unix_seconds') DESC, record_id DESC"
     ).map_err(storage)?;
-    let rows = statement.query_map([&scope_key], |row| row.get::<_, String>(0)).map_err(storage)?;
-    let mut records = Vec::new();
+    let mut rows = statement.query(rusqlite::params![
+        scope_key, range.start_unix_seconds.map_or(i64::MIN, |start| start.0),
+        range.end_unix_seconds.0,
+    ]).map_err(storage)?;
+    let mut counts = empty_counts();
+    let mut groups = BTreeMap::new();
     let mut status_codes = BTreeSet::new();
-    for row in rows {
-        let value: StoredUsageRecord = serde_json::from_str(&row.map_err(storage)?)
+    let mut hasher = Sha256::new();
+    let mut items = Vec::with_capacity(limit as usize);
+    let mut current_page = 1;
+    let mut has_more = false;
+    while let Some(row) = rows.next().map_err(storage)? {
+        let payload = row.get_ref(0).map_err(storage)?.as_str()
+            .map_err(|_| UsageLogsError::StorageUnavailable)?;
+        let value: StoredUsageRecord = serde_json::from_str(payload)
             .map_err(|_| UsageLogsError::StorageUnavailable)?;
         if !effective_usage_log_filter(&value.record, &query.filter, &range) {
             continue;
@@ -192,10 +208,44 @@ fn query_usage_logs_inner(
         if let Some(code) = value.status_code.filter(|code| (100..=599).contains(code)) {
             status_codes.insert(code);
         }
-        if query.filter.status_code.is_none_or(|code| value.status_code == Some(code)) {
-            records.push(detail(value));
+        if query.filter.status_code.is_some_and(|code| value.status_code != Some(code)) {
+            continue;
         }
+        // Include the whole filtered snapshot, even rows before the cursor.
+        hasher.update((payload.len() as u64).to_le_bytes());
+        hasher.update(payload.as_bytes());
+        count(&mut counts, &value.record);
+        let mut seen = std::collections::HashSet::new();
+        for source in value.record.sources.iter().filter(|v| source_matches(v, &query.filter)) {
+            let kind = match source.kind { UsageSourceKind::Native => 0, UsageSourceKind::Relay => 1, UsageSourceKind::Shiju => 2 };
+            if value.record.sources.len() > 1 && !seen.insert((kind, source.app.as_str())) {
+                continue;
+            }
+            let group = groups.entry((source.app.clone(), kind)).or_insert_with(|| UsageSourceDistribution {
+                app: source.app.clone(), kind: source.kind, counts: empty_counts(),
+            });
+            count(&mut group.counts, &value.record);
+        }
+
+        if cursor.as_ref().is_some_and(|cursor| {
+            (value.record.started_at_unix_seconds.0, value.record.id.as_str())
+                >= (cursor.after_time, cursor.after_id.as_str())
+        }) {
+            continue;
+        }
+        if items.len() == limit as usize {
+            if current_page >= page.unwrap_or(1) {
+                has_more = true;
+                continue;
+            }
+            // Only discard a full page once the next row exists. This clamps
+            // oversized page numbers to the last non-empty page.
+            items.clear();
+            current_page += 1;
+        }
+        items.push(detail(value));
     }
+    drop(rows);
     drop(statement);
     let mut revision = 0u64;
     let mut statement = transaction.prepare(
@@ -213,37 +263,12 @@ fn query_usage_logs_inner(
     }
     drop(statement);
     transaction.commit().map_err(storage)?;
-    records.sort_by(|a, b| b.record.started_at_unix_seconds.0.cmp(&a.record.started_at_unix_seconds.0)
-        .then_with(|| b.record.id.cmp(&a.record.id)));
-    let snapshot = digest(&(&records, revision))?;
+    hasher.update(revision.to_le_bytes());
+    let snapshot = hex::encode(hasher.finalize());
     if cursor.as_ref().is_some_and(|v| v.snapshot != snapshot) {
         return Err(UsageLogsError::RevisionConflict);
     }
-    let mut counts = empty_counts();
-    let mut groups = BTreeMap::new();
-    for value in &records {
-        count(&mut counts, &value.record);
-        let mut seen = std::collections::HashSet::new();
-        for source in value.record.sources.iter().filter(|v| source_matches(v, &query.filter)) {
-            let kind = match source.kind { UsageSourceKind::Native => 0, UsageSourceKind::Relay => 1, UsageSourceKind::Shiju => 2 };
-            let group_key = (source.app.clone(), kind);
-            if !seen.insert(group_key.clone()) { continue; }
-            let group = groups.entry(group_key).or_insert_with(|| UsageSourceDistribution {
-                app: source.app.clone(), kind: source.kind, counts: empty_counts(),
-            });
-            count(&mut group.counts, &value.record);
-        }
-    }
-    let offset = page.map_or(0, |page| {
-        let limit = u64::from(limit);
-        let last_page = counts.total_requests.div_ceil(limit).max(1);
-        ((page.min(last_page) - 1) * limit) as usize
-    });
-    let mut remaining = records.into_iter().skip(offset).filter(|v| cursor.as_ref().is_none_or(|cursor| {
-        (v.record.started_at_unix_seconds.0, v.record.id.as_str()) < (cursor.after_time, cursor.after_id.as_str())
-    }));
-    let items: Vec<_> = remaining.by_ref().take(limit as usize).collect();
-    let next_cursor = if remaining.next().is_some() {
+    let next_cursor = if has_more {
         let last = items.last().ok_or(UsageLogsError::StorageUnavailable)?;
         Some(serde_json::to_string(&Cursor {
             binding, range: range.clone(), snapshot,

@@ -303,7 +303,8 @@ impl CodexLineage {
     }
 
     pub fn project(&mut self, path: &Path) -> io::Result<Vec<CodexUsageDelta>> {
-        if !self.index.values().any(|paths| paths.iter().any(|p| p == path)) {
+        let (thread, _) = filename_ids(path)?;
+        if !self.index.get(&thread).is_some_and(|paths| paths.iter().any(|p| p == path)) {
             return Err(invalid("rollout is outside the supplied source index"));
         }
         let child = self.load(path)?;

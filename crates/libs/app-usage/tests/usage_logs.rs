@@ -124,3 +124,39 @@ fn numbered_pages_use_the_filtered_order_and_clamp_to_the_last_page() {
     q.cursor = first.page.next_cursor;
     assert_eq!(read(&q, 2).unwrap_err(), UsageLogsError::InvalidInput);
 }
+
+#[test]
+fn logs_keep_full_counts_and_detect_changes_before_the_cursor() {
+    let mut db = Connection::open_in_memory().unwrap();
+    initialize_usage_store(&mut db).unwrap();
+    for id in ["a", "b", "c", "d", "e"] {
+        insert(&mut db, "p", "host", id, 10, 500);
+    }
+    let mut q = query();
+    q.limit = Some(2);
+    let now = UsageUnixSeconds(30);
+    let second = query_usage_log_page(&db, &scope("p"), "host", &q, "UTC", now, 2).unwrap();
+    assert_eq!(second.page.items[0].record.id, "c");
+    assert_eq!(second.page.items[1].record.id, "b");
+    let last = query_usage_log_page(&db, &scope("p"), "host", &q, "UTC", now, u64::MAX).unwrap();
+    assert_eq!(last.page.items.len(), 1);
+    assert_eq!(last.page.items[0].record.id, "a");
+    assert!(last.page.next_cursor.is_none());
+
+    q.cursor = Some(second.page.next_cursor.unwrap());
+    let tail = query_usage_logs(&db, &scope("p"), "host", &q, "UTC", now).unwrap();
+    assert_eq!(tail.page.items[0].record.id, "a");
+    assert_eq!(tail.counts.total_requests, 5);
+    assert_eq!(tail.sources[0].counts.total_requests, 5);
+
+    // Change an earlier row without advancing the revision.
+    db.execute(
+        "UPDATE usage_records SET payload_json=json_set(payload_json, '$.status_code', 429)
+         WHERE record_id='e'",
+        [],
+    ).unwrap();
+    assert_eq!(
+        query_usage_logs(&db, &scope("p"), "host", &q, "UTC", now).unwrap_err(),
+        UsageLogsError::RevisionConflict,
+    );
+}

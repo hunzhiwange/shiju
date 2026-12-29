@@ -13,8 +13,17 @@ pub fn scan_codex(connection: &mut Connection, scope: &ProjectScope, key: &Usage
     path: &Path, files: Vec<PathBuf>) -> Result<usize, UsageCursorError> {
     if key.app != "codex" { return Err(UsageCursorError::InvalidRecord); }
     let mut lineage = super::codex_lineage::CodexLineage::new(files)?;
-    let records = codex_records(&mut lineage, path)?;
-    commit(connection, scope, key, records)
+    scan_codex_indexed(connection, scope, key, path, &mut lineage)
+}
+
+pub fn scan_codex_indexed(connection: &mut Connection, scope: &ProjectScope, key: &UsageCursorKey,
+    path: &Path, lineage: &mut super::codex_lineage::CodexLineage) -> Result<usize, UsageCursorError> {
+    if key.app != "codex" { return Err(UsageCursorError::InvalidRecord); }
+    // Share only the filename index; parents and segments may change between files.
+    lineage.clear_cache();
+    let records = codex_records(lineage, path);
+    lineage.clear_cache();
+    commit(connection, scope, key, records?)
 }
 
 fn codex_records(lineage: &mut super::codex_lineage::CodexLineage, path: &Path)

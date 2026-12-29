@@ -4,6 +4,27 @@ use app_usage_codex::codex_lineage::CodexLineage;
 use vw_api_usage::{UsageInputSemantics, UsageReasoningSemantics};
 
 #[test]
+fn reused_codex_index_requires_exact_path_and_observes_replaced_files() {
+    let id = "00000000-0000-4000-8000-000000000003";
+    let dir = std::env::temp_dir().join(format!("shiju-codex-index-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let name = format!("rollout-2026-11-08T10-00-00-{id}.jsonl");
+    let path = dir.join(&name);
+    let meta = json!({"type":"session_meta","payload":{"id":id}});
+    let mut lineage = CodexLineage::new(vec![path.clone()]).unwrap();
+    let outside = dir.join("other").join(name);
+    assert_eq!(lineage.project(&outside).unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+    for input in [10, 20] {
+        std::fs::write(&path, format!("{meta}\n{}\n", snapshot(input, 2))).unwrap();
+        let events = lineage.project(&path).unwrap();
+        lineage.clear_cache();
+        assert_eq!(events[0].usage.tokens.input, Some(input));
+    }
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
 fn idle_codex_fork_projects_without_loading_its_parent() {
     const CHILD: &str = "00000000-0000-4000-8000-000000000001";
     const PARENT: &str = "00000000-0000-4000-8000-000000000002";

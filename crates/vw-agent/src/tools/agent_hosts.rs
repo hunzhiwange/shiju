@@ -1,3 +1,4 @@
+use crate::gateway::api::handlers::session::collaboration::executor::Dispatch;
 use crate::tools::context::ToolUseContext;
 use anyhow::Result;
 use session_port::{child_agent::*, task_session::*};
@@ -222,6 +223,7 @@ use vw_api_transport::id::TenantScope;
 pub struct ToolAgentHost;
 #[derive(Clone)]
 pub struct HostChildRun {
+    dispatch: Option<Dispatch>,
     run: child_agent::CreatedChildAgentRun,
     #[cfg(not(target_arch = "wasm32"))]
     initial_local: Option<crate::provider::connections::chatgpt::Local>,
@@ -274,6 +276,7 @@ impl AgentHost for ToolAgentHost {
     }
     async fn create(input: ChildAgentRunInput, fork: ForkTurns) -> Result<Self::Run> {
         Ok(HostChildRun {
+            dispatch: Dispatch::current(),
             run: child_agent::create_with_fork(input, fork).await?,
             #[cfg(not(target_arch = "wasm32"))]
             initial_local: Some(crate::provider::connections::chatgpt::local()),
@@ -313,9 +316,15 @@ impl AgentHost for ToolAgentHost {
             session_engine::child_agent::run::run_created_with_repeating_executor_controlled(
                 created.run,
                 move |request| {
-                    crate::gateway::api::handlers::session::stream::collect_controlled_child_chat_stream(
-                    directory.clone(), request, stream_cancellation.clone(),
-                )
+                    let dispatch = created.dispatch.clone();
+                    let dir = directory.clone();
+                    let cancel = stream_cancellation.clone();
+                    async move {
+                        if let Some(dispatch) = dispatch {
+                            return dispatch.collect(dir, request, cancel).await;
+                        }
+                        crate::gateway::api::handlers::session::stream::collect_controlled_child_chat_stream(dir, request, cancel).await
+                    }
                 },
                 Some(cancellation),
             );

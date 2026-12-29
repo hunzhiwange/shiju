@@ -1,3 +1,4 @@
+use super::collaboration::executor::{self, Observer};
 use serde_json::Value;
 use std::{future::Future, path::Path};
 use vw_api_transport::TenantScope;
@@ -35,15 +36,19 @@ impl gateway_session::message_host::MessageHost for Host {
     }
 }
 impl StreamHost for Host {
-    type ToolContext = (Option<std::sync::Arc<crate::tools::ToolUseContext>>, ChatGptLocal);
+    type ToolContext =
+        (Option<std::sync::Arc<crate::tools::ToolUseContext>>, (ChatGptLocal, Option<Observer>));
     type Approval = std::sync::Arc<crate::approval::ApprovalManager>;
     fn tool_context() -> Self::ToolContext {
         (
             crate::tools::current_tool_use_context(),
-            #[cfg(not(target_arch = "wasm32"))]
-            chatgpt::local(),
-            #[cfg(target_arch = "wasm32")]
-            (),
+            (
+                #[cfg(not(target_arch = "wasm32"))]
+                chatgpt::local(),
+                #[cfg(target_arch = "wasm32")]
+                (),
+                executor::observer(),
+            ),
         )
     }
     fn with_chat_knowledge_scope(
@@ -251,7 +256,7 @@ impl StreamHost for Host {
     ) {
         crate::session::title::spawn_first_response_title(
             runtime,
-            request_context.1.clone(),
+            (request_context.1).0.clone(),
             tenant,
             context,
             session,
@@ -267,7 +272,9 @@ impl StreamHost for Host {
         mut before_emit: impl FnMut(&session_port::PromptEvent) + Send + 'static,
     ) -> session_port::PromptTurn {
         use super::super::cli_workbench;
-        let (context, _execution) = context.clone();
+        let (context, (_execution, observer)) = context.clone();
+        let observer =
+            observer.filter(|o| o.begin(&input.session, input.assistant_message_id.clone()));
         let workbench_turn = input
             .options
             .as_object_mut()
@@ -289,8 +296,13 @@ impl StreamHost for Host {
         });
         crate::session::ui_store::with_tenant_scope_sync(tenant, || {
             let start = || {
-                let (request, persisted_history, prompt_rx) =
+                let (mut request, persisted_history, prompt_rx) =
                     gateway_session::prompt_adapter::prepare_request(approval, input);
+                if let (Some(observer), Some(prompt)) =
+                    (&observer, request.non_cli_approval_context.as_mut())
+                {
+                    prompt.prompt_tx = observer.prompts.clone();
+                }
                 crate::session::runtime::start_prompt_with_runner(
                     request,
                     move |request, mut emit| {
@@ -346,6 +358,11 @@ impl StreamHost for Host {
                                         request,
                                         persisted_history,
                                         move |event| {
+                                            if let Some(observer) = &observer
+                                                && !observer.observe(&event)
+                                            {
+                                                return false;
+                                            }
                                             gateway_session::prompt_adapter::observe_event(
                                                 &event,
                                                 &mut before_emit,

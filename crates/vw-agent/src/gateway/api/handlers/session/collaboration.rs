@@ -1,3 +1,5 @@
+pub(crate) mod executor;
+
 use super::stream::Host;
 use crate::gateway::{ApiError, AppState};
 use axum::{
@@ -35,12 +37,8 @@ struct Endpoint {
 }
 
 pub(super) fn router() -> Router<AppState> {
-    let (router, mut registered) = routes([]);
-    registered.actions.extend([Action::ViewDetails, Action::Stop]);
-    router
-        .merge(super::collaboration_history::router())
-        .route("/chat/collaboration/agents", get(agents))
-        .layer(Extension(registered))
+    let (router, registered) = routes([]);
+    router.route("/chat/collaboration/agents", get(agents)).layer(Extension(registered))
 }
 
 fn routes(endpoints: impl IntoIterator<Item = Endpoint>) -> (Router<AppState>, Registered) {
@@ -54,7 +52,7 @@ fn routes(endpoints: impl IntoIterator<Item = Endpoint>) -> (Router<AppState>, R
     (router, registered)
 }
 
-#[derive(Default, serde::Deserialize)]
+#[derive(Clone, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CatalogQuery {
     pub directory: Option<String>,
@@ -85,7 +83,7 @@ fn fail(error: Error) -> ApiError {
     }
 }
 
-pub(super) fn directory(
+fn directory(
     query: &CatalogQuery,
     headers: &HeaderMap,
     bound: Option<&str>,
@@ -167,6 +165,27 @@ async fn resolve(
     query: CatalogQuery,
     target: Option<(String, Option<String>)>,
 ) -> Result<Vec<CollaborationAgent>, ApiError> {
+    resolve_authority(tenant, headers, query, target).await.map(|(rows, _)| rows)
+}
+
+// Only produced for a specific target, in the same project and config snapshot
+// as the catalog decision. Never serialized or accepted from the client.
+struct Grant {
+    project_id: String,
+    parent: String,
+    role: config_agent::DelegateAgentConfig,
+    parent_model: String,
+    tools: Option<Vec<String>>,
+    rules: Vec<permission_types::Ruleset>,
+    parallel: usize,
+}
+
+async fn resolve_authority(
+    tenant: TenantScope,
+    headers: &HeaderMap,
+    query: CatalogQuery,
+    target: Option<(String, Option<String>)>,
+) -> Result<(Vec<CollaborationAgent>, Option<Grant>), ApiError> {
     let bound = match query.session_id.as_deref() {
         Some(id) => Some(
             crate::session::ui_store::with_tenant_scope(
@@ -247,7 +266,7 @@ async fn resolve(
             let policy = catalog::parent_policy::<Host>(
                 &config,
                 parent,
-                definition,
+                definition.clone(),
                 query.model,
                 query.allowed_tools,
             )
@@ -272,9 +291,10 @@ async fn resolve(
                 query.session_id.clone(),
                 dir.clone().into(),
             );
-            if !tool_visible(&tool.spec(), policy.allowed_tools, query.disable_tools) {
+            if !tool_visible(&tool.spec(), policy.allowed_tools.clone(), query.disable_tools) {
                 return Err(fail(Error::Denied));
             }
+            let mut grant = None;
             let mut rows = vec![];
             for (key, agent) in candidates {
                 if target.as_ref().is_some_and(|(selected, _)| selected != &key)
@@ -306,9 +326,41 @@ async fn resolve(
                         row.unavailable_reason = Some(Error::Denied)
                     }
                 }
+                if target.is_some() && row.unavailable_reason.is_none() {
+                    let mut tools = policy.allowed_tools.clone();
+                    if !definition.allowed_tools.is_empty() {
+                        let mut configured = definition.allowed_tools.clone();
+                        if let Some(selected) = &tools {
+                            configured.retain(|id| selected.contains(id));
+                        }
+                        tools = Some(configured);
+                    }
+                    let ceiling = crate::agent::native_permission_ceiling(parent)
+                        .await
+                        .map_err(|_| fail(Error::Denied))?;
+                    if denied(&ceiling, &row.key)
+                        || !tool_visible(&tool.spec(), tools.clone(), false)
+                    {
+                        return Err(fail(Error::Denied));
+                    }
+                    grant = Some(Grant {
+                        project_id: project.id.clone(),
+                        parent: parent.to_owned(),
+                        role: agent,
+                        parent_model: model.clone(),
+                        tools,
+                        rules: vec![
+                            rules.clone(),
+                            fixed_rules.clone(),
+                            permissions.clone(),
+                            ceiling,
+                        ],
+                        parallel: definition.max_parallel_subagents,
+                    });
+                }
                 rows.push(row);
             }
-            Ok(rows)
+            Ok((rows, grant))
         }),
     )
     .await

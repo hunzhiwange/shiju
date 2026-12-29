@@ -64,7 +64,14 @@ pub fn is_slash_query_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/' | '.' | ':')
 }
 
+pub fn collaboration_command(text: &str) -> bool {
+    text.split_whitespace().next() == Some("/collab")
+}
+
 pub fn active_slash_query(text: &str) -> Option<&str> {
+    if collaboration_command(text) {
+        return None;
+    }
     let token = trailing_token(text);
     let query = token.strip_prefix('/')?;
     query.chars().all(is_slash_query_char).then_some(query)

@@ -191,6 +191,7 @@ impl App {
                 ChatMessage::AgentToolLifecycle(..)
                     | ChatMessage::AgentWorkflowNodeUpdate(..)
                     | ChatMessage::AgentTodoContinuation(..)
+                    | ChatMessage::AgentCollaboration(..)
                     | ChatMessage::AgentKnowledge(..)
                     | ChatMessage::KnowledgeDisplay(_)
                     | ChatMessage::AgentCompactionStatus(..)

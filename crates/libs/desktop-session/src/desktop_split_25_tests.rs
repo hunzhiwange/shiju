@@ -32,6 +32,7 @@ fn session_info(id: &str, title: &str, directory: &str) -> session_info::Info {
 }
 fn queue_item(send_behavior: ChatSendBehavior) -> QueueItem {
     QueueItem {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         created_ms: 1,

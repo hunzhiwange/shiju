@@ -200,6 +200,15 @@ fn reset_runtime_history_snapshots(
     retained_chat: &[models::ChatMessage],
 ) {
     let runtime = app.get_session_runtime_mut(session_id);
+    runtime.request_lifecycle.collaboration_runs.clear();
+    if runtime
+        .request_lifecycle
+        .active_agent_request
+        .as_ref()
+        .is_some_and(|r| r.collaboration.is_some())
+    {
+        runtime.request_lifecycle.clear_request();
+    }
     desktop_session::message::chat::request::reset_history_snapshots(
         &mut runtime.request_lifecycle.active_agent_request,
         &mut runtime.request_lifecycle.queue,
@@ -598,10 +607,13 @@ fn check_agent_installation(app: &App, backend: String, query: Option<String>) -
 }
 
 fn send_current_session_input(app: &mut App) -> Task<Message> {
+    let child = active_session_is_plan_run_child(app);
     let runtime = app.current_session_runtime_mut();
     runtime.sync_collaboration();
-    if !runtime.collaboration.unresolved().is_empty() {
-        return app.show_localized_toast(crate::app::state::ToastKind::Error, "智能体身份已变更，请刷新列表并重新点名", vec![]);
+    if let Err(code) =
+        desktop_session::message::chat::send_input::collaboration_mode(runtime, child)
+    {
+        return collaboration_warning(app, code);
     }
     #[cfg(not(target_arch = "wasm32"))]
     if crate::app::digital_employees::chat_picker::is_open(app) {
@@ -614,7 +626,68 @@ fn send_current_session_input(app: &mut App) -> Task<Message> {
     send_current_session_input_checked(app)
 }
 
+fn collaboration_warning(app: &mut App, code: &str) -> Task<Message> {
+    app.show_message_toast(
+        crate::app::state::ToastKind::Warning,
+        desktop_i18n::input::collaboration_error(code).expect("known collaboration error"),
+    )
+}
+
 fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
+    use desktop_session::message::chat::send_input::collaboration_mode;
+    let child = active_session_is_plan_run_child(app);
+    let runtime = app.current_session_runtime_mut();
+    runtime.sync_collaboration();
+    let mode = match collaboration_mode(runtime, child) {
+        Ok(None) => return send_validated_input(app, None),
+        Ok(Some(mode)) => mode,
+        Err(code) => return collaboration_warning(app, code),
+    };
+    let draft = runtime.collaboration.snapshot();
+    let sequence = runtime.collaboration.begin_candidates();
+    let scope = super::input::file_search::scope(app, sequence);
+    if scope.directory.is_empty() {
+        return collaboration_warning(app, "missing_project");
+    }
+    let files = app.session_state.files.clone();
+    let client = crate::app::gateway_client();
+    Task::perform(
+        async move {
+            use gateway_session::{CollaborationClientError as Error, GatewaySessionClient};
+            use vw_api_session::CollaborationError;
+            let result = async {
+                let client = client.map_err(|_| "insufficient_capability")?;
+                let catalog = GatewaySessionClient::new(client.transport().clone())
+                    .collaboration_agents(Some(&scope.directory))
+                    .await
+                    .map_err(|e| match e {
+                        Error::Http(401 | 403) | Error::Business(CollaborationError::Denied) => {
+                            "denied"
+                        }
+                        Error::Business(CollaborationError::NoCandidates) => "no_candidates",
+                        Error::Business(CollaborationError::MissingProject) => "missing_project",
+                        _ => "insufficient_capability",
+                    })?;
+                if !catalog.modes.contains(&mode) {
+                    return Err("insufficient_capability");
+                }
+                if catalog.agents.iter().all(|a| a.unavailable_reason.is_some()) {
+                    return Err("no_candidates");
+                }
+                session_ui_types::CollaborationDraft::restore(draft.clone())
+                    .map_err(|_| "invalid_input")?
+                    .intent(mode, &catalog.agents)
+                    .map_err(|_| "identity_conflict")?;
+                Ok(())
+            }
+            .await;
+            ChatMessage::CollaborationChecked { scope, draft, files, result }
+        },
+        Message::Chat,
+    )
+}
+
+fn send_validated_input(app: &mut App, directory: Option<String>) -> Task<Message> {
     if !app.current_session_runtime_ref().is_some_and(|r| r.task_mode_enabled) && !super::acp_options::ensure_scope(app) {
         return app.show_localized_toast(crate::app::state::ToastKind::Warning, "原生选项目录已过期", vec![]);
     }
@@ -636,7 +709,9 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
         }
     }
     use desktop_session::message::chat::send_input::{SendInputEffect, prepare_send_input};
-    let root = current_session_directory(app).or_else(|| app.navigation_tabs.project_path.clone());
+    let root = directory
+        .or_else(|| current_session_directory(app))
+        .or_else(|| app.navigation_tabs.project_path.clone());
     let mut request_runtime = app.current_session_runtime();
     #[cfg(not(target_arch = "wasm32"))]
     if request_runtime.acp_agent.is_none()
@@ -726,6 +801,7 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
     );
     app.session_state.files = files;
     match effect {
+        SendInputEffect::Rejected(code) => collaboration_warning(app, code),
         SendInputEffect::None => Task::none(),
         SendInputEffect::InlineMode => {
             if app.session_state.active_session_id.is_none() {
@@ -777,6 +853,25 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         }
     }
     match message {
+        ChatMessage::CollaborationChecked { scope, draft, files, result } => {
+            if scope != super::input::file_search::scope(app, scope.sequence)
+                || app.session_state.files != files
+            {
+                return Task::none();
+            }
+            let runtime = app.current_session_runtime_mut();
+            runtime.sync_collaboration();
+            if !runtime.collaboration.is_current(scope.sequence)
+                || runtime.collaboration.snapshot() != draft
+            {
+                return Task::none();
+            }
+            runtime.collaboration.begin_candidates();
+            match result {
+                Ok(()) => send_validated_input(app, Some(scope.directory)),
+                Err(code) => collaboration_warning(app, code),
+            }
+        }
         ChatMessage::SendPressed => {
             if app.current_session_runtime().acp_options_state.source_pending.is_some()
                 || app.current_session_runtime().acp_options_state.pending
@@ -1325,7 +1420,10 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 QueueEffect::None => Task::none(),
                 QueueEffect::Send(item) => dispatch_queue_item(app, item),
                 QueueEffect::Copy(query) => Task::done(Message::CopyCode(query)),
-                QueueEffect::Edit(query, media_model, attachments) => {
+                QueueEffect::Edit(item) => {
+                    let QueueItem {
+                        query, media_model, attachments, collaboration, knowledge, ..
+                    } = item;
                     for path in attachments {
                         if !app.session_state.files.contains(&path) {
                             app.session_state.files.push(path);
@@ -1334,6 +1432,24 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     let runtime = app.current_session_runtime_mut();
                     runtime.clear_input();
                     runtime.input_editor = iced::widget::text_editor::Content::with_text(&query);
+                    if let Some(send) = collaboration {
+                        runtime.collaboration =
+                            session_ui_types::CollaborationDraft::restore(send.draft)
+                                .expect("queued draft was validated");
+                        runtime.tool_selector.clear_manual_context_selection();
+                        for tool in send.tools {
+                            runtime.tool_selector.toggle_manual_tool(&tool);
+                        }
+                        for skill in send.skills {
+                            runtime.tool_selector.select_manual_skill(&skill);
+                        }
+                        for skill in send.shiju_skills {
+                            runtime.tool_selector.toggle_shiju_skill(skill);
+                        }
+                        if let Some(snapshot) = knowledge {
+                            let _ = runtime.tool_selector.knowledge.confirm_draft(snapshot, query);
+                        }
+                    }
                     runtime.sync_collaboration();
                     runtime.pending_media_model = media_model;
                     if app.session_state.active_session_id.is_none() {

@@ -17,6 +17,63 @@ use session_info;
 use std::time::Duration;
 use tracing::info;
 
+pub(super) fn handle_collaboration(
+    app: &mut App,
+    id: u64,
+    snapshot: std::sync::Arc<vw_api_session::CollaborationSnapshot>,
+) -> Task<Message> {
+    let Some(local) = app.find_session_by_request_id(id) else { return Task::none() };
+    let state = &mut app.session_state;
+    let Some(runtime) = state.session_runtime_states.get(&local) else { return Task::none() };
+    let lifecycle = &runtime.request_lifecycle;
+    let Some(request) = lifecycle.active_agent_request.as_ref() else { return Task::none() };
+    let Some(send) = &request.collaboration else { return Task::none() };
+    let run = &snapshot.run;
+    let parent = &run.parent_session_id;
+    if run.request_id != crate::app::impls::desktop_stream_request_id(request)
+        || lifecycle.collaboration_runs.get(&id).is_some_and(|old| {
+            old.run.run_id != run.run_id
+                || old.run.parent_message_id != run.parent_message_id
+                || old.run.parent_session_id != *parent
+                || old.run.seq >= run.seq
+        })
+    {
+        return Task::none();
+    }
+    // A first collaboration gets a server-assigned parent. Keep the original
+    // subscription unchanged so reconnects replay the same request fingerprint.
+    if local != *parent {
+        if !send.new_parent
+            || runtime.draft.is_none()
+            || request.session != local
+            || state.session_runtime_states.contains_key(parent)
+        {
+            return Task::none();
+        }
+        let runtime = state.session_runtime_states.remove(&local).expect("active draft");
+        state.session_runtime_states.insert(parent.clone(), runtime);
+        if let Some(chat) = state.session_chat_cache.remove(&local) {
+            state.session_chat_cache.insert(parent.clone(), chat);
+        }
+        if let Some(ids) = state.session_chat_message_id_cache.remove(&local) {
+            state.session_chat_message_id_cache.insert(parent.clone(), ids);
+        }
+        if let Some(effort) = state.session_reasoning_efforts.remove(&local) {
+            state.session_reasoning_efforts.insert(parent.clone(), effort);
+        }
+        if state.active_session_id.as_ref() == Some(&local) {
+            state.active_session_id = Some(parent.clone());
+        }
+    }
+    let parent = parent.clone();
+    let lifecycle = &mut app.get_session_runtime_mut(&parent).request_lifecycle;
+    lifecycle.collaboration_runs.insert(id, snapshot);
+    if lifecycle.pending_collaboration_stop.take() == Some(id) {
+        return super::stop_agent_stream(app, &parent);
+    }
+    Task::none()
+}
+
 pub(super) fn stream_delta_flush_interval(app: &App, session_id: &str) -> Duration {
     desktop_session::message::chat::stream::stream_events::stream_delta_flush_interval(
         app.session_state.active_session_id.as_deref(),
@@ -1255,7 +1312,19 @@ pub(super) fn settle_agent_stream_error(
         }
         return app.show_message_toast(crate::app::state::ToastKind::Error, desktop_i18n::input::feedback(&(display_err)));
     };
-    let display_err = if app.get_session_runtime(&session_id).is_employee_chat() {
+    let display_err = if app
+        .get_session_runtime(&session_id)
+        .request_lifecycle
+        .active_agent_request
+        .as_ref()
+        .is_some_and(|request| request.collaboration.is_some())
+    {
+        desktop_i18n::input::collaboration_error(&display_err)
+            .and_then(|message| {
+                message.render(desktop_i18n::I18n::new(app.general_settings.desktop_locale)).ok()
+            })
+            .unwrap_or(display_err)
+    } else if app.get_session_runtime(&session_id).is_employee_chat() {
         match display_err.as_str() {
             error if error.contains("unknown or disabled agent: acp-employee-acp") => {
                 "请在本机网关启用数字员工智能体后重试".into()

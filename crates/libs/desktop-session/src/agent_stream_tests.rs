@@ -509,6 +509,7 @@ fn gateway_stream_retries_incomplete_attempts_until_terminal() {
     );
 
     let request = super::AgentRequest {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         id: 91,
@@ -543,6 +544,7 @@ fn gateway_stream_retries_incomplete_attempts_until_terminal() {
 #[test]
 fn autonomous_agent_tool_request_does_not_add_desktop_prompt_or_requirement() {
     let request = super::AgentRequest {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         id: 92,
@@ -1494,6 +1496,7 @@ async fn stream_workflow_chat_messages_returns_status_errors() {
 #[test]
 fn agent_stream_wrapper_returns_stream_without_polling() {
     let req = super::AgentRequest {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         id: 42,
@@ -2175,6 +2178,7 @@ async fn workflow_mode_without_project_root_emits_error_without_network() {
     use iced::futures::StreamExt;
 
     let req = super::AgentRequest {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         id: 43,
@@ -2219,6 +2223,7 @@ fn sample_agent_request(
     root: Option<&str>,
 ) -> super::AgentRequest {
     super::AgentRequest {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         id: 77,
@@ -2834,4 +2839,113 @@ fn acp_native_17_gateway_stream_keeps_typed_values_and_omits_inheritance() {
     });
     let options = super::gateway_request_options(&request, "rpc", "UTC").unwrap();
     assert_eq!(options["acp_native_selection"]["values"][0]["value"], false);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn collab_29_wire_body_replay_corruption_and_plain_chat() {
+    use super::StreamMessage;
+    use iced::futures::StreamExt;
+    use serde_json::{Value, json};
+    let mut req = sample_agent_request(false, false, Some("/repo"));
+    req.query = " 请@甲 看图".into();
+    req.collaboration = Some(crate::message::chat::request::CollaborationSend {
+        mode: vw_api_session::CollaborationMode::Plan,
+        nonce: 5,
+        new_parent: false,
+        draft: session_ui_types::CollaborationDraftSnapshot {
+            body: req.query.clone(),
+            mentions: vec![vw_api_session::CollaborationMention {
+                key: "a".into(),
+                label: "@甲".into(),
+                start: 4,
+                end: 8,
+            }],
+            ..Default::default()
+        },
+        attachments: vec!["图.png".into()],
+        skills: vec!["review".into()],
+        tools: vec![],
+        shiju_skills: vec![],
+    });
+    let rpc = super::desktop_stream_request_id(&req);
+    let frame = json!({"type":"chat.collaboration","request_id":rpc,"parent_session_id":req.session,
+        "parent_message_id":"user","run_id":"r","seq":1,"plan_version":1,"status":"running",
+        "created_at_ms":1,"updated_at_ms":1,"summary":"","actions":[],"changed_attempts":[]});
+    for plain in [false, true] {
+        if plain {
+            req.collaboration = None;
+        }
+        let data = if plain {
+            "id: 1\ndata: {\"type\":\"chat.done\"}\n\n".to_string()
+        } else {
+            format!(
+                "id: 1\ndata: {frame}\n\nid: 2\ndata: {frame}\n\nid: 3\ndata: {{\"type\":\"chat.collaboration\"}}\n\n"
+            )
+        };
+        let (endpoint, server) = spawn_workflow_stream_response("200 OK", data);
+        let config = desktop_config::ConfigAccess::new(
+            gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 1),
+            None,
+        );
+        let output = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            super::agent_stream(&req, config, endpoint).collect::<Vec<_>>(),
+        )
+        .await
+        .unwrap();
+        let raw = server.join().unwrap();
+        let (headers, payload) = raw.split_once("\r\n\r\n").unwrap();
+        let body: Value = serde_json::from_str(payload).unwrap();
+        if plain {
+            assert!(headers.starts_with("POST /v1/chat/stream"));
+            assert!(body["options"].get("collaboration").is_none());
+            continue;
+        }
+        assert!(headers.starts_with("POST /v1/chat/collaboration/stream"));
+        assert!(headers.contains(&rpc));
+        assert_eq!(body["messages"][0]["content"][0]["text"], req.query);
+        assert!(payload.contains("[IMAGE:图.png]") && payload.contains("review"));
+        assert_eq!(body["options"]["collaboration"]["selection"]["mentions"][0]["start"], 4);
+        assert!(body["options"].get("_vw_input_source").is_none());
+        assert!(
+            matches!(&output[..], [StreamMessage::AgentCollaboration(_, snapshot), StreamMessage::AgentStreamError(..)]
+            if snapshot.run.parent_message_id == "user" && snapshot.run.request_id == rpc)
+        );
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn collab_29_gap_requires_authorized_snapshot_before_advancing() {
+    use serde_json::json;
+    use session_ui_types::{CollaborationUpdate, CollaborationView};
+    let delta: vw_api_session::CollaborationDelta = serde_json::from_value(json!({
+        "request_id":"req", "parent_session_id":"s", "parent_message_id":"m",
+        "run_id":"run", "seq":3, "plan_version":1, "status":"running",
+        "created_at_ms":1, "updated_at_ms":3, "summary":"", "actions":[], "changed_attempts":[]
+    }))
+    .unwrap();
+    let mut view = CollaborationView::default();
+    assert_eq!(view.apply_delta(delta.clone()), CollaborationUpdate::RequestSnapshot);
+    let (endpoint, server) = spawn_workflow_stream_response("403 Forbidden", "{}".into());
+    assert_eq!(
+        super::repair_collaboration(&endpoint, Some("/repo"), &delta.run, &mut view).await,
+        Err("denied")
+    );
+    assert!(server.join().unwrap().starts_with("GET /v1/session/s/collaborations/run"));
+    assert_eq!(view.seq(), 0);
+    let mut prior = delta.run.clone();
+    prior.seq = 2;
+    let body = serde_json::to_string(&vw_api_session::CollaborationSnapshot {
+        run: prior,
+        attempts: vec![],
+    })
+    .unwrap();
+    let (endpoint, server) = spawn_workflow_stream_response("200 OK", body);
+    let repaired =
+        super::repair_collaboration(&endpoint, Some("/repo"), &delta.run, &mut view).await.unwrap();
+    server.join().unwrap();
+    assert_eq!(repaired.run.seq, 3);
+    assert_eq!(view.apply_delta(delta), CollaborationUpdate::Ignored);
 }

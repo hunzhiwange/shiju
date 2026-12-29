@@ -177,6 +177,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AgentToolLifecycle(_, _)
             | ChatMessage::McpAppPanelTick
             | ChatMessage::AgentTodoContinuation(_)
+            | ChatMessage::AgentCollaboration(..)
             | ChatMessage::AgentKnowledge(..)
             | ChatMessage::KnowledgeDisplay(_)
             | ChatMessage::AgentCompactionStatus(_, _)
@@ -244,6 +245,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AppendText(_) => Route::Context,
 
             ChatMessage::SendPressed
+            | ChatMessage::CollaborationChecked { .. }
             | ChatMessage::NewSessionProjectResolved { .. }
             | ChatMessage::SendToSession { .. }
             | ChatMessage::SessionSendHistoryLoaded { .. }

@@ -239,3 +239,29 @@ pub(super) fn gateway_stream_error_is_retryable(error: &str) -> bool {
 
     true
 }
+
+pub(super) async fn repair_collaboration(
+    endpoint: &gateway_endpoint::GatewayEndpoint,
+    directory: Option<&str>,
+    run: &vw_api_session::CollaborationRun,
+    view: &mut session_ui_types::CollaborationView,
+) -> Result<vw_api_session::CollaborationSnapshot, &'static str> {
+    use gateway_session::{CollaborationClientError as Error, GatewaySessionClient};
+    let client =
+        vw_gateway_client::GatewayClient::new(endpoint.clone()).map_err(|_| "ownership_lost")?;
+    let snapshot = GatewaySessionClient::new(client.transport().clone())
+        .collaboration_snapshot(&run.parent_session_id, &run.run_id, directory)
+        .await
+        .map_err(|error| match error {
+            Error::Http(401 | 403)
+            | Error::Business(vw_api_session::CollaborationError::Denied) => "denied",
+            Error::Transport(_) | Error::Http(408 | 429 | 500..=599) => "retry",
+            _ => "ownership_lost",
+        })?;
+    if view.apply_snapshot(snapshot) != session_ui_types::CollaborationUpdate::Applied
+        || view.seq() < run.seq
+    {
+        return Err("stale_version");
+    }
+    view.snapshot().cloned().ok_or("stale_version")
+}

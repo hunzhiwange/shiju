@@ -74,6 +74,22 @@ pub fn compose_query_with_session_context(
     if trimmed.is_empty() { context } else { format!("{trimmed}\n\n{context}") }
 }
 
+pub fn collaboration_content(send: &super::request::CollaborationSend) -> serde_json::Value {
+    use serde_json::json;
+    let mut blocks = vec![json!({"type":"text", "text":send.draft.body})];
+    let context =
+        compose_query_with_session_context("", &send.tools, &send.skills, &send.shiju_skills);
+    if !context.is_empty() {
+        blocks
+            .push(json!({"type":"resource","resource":{"uri":"session:selection","text":context}}));
+    }
+    for path in &send.attachments {
+        let text = compose_query_with_attachments("", std::slice::from_ref(path));
+        blocks.push(json!({"type":"resource","resource":{"uri":"session:attachment","text":text}}));
+    }
+    serde_json::Value::Array(blocks)
+}
+
 pub fn is_supported_image_attachment(path: &str) -> bool {
     Path::new(path)
         .extension()

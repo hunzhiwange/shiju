@@ -337,6 +337,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             }
             Task::none()
         }
+        ChatMessage::AgentCollaboration(id, snapshot) => {
+            stream_events::handle_collaboration(app, id, snapshot)
+        }
         ChatMessage::AgentKnowledge(id, event) => {
             crate::app::message::knowledge_tool::stream(app, id, event)
         }
@@ -914,6 +917,17 @@ pub(in crate::app) fn stop_agent_stream(app: &mut App, session_id: &str) -> Task
     else {
         return Task::none();
     };
+    let collaboration = if request.collaboration.is_some() {
+        let lifecycle = &mut app.get_session_runtime_mut(session_id).request_lifecycle;
+        let Some(snapshot) = lifecycle.collaboration_runs.get(&request.id) else {
+            // The stop endpoint requires an accepted run and its persisted version.
+            lifecycle.pending_collaboration_stop = Some(request.id);
+            return Task::none();
+        };
+        Some(snapshot.run.clone())
+    } else {
+        None
+    };
     let request_id = crate::app::impls::desktop_stream_request_id(&request);
     let workflow = crate::app::impls::task_plan_run_active(
         request.workflow_mode_enabled,
@@ -924,6 +938,18 @@ pub(in crate::app) fn stop_agent_stream(app: &mut App, session_id: &str) -> Task
     Task::perform(
         async move {
             let client = vw_gateway_client::GatewayClient::new(endpoint)?;
+            if let Some(run) = collaboration {
+                return gateway_session::GatewaySessionClient::new(client.transport().clone())
+                    .stop_collaboration(
+                        &run.parent_session_id,
+                        &run.run_id,
+                        request.root.as_deref(),
+                        run.seq,
+                    )
+                    .await
+                    .map(|_| true)
+                    .map_err(|error| error.to_string());
+            }
             desktop_session::message::chat::stream::projection::stop_stream(
                 &client,
                 &request_id,

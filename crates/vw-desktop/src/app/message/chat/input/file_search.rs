@@ -16,7 +16,7 @@ use desktop_session::message::chat::input::popovers::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
-fn scope(app: &App, sequence: u64) -> MentionRequest {
+pub(crate) fn scope(app: &App, sequence: u64) -> MentionRequest {
     let root = app.navigation_tabs.project_path.clone();
     let directory = app
         .current_session_runtime_ref()

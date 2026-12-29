@@ -10,6 +10,7 @@ use vw_api_media::MediaOperation;
 pub enum SendInputEffect {
     None,
     InlineMode,
+    Rejected(&'static str),
     AddTask {
         content: String,
         priority: String,
@@ -30,6 +31,42 @@ pub fn apply_inline_mode_command<R>(
     let _ = runtime.tool_selector.knowledge.take_draft();
 }
 
+pub fn collaboration_mode<R>(
+    runtime: &SessionRuntimeState<R>,
+    plan_run_child: bool,
+) -> Result<Option<vw_api_session::CollaborationMode>, &'static str> {
+    use vw_api_session::CollaborationMode;
+    let draft = &runtime.collaboration;
+    if !draft.unresolved().is_empty() {
+        return Err("identity_conflict");
+    }
+    let explicit = super::input::slash_palette::collaboration_command(draft.body());
+    if !explicit && draft.mentions().is_empty() {
+        return Ok(None);
+    }
+    if runtime.is_employee_chat()
+        || runtime.acp_agent.is_some()
+        || runtime.task_mode_enabled
+        || runtime.workflow_mode_enabled
+        || runtime.pending_media_model.is_some()
+        || plan_run_child
+        || draft.body().split_whitespace().next() == Some("/goal")
+    {
+        return Err("mode_conflict");
+    }
+    if draft.body().len() > vw_api_chat::MAX_COLLABORATION_BODY_BYTES
+        || draft.mentions().len() > vw_api_chat::MAX_COLLABORATION_REFERENCES
+    {
+        return Err("invalid_input");
+    }
+    let mut tokens = draft.body().split_whitespace().skip(1);
+    let direct = explicit && tokens.next() == Some("--direct");
+    if (explicit && draft.body().trim() == "/collab") || (direct && draft.mentions().is_empty()) {
+        return Err("invalid_input");
+    }
+    Ok(Some(if direct { CollaborationMode::Direct } else { CollaborationMode::Plan }))
+}
+
 pub fn prepare_send_input<R>(
     runtime: &mut SessionRuntimeState<R>,
     files: &mut Vec<String>,
@@ -42,6 +79,14 @@ pub fn prepare_send_input<R>(
     if runtime.native_blocked() {
         return SendInputEffect::None;
     }
+    runtime.sync_collaboration();
+    if runtime.collaboration.body() != runtime.input_editor.text() {
+        return SendInputEffect::Rejected("identity_conflict");
+    }
+    let mode = match collaboration_mode(runtime, plan_run_child) {
+        Ok(mode) => mode,
+        Err(code) => return SendInputEffect::Rejected(code),
+    };
     let mut query = runtime.input_editor.text().to_string();
     if runtime.is_employee_chat() {
         if query.trim().is_empty() {
@@ -50,6 +95,7 @@ pub fn prepare_send_input<R>(
         let _ = runtime.tool_selector.knowledge.take_draft();
         let stop_current_turn = query.trim() == "/stop" && runtime.request_lifecycle.is_requesting;
         return SendInputEffect::Send(QueueItem {
+            collaboration: None,
             knowledge: None,
             media_model: None,
             created_ms,
@@ -92,7 +138,8 @@ pub fn prepare_send_input<R>(
     {
         return SendInputEffect::None;
     }
-    let goal_mode_enabled = !plan_run_child;
+    // Ordinary chat implicitly enables lightweight goals. A collaboration owns its turn.
+    let goal_mode_enabled = !plan_run_child && mode.is_none();
     if let Some(command) = parse_inline_mode_command(&query) {
         apply_inline_mode_command(runtime, command);
         return SendInputEffect::InlineMode;
@@ -105,7 +152,15 @@ pub fn prepare_send_input<R>(
         && runtime.workflow_mode_enabled
         && !plan_run_child
         && media_model.is_none();
-    let send_behavior = if media_model.is_some() && send_behavior == ChatSendBehavior::Guide {
+    let send_behavior = if (media_model.is_some()
+        || mode.is_some()
+        || runtime
+            .request_lifecycle
+            .active_agent_request
+            .as_ref()
+            .is_some_and(|r| r.collaboration.is_some()))
+        && send_behavior == ChatSendBehavior::Guide
+    {
         ChatSendBehavior::Queue
     } else {
         send_behavior
@@ -134,7 +189,19 @@ pub fn prepare_send_input<R>(
     let transcription = media_model.as_ref().filter(|pending| {
         pending.selection.operation() == MediaOperation::AudioTranscribe
     });
-    let query = if let Some(prompt) = media_model
+    let collaboration = mode.map(|mode| super::request::CollaborationSend {
+        draft: runtime.collaboration.snapshot(),
+        mode,
+        attachments: attachments.clone(),
+        tools: selected_tools.clone(),
+        skills: selected_skills.clone(),
+        shiju_skills: selected_shiju_skills.clone(),
+        nonce: rand::random(),
+        new_parent: false,
+    });
+    let query = if collaboration.is_some() {
+        query
+    } else if let Some(prompt) = media_model
         .as_ref()
         .and_then(|pending| pending.generation_prompt(&query, !attachments.is_empty()))
     {
@@ -216,6 +283,7 @@ pub fn prepare_send_input<R>(
         "desktop chat request prepared"
     );
     SendInputEffect::Send(QueueItem {
+        collaboration,
         knowledge: if plan_run_child || media_model.is_some()
             || super::selection::knowledge_unavailable(runtime).is_some()
         {

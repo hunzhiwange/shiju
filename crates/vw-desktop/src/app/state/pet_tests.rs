@@ -24,6 +24,7 @@ fn agent_request(
     root: Option<&str>,
 ) -> std::sync::Arc<AgentRequest> {
     std::sync::Arc::new(AgentRequest {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         id,

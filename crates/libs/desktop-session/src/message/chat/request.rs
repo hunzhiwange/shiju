@@ -72,8 +72,39 @@ impl ChatSendBehavior {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct CollaborationSend {
+    pub draft: session_ui_types::CollaborationDraftSnapshot,
+    pub mode: vw_api_session::CollaborationMode,
+    pub attachments: Vec<String>,
+    pub tools: Vec<String>,
+    pub skills: Vec<String>,
+    pub shiju_skills: Vec<desktop_chat_tools::state::ShijuSkillSelection>,
+    pub nonce: u64,
+    pub new_parent: bool,
+}
+
+impl std::fmt::Debug for CollaborationSend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CollaborationSend").field("mode", &self.mode).finish_non_exhaustive()
+    }
+}
+
+impl CollaborationSend {
+    pub fn intent(&self) -> vw_api_session::CollaborationIntent {
+        vw_api_session::CollaborationIntent {
+            body: self.draft.body.clone(),
+            mode: self.mode,
+            selection: (!self.draft.mentions.is_empty()).then(|| {
+                vw_api_session::CollaborationSelection::Mentions(self.draft.mentions.clone())
+            }),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AgentRequest {
+    pub collaboration: Option<CollaborationSend>,
     pub knowledge: Option<desktop_chat_tools::state::KnowledgeSnapshot>,
     pub media_model: Option<MediaModelChoice>,
     pub id: u64,
@@ -102,13 +133,21 @@ pub struct AgentRequest {
 
 impl std::hash::Hash for AgentRequest {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::hash::Hash::hash(&self.id, state);
+        use std::hash::Hash;
+        self.id.hash(state);
+        if let Some(send) = &self.collaboration {
+            send.nonce.hash(state);
+            send.draft.body.hash(state);
+            for tag in &send.draft.mentions {
+                (&tag.key, tag.start, tag.end).hash(state);
+            }
+        }
     }
 }
 
 impl PartialEq for AgentRequest {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
+        self.id == other.id && self.collaboration == other.collaboration
     }
 }
 
@@ -153,6 +192,7 @@ impl PendingMediaModel {
 
 #[derive(Debug, Clone)]
 pub struct QueueItem {
+    pub collaboration: Option<CollaborationSend>,
     pub knowledge: Option<desktop_chat_tools::state::KnowledgeSnapshot>,
     pub media_model: Option<PendingMediaModel>,
     pub created_ms: u64,
@@ -186,7 +226,9 @@ pub fn reset_history_snapshots(
     queue: &mut [QueueItem],
     retained_chat: &[ChatMessage],
 ) {
-    if let Some(request) = active_request.as_mut() {
+    if active_request.as_ref().is_some_and(|r| r.collaboration.is_some()) {
+        *active_request = None;
+    } else if let Some(request) = active_request.as_mut() {
         std::sync::Arc::make_mut(request).history = retained_chat.to_vec();
     }
     for item in queue {
@@ -207,7 +249,7 @@ pub enum QueueAction {
 
 pub enum QueueEffect {
     None,
-    Edit(String, Option<PendingMediaModel>, Vec<String>),
+    Edit(QueueItem),
     Send(QueueItem),
     Copy(String),
 }
@@ -219,16 +261,20 @@ pub fn update_queue(queue: &mut Vec<QueueItem>, action: QueueAction) -> QueueEff
         }
         QueueAction::Edit(i) => {
             if i < queue.len() {
-                let item = queue.remove(i);
-                let attachments = item.media_model.as_ref().filter(|pending| {
-                    matches!(
-                        pending.selection.operation(),
-                        MediaOperation::ImageUnderstand
-                            | MediaOperation::VideoUnderstand
-                            | MediaOperation::AudioTranscribe
-                    )
-                }).map_or_else(Vec::new, |_| item.attachments);
-                return QueueEffect::Edit(item.query, item.media_model, attachments);
+                let mut item = queue.remove(i);
+                if item.collaboration.is_none()
+                    && !item.media_model.as_ref().is_some_and(|pending| {
+                        matches!(
+                            pending.selection.operation(),
+                            MediaOperation::ImageUnderstand
+                                | MediaOperation::VideoUnderstand
+                                | MediaOperation::AudioTranscribe
+                        )
+                    })
+                {
+                    item.attachments.clear();
+                }
+                return QueueEffect::Edit(item);
             }
         }
         QueueAction::Guide(i) => {
@@ -255,6 +301,9 @@ pub fn update_queue(queue: &mut Vec<QueueItem>, action: QueueAction) -> QueueEff
 
 #[derive(Debug, Clone, Default)]
 pub struct RequestLifecycle {
+    pub pending_collaboration_stop: Option<u64>,
+    pub collaboration_runs:
+        std::collections::HashMap<u64, std::sync::Arc<vw_api_session::CollaborationSnapshot>>,
     pub queue: Vec<QueueItem>,
     pub active_agent_request: Option<std::sync::Arc<AgentRequest>>,
     pub guide_yield_requested: bool,
@@ -277,6 +326,7 @@ impl RequestLifecycle {
     }
 
     pub fn clear_request(&mut self) {
+        self.pending_collaboration_stop = None;
         self.is_requesting = false;
         self.guide_yield_requested = false;
         self.submit_anim = 0;
@@ -303,6 +353,7 @@ impl QueueItem {
         full_access_enabled: Option<bool>,
     ) -> AgentRequest {
         AgentRequest {
+            collaboration: self.collaboration,
             knowledge: self.knowledge.map(|mut snapshot| {
                 if snapshot.session == "__empty__" {
                     snapshot.session = session.clone();

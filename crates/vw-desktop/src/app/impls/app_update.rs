@@ -285,6 +285,7 @@ fn is_window_scoped_chat_message(msg: &message::ChatMessage) -> bool {
         ChatMessage::AgentStreamDelta(..)
             | ChatMessage::AgentToolLifecycle(..)
             | ChatMessage::McpAppPanelTick
+            | ChatMessage::AgentCollaboration(..)
             | ChatMessage::AgentKnowledge(..)
             | ChatMessage::AgentCompactionStatus(..)
             | ChatMessage::AgentTodoContinuation(..)

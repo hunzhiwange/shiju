@@ -140,3 +140,76 @@ fn acp_native_17_first_send_carries_only_confirmed_intent_then_inherits() {
     runtime.acp_options_state.native_scope.as_mut().unwrap().session = Some("s".into());
     assert!(send(&mut runtime).acp_native_selection.is_none());
 }
+
+#[test]
+fn collab_29_queue_keeps_each_binding_and_rejects_conflicts_before_consuming_files() {
+    use crate::message::chat::send_input::{SendInputEffect, prepare_send_input};
+    use crate::session::agent::SessionRuntimeState;
+    use session_ui_types::{CollaborationDraft, CollaborationDraftSnapshot};
+    let mut runtime = SessionRuntimeState::<()>::with_defaults("model".into());
+    let mut queue = vec![];
+    for key in ["review", "build"] {
+        runtime.input_editor = iced::widget::text_editor::Content::with_text("请@甲 看图");
+        runtime.collaboration = CollaborationDraft::restore(CollaborationDraftSnapshot {
+            body: runtime.input_editor.text(),
+            mentions: vec![vw_api_session::CollaborationMention {
+                key: key.into(),
+                label: "@甲".into(),
+                start: 3,
+                end: 7,
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+        let mut files = vec!["图.png".to_string()];
+        let send = |r: &mut SessionRuntimeState<()>, files: &mut Vec<String>| {
+            prepare_send_input(r, files, Some("/p".into()), None, false, ChatSendBehavior::Queue, 1)
+        };
+        runtime.workflow_mode_enabled = true;
+        assert!(matches!(
+            send(&mut runtime, &mut files),
+            SendInputEffect::Rejected("mode_conflict")
+        ));
+        assert_eq!(files.len(), 1);
+        runtime.workflow_mode_enabled = false;
+        let SendInputEffect::Send(item) = send(&mut runtime, &mut files) else { panic!() };
+        assert!(!item.goal_mode_enabled);
+        queue.push(item);
+        runtime.clear_input();
+    }
+    let second =
+        queue.pop().unwrap().into_request(1, "s".into(), "请@甲 看图".into(), vec![], None);
+    let first = queue.pop().unwrap().into_request(1, "s".into(), "请@甲 看图".into(), vec![], None);
+    assert_ne!(first, second);
+    assert_eq!(first.collaboration.unwrap().draft.mentions[0].key, "review");
+    assert_eq!(second.collaboration.unwrap().draft.mentions[0].key, "build");
+}
+
+#[test]
+fn collab_29_direct_requires_bound_tags_and_pasted_text_is_plain() {
+    use crate::message::chat::send_input::collaboration_mode;
+    use crate::session::agent::SessionRuntimeState;
+    let mut runtime = SessionRuntimeState::<()>::new();
+    runtime.collaboration.paste("@甲 参考文件").unwrap();
+    assert_eq!(collaboration_mode(&runtime, false), Ok(None));
+    let prefix = "/collab --direct ";
+    let body = format!("{prefix}@甲 执行");
+    runtime.collaboration = session_ui_types::CollaborationDraft::restore(
+        session_ui_types::CollaborationDraftSnapshot {
+            body,
+            mentions: vec![vw_api_session::CollaborationMention {
+                key: "a".into(),
+                label: "@甲".into(),
+                start: prefix.len(),
+                end: prefix.len() + "@甲".len(),
+            }],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        collaboration_mode(&runtime, false),
+        Ok(Some(vw_api_session::CollaborationMode::Direct))
+    );
+    assert_eq!(collaboration_mode(&runtime, true), Err("mode_conflict"));
+}

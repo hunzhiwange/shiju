@@ -97,14 +97,25 @@ pub fn prepare_request<R>(
         if runtime.full_access_overridden {
             item.full_access_enabled = runtime.full_access_enabled;
         }
-        item.root = Some(draft.directory);
+        if item.collaboration.is_none() {
+            item.root = Some(draft.directory);
+        }
+    }
+    if let Some(send) = &mut item.collaboration {
+        send.new_parent = is_draft
+            && runtime.request_lifecycle.collaboration_runs.is_empty()
+            && !message_ids.iter().any(Option::is_some);
     }
     let mut request_history = item.request_history_override.clone().unwrap_or_else(|| chat.clone());
     request_history.retain(|message| !is_stopped_recovery_notice(message));
     let request_query = if item.resume_history_only {
         String::new()
     } else {
-        compose_query_with_attachments(&item.query, &item.attachments)
+        if item.collaboration.is_some() {
+            item.query.clone()
+        } else {
+            compose_query_with_attachments(&item.query, &item.attachments)
+        }
     };
     let media_model = item.media_model.as_ref().filter(|pending| {
         matches!(

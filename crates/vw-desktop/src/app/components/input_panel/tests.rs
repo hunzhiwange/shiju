@@ -31,6 +31,7 @@ fn catalog_skill(id: &str, title: &str) -> SkillsCatalogItem {
 
 fn queue_item(query: &str) -> QueueItem {
     QueueItem {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         created_ms: 0,

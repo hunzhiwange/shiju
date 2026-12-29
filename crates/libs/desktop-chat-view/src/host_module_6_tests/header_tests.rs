@@ -52,6 +52,7 @@ fn session(id: &str, directory: &str) -> Info {
 
 fn queue_item(query: &str) -> QueueItem {
     QueueItem {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         created_ms: 1,

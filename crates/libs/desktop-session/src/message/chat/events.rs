@@ -51,6 +51,12 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     SelectSkillManagementSkill,
 
     SendPressed,
+    CollaborationChecked {
+        scope: super::input::popovers::MentionRequest,
+        draft: session_ui_types::CollaborationDraftSnapshot,
+        files: Vec<String>,
+        result: Result<(), &'static str>,
+    },
 
     ShortcutSearchChanged(Option<String>),
     QuickMessageSelected(usize),
@@ -233,6 +239,7 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     McpAppPanelTick,
 
     KnowledgeDisplay(crate::knowledge::Action),
+    AgentCollaboration(u64, std::sync::Arc<vw_api_session::CollaborationSnapshot>),
     AgentKnowledge(u64, crate::knowledge::Event),
     AgentCompactionStatus(u64, bool),
     AgentTodoContinuation(u64),

@@ -27,6 +27,9 @@ pub fn desktop_stream_request_id(req: &AgentRequest) -> String {
     let nonce = CLIENT_NONCE.get_or_init(rand::random);
     let mut session_hasher = std::collections::hash_map::DefaultHasher::new();
     req.session.hash(&mut session_hasher);
+    if let Some(send) = &req.collaboration {
+        send.nonce.hash(&mut session_hasher);
+    }
     format!("desktop-{nonce:032x}-{}-{:016x}", req.id, session_hasher.finish())
 }
 
@@ -413,7 +416,7 @@ fn gateway_request_options(
     if lightweight_goal_enabled_for_request(req) {
         options.insert("goal_mode".to_string(), json!(true));
     }
-    if !req.resume_history_only && !req.query.trim().is_empty() {
+    if req.collaboration.is_none() && !req.resume_history_only && !req.query.trim().is_empty() {
         options.insert(
             "_vw_input_source".to_string(),
             json!({
@@ -541,6 +544,35 @@ fn gateway_agent_stream(
                 let _ = output.send(StreamMessage::AgentStreamError(req.id, error.into())).await;
                 return;
             }
+            if let Some(send) = &req.collaboration {
+                if employee.is_some()
+                    || req.workflow_mode_enabled
+                    || req.goal_mode_enabled
+                    || req.acp_test
+                    || req.acp_agent.is_some()
+                    || req.media_model.is_some()
+                    || req.resume_history_only
+                    || req.query != send.draft.body
+                    || req.root.is_none()
+                {
+                    let _ = output
+                        .send(StreamMessage::AgentStreamError(req.id, "mode_conflict".into()))
+                        .await;
+                    return;
+                }
+                if send.new_parent {
+                    chat_body.session_id = None;
+                }
+                if let Some(message) = chat_body.messages.last_mut() {
+                    message["content"] = crate::message::chat::session::collaboration_content(send);
+                }
+                if let Err(error) = chat_body.set_collaboration(&send.intent()) {
+                    let _ =
+                        output.send(StreamMessage::AgentStreamError(req.id, error.into())).await;
+                    return;
+                }
+            }
+            let mut collaboration = session_ui_types::CollaborationView::default();
             let mut stream_done;
             let mut last_plan_run_event: Option<&'static str> = None;
             let mut plan_run_session_ids = std::collections::HashSet::<String>::new();
@@ -585,6 +617,8 @@ fn gateway_agent_stream(
                 let mut saw_new_event = false;
                 let mut last_forwarded_event_id = None;
                 let mut stop_reason = None;
+                let mut repair = None;
+                let mut invalid_event = false;
 
                 if plan_run_body.is_some() && plan_run_delta_buffer.has_pending() {
                     match plan_run_delta_buffer.flush(&mut |batch| {
@@ -832,6 +866,45 @@ fn gateway_agent_stream(
                                 }
                                 refresh_on_resume = false;
                             }
+                            if event.is_collaboration() {
+                                let Ok(Some(delta)) = gateway_chat_stream::decode_collaboration_event(&event) else {
+                                    invalid_event = true;
+                                    return false;
+                                };
+                                let run = &delta.run;
+                                if req.collaboration.as_ref().is_none_or(|send| !send.new_parent && run.parent_session_id != req.session)
+                                    || run.request_id != resume.request_id
+                                    || collaboration.snapshot().is_some_and(|old|
+                                        old.run.run_id != run.run_id || old.run.parent_session_id != run.parent_session_id
+                                        || old.run.parent_message_id != run.parent_message_id)
+                                {
+                                    invalid_event = true;
+                                    return false;
+                                }
+                                if run.seq <= collaboration.seq() {
+                                    merge_forwarded_cursor(&mut last_forwarded_event_id, Some(event_id));
+                                    return true;
+                                }
+                                let mut next = collaboration.clone();
+                                match next.apply_delta(delta.clone()) {
+                                    session_ui_types::CollaborationUpdate::Applied => {}
+                                    session_ui_types::CollaborationUpdate::RequestSnapshot => {
+                                        repair = Some((event_id, delta.run, next));
+                                        return false;
+                                    }
+                                    _ => {
+                                        invalid_event = true;
+                                        return false;
+                                    }
+                                }
+                                let snapshot = next.snapshot().expect("applied collaboration delta").clone();
+                                if let Err(err) = output.try_send(StreamMessage::AgentCollaboration(req.id, snapshot.into())) {
+                                    return gateway_stream_stop_after_forward_err(err, &mut stop_reason);
+                                }
+                                collaboration = next;
+                                merge_forwarded_cursor(&mut last_forwarded_event_id, Some(event_id));
+                                return true;
+                            }
                             let event_kind = match &event {
                                 gateway_chat_stream::GatewayChatStreamEvent::Delta(_) => "delta",
                                 gateway_chat_stream::GatewayChatStreamEvent::Done { .. } => "done",
@@ -864,7 +937,7 @@ fn gateway_agent_stream(
                                 gateway_chat_stream::GatewayChatStreamEvent::Done {
                                     ref finish_reason,
                                     ..
-                                } if employee.is_some() && finish_reason.as_deref() == Some("cancelled") => {
+                                } if (employee.is_some() || req.collaboration.is_some()) && finish_reason.as_deref() == Some("cancelled") => {
                                     Some(StreamMessage::AgentStreamCancelled(req.id, None))
                                 }
                                 gateway_chat_stream::GatewayChatStreamEvent::Done {
@@ -1098,6 +1171,43 @@ fn gateway_agent_stream(
                     }
                 }
 
+                if invalid_event {
+                    let _ = output
+                        .send(StreamMessage::AgentStreamError(req.id, "invalid_input".into()))
+                        .await;
+                    return;
+                }
+                if let Some((event_id, run, mut next)) = repair {
+                    match repair_collaboration(&endpoint, req.root.as_deref(), &run, &mut next)
+                        .await
+                    {
+                        Ok(snapshot) => {
+                            if output
+                                .send(StreamMessage::AgentCollaboration(req.id, snapshot.into()))
+                                .await
+                                .is_err()
+                            {
+                                return;
+                            }
+                            collaboration = next;
+                            reconnect.record_forwarded_event(event_id);
+                            continue;
+                        }
+                        Err("retry") => {
+                            if let Some(cursor) = last_forwarded_event_id {
+                                reconnect.record_forwarded_event(cursor);
+                            }
+                            gateway_stream_retry_sleep(reconnect.take_retry_delay()).await;
+                            continue;
+                        }
+                        Err(error) => {
+                            let _ = output
+                                .send(StreamMessage::AgentStreamError(req.id, error.into()))
+                                .await;
+                            return;
+                        }
+                    }
+                }
                 match reconnect.finish_attempt(
                     result,
                     saw_new_event,
@@ -1117,6 +1227,18 @@ fn gateway_agent_stream(
                         return;
                     }
                     GatewayStreamNext::Failed(error) => {
+                        let error = if req.collaboration.is_some() {
+                            match error.split_whitespace().nth(3) {
+                                Some("401" | "403") => "denied",
+                                Some("404") => "insufficient_capability",
+                                Some("409") => "conflict",
+                                Some("410") => "ownership_lost",
+                                _ => "invalid_input",
+                            }
+                            .to_string()
+                        } else {
+                            error
+                        };
                         for session_id in plan_run_session_ids.drain() {
                             let _ = output
                                 .send(StreamMessage::PlanRunSessionFinished(

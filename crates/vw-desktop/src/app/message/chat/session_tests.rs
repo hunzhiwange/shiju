@@ -88,6 +88,7 @@ fn queue_item(
     send_behavior: crate::app::state::ChatSendBehavior,
 ) -> crate::app::QueueItem {
     crate::app::QueueItem {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         created_ms: 10,
@@ -118,6 +119,7 @@ fn queue_item(
 
 fn agent_request(id: u64, session: &str) -> std::sync::Arc<crate::app::AgentRequest> {
     std::sync::Arc::new(crate::app::AgentRequest {
+        collaboration: None,
         knowledge: None,
         media_model: None,
         id,
@@ -2217,4 +2219,115 @@ fn fork_selection_ui_closed_modal_waits_for_owned_options_read() {
     );
     let _ = super::update(&mut app, super::ChatMessage::SessionAgentSelected(None));
     assert_eq!(app.current_session_runtime().acp_agent, None);
+}
+
+#[test]
+fn collab_29_edit_restores_tags_and_cancel_keeps_subscription_until_terminal() {
+    use crate::app::state::ChatSendBehavior;
+    use desktop_session::message::chat::send_input::{SendInputEffect, prepare_send_input};
+    let (mut app, _) = crate::app::App::new();
+    app.session_state.active_session_id = Some("s1".into());
+    app.session_state.sessions = vec![session_info("s1", "Session", "/repo")];
+    let runtime = app.get_session_runtime_mut("s1");
+    runtime.input_editor = iced::widget::text_editor::Content::with_text("请@甲 看图");
+    runtime.collaboration = session_ui_types::CollaborationDraft::restore(
+        session_ui_types::CollaborationDraftSnapshot {
+            body: runtime.input_editor.text(),
+            mentions: vec![vw_api_session::CollaborationMention {
+                key: "a".into(),
+                label: "@甲".into(),
+                start: 3,
+                end: 7,
+            }],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let SendInputEffect::Send(item) = prepare_send_input(
+        runtime,
+        &mut vec!["图.png".into()],
+        Some("/repo".into()),
+        None,
+        false,
+        ChatSendBehavior::Queue,
+        1,
+    ) else {
+        panic!()
+    };
+    runtime.request_lifecycle.queue.push(item.clone());
+    runtime.clear_input();
+    super::update(&mut app, super::ChatMessage::QueueEdit(0));
+    assert_eq!(app.session_state.files, ["图.png"]);
+    let runtime = app.get_session_runtime_mut("s1");
+    assert_eq!(runtime.collaboration.mentions()[0].key, "a");
+    runtime.request_lifecycle.is_requesting = true;
+    runtime.request_lifecycle.active_agent_request = Some(std::sync::Arc::new(item.into_request(
+        41,
+        "s1".into(),
+        "请@甲 看图".into(),
+        vec![],
+        None,
+    )));
+    app.navigation_tabs.project_path = Some("/other".into());
+    super::update(&mut app, super::ChatMessage::CancelPressed);
+    assert_eq!(
+        app.get_session_runtime("s1").request_lifecycle.pending_collaboration_stop,
+        Some(41)
+    );
+    let active =
+        app.get_session_runtime("s1").request_lifecycle.active_agent_request.clone().unwrap();
+    assert_eq!(active.root.as_deref(), Some("/repo"));
+    super::reset_runtime_history_snapshots(&mut app, "s1", &[]);
+    assert!(app.get_session_runtime("s1").request_lifecycle.active_agent_request.is_none());
+}
+
+#[test]
+fn collab_29_first_parent_is_bound_once_and_late_events_cannot_follow_navigation() {
+    use super::ChatMessage;
+    use crate::app::state::ChatSendBehavior;
+    use desktop_session::message::chat::send_input::{SendInputEffect, prepare_send_input};
+    let (mut app, _) = crate::app::App::new();
+    app.session_state.active_session_id = Some("local".into());
+    let runtime = app.get_session_runtime_mut("local");
+    runtime.input_editor = iced::widget::text_editor::Content::with_text("/collab 请审阅");
+    let SendInputEffect::Send(mut item) = prepare_send_input(
+        runtime,
+        &mut vec![],
+        Some("/repo".into()),
+        None,
+        false,
+        ChatSendBehavior::Queue,
+        1,
+    ) else {
+        panic!()
+    };
+    let send = item.collaboration.as_mut().unwrap();
+    assert_eq!(send.mode, vw_api_session::CollaborationMode::Plan);
+    send.new_parent = true;
+    desktop_session::message::chat::lifecycle::initialize_draft(runtime, "/repo".into(), 0);
+    let req = item.into_request(45, "local".into(), "/collab 请审阅".into(), vec![], None);
+    let rpc = crate::app::impls::desktop_stream_request_id(&req);
+    runtime.request_lifecycle.active_agent_request = Some(std::sync::Arc::new(req));
+    let event = |parent: &str, seq: u64| {
+        let snapshot =
+            serde_json::from_value::<vw_api_session::CollaborationSnapshot>(serde_json::json!({
+                "request_id":rpc, "parent_session_id":parent, "parent_message_id":"m",
+                "run_id":"run", "seq":seq, "plan_version":1, "status":"running",
+                "created_at_ms":1, "updated_at_ms":seq, "summary":"", "actions":[], "attempts":[]
+            }))
+            .unwrap();
+        ChatMessage::AgentCollaboration(45, snapshot.into())
+    };
+    super::stream::update(&mut app, event("server", 1));
+    assert_eq!(app.session_state.active_session_id.as_deref(), Some("server"));
+    app.session_state.active_session_id = Some("elsewhere".into());
+    super::stream::update(&mut app, event("elsewhere", 2));
+    assert_eq!(
+        app.get_session_runtime("server").request_lifecycle.collaboration_runs[&45].run.seq,
+        1
+    );
+    super::reset_runtime_history_snapshots(&mut app, "server", &[]);
+    super::stream::update(&mut app, event("server", 3));
+    assert!(app.get_session_runtime("server").request_lifecycle.collaboration_runs.is_empty());
+    assert!(app.get_session_runtime("elsewhere").request_lifecycle.collaboration_runs.is_empty());
 }

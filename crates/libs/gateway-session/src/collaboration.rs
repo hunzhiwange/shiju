@@ -10,3 +10,5 @@ mod catalog_tests;
 pub mod run;
 #[cfg(test)]
 mod run_tests;
+
+pub mod stream;

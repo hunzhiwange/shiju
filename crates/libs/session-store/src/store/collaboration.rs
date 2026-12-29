@@ -333,6 +333,37 @@ impl SessionStore {
         }
     }
 
+    /// Resolve the original parent before reserving a new session on a cold retry.
+    pub fn collaboration_request(
+        &self,
+        scope: &ProjectScope,
+        principal: &str,
+        request: &str,
+        parent: Option<&str>,
+    ) -> Result<Option<(String, CollaborationSnapshot)>> {
+        const SQL: &str = "SELECT fingerprint, snapshot_json FROM session_collaboration_runs
+            WHERE platform_id=$1 AND company_id=$2 AND user_id=$3 AND project_id=$4
+              AND principal=$5 AND request_id=$6 AND new_parent=$7 AND (new_parent OR session_id=$8)";
+        let (p, c, u, j) = scope_params(scope);
+        let new_parent = parent.is_none();
+        let session = parent.unwrap_or_default();
+        self.collaboration_transaction(|tx| {
+            let row: Option<(String, String)> = match tx {
+                WriteTransaction::Sqlite(tx) => tx
+                    .query_row(
+                        SQL,
+                        rusqlite::params![p, c, u, j, principal, request, new_parent, session],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?,
+                WriteTransaction::Postgres(tx) => tx
+                    .query_opt(SQL, &[&p, &c, &u, &j, &principal, &request, &new_parent, &session])?
+                    .map(|row| (row.get(0), row.get(1))),
+            };
+            row.map(|(digest, json)| Ok((digest, serde_json::from_str(&json)?))).transpose()
+        })
+    }
+
     /// Supply the gateway's canonical request signature and a unique producer
     /// incarnation. For a newly reserved parent the allocated ID is not part
     /// of the request identity. Replay returns the winning parent and run.

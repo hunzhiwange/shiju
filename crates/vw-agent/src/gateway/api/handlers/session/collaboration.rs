@@ -37,7 +37,12 @@ struct Endpoint {
 }
 
 pub(super) fn router() -> Router<AppState> {
-    let (router, mut registered) = routes([]);
+    let (router, mut registered) = routes([Endpoint {
+        path: "/chat/collaboration/stream",
+        handler: axum::routing::post(super::stream::collaboration_stream),
+        modes: &[Mode::Direct],
+        actions: &[],
+    }]);
     registered.actions.extend([Action::ViewDetails, Action::Stop]);
     router
         .merge(super::collaboration_history::router())
@@ -77,7 +82,7 @@ fn tool_selection<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<S
     Ok(Some(ids.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect()))
 }
 
-fn fail(error: Error) -> ApiError {
+pub(super) fn fail(error: Error) -> ApiError {
     let code = serde_json::to_value(error).expect("wire error");
     let message = code.as_str().expect("wire code");
     match error {
@@ -163,7 +168,7 @@ pub(crate) async fn recheck(
     Ok(row)
 }
 
-async fn resolve(
+pub(super) async fn resolve(
     tenant: TenantScope,
     headers: &HeaderMap,
     query: CatalogQuery,
@@ -413,6 +418,7 @@ fn code(error: ApiError) -> Error {
 pub(crate) async fn run_direct(
     req: Request,
     mut turn: DirectTurn,
+    durable: Option<&gateway_session::collaboration::stream::Parent>,
 ) -> Result<DirectResult, ApiError> {
     let token = turn.parent.abort_token().ok_or_else(|| fail(Error::MissingContext))?.child_token();
     let _cancel = token.clone().drop_guard();
@@ -463,7 +469,15 @@ pub(crate) async fn run_direct(
             .map(|m| m.content.clone()),
         &turn.intent,
         &catalog,
-        turn.publish.clone(),
+        {
+            // Release the first event only after the stop route can resolve its parent.
+            let publish = turn.publish.clone();
+            Arc::new(move |delta| {
+                if delta.run.seq != 1 {
+                    publish(delta);
+                }
+            })
+        },
     )
     .await
     .map_err(fail)?
@@ -471,6 +485,15 @@ pub(crate) async fn run_direct(
         Registration::Existing(snapshot) => return Ok(DirectResult::Existing(snapshot)),
         Registration::Producer(run) => run,
     };
+    if let Some(parent) = durable
+        && parent.accept().await.is_err()
+    {
+        return Err(fail(Error::OwnershipLost));
+    }
+    (turn.publish)(vw_api_session::CollaborationDelta {
+        run: run.snapshot().run.clone(),
+        changed_attempts: run.snapshot().attempts.clone(),
+    });
     run_steps(run, &turn, query, None, Default::default()).await
 }
 

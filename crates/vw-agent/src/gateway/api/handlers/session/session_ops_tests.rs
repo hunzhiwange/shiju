@@ -29,7 +29,7 @@ impl Provider for StaticProvider {
     }
 }
 
-fn state() -> AppState {
+pub(crate) fn state() -> AppState {
     let (event_tx, _) = broadcast::channel(16);
     AppState {
         config: Arc::new(parking_lot::Mutex::new(Config::default())),

@@ -95,7 +95,7 @@ async fn collab_19_real_children_and_tool_free_summary() {
             approval: Arc::new(move |child, id| prompt.send((child, id)).unwrap()),
         };
         let result = tokio::time::timeout(std::time::Duration::from_secs(45), async {
-            let task = run_direct(req, turn);
+            let task = run_direct(req, turn, None);
             tokio::pin!(task);
             if scenario == "waiting" {
                 let child = tokio::select! {
@@ -178,7 +178,7 @@ async fn collab_19_real_children_and_tool_free_summary() {
     server.abort();
 }
 
-async fn scripted(
+pub(crate) async fn scripted(
     body: Value,
     tx: tokio::sync::mpsc::UnboundedSender<Value>,
 ) -> impl axum::response::IntoResponse {

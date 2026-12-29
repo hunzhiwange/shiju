@@ -382,4 +382,4 @@ pub(super) async fn session_title_generate(
 
 #[cfg(test)]
 #[path = "session_ops_tests.rs"]
-mod session_ops_tests;
+pub(super) mod session_ops_tests;

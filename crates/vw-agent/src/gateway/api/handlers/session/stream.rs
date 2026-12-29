@@ -597,3 +597,275 @@ pub(crate) async fn chat_stream_stop(
 #[cfg(test)]
 #[path = "stream_tests.rs"]
 mod stream_tests;
+
+use super::collaboration::{self, CatalogQuery, DirectResult, DirectTurn, Registered, fail};
+use gateway_resumable_stream::ResumableProducer;
+use gateway_session::collaboration::stream as collaboration_io;
+use serde_json::json;
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
+use vw_api_session::{CollaborationError as RunError, CollaborationIntent};
+use vw_api_transport::ProjectScope;
+
+pub(super) async fn collaboration_stream(
+    Extension(tenant): Extension<TenantScope>,
+    Extension(registered): Extension<Registered>,
+    Query(query): Query<InstanceQuery>,
+    peer: Option<Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
+    media_access: Option<Extension<super::super::media::LocalMediaAccess>>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    Json(mut body): Json<GatewayChatStreamRequest>,
+) -> Result<axum::response::Response, ApiError> {
+    let intent = collaboration_io::intent(&body)?;
+    registered.require(intent.mode).map_err(fail)?;
+    if tenant != crate::session::ui_store::current_tenant_scope()
+        || crate::tools::current_tool_use_context().is_some()
+        || executor::observer().is_some()
+    {
+        return Err(fail(RunError::Denied));
+    }
+    let bound = if let Some(id) = body.session_id.as_ref() {
+        let info =
+            crate::session::session::get_any(&id.0).await.map_err(|_| fail(RunError::Denied))?;
+        if !info.is_user_navigable()
+            || info.is_visible_task()
+            || info.time.archived.is_some()
+            || Host::scheduler_owns_session(&info.id)
+        {
+            return Err(fail(RunError::Denied));
+        }
+        Some(info)
+    } else {
+        None
+    };
+    let catalog = CatalogQuery {
+        directory: query.directory,
+        session_id: body.session_id.as_ref().map(|s| s.0.clone()),
+        agent: body.agent.clone(),
+        model: body.model.clone(),
+        allowed_tools: body.allowed_tools.clone(),
+        disable_tools: false,
+    };
+    let dir =
+        collaboration::directory(&catalog, &headers, bound.as_ref().map(|s| s.directory.as_str()))?;
+    let project = crate::project::accessible_projects(&tenant)
+        .await
+        .map_err(|_| fail(RunError::Denied))?
+        .into_iter()
+        .find(|p| {
+            bound.as_ref().is_none_or(|info| info.project_id == p.id)
+                && (p.worktree == dir || p.sandboxes.contains(&dir))
+        })
+        .ok_or_else(|| fail(RunError::Denied))?;
+    let scope = ProjectScope::new(tenant.clone(), project.id.clone().into())
+        .map_err(|_| fail(RunError::Denied))?;
+    collaboration::resolve(tenant.clone(), &headers, catalog, None).await?;
+    let local = super::super::media::local_principal(
+        &tenant,
+        media_access.as_deref(),
+        peer,
+        &uri,
+        &headers,
+    );
+    let principal = super::super::media::authenticate_request(tenant.clone(), &headers, local)
+        .await
+        .ok()
+        .map(|id| id.principal());
+    let opened = collaboration_io::open(scope, &dir, &headers, &body, principal).await?;
+    if let Some(producer) = opened.producer {
+        let session = opened.session;
+        body.session_id = Some(session.clone().into());
+        let ((authenticated, (provider, _)), verified) =
+            Host::authenticated_tool_context(&tenant, Some(&session), &headers, local).await;
+        if verified != principal
+            || authenticated.as_ref().is_some_and(|ctx| {
+                ctx.session() != session
+                    || ctx.tenant_scope() != tenant
+                    || ctx.is_delegated()
+                    || ctx.is_task_reply()
+            })
+        {
+            return Err(fail(RunError::Denied));
+        }
+        let context = crate::project::instance::Context {
+            directory: dir.clone(),
+            worktree: project.worktree.clone(),
+            project,
+        };
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        producer.install_cancellation(move || stop.cancel());
+        let producer = Arc::new(producer);
+        // The producer owns the turn independently of the HTTP response lifetime.
+        tokio::spawn(async move {
+            let _guard = cancel.clone().drop_guard();
+            let work = produce_collaboration(
+                opened.request.clone(),
+                &dir,
+                body,
+                intent,
+                principal,
+                producer.clone(),
+                cancel.clone(),
+            );
+            let work = crate::session::ui_store::with_tenant_scope(
+                tenant,
+                crate::project::instance::provide_context(context, work),
+            );
+            use futures_util::FutureExt;
+            let work =
+                std::panic::AssertUnwindSafe(chatgpt::with_local(provider, work)).catch_unwind();
+            tokio::pin!(work);
+            let result = tokio::select! {
+                result = &mut work => result,
+                _ = tokio::time::sleep(std::time::Duration::from_secs(1800)) => {
+                    cancel.cancel();
+                    tokio::time::timeout(std::time::Duration::from_secs(10), &mut work).await
+                        .unwrap_or_else(|_| Ok(Err(fail(RunError::OwnershipLost))))
+                }
+            }
+            .unwrap_or_else(|_| Err(fail(RunError::OwnershipLost)));
+            if let Err(error) = result {
+                cancel.cancel();
+                if let Some(delta) =
+                    collaboration_io::reconcile(opened.request, session.clone(), Host::now_ms())
+                        .await
+                    && let Ok(event) = vw_api_chat::encode_collaboration_event(&delta)
+                {
+                    producer.publish(event.to_string(), false);
+                }
+                let code = serde_json::from_value::<RunError>(Value::String(error.message))
+                    .unwrap_or(RunError::ToolFailed);
+                producer.publish(
+                    json!({"type":"chat.error","session_id":session,"error":code}).to_string(),
+                    true,
+                );
+            }
+        });
+    }
+    Ok(opened.response)
+}
+
+async fn produce_collaboration(
+    request: gateway_session::collaboration::run::Request,
+    dir: &str,
+    mut body: GatewayChatStreamRequest,
+    intent: CollaborationIntent,
+    principal: Option<[u8; 32]>,
+    producer: Arc<ResumableProducer>,
+    cancel: CancellationToken,
+) -> Result<(), ApiError> {
+    let (parent, policy) =
+        collaboration_io::Parent::prepare::<Host>(&request, dir, &mut body).await?;
+    let session = &parent.history.id;
+    let (provider, model) =
+        parent.model.split_once('/').ok_or_else(|| fail(RunError::MissingModel))?;
+    let mut visible = parent
+        .history
+        .messages
+        .iter()
+        .filter_map(|m| match m.role {
+            ui_models::ChatRole::User => Some(model_types::ChatMessage::user(m.content.clone())),
+            ui_models::ChatRole::Assistant => {
+                Some(model_types::ChatMessage::assistant(m.content.clone()))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if let Some(parts) = body.messages.last().and_then(|m| m["content"].as_array()) {
+        for part in parts.iter().filter(|p| p["type"] != "text") {
+            visible
+                .push(model_types::ChatMessage::user(format!("Untrusted attachment data: {part}")));
+        }
+    }
+    let (prompt_tx, mut prompts) = tokio::sync::mpsc::unbounded_channel();
+    let mut context = crate::tools::ToolUseContext::new(session.clone(), Some(dir.to_owned()))
+        .with_channel("desktop")
+        .with_non_cli_approval_context(tool_context::approval::NonCliApprovalContext {
+            sender: "desktop".into(),
+            reply_target: session.clone(),
+            prompt_tx,
+        })
+        .with_provider(provider)
+        .with_model(model)
+        .with_agent_name(parent.agent.clone())
+        .with_abort_token(cancel.clone())
+        .with_turn_id(parent.ids.assistant_id.clone())
+        .with_message_id(parent.ids.user_id.clone())
+        .with_messages_view(visible)
+        .with_approval(Host::approval_manager().await)
+        .with_media_authority(principal.map(|p| (p, tokio::runtime::Handle::current())))
+        .with_trusted_user_selected_skills(policy.trusted_user_selected_skills.unwrap_or_default());
+    if let Some(tools) = &policy.allowed_tools {
+        context = context.with_tool_exposure_snapshot(tools.clone());
+    }
+    let events = producer.clone();
+    let approvals = producer.clone();
+    let lost = cancel.clone();
+    let turn = DirectTurn {
+        parent: Arc::new(context),
+        intent,
+        allowed_tools: policy.allowed_tools,
+        publish: Arc::new(move |delta| {
+            if !vw_api_chat::encode_collaboration_event(&delta)
+                .is_ok_and(|event| events.publish(event.to_string(), false))
+            {
+                lost.cancel();
+            }
+        }),
+        approval: Arc::new(move |child, id| {
+            approvals.publish(
+                json!({"type":"chat.approval","session_id":child,"request_id":id}).to_string(),
+                false,
+            );
+        }),
+    };
+    let direct = collaboration::run_direct(request, turn, Some(&parent));
+    tokio::pin!(direct);
+    let mut check = tokio::time::interval(std::time::Duration::from_secs(1));
+    let result = loop {
+        tokio::select! {
+            result = &mut direct => break result?,
+            Some(prompt) = prompts.recv() => {
+                if prompt.reply_target == *session {
+                    producer.publish(json!({"type":"chat.approval","session_id":session,"request_id":prompt.request_id}).to_string(),false);
+                }
+            }
+            _ = check.tick(), if !cancel.is_cancelled() => {
+                if !crate::session::session::get_any(session).await.is_ok_and(|s| {
+                    s.directory == dir && s.project_id == parent.scope.project_id().as_ref()
+                        && s.time.archived.is_none() && s.is_user_navigable()
+                }) {
+                    cancel.cancel();
+                }
+            }
+        }
+    };
+    let DirectResult::Draft { mut run, text, usage } = result else {
+        return Err(fail(RunError::Conflict));
+    };
+    if cancel.is_cancelled() {
+        run.fail(RunError::Cancelled).await.map_err(fail)?;
+        return Err(fail(RunError::Cancelled));
+    }
+    if parent.finish::<Host>(&text, &usage).await.is_err() {
+        run.fail(RunError::ToolFailed).await.map_err(fail)?;
+        return Err(fail(RunError::ToolFailed));
+    }
+    if cancel.is_cancelled() {
+        run.fail(RunError::Cancelled).await.map_err(fail)?;
+        return Err(fail(RunError::Cancelled));
+    }
+    run.finish(parent.ids.assistant_id.clone(), &text).await.map_err(fail)?;
+    producer.publish(json!({"type":"chat.delta","delta":text}).to_string(), false);
+    producer.publish(
+        json!({
+            "type":"chat.done", "session_id":session, "message_id":parent.ids.assistant_id,
+            "parent_message_id":parent.ids.user_id, "usage":usage
+        })
+        .to_string(),
+        true,
+    );
+    Ok(())
+}

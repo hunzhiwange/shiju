@@ -70,7 +70,7 @@ pub async fn start_subagent_chat_stream<H: StreamHost>(
 pub struct StreamTurnMessageIds {
     pub assistant_id: String,
     pub user_id: String,
-    append_user: bool,
+    pub(crate) append_user: bool,
     knowledge: stream_transcript::KnowledgeHistory,
 }
 
@@ -2761,6 +2761,9 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
     local_employee_gateway: bool,
     local_media_principal: Option<[u8; 32]>,
 ) -> Result<impl IntoResponse, ApiError> {
+    if body.options.as_ref().is_some_and(|o| o.get("collaboration").is_some()) {
+        return Err(ApiError::bad_request("use /chat/collaboration/stream"));
+    }
     validate_public_acp_chat_options(body.options.as_ref())?;
     if body.options.as_ref().is_some_and(|options| options.get(SCHEDULER_HANDOFF_OPTION).is_some()) {
         return Err(ApiError::bad_request("scheduler handoff options are server-owned"));
@@ -3079,6 +3082,45 @@ pub fn commit_collected_child_agent_turn<H: StreamHost>(
     Ok(())
 }
 
+pub(crate) async fn persist_stream_user(
+    session_id: &str,
+    user_id: &str,
+    query: &str,
+    message_agent: &str,
+    model_ref: message::ModelRef,
+    request_started_ms: u64,
+) -> Result<(), ApiError> {
+    session_engine::child_agent::coordinator::record_followup_user_message(session_id, user_id);
+    let user_part_id = id::ascending(id::Prefix::Part, None)
+        .map_err(|err| ApiError::internal(err.to_string()))?;
+    let user_info = message::Info::User(Box::new(message::UserInfo {
+        id: user_id.to_owned(),
+        session_id: session_id.to_string(),
+        time: message::UserTime { created: request_started_ms },
+        summary: None,
+        agent: message_agent.to_string(),
+        model: model_ref,
+        system: None,
+        tools: None,
+        variant: None,
+    }));
+    let user_part = message::Part::Text(message::TextPart {
+        base: message::PartBase {
+            id: user_part_id,
+            session_id: session_id.to_string(),
+            message_id: user_id.to_owned(),
+        },
+        text: query.to_string(),
+        synthetic: None,
+        ignored: None,
+        time: Some(message::PartTime { start: request_started_ms, end: Some(request_started_ms) }),
+        metadata: None,
+    });
+    message::update_message(&user_info).await.map_err(|err| ApiError::internal(err.to_string()))?;
+    message::update_part(&user_part).await.map_err(|err| ApiError::internal(err.to_string()))?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn persist_stream_messages(
     now: u64,
@@ -3147,34 +3189,7 @@ pub async fn persist_stream_messages(
 
     let _history = message::lock_history(session_id).await;
     if preallocated_ids.is_none_or(|ids| ids.append_user) {
-        session_engine::child_agent::coordinator::record_followup_user_message(session_id, &user_id);
-        let user_part_id = id::ascending(id::Prefix::Part, None)
-            .map_err(|err| ApiError::internal(err.to_string()))?;
-        let user_info = message::Info::User(Box::new(message::UserInfo {
-            id: user_id.clone(),
-            session_id: session_id.to_string(),
-            time: message::UserTime { created: request_started_ms },
-            summary: None,
-            agent: message_agent.to_string(),
-            model: model_ref,
-            system: None,
-            tools: None,
-            variant: None,
-        }));
-        let user_part = message::Part::Text(message::TextPart {
-            base: message::PartBase {
-                id: user_part_id,
-                session_id: session_id.to_string(),
-                message_id: user_id.clone(),
-            },
-            text: query.to_string(),
-            synthetic: None,
-            ignored: None,
-            time: Some(message::PartTime { start: request_started_ms, end: Some(request_started_ms) }),
-            metadata: None,
-        });
-        message::update_message(&user_info).await.map_err(|err| ApiError::internal(err.to_string()))?;
-        message::update_part(&user_part).await.map_err(|err| ApiError::internal(err.to_string()))?;
+        persist_stream_user(session_id, &user_id, query, message_agent, model_ref, request_started_ms).await?;
     } else {
         require_stream_parent(session_id, &user_id).await?;
     }
@@ -3406,7 +3421,18 @@ pub fn reserve_stream_agent_session(
     directory: &str,
     created_ms: u64,
 ) -> anyhow::Result<()> {
-    let info = session_info::Info {
+    let info = stream_session_info(project_id, session_id, directory, created_ms);
+    session_store::ui_store::reserve_pending_session(tenant, &info)?;
+    Ok(())
+}
+
+pub(crate) fn stream_session_info(
+    project_id: &str,
+    session_id: &str,
+    directory: &str,
+    created_ms: u64,
+) -> session_info::Info {
+    session_info::Info {
         id: session_id.to_string(),
         slug: session_text::create_slug(),
         project_id: project_id.to_string(),
@@ -3425,7 +3451,5 @@ pub fn reserve_stream_agent_session(
         permission: None,
         fork_execution_started: None,
         revert: None,
-    };
-    session_store::ui_store::reserve_pending_session(tenant, &info)?;
-    Ok(())
+    }
 }

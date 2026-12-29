@@ -15,6 +15,7 @@ use vw_api_transport::ProjectScope;
 
 pub mod revision;
 
+#[derive(Clone)]
 pub struct Request {
     pub scope: ProjectScope,
     pub request_id: String,

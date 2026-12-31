@@ -1,5 +1,5 @@
-use vw_api_usage::{UsageCostSource, UsageProvider};
 use std::{str::FromStr, time::Instant};
+use vw_api_usage::{UsageCostSource, UsageProvider};
 
 use rusqlite::{Connection, params};
 use rust_decimal::Decimal;
@@ -11,7 +11,7 @@ use super::{
     store::{StoredUsageRecord, UsageStoreError},
 };
 
-pub use app_usage_core::limits::{LimitState, LimitWindow, LedgerLimitPeriod, ProviderLimitStatus};
+pub use app_usage_core::limits::{LedgerLimitPeriod, LimitState, LimitWindow, ProviderLimitStatus};
 use app_usage_core::limits::{combine, quota_window, total_tokens};
 
 pub fn check_provider_limits(
@@ -61,15 +61,30 @@ pub fn check_provider_limits(
         }
         None => LimitState::Unknown,
     };
+    let Some(min_start) = periods.iter().map(|p| p.start_unix_seconds).min() else {
+        return Ok(ProviderLimitStatus {
+            provider_id: key.provider.clone(),
+            state: combine(windows.iter().map(|w| w.state).chain(std::iter::once(quota_state))),
+            windows,
+        });
+    };
     let scope = serde_json::to_string(&(&key.project, &key.host))
         .map_err(|_| UsageStoreError::InvalidInput)?;
     let app = serde_json::to_value(key.app).map_err(|_| UsageStoreError::InvalidInput)?;
     let app = app.as_str().ok_or(UsageStoreError::InvalidInput)?;
     let mut statement = connection
-        .prepare("SELECT payload_json FROM usage_records WHERE scope_key=?1")
+        .prepare_cached(
+            "SELECT payload_json FROM usage_records
+             WHERE scope_key = ?1
+               AND provider_id = ?2
+               AND billable = 1
+               AND (app = ?3 OR app IS NULL)
+               AND started_at >= ?4
+               AND started_at <= ?5",
+        )
         .map_err(|_| UsageStoreError::StorageUnavailable)?;
     let rows = statement
-        .query_map(params![scope], |row| row.get::<_, String>(0))
+        .query_map(params![scope, key.provider, app, min_start, now], |row| row.get::<_, String>(0))
         .map_err(|_| UsageStoreError::StorageUnavailable)?;
     let mut records = Vec::new();
     for row in rows {
@@ -83,8 +98,22 @@ pub fn check_provider_limits(
             records.push(record.record);
         }
     }
-    let archived = super::retention::load_daily_rollups(connection, &key.project, &key.host)
-        .map_err(|_| UsageStoreError::StorageUnavailable)?;
+    let rollup_filter = vw_api_usage::UsageFilter {
+        app: Some(app.to_owned()),
+        provider: Some(UsageProvider::Known { provider_id: key.provider.clone() }),
+        billable: Some(true),
+        ..Default::default()
+    };
+    let archived = super::retention::load_daily_rollups_filtered(
+        connection,
+        &key.project,
+        &key.host,
+        Some(min_start),
+        now,
+        true,
+        &rollup_filter,
+    )
+    .map_err(|_| UsageStoreError::StorageUnavailable)?;
     for period in periods {
         let mut usd = Some(Decimal::ZERO);
         let mut tokens = Some(0_u64);

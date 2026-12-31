@@ -1,11 +1,18 @@
-use std::{collections::BTreeMap, str::FromStr};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    str::FromStr,
+};
 
-use rusqlite::Connection;
+use rusqlite::types::Value as SqlValue;
+use rusqlite::{Connection, params_from_iter};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use {vw_api_transport::id::ProjectScope, vw_api_usage::*};
 
-use super::{retention::load_daily_rollups, store::StoredUsageRecord};
+use super::{
+    retention::{UsageRollupDimensions, load_daily_rollups_filtered},
+    store::{StoredUsageRecord, append_usage_record_filter_sql},
+};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MetricSamples {
@@ -108,10 +115,69 @@ pub struct ModelStats {
     pub stats: GroupStats,
 }
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum ProviderKey {
+    Unknown,
+    Known(String),
+}
+
+impl From<&UsageProvider> for ProviderKey {
+    fn from(value: &UsageProvider) -> Self {
+        match value {
+            UsageProvider::Unknown => Self::Unknown,
+            UsageProvider::Known { provider_id } => Self::Known(provider_id.clone()),
+        }
+    }
+}
+
+impl From<ProviderKey> for UsageProvider {
+    fn from(value: ProviderKey) -> Self {
+        match value {
+            ProviderKey::Unknown => Self::Unknown,
+            ProviderKey::Known(provider_id) => Self::Known { provider_id },
+        }
+    }
+}
+
+struct CostAccumulator {
+    source: UsageCostSource,
+    requests: u64,
+    amount: Decimal,
+}
+
 #[derive(Default)]
-struct Group {
+struct GroupAccumulator {
     stats: GroupStats,
+    costs: Vec<CostAccumulator>,
     has_non_native_source: bool,
+}
+
+impl GroupAccumulator {
+    fn finalize(mut self) -> (GroupStats, bool) {
+        self.stats.costs = self
+            .costs
+            .into_iter()
+            .map(|cost| CostStats {
+                source: cost.source,
+                requests: cost.requests,
+                amount_usd: cost.amount.normalize().to_string(),
+            })
+            .collect();
+        for performance in [&mut self.stats.measured, &mut self.stats.estimated] {
+            let values = &mut performance.first_token_values;
+            values.sort_by(f64::total_cmp);
+            let n = values.len();
+            performance.first_token_median_ms = if n == 0 {
+                None
+            } else if n % 2 == 0 {
+                Some(values[n / 2 - 1] / 2.0 + values[n / 2] / 2.0)
+            } else {
+                Some(values[n / 2])
+            };
+            values.clear();
+        }
+        (self.stats, self.has_non_native_source)
+    }
 }
 
 pub fn get_provider_stats(
@@ -121,19 +187,42 @@ pub fn get_provider_stats(
     range: &UsageResolvedRange,
     filter: &UsageFilter,
 ) -> Result<Vec<ProviderStats>, String> {
-    let rows = grouped(connection, scope, host, range, filter, false)?;
-    rows.into_iter()
-        .map(|(key, group)| {
-            let (app, provider) =
-                serde_json::from_str(&key).map_err(|_| "invalid provider group")?;
-            Ok(ProviderStats {
+    let mut groups: BTreeMap<(Option<String>, ProviderKey), GroupAccumulator> = BTreeMap::new();
+    visit_grouped(connection, scope, host, range, filter, |record, count, unknown_costs| {
+        let apps: BTreeSet<_> = record
+            .sources
+            .iter()
+            .filter(|s| filter.app.as_ref().is_none_or(|app| app == &s.app))
+            .map(|s| Some(&s.app))
+            .collect();
+        let apps = if apps.is_empty() { BTreeSet::from([None]) } else { apps };
+        let provider_key = ProviderKey::from(&record.provider);
+        for app in apps {
+            let session_logs_only = app.is_some_and(|app| {
+                record
+                    .sources
+                    .iter()
+                    .filter(|source| &source.app == app)
+                    .all(|source| source.kind == UsageSourceKind::Native)
+            });
+            let group = groups.entry((app.cloned(), provider_key.clone())).or_default();
+            group.has_non_native_source |= !session_logs_only;
+            accumulate_group(group, record, count, unknown_costs)?;
+        }
+        Ok(())
+    })?;
+    Ok(groups
+        .into_iter()
+        .map(|((app, provider), group)| {
+            let (stats, has_non_native_source) = group.finalize();
+            ProviderStats {
                 app,
-                provider,
-                session_logs_only: !group.has_non_native_source,
-                stats: group.stats,
-            })
+                provider: provider.into(),
+                session_logs_only: !has_non_native_source,
+                stats,
+            }
         })
-        .collect()
+        .collect())
 }
 
 pub fn get_model_stats(
@@ -143,26 +232,40 @@ pub fn get_model_stats(
     range: &UsageResolvedRange,
     filter: &UsageFilter,
 ) -> Result<Vec<ModelStats>, String> {
-    let rows = grouped(connection, scope, host, range, filter, true)?;
-    rows.into_iter()
-        .map(|(key, group)| {
-            Ok(ModelStats {
-                model: serde_json::from_str(&key).map_err(|_| "invalid model group")?,
-                stats: group.stats,
-            })
+    let mut groups: BTreeMap<Option<String>, GroupAccumulator> = BTreeMap::new();
+    visit_grouped(connection, scope, host, range, filter, |record, count, unknown_costs| {
+        let model = [
+            &record.models.pricing_model,
+            &record.models.response_model,
+            &record.models.request_model,
+        ]
+        .into_iter()
+        .find_map(|v| v.as_ref().filter(|s| !s.is_empty()))
+        .cloned();
+        let group = groups.entry(model).or_default();
+        accumulate_group(group, record, count, unknown_costs)
+    })?;
+    Ok(groups
+        .into_iter()
+        .map(|(model, group)| {
+            let (stats, _) = group.finalize();
+            ModelStats { model, stats }
         })
-        .collect()
+        .collect())
 }
 
 fn add(a: u64, b: u64) -> Result<u64, String> {
     a.checked_add(b).ok_or_else(|| "usage count overflow".into())
 }
 
-fn matches(record: &UsageRecord, range: &UsageResolvedRange, f: &UsageFilter) -> bool {
-    let t = record.started_at_unix_seconds.0;
-    t < range.end_unix_seconds.0
-        && range.start_unix_seconds.is_none_or(|start| t >= start.0)
-        && f.provider.as_ref().is_none_or(|v| v == &record.provider)
+fn source_matches(source: &UsageSourceRef, f: &UsageFilter) -> bool {
+    f.app.as_ref().is_none_or(|v| v == &source.app)
+        && f.source_kind.is_none_or(|v| v == source.kind)
+        && f.native_session_id.as_ref().is_none_or(|v| Some(v) == source.native_session_id.as_ref())
+}
+
+fn matches_filter(record: &UsageRecord, f: &UsageFilter) -> bool {
+    f.provider.as_ref().is_none_or(|v| v == &record.provider)
         && f.request_model.as_ref().is_none_or(|v| Some(v) == record.models.request_model.as_ref())
         && f.response_model
             .as_ref()
@@ -171,50 +274,96 @@ fn matches(record: &UsageRecord, range: &UsageResolvedRange, f: &UsageFilter) ->
         && f.status.is_none_or(|v| v == record.status)
         && f.billable.is_none_or(|v| v == record.billable)
         && ((f.app.is_none() && f.source_kind.is_none() && f.native_session_id.is_none())
-            || record.sources.iter().any(|source| {
-                f.app.as_ref().is_none_or(|v| v == &source.app)
-                    && f.source_kind.is_none_or(|v| v == source.kind)
-                    && f.native_session_id
-                        .as_ref()
-                        .is_none_or(|v| Some(v) == source.native_session_id.as_ref())
-            }))
+            || record.sources.iter().any(|source| source_matches(source, f)))
 }
 
-fn grouped(
+fn rollup_in_range(d: &UsageRollupDimensions, r: &UsageResolvedRange) -> Result<bool, String> {
+    let start = r.start_unix_seconds.map(|v| v.0);
+    let end = r.end_unix_seconds.0;
+    if let Some(at) = d.started_at_unix_seconds {
+        return Ok(start.is_none_or(|s| at >= s) && at < end);
+    }
+    let day = d.day_unix_seconds;
+    let next = day.checked_add(86400).ok_or("usage day overflow")?;
+    if start.is_some_and(|s| s >= next) || end <= day {
+        return Ok(false);
+    }
+    if start.is_some_and(|s| s > day) || end < next {
+        return Err("archive precision unavailable".into());
+    }
+    Ok(true)
+}
+
+fn visit_grouped(
     connection: &Connection,
     scope: &ProjectScope,
     host: &str,
     range: &UsageResolvedRange,
     filter: &UsageFilter,
-    models: bool,
-) -> Result<BTreeMap<String, Group>, String> {
+    mut visit: impl FnMut(&UsageRecord, u64, Option<u64>) -> Result<(), String>,
+) -> Result<(), String> {
     if host.trim().is_empty()
         || host.contains('\0')
         || range.start_unix_seconds.is_some_and(|s| s.0 > range.end_unix_seconds.0)
     {
         return Err("invalid usage group scope or range".into());
     }
+    if range.start_unix_seconds.is_some_and(|s| s.0 == range.end_unix_seconds.0) {
+        return Ok(());
+    }
     let snapshot = connection.unchecked_transaction().map_err(|_| "usage snapshot unavailable")?;
     let key = serde_json::to_string(&(scope, host)).map_err(|_| "invalid usage scope")?;
-    let mut statement = snapshot
-        .prepare("SELECT payload_json FROM usage_records WHERE scope_key=?1")
-        .map_err(|_| "usage storage unavailable")?;
-    let rows = statement
-        .query_map([key], |row| row.get::<_, String>(0))
-        .map_err(|_| "usage storage unavailable")?;
-    let mut groups = BTreeMap::new();
-    for row in rows {
-        let stored: StoredUsageRecord =
-            serde_json::from_str(&row.map_err(|_| "usage storage unavailable")?)
-                .map_err(|_| "invalid stored usage record")?;
-        accumulate(&mut groups, &stored.record, 1, None, range, filter, models)?;
+    {
+        let mut sql = String::from("SELECT payload_json FROM usage_records WHERE scope_key = ?");
+        let mut params = vec![SqlValue::Text(key)];
+        append_usage_record_filter_sql(
+            &mut sql,
+            &mut params,
+            None,
+            range.start_unix_seconds.map(|v| v.0),
+            Some((range.end_unix_seconds.0, false)),
+            filter,
+            false,
+        );
+        let mut statement =
+            snapshot.prepare_cached(&sql).map_err(|_| "usage storage unavailable")?;
+        let mut rows = statement
+            .query(params_from_iter(params.iter()))
+            .map_err(|_| "usage storage unavailable")?;
+        while let Some(row) = rows.next().map_err(|_| "usage storage unavailable")? {
+            let payload = row
+                .get_ref(0)
+                .map_err(|_| "usage storage unavailable")?
+                .as_str()
+                .map_err(|_| "usage storage unavailable")?;
+            let stored: StoredUsageRecord =
+                serde_json::from_str(payload).map_err(|_| "invalid stored usage record")?;
+            let t = stored.record.started_at_unix_seconds.0;
+            if t < range.end_unix_seconds.0
+                && range.start_unix_seconds.is_none_or(|start| t >= start.0)
+                && matches_filter(&stored.record, filter)
+            {
+                visit(&stored.record, 1, None)?;
+            }
+        }
     }
-    for rollup in
-        load_daily_rollups(&snapshot, scope, host).map_err(|_| "usage rollups unavailable")?
+    for rollup in load_daily_rollups_filtered(
+        &snapshot,
+        scope,
+        host,
+        range.start_unix_seconds.map(|v| v.0),
+        range.end_unix_seconds.0,
+        false,
+        filter,
+    )
+    .map_err(|_| "usage rollups unavailable")?
     {
         let d = rollup.dimensions;
-        let timestamp =
-            d.started_at_unix_seconds.ok_or("legacy rollup lacks exact request time")?;
+        let timestamp = d.started_at_unix_seconds.unwrap_or(d.day_unix_seconds);
+        let in_range = rollup_in_range(&d, range)?;
+        if !in_range {
+            continue;
+        }
         let record = UsageRecord {
             id: String::new(),
             started_at_unix_seconds: UsageUnixSeconds(timestamp),
@@ -236,85 +385,20 @@ fn grouped(
             },
             suspected_duplicate_of: None,
         };
-        accumulate(
-            &mut groups,
-            &record,
-            rollup.request_count,
-            Some(rollup.unknown_cost_requests),
-            range,
-            filter,
-            models,
-        )?;
-    }
-    for group in groups.values_mut() {
-        for performance in [&mut group.stats.measured, &mut group.stats.estimated] {
-            let values = &mut performance.first_token_values;
-            values.sort_by(f64::total_cmp);
-            let n = values.len();
-            performance.first_token_median_ms = if n == 0 {
-                None
-            } else if n % 2 == 0 {
-                Some(values[n / 2 - 1] / 2.0 + values[n / 2] / 2.0)
-            } else {
-                Some(values[n / 2])
-            };
-            values.clear();
+        if matches_filter(&record, filter) {
+            visit(&record, rollup.request_count, Some(rollup.unknown_cost_requests))?;
         }
-    }
-    Ok(groups)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn accumulate(
-    groups: &mut BTreeMap<String, Group>,
-    r: &UsageRecord,
-    count: u64,
-    unknown_costs: Option<u64>,
-    range: &UsageResolvedRange,
-    filter: &UsageFilter,
-    models: bool,
-) -> Result<(), String> {
-    if !matches(r, range, filter) {
-        return Ok(());
-    }
-    let keys = if models {
-        let model = [&r.models.pricing_model, &r.models.response_model, &r.models.request_model]
-            .into_iter()
-            .find_map(|v| v.as_ref().filter(|s| !s.is_empty()));
-        vec![(serde_json::to_string(&model).map_err(|_| "invalid usage group")?, false)]
-    } else {
-        let apps: std::collections::BTreeSet<_> = r
-            .sources
-            .iter()
-            .filter(|s| filter.app.as_ref().is_none_or(|app| app == &s.app))
-            .map(|s| Some(&s.app))
-            .collect();
-        let apps = if apps.is_empty() { std::collections::BTreeSet::from([None]) } else { apps };
-        apps.into_iter()
-            .map(|app| {
-                let key = serde_json::to_string(&(app, &r.provider))
-                    .map_err(|_| "invalid usage group")?;
-                let session_logs_only = app.is_some_and(|app| {
-                    r.sources.iter().filter(|source| &source.app == app)
-                        .all(|source| source.kind == UsageSourceKind::Native)
-                });
-                Ok::<_, &str>((key, session_logs_only))
-            })
-            .collect::<Result<Vec<_>, _>>()?
-    };
-    for (key, session_logs_only) in keys {
-        let group = groups.entry(key).or_default();
-        group.has_non_native_source |= !session_logs_only;
-        accumulate_group(&mut group.stats, r, count, unknown_costs)?;
     }
     Ok(())
 }
+
 fn accumulate_group(
-    stats: &mut GroupStats,
+    group: &mut GroupAccumulator,
     r: &UsageRecord,
     count: u64,
     unknown_costs: Option<u64>,
 ) -> Result<(), String> {
+    let stats = &mut group.stats;
     stats.counts.total_requests = add(stats.counts.total_requests, count)?;
     if r.billable {
         stats.counts.billable_requests = add(stats.counts.billable_requests, count)?;
@@ -341,22 +425,17 @@ fn accumulate_group(
             return Err("negative usage cost".into());
         }
         let index =
-            stats.costs.iter().position(|v| v.source == r.cost.source).unwrap_or_else(|| {
-                stats.costs.push(CostStats {
+            group.costs.iter().position(|v| v.source == r.cost.source).unwrap_or_else(|| {
+                group.costs.push(CostAccumulator {
                     source: r.cost.source,
                     requests: 0,
-                    amount_usd: "0".into(),
+                    amount: Decimal::ZERO,
                 });
-                stats.costs.len() - 1
+                group.costs.len() - 1
             });
-        let cost = &mut stats.costs[index];
+        let cost = &mut group.costs[index];
         cost.requests = add(cost.requests, count - unknown)?;
-        cost.amount_usd = Decimal::from_str(&cost.amount_usd)
-            .map_err(|_| "invalid accumulated cost")?
-            .checked_add(amount)
-            .ok_or("usage cost overflow")?
-            .normalize()
-            .to_string();
+        cost.amount = cost.amount.checked_add(amount).ok_or("usage cost overflow")?;
     } else if r.cost.amount_usd.is_some() {
         return Err("unknown cost has an amount".into());
     }
@@ -414,23 +493,25 @@ fn accumulate_group(
     let latency = valid(&r.performance.latency_ms);
     let performance = if relay { &mut stats.measured } else { &mut stats.estimated };
     if (!relay || r.status == UsageRequestStatus::Succeeded)
-        && let Some(first) = first {
-            performance.first_token_values.push(first);
-            performance.first_token_samples = add(performance.first_token_samples, 1)?;
-        }
+        && let Some(first) = first
+    {
+        performance.first_token_values.push(first);
+        performance.first_token_samples = add(performance.first_token_samples, 1)?;
+    }
     if let (Some(output), Some(latency)) = (r.tokens.as_ref().and_then(|t| t.output), latency) {
         let duration = if relay { first.map(|first| latency - first) } else { Some(latency) };
         let minimum_output = if relay { 100 } else { 200 };
         let minimum_duration = if relay { 100.0 } else { 1000.0 };
         if let Some(duration) = duration.filter(|d| *d >= minimum_duration)
-            && output >= minimum_output {
-                performance.speed_output_tokens = add(performance.speed_output_tokens, output)?;
-                performance.speed_duration_ms += duration;
-                if !performance.speed_duration_ms.is_finite() {
-                    return Err("usage duration overflow".into());
-                }
-                performance.speed_samples = add(performance.speed_samples, 1)?;
+            && output >= minimum_output
+        {
+            performance.speed_output_tokens = add(performance.speed_output_tokens, output)?;
+            performance.speed_duration_ms += duration;
+            if !performance.speed_duration_ms.is_finite() {
+                return Err("usage duration overflow".into());
             }
+            performance.speed_samples = add(performance.speed_samples, 1)?;
+        }
     }
     for (index, measurement) in [
         &r.performance.first_token_ms,

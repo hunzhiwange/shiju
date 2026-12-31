@@ -1,6 +1,6 @@
-use serde_json::{Value, json};
 use app_usage_codex::codex_delta::{CodexDeltaParser, normalize_codex_model, parse_reader};
 use app_usage_codex::codex_lineage::CodexLineage;
+use serde_json::{Value, json};
 use vw_api_usage::{UsageInputSemantics, UsageReasoningSemantics};
 
 #[test]
@@ -144,4 +144,56 @@ fn usage17_codex_delta_model_changes_preserve_cumulative_baseline() {
     assert_eq!(delta.usage.tokens.input, Some(5));
     assert_eq!(normalize_codex_model("azure/GPT-5.4-20260305"), "gpt-5.4");
     assert_eq!(normalize_codex_model("中文模型"), "中文模型");
+}
+
+#[test]
+fn codex_lineage_reuses_parent_cache_across_multiple_children() {
+    const PARENT: &str = "00000000-0000-4000-8000-000000000021";
+    const CHILD_A: &str = "00000000-0000-4000-8000-000000000022";
+    const CHILD_B: &str = "00000000-0000-4000-8000-000000000023";
+    let dir = std::env::temp_dir().join(format!("shiju-codex-reuse-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let parent_path = dir.join(format!("rollout-2026-11-08T10-00-00-{PARENT}.jsonl"));
+    let child_a_path = dir.join(format!("rollout-2026-11-08T10-01-00-{CHILD_A}.jsonl"));
+    let child_b_path = dir.join(format!("rollout-2026-11-08T10-02-00-{CHILD_B}.jsonl"));
+    let parent_meta = json!({
+        "type": "session_meta",
+        "timestamp": "2026-11-08T10:00:00Z",
+        "payload": { "id": PARENT }
+    });
+    let parent_usage = json!({
+        "type": "event_msg",
+        "timestamp": "2026-11-08T10:05:00Z",
+        "payload": { "type": "token_count", "info": { "total_token_usage": { "input_tokens": 100, "output_tokens": 10 } } }
+    });
+    let child_line = |id: &str, ts: &str, inp: u64| {
+        format!(
+            "{}\n{}\n",
+            json!({
+                "type": "session_meta",
+                "timestamp": ts,
+                "payload": { "id": id, "forked_from_id": PARENT }
+            }),
+            json!({
+                "type": "event_msg",
+                "timestamp": "2026-11-08T10:06:00Z",
+                "payload": { "type": "token_count", "info": { "total_token_usage": { "input_tokens": inp, "output_tokens": 15 } } }
+            })
+        )
+    };
+    std::fs::write(&parent_path, format!("{parent_meta}\n{parent_usage}\n")).unwrap();
+    std::fs::write(&child_a_path, child_line(CHILD_A, "2026-11-08T10:01:00Z", 120)).unwrap();
+    std::fs::write(&child_b_path, child_line(CHILD_B, "2026-11-08T10:02:00Z", 140)).unwrap();
+
+    let mut lineage =
+        CodexLineage::new(vec![parent_path.clone(), child_a_path.clone(), child_b_path.clone()])
+            .unwrap();
+    let a = lineage.project(&child_a_path).unwrap();
+    let b = lineage.project(&child_b_path).unwrap();
+    assert_eq!(a.len(), 1);
+    assert_eq!(a[0].usage.tokens.input, Some(120));
+    assert_eq!(b.len(), 1);
+    assert_eq!(b[0].usage.tokens.input, Some(140));
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,7 +1,11 @@
 use super::{
     agy_native,
     cost::{ModelPricing, calculate},
-    cursors::{UsageCursorError, UsageCursorKey},
+    cursors::{
+        UsageCursor, UsageCursorError, UsageCursorKey, file_mtime_nanos, load_usage_cursor,
+        save_usage_cursor_in_transaction,
+    },
+    source_settings::notify_statistics_revision_changed,
     store::{
         StoredUsageRecord, UsageSaveOutcome, UsageSourceIdentity, UsageStoreError,
         save_usage_record_in_transaction,
@@ -9,12 +13,10 @@ use super::{
 };
 use rusqlite::{Connection, TransactionBehavior};
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
-use {
-    vw_api_transport::id::ProjectScope,
-    vw_api_usage::*,
-};
+use {vw_api_transport::id::ProjectScope, vw_api_usage::*};
 
 #[derive(Debug)]
 pub enum AgyScanError {
@@ -53,6 +55,42 @@ pub struct AgyScanOutcome {
     pub replayed: usize,
     pub deferred: usize,
     pub estimated_models: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct FileStampPair {
+    size: u64,
+    mtime_ns: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct AgyCursorState {
+    companion_db: Option<FileStampPair>,
+    companion_wal: Option<FileStampPair>,
+}
+
+fn companion_state(transcript: &Path) -> AgyCursorState {
+    let companion_db_path =
+        transcript.parent().and_then(Path::parent).and_then(Path::parent).and_then(|session| {
+            let root = session
+                .parent()
+                .filter(|brain| brain.file_name().is_some_and(|name| name == "brain"))
+                .and_then(Path::parent)?;
+            let id = session.file_name()?;
+            Some(root.join("conversations").join(id).with_extension("db"))
+        });
+    let stamp = |path: &Path| -> Option<FileStampPair> {
+        let meta = std::fs::metadata(path).ok()?;
+        meta.is_file()
+            .then(|| FileStampPair { size: meta.len(), mtime_ns: file_mtime_nanos(&meta) })
+    };
+    let Some(db_path) = companion_db_path else {
+        return AgyCursorState { companion_db: None, companion_wal: None };
+    };
+    let mut wal_os = db_path.as_os_str().to_os_string();
+    wal_os.push("-wal");
+    let wal_path = std::path::PathBuf::from(wal_os);
+    AgyCursorState { companion_db: stamp(&db_path), companion_wal: stamp(&wal_path) }
 }
 
 fn known(model: &str) -> Option<String> {
@@ -108,13 +146,39 @@ pub fn scan_agy_transcript(
         .and_then(Path::file_name)
         .and_then(|s| s.to_str())
         .ok_or_else(invalid)?;
-    let tx = ledger.transaction_with_behavior(TransactionBehavior::Immediate).map_err(storage)?;
-    let settings =
-        super::source_settings::load_source_settings(&tx, scope, &source.target_host, &source.app)
-            .map_err(|_| UsageStoreError::StorageUnavailable)?;
+
+    // Phase 1 (read-only): check scan_enabled + cursor mtime/size fast-skip.
+    let settings = super::source_settings::load_source_settings(
+        ledger,
+        scope,
+        &source.target_host,
+        &source.app,
+    )
+    .map_err(|_| UsageStoreError::StorageUnavailable)?;
     if !settings.settings.scan_enabled {
         return Err(UsageCursorError::ScanDisabled.into());
     }
+    let old = load_usage_cursor(ledger, scope, source)?;
+    let meta = std::fs::metadata(transcript).map_err(|_| AgyScanError::SourceUnavailable)?;
+    if !meta.is_file() {
+        return Err(AgyScanError::SourceUnavailable);
+    }
+    let file_size = meta.len();
+    let modified_nanos = file_mtime_nanos(&meta);
+    let current_companion = companion_state(transcript);
+    if let Some(old_cursor) = &old
+        && old_cursor.matches_file_stamp(file_size, modified_nanos)
+        && old_cursor
+            .parser_state
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<AgyCursorState>(raw).ok())
+            .as_ref()
+            == Some(&current_companion)
+    {
+        return Ok(AgyScanOutcome::default());
+    }
+
+    // Phase 2 (out-of-transaction I/O + parsing + companion DB read).
     let rows = app_session_native::agy::records(transcript)
         .map_err(|_| AgyScanError::SourceUnavailable)?;
     let steps: Vec<_> = rows
@@ -126,6 +190,7 @@ pub fn scan_agy_transcript(
         .map_err(|_| AgyScanError::SourceUnavailable)?;
     let mut current = None;
     let mut outcome = AgyScanOutcome::default();
+    let mut pending = Vec::new();
     for row in &rows {
         if row["type"] == "USER_INPUT" {
             if let Some(model) = row["content"].as_str().and_then(selection) {
@@ -191,7 +256,12 @@ pub fn scan_agy_transcript(
             native_session_id: Some(session.to_owned()),
             native_request_id: step.to_string(),
         };
-        let id = format!("agy:{}", hex::encode(Sha256::digest(serde_json::to_vec(&(scope, &identity)).map_err(|_| invalid())?)));
+        let id = format!(
+            "agy:{}",
+            hex::encode(Sha256::digest(
+                serde_json::to_vec(&(scope, &identity)).map_err(|_| invalid())?
+            ))
+        );
         let record = StoredUsageRecord {
             record: UsageRecord {
                 id: id.clone(),
@@ -229,14 +299,38 @@ pub fn scan_agy_transcript(
             status_code: None,
             failure: None,
         };
-        match save_usage_record_in_transaction(&tx, scope, &identity, &record)? {
+        pending.push((identity, record, estimated));
+    }
+
+    // Short immediate write transaction.
+    let tx = ledger.transaction_with_behavior(TransactionBehavior::Immediate).map_err(storage)?;
+    let settings =
+        super::source_settings::load_source_settings(&tx, scope, &source.target_host, &source.app)
+            .map_err(|_| UsageStoreError::StorageUnavailable)?;
+    if !settings.settings.scan_enabled {
+        return Err(UsageCursorError::ScanDisabled.into());
+    }
+    for (identity, record, estimated) in &pending {
+        match save_usage_record_in_transaction(&tx, scope, identity, record)? {
             UsageSaveOutcome::Inserted { .. } => outcome.imported += 1,
             UsageSaveOutcome::Replayed { .. } => outcome.replayed += 1,
         }
-        if estimated {
+        if *estimated {
             outcome.estimated_models += 1;
         }
     }
+    let cursor = UsageCursor {
+        byte_offset: 0,
+        line_offset: 0,
+        tail_fingerprint: vec![0; 32],
+        parser_state: Some(serde_json::to_string(&current_companion).map_err(|_| invalid())?),
+        modified_nanos,
+        file_size: Some(file_size),
+    };
+    save_usage_cursor_in_transaction(&tx, scope, source, &cursor)?;
     tx.commit().map_err(storage)?;
+    if outcome.imported > 0 {
+        notify_statistics_revision_changed();
+    }
     Ok(outcome)
 }

@@ -1,9 +1,6 @@
 use app_models::edits::validate_model_id;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use {
-    vw_api_transport::id::ModelId,
-    vw_api_transport::id::ProjectScope,
-};
+use {vw_api_transport::id::ModelId, vw_api_transport::id::ProjectScope};
 
 pub use app_usage_core::pricing::{ModelPricingInfo, StoredModelPricing};
 
@@ -37,13 +34,14 @@ pub fn get_model_pricing(
     model_id: &ModelId,
 ) -> Result<Option<StoredModelPricing>, String> {
     validate_model_id(model_id)?;
+    let scope_key = key(scope, host)?;
     let payload: Option<String> = connection
-        .query_row(
+        .prepare_cached(
             "SELECT payload_json FROM usage_model_prices WHERE scope_key=?1 AND model_id=?2",
-            params![key(scope, host)?, model_id.as_ref()],
-            |row| row.get(0),
         )
-        .optional()
+        .and_then(|mut statement| {
+            statement.query_row(params![scope_key, model_id.as_ref()], |row| row.get(0)).optional()
+        })
         .map_err(storage)?;
     payload
         .map(|payload| {

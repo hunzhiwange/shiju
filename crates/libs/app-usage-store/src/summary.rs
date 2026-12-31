@@ -3,17 +3,15 @@ use std::{
     str::FromStr,
 };
 
-use rusqlite::Connection;
+use rusqlite::types::Value as SqlValue;
+use rusqlite::{Connection, params_from_iter};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use {
-    vw_api_transport::id::ProjectScope,
-    vw_api_usage::*,
-};
+use {vw_api_transport::id::ProjectScope, vw_api_usage::*};
 
 use super::{
-    retention::{UsageDailyRollup, UsageRollupDimensions, load_daily_rollups},
-    store::StoredUsageRecord,
+    retention::{UsageDailyRollup, UsageRollupDimensions, load_daily_rollups_filtered},
+    store::{StoredUsageRecord, append_usage_record_filter_sql},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +68,89 @@ fn add(a: &mut u64, b: u64) -> Result<()> {
     Ok(())
 }
 
+#[derive(Default)]
+pub(super) struct SummaryAccumulator {
+    summary: UsageSummary,
+    known_cost: Decimal,
+}
+
+impl SummaryAccumulator {
+    pub(super) fn accumulate(&mut self, value: &UsageDailyRollup) -> Result<()> {
+        if value.unknown_cost_requests > value.request_count {
+            return Err(UsageSummaryError::StorageUnavailable);
+        }
+        add(&mut self.summary.counts.total_requests, value.request_count)?;
+        if value.dimensions.billable {
+            add(&mut self.summary.counts.billable_requests, value.request_count)?;
+        }
+        add(&mut self.summary.counts.unknown_cost_requests, value.unknown_cost_requests)?;
+        let count = match value.dimensions.status {
+            UsageRequestStatus::Succeeded => &mut self.summary.succeeded_requests,
+            UsageRequestStatus::Failed => &mut self.summary.failed_requests,
+            UsageRequestStatus::Cancelled => &mut self.summary.cancelled_requests,
+            UsageRequestStatus::Unknown => &mut self.summary.unknown_status_requests,
+        };
+        add(count, value.request_count)?;
+        let amount = Decimal::from_str(&value.known_cost_usd).map_err(storage)?;
+        if amount < Decimal::ZERO {
+            return Err(UsageSummaryError::StorageUnavailable);
+        }
+        self.known_cost =
+            self.known_cost.checked_add(amount).ok_or(UsageSummaryError::StorageUnavailable)?;
+        let day = value.dimensions.day_unix_seconds;
+        if self.summary.first_usage_date.is_none_or(|old| day < old.0) {
+            self.summary.first_usage_date = Some(UsageUnixSeconds(day));
+        }
+        let Some(tokens) = &value.tokens else {
+            return add(&mut self.summary.requests_without_tokens, value.request_count);
+        };
+        let same_shape = |t: &&mut UsageTokens| {
+            t.input_semantics == tokens.input_semantics
+                && t.reasoning_semantics == tokens.reasoning_semantics
+                && [
+                    t.input,
+                    t.output,
+                    t.reasoning,
+                    t.cache_read,
+                    t.cache_creation,
+                    t.cache_creation_1h,
+                ]
+                .map(|v| v.is_some())
+                    == [
+                        tokens.input,
+                        tokens.output,
+                        tokens.reasoning,
+                        tokens.cache_read,
+                        tokens.cache_creation,
+                        tokens.cache_creation_1h,
+                    ]
+                    .map(|v| v.is_some())
+        };
+        if let Some(sum) = self.summary.token_groups.iter_mut().find(same_shape) {
+            for (sum, value) in [
+                (&mut sum.input, tokens.input),
+                (&mut sum.output, tokens.output),
+                (&mut sum.reasoning, tokens.reasoning),
+                (&mut sum.cache_read, tokens.cache_read),
+                (&mut sum.cache_creation, tokens.cache_creation),
+                (&mut sum.cache_creation_1h, tokens.cache_creation_1h),
+            ] {
+                if let (Some(sum), Some(value)) = (sum.as_mut(), value) {
+                    add(sum, value)?;
+                }
+            }
+        } else {
+            self.summary.token_groups.push(tokens.clone());
+        }
+        Ok(())
+    }
+
+    pub(super) fn into_summary(mut self) -> UsageSummary {
+        self.summary.known_cost_usd = self.known_cost.normalize().to_string();
+        self.summary
+    }
+}
+
 fn source_matches(source: &UsageSourceRef, filter: &UsageFilter) -> bool {
     filter.app.as_ref().is_none_or(|app| app == &source.app)
         && filter.source_kind.is_none_or(|kind| kind == source.kind)
@@ -105,13 +186,49 @@ fn in_range(d: &UsageRollupDimensions, r: &UsageResolvedRange) -> Result<bool> {
     Ok(true)
 }
 
-pub(super) fn load(
+fn record_to_rollup(id: &str, r: UsageRecord) -> Result<UsageDailyRollup> {
+    if r.id != id {
+        return Err(UsageSummaryError::StorageUnavailable);
+    }
+    let (known_cost_usd, unknown_cost_requests) = match (r.cost.source, r.cost.amount_usd) {
+        (UsageCostSource::Unknown, None) => ("0".into(), 1),
+        (UsageCostSource::Unknown, Some(_)) | (_, None) => {
+            return Err(UsageSummaryError::StorageUnavailable);
+        }
+        (_, Some(amount)) => (amount, 0),
+    };
+    Ok(UsageDailyRollup {
+        dimensions: UsageRollupDimensions {
+            day_unix_seconds: r
+                .started_at_unix_seconds
+                .0
+                .div_euclid(86400)
+                .checked_mul(86400)
+                .ok_or(UsageSummaryError::StorageUnavailable)?,
+            started_at_unix_seconds: Some(r.started_at_unix_seconds.0),
+            provider: r.provider,
+            sources: r.sources,
+            models: r.models,
+            status: r.status,
+            billable: r.billable,
+            cost_source: r.cost.source,
+            token_shape: None,
+        },
+        request_count: 1,
+        tokens: r.tokens,
+        known_cost_usd,
+        unknown_cost_requests,
+    })
+}
+
+fn visit_matching(
     connection: &Connection,
     scope: &ProjectScope,
     host: &str,
     range: &UsageResolvedRange,
     filter: &UsageFilter,
-) -> Result<Vec<UsageDailyRollup>> {
+    mut visit: impl FnMut(UsageDailyRollup) -> Result<()>,
+) -> Result<()> {
     if host.trim().is_empty()
         || host.contains('\0')
         || range.start_unix_seconds.is_some_and(|s| s.0 >= range.end_unix_seconds.0)
@@ -120,126 +237,66 @@ pub(super) fn load(
     }
     let key = serde_json::to_string(&(scope, host)).map_err(storage)?;
     let tx = connection.unchecked_transaction().map_err(storage)?;
-    let mut values = load_daily_rollups(&tx, scope, host).map_err(storage)?;
-    {
-        let mut stmt = tx
-            .prepare("SELECT record_id,payload_json FROM usage_records WHERE scope_key=?1")
-            .map_err(storage)?;
-        let mut rows = stmt.query([key]).map_err(storage)?;
-        while let Some(row) = rows.next().map_err(storage)? {
-            let id: String = row.get(0).map_err(storage)?;
-            let payload: String = row.get(1).map_err(storage)?;
-            let stored: StoredUsageRecord = serde_json::from_str(&payload).map_err(storage)?;
-            let r = stored.record;
-            if r.id != id {
-                return Err(UsageSummaryError::StorageUnavailable);
-            }
-            let (known_cost_usd, unknown_cost_requests) = match (r.cost.source, r.cost.amount_usd) {
-                (UsageCostSource::Unknown, None) => ("0".into(), 1),
-                (UsageCostSource::Unknown, Some(_)) | (_, None) => {
-                    return Err(UsageSummaryError::StorageUnavailable);
-                }
-                (_, Some(amount)) => (amount, 0),
-            };
-            values.push(UsageDailyRollup {
-                dimensions: UsageRollupDimensions {
-                    day_unix_seconds: r
-                        .started_at_unix_seconds
-                        .0
-                        .div_euclid(86400)
-                        .checked_mul(86400)
-                        .ok_or(UsageSummaryError::StorageUnavailable)?,
-                    started_at_unix_seconds: Some(r.started_at_unix_seconds.0),
-                    provider: r.provider,
-                    sources: r.sources,
-                    models: r.models,
-                    status: r.status,
-                    billable: r.billable,
-                    cost_source: r.cost.source,
-                    token_shape: None,
-                },
-                request_count: 1,
-                tokens: r.tokens,
-                known_cost_usd,
-                unknown_cost_requests,
-            });
-        }
-    }
-    let mut selected = Vec::new();
-    for value in values {
+
+    let rollups = load_daily_rollups_filtered(
+        &tx,
+        scope,
+        host,
+        range.start_unix_seconds.map(|v| v.0),
+        range.end_unix_seconds.0,
+        false,
+        filter,
+    )
+    .map_err(storage)?;
+    for value in rollups {
         if matches(&value.dimensions, filter) && in_range(&value.dimensions, range)? {
-            selected.push(value);
+            visit(value)?;
         }
     }
+
+    {
+        let mut sql =
+            String::from("SELECT record_id, payload_json FROM usage_records WHERE scope_key = ?");
+        let mut params = vec![SqlValue::Text(key)];
+        append_usage_record_filter_sql(
+            &mut sql,
+            &mut params,
+            None,
+            range.start_unix_seconds.map(|v| v.0),
+            Some((range.end_unix_seconds.0, false)),
+            filter,
+            false,
+        );
+        let mut stmt = tx.prepare_cached(&sql).map_err(storage)?;
+        let mut rows = stmt.query(params_from_iter(params.iter())).map_err(storage)?;
+        while let Some(row) = rows.next().map_err(storage)? {
+            let id = row.get_ref(0).map_err(storage)?.as_str().map_err(storage)?;
+            let payload = row.get_ref(1).map_err(storage)?.as_str().map_err(storage)?;
+            let stored: StoredUsageRecord = serde_json::from_str(payload).map_err(storage)?;
+            let value = record_to_rollup(id, stored.record)?;
+            if matches(&value.dimensions, filter) && in_range(&value.dimensions, range)? {
+                visit(value)?;
+            }
+        }
+    }
+
     tx.commit().map_err(storage)?;
-    Ok(selected)
+    Ok(())
 }
 
-pub(super) fn accumulate(summary: &mut UsageSummary, value: &UsageDailyRollup) -> Result<()> {
-    if value.unknown_cost_requests > value.request_count {
-        return Err(UsageSummaryError::StorageUnavailable);
-    }
-    add(&mut summary.counts.total_requests, value.request_count)?;
-    if value.dimensions.billable {
-        add(&mut summary.counts.billable_requests, value.request_count)?;
-    }
-    add(&mut summary.counts.unknown_cost_requests, value.unknown_cost_requests)?;
-    let count = match value.dimensions.status {
-        UsageRequestStatus::Succeeded => &mut summary.succeeded_requests,
-        UsageRequestStatus::Failed => &mut summary.failed_requests,
-        UsageRequestStatus::Cancelled => &mut summary.cancelled_requests,
-        UsageRequestStatus::Unknown => &mut summary.unknown_status_requests,
-    };
-    add(count, value.request_count)?;
-    let amount = Decimal::from_str(&value.known_cost_usd).map_err(storage)?;
-    if amount < Decimal::ZERO {
-        return Err(UsageSummaryError::StorageUnavailable);
-    }
-    summary.known_cost_usd = Decimal::from_str(&summary.known_cost_usd)
-        .map_err(storage)?
-        .checked_add(amount)
-        .ok_or(UsageSummaryError::StorageUnavailable)?
-        .normalize()
-        .to_string();
-    let day = value.dimensions.day_unix_seconds;
-    if summary.first_usage_date.is_none_or(|old| day < old.0) {
-        summary.first_usage_date = Some(UsageUnixSeconds(day));
-    }
-    let Some(tokens) = &value.tokens else {
-        return add(&mut summary.requests_without_tokens, value.request_count);
-    };
-    let same_shape = |t: &&mut UsageTokens| {
-        t.input_semantics == tokens.input_semantics
-            && t.reasoning_semantics == tokens.reasoning_semantics
-            && [t.input, t.output, t.reasoning, t.cache_read, t.cache_creation, t.cache_creation_1h]
-                .map(|v| v.is_some())
-                == [
-                    tokens.input,
-                    tokens.output,
-                    tokens.reasoning,
-                    tokens.cache_read,
-                    tokens.cache_creation,
-                    tokens.cache_creation_1h,
-                ]
-                .map(|v| v.is_some())
-    };
-    if let Some(sum) = summary.token_groups.iter_mut().find(same_shape) {
-        for (sum, value) in [
-            (&mut sum.input, tokens.input),
-            (&mut sum.output, tokens.output),
-            (&mut sum.reasoning, tokens.reasoning),
-            (&mut sum.cache_read, tokens.cache_read),
-            (&mut sum.cache_creation, tokens.cache_creation),
-            (&mut sum.cache_creation_1h, tokens.cache_creation_1h),
-        ] {
-            if let (Some(sum), Some(value)) = (sum.as_mut(), value) {
-                add(sum, value)?;
-            }
-        }
-    } else {
-        summary.token_groups.push(tokens.clone());
-    }
-    Ok(())
+pub(super) fn load(
+    connection: &Connection,
+    scope: &ProjectScope,
+    host: &str,
+    range: &UsageResolvedRange,
+    filter: &UsageFilter,
+) -> Result<Vec<UsageDailyRollup>> {
+    let mut selected = Vec::new();
+    visit_matching(connection, scope, host, range, filter, |value| {
+        selected.push(value);
+        Ok(())
+    })?;
+    Ok(selected)
 }
 
 pub fn get_usage_summary(
@@ -249,11 +306,9 @@ pub fn get_usage_summary(
     range: &UsageResolvedRange,
     filter: &UsageFilter,
 ) -> Result<UsageSummary> {
-    let mut summary = UsageSummary::default();
-    for value in load(connection, scope, host, range, filter)? {
-        accumulate(&mut summary, &value)?;
-    }
-    Ok(summary)
+    let mut accumulator = SummaryAccumulator::default();
+    visit_matching(connection, scope, host, range, filter, |value| accumulator.accumulate(&value))?;
+    Ok(accumulator.into_summary())
 }
 
 pub fn get_usage_summary_by_app(
@@ -263,8 +318,8 @@ pub fn get_usage_summary_by_app(
     range: &UsageResolvedRange,
     filter: &UsageFilter,
 ) -> Result<BTreeMap<String, UsageSummary>> {
-    let mut groups = BTreeMap::new();
-    for value in load(connection, scope, host, range, filter)? {
+    let mut groups: BTreeMap<String, SummaryAccumulator> = BTreeMap::new();
+    visit_matching(connection, scope, host, range, filter, |value| {
         let apps: BTreeSet<_> = value
             .dimensions
             .sources
@@ -273,10 +328,11 @@ pub fn get_usage_summary_by_app(
             .map(|s| s.app.clone())
             .collect();
         for app in apps {
-            accumulate(groups.entry(app).or_default(), &value)?;
+            groups.entry(app).or_default().accumulate(&value)?;
         }
-    }
-    Ok(groups)
+        Ok(())
+    })?;
+    Ok(groups.into_iter().map(|(app, acc)| (app, acc.into_summary())).collect())
 }
 
 pub fn get_session_usage_summary(
@@ -286,8 +342,8 @@ pub fn get_session_usage_summary(
     range: &UsageResolvedRange,
     filter: &UsageFilter,
 ) -> Result<BTreeMap<(String, String), UsageSummary>> {
-    let mut groups = BTreeMap::new();
-    for value in load(connection, scope, host, range, filter)? {
+    let mut groups: BTreeMap<(String, String), SummaryAccumulator> = BTreeMap::new();
+    visit_matching(connection, scope, host, range, filter, |value| {
         let sessions: BTreeSet<_> = value
             .dimensions
             .sources
@@ -296,10 +352,11 @@ pub fn get_session_usage_summary(
             .filter_map(|s| s.native_session_id.as_ref().map(|id| (s.app.clone(), id.clone())))
             .collect();
         for session in sessions {
-            accumulate(groups.entry(session).or_default(), &value)?;
+            groups.entry(session).or_default().accumulate(&value)?;
         }
-    }
-    Ok(groups)
+        Ok(())
+    })?;
+    Ok(groups.into_iter().map(|(session, acc)| (session, acc.into_summary())).collect())
 }
 
 pub fn get_first_usage_date(

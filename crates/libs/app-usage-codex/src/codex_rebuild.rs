@@ -1,15 +1,14 @@
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
-use {
-    vw_api_transport::id::ProjectScope,
-    vw_api_usage::UsageSourceKind,
-};
+use {vw_api_transport::id::ProjectScope, vw_api_usage::UsageSourceKind};
 
-use app_auth::apps::lifecycle::operations::Operation;
 use super::codex_lineage::CodexLineage;
+use app_auth::apps::lifecycle::operations::Operation;
 
 use app_usage_store::{
     cursors::UsageCursorKey,
-    store::{StoredUsageRecord, UsageSaveOutcome, UsageSourceIdentity, save_usage_record_in_transaction},
+    store::{
+        StoredUsageRecord, UsageSaveOutcome, UsageSourceIdentity, save_usage_record_in_transaction,
+    },
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +45,8 @@ impl CodexRebuildWriter<'_, '_> {
         record: &StoredUsageRecord,
     ) -> Result<UsageSaveOutcome, CodexRebuildError> {
         check(self.operation)?;
-        if identity.target_host != self.host || identity.app != "codex"
+        if identity.target_host != self.host
+            || identity.app != "codex"
             || identity.kind != UsageSourceKind::Native
         {
             return Err(CodexRebuildError::ConflictingSource);
@@ -69,33 +69,39 @@ pub fn rebuild_codex_usage(
     }
     check(operation)?;
     let key = serde_json::to_string(&(scope, host)).map_err(|_| CodexRebuildError::InvalidInput)?;
-    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(storage)?;
-    let mut statement = tx.prepare(
-        "SELECT record_id,payload_json FROM usage_records WHERE scope_key=?1",
-    ).map_err(storage)?;
+    let tx =
+        connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(storage)?;
+    let mut statement = tx
+        .prepare("SELECT record_id,payload_json FROM usage_records WHERE scope_key=?1")
+        .map_err(storage)?;
     let mut rows = statement.query([&key]).map_err(storage)?;
     let mut ids = Vec::new();
     while let Some(row) = rows.next().map_err(storage)? {
         check(operation)?;
         let id: String = row.get(0).map_err(storage)?;
         let payload: String = row.get(1).map_err(storage)?;
-        let stored: StoredUsageRecord = serde_json::from_str(&payload)
-            .map_err(|_| CodexRebuildError::StorageUnavailable)?;
+        let stored: StoredUsageRecord =
+            serde_json::from_str(&payload).map_err(|_| CodexRebuildError::StorageUnavailable)?;
         let native_codex = |source: &vw_api_usage::UsageSourceRef| {
             source.app == "codex" && source.kind == UsageSourceKind::Native
         };
-        if !stored.record.sources.iter().any(native_codex) { continue; }
+        if !stored.record.sources.iter().any(native_codex) {
+            continue;
+        }
         if stored.record.id != id || !stored.record.sources.iter().all(native_codex) {
             return Err(CodexRebuildError::ConflictingSource);
         }
         let mut identities = tx.prepare(
             "SELECT identity_key FROM usage_source_identities WHERE scope_key=?1 AND record_id=?2",
         ).map_err(storage)?;
-        let keys = identities.query_map(params![key, id], |r| r.get::<_, String>(0)).map_err(storage)?;
+        let keys =
+            identities.query_map(params![key, id], |r| r.get::<_, String>(0)).map_err(storage)?;
         for identity in keys {
-            let identity: UsageSourceIdentity = serde_json::from_str(&identity.map_err(storage)?)
-                .map_err(|_| CodexRebuildError::StorageUnavailable)?;
-            if identity.app != "codex" || identity.kind != UsageSourceKind::Native
+            let identity: UsageSourceIdentity =
+                serde_json::from_str(&identity.map_err(storage)?)
+                    .map_err(|_| CodexRebuildError::StorageUnavailable)?;
+            if identity.app != "codex"
+                || identity.kind != UsageSourceKind::Native
                 || identity.target_host != host
             {
                 return Err(CodexRebuildError::ConflictingSource);
@@ -107,19 +113,31 @@ pub fn rebuild_codex_usage(
     drop(statement);
     for id in &ids {
         check(operation)?;
-        tx.execute("DELETE FROM usage_source_identities WHERE scope_key=?1 AND record_id=?2", params![key, id]).map_err(storage)?;
-        tx.execute("DELETE FROM usage_records WHERE scope_key=?1 AND record_id=?2", params![key, id]).map_err(storage)?;
+        tx.execute(
+            "DELETE FROM usage_source_identities WHERE scope_key=?1 AND record_id=?2",
+            params![key, id],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "DELETE FROM usage_records WHERE scope_key=?1 AND record_id=?2",
+            params![key, id],
+        )
+        .map_err(storage)?;
     }
     let mut statement = tx.prepare("SELECT cursor_key FROM usage_scan_cursors").map_err(storage)?;
-    let keys = statement.query_map([], |r| r.get::<_, String>(0)).map_err(storage)?
-        .collect::<Result<Vec<_>, _>>().map_err(storage)?;
+    let keys = statement
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(storage)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(storage)?;
     drop(statement);
     for cursor_key in keys {
         check(operation)?;
-        let (cursor_scope, source): (ProjectScope, UsageCursorKey) = serde_json::from_str(&cursor_key)
-            .map_err(|_| CodexRebuildError::StorageUnavailable)?;
+        let (cursor_scope, source): (ProjectScope, UsageCursorKey) =
+            serde_json::from_str(&cursor_key).map_err(|_| CodexRebuildError::StorageUnavailable)?;
         if &cursor_scope == scope && source.target_host == host && source.app == "codex" {
-            tx.execute("DELETE FROM usage_scan_cursors WHERE cursor_key=?1", [cursor_key]).map_err(storage)?;
+            tx.execute("DELETE FROM usage_scan_cursors WHERE cursor_key=?1", [cursor_key])
+                .map_err(storage)?;
         }
     }
     lineage.clear_cache();
@@ -129,5 +147,6 @@ pub fn rebuild_codex_usage(
     app_usage_store::source_settings::advance_statistics_revision(&tx, scope, host, "codex")
         .map_err(|_| CodexRebuildError::StorageUnavailable)?;
     tx.commit().map_err(storage)?;
+    app_usage_store::source_settings::notify_statistics_revision_changed();
     Ok(ids.len() as u64)
 }

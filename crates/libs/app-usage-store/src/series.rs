@@ -2,12 +2,9 @@ use chrono::{DateTime, Duration, TimeZone, Timelike, Utc};
 use runtime_time::zones::NamedTimeZone as Tz;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use {
-    vw_api_transport::id::ProjectScope,
-    vw_api_usage::*,
-};
+use {vw_api_transport::id::ProjectScope, vw_api_usage::*};
 
-use super::summary::{UsageSummary, UsageSummaryError, accumulate, load};
+use super::summary::{SummaryAccumulator, UsageSummary, UsageSummaryError, load};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -88,12 +85,13 @@ pub fn get_daily_trends(
         UsageSeriesInterval::Day
     });
     let mut buckets = build_buckets(start, end, zone, interval)?;
+    let mut accumulators: Vec<SummaryAccumulator> =
+        (0..buckets.len()).map(|_| SummaryAccumulator::default()).collect();
     for row in rows {
         let d = &row.dimensions;
         let at = d.started_at_unix_seconds.unwrap_or(d.day_unix_seconds);
         let index = buckets.partition_point(|b| b.end_unix_seconds.0 <= at);
-        let bucket =
-            buckets.get_mut(index).ok_or(UsageSummaryError::ArchivePrecisionUnavailable)?;
+        let bucket = buckets.get(index).ok_or(UsageSummaryError::ArchivePrecisionUnavailable)?;
         if at < bucket.start_unix_seconds.0 {
             return Err(UsageSummaryError::ArchivePrecisionUnavailable);
         }
@@ -103,7 +101,10 @@ pub fn get_daily_trends(
                 return Err(UsageSummaryError::ArchivePrecisionUnavailable);
             }
         }
-        accumulate(&mut bucket.summary, &row)?;
+        accumulators[index].accumulate(&row)?;
+    }
+    for (bucket, accumulator) in buckets.iter_mut().zip(accumulators) {
+        bucket.summary = accumulator.into_summary();
     }
     Ok(UsageSeries { range: range.clone(), interval, buckets })
 }
@@ -134,9 +135,10 @@ fn build_buckets(
                 loop {
                     date = date.succ_opt().ok_or(UsageSummaryError::InvalidInput)?;
                     if let Ok(next) = super::ranges::start_of_day(date, zone)
-                        && next > at {
-                            break next;
-                        }
+                        && next > at
+                    {
+                        break next;
+                    }
                 }
             }
             UsageSeriesInterval::Hour => {

@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     fs::File,
     io::{self, BufRead},
     path::{Path, PathBuf},
@@ -14,32 +14,33 @@ use super::codex_delta::{CodexDeltaParser, CodexUsageDelta, Counters};
 use app_session_codex::rollout;
 
 type Timestamp = DateTime<FixedOffset>;
+const MAX_CACHED_TIMELINES: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FileStamp {
     len: u64,
     modified: SystemTime,
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     device: u64,
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     inode: u64,
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     changed: (i64, i64),
 }
 
 impl FileStamp {
     fn read(file: &File) -> io::Result<Self> {
         let metadata = file.metadata()?;
-        #[cfg(target_os = "macos")]
+        #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
         Ok(Self {
             len: metadata.len(),
             modified: metadata.modified()?,
-            #[cfg(target_os = "macos")]
+            #[cfg(unix)]
             device: metadata.dev(),
-            #[cfg(target_os = "macos")]
+            #[cfg(unix)]
             inode: metadata.ino(),
-            #[cfg(target_os = "macos")]
+            #[cfg(unix)]
             changed: (metadata.ctime(), metadata.ctime_nsec()),
         })
     }
@@ -167,6 +168,7 @@ impl Timeline {
 pub struct CodexLineage {
     index: HashMap<String, Vec<PathBuf>>,
     cache: HashMap<PathBuf, (FileStamp, Arc<Timeline>)>,
+    cache_order: VecDeque<PathBuf>,
 }
 
 impl CodexLineage {
@@ -195,23 +197,42 @@ impl CodexLineage {
             paths.dedup();
         }
         self.cache.retain(|path, _| index.values().any(|paths| paths.contains(path)));
+        self.cache_order.retain(|path| self.cache.contains_key(path));
         self.index = index;
         Ok(())
     }
 
     pub fn clear_cache(&mut self) {
         self.cache.clear();
+        self.cache_order.clear();
+    }
+
+    fn insert_cache(&mut self, path: PathBuf, stamp: FileStamp, timeline: Arc<Timeline>) {
+        if self.cache.contains_key(&path) {
+            self.cache.insert(path, (stamp, timeline));
+            return;
+        }
+        while self.cache.len() >= MAX_CACHED_TIMELINES {
+            let Some(oldest) = self.cache_order.pop_front() else {
+                break;
+            };
+            self.cache.remove(&oldest);
+        }
+        self.cache_order.push_back(path.clone());
+        self.cache.insert(path, (stamp, timeline));
     }
 
     fn load(&mut self, path: &Path) -> io::Result<Arc<Timeline>> {
         let file = File::open(path)?;
         let before = FileStamp::read(&file)?;
-        #[cfg(target_os = "macos")]
         if let Some((stamp, timeline)) = self.cache.get(path)
-            && stamp == &before {
-                return Ok(Arc::clone(timeline));
-            }
-        self.cache.remove(path);
+            && stamp == &before
+        {
+            return Ok(Arc::clone(timeline));
+        }
+        if self.cache.remove(path).is_some() {
+            self.cache_order.retain(|cached| cached != path);
+        }
         let mut reader = rollout::reader_from_file(path, file.try_clone()?)?;
         let mut events = Vec::new();
         let mut line = Vec::new();
@@ -229,8 +250,7 @@ impl CodexLineage {
             ));
         }
         let timeline = Arc::new(Timeline::parse(path, events)?);
-        #[cfg(target_os = "macos")]
-        self.cache.insert(path.to_path_buf(), (before, Arc::clone(&timeline)));
+        self.insert_cache(path.to_path_buf(), before, Arc::clone(&timeline));
         Ok(timeline)
     }
 
@@ -311,14 +331,15 @@ impl CodexLineage {
         let mut parser = CodexDeltaParser::new();
         let mut replay = Vec::new();
         if !child.continuation
-            && let Some(parent) = &child.parent {
-                if !child.events.iter().any(|event| signature(event).is_some()) {
-                    return Ok(Vec::new());
-                }
-                let cutoff = timestamp(&child.events[child.meta_line])
-                    .ok_or_else(|| invalid("fork session_meta lacks valid timestamp"))?;
-                replay = self.parent_signatures(parent, cutoff)?;
+            && let Some(parent) = &child.parent
+        {
+            if !child.events.iter().any(|event| signature(event).is_some()) {
+                return Ok(Vec::new());
             }
+            let cutoff = timestamp(&child.events[child.meta_line])
+                .ok_or_else(|| invalid("fork session_meta lacks valid timestamp"))?;
+            replay = self.parent_signatures(parent, cutoff)?;
+        }
         let mut parent_offset = 0;
         let mut matching_prefix = !replay.is_empty();
         let mut initialized = !child.continuation;
@@ -348,10 +369,11 @@ impl CodexLineage {
                 false
             };
             if let Some(mut delta) = parser.observe(event)
-                && !inherited {
-                    delta.session_id = Some(child.thread.clone());
-                    result.push(delta);
-                }
+                && !inherited
+            {
+                delta.session_id = Some(child.thread.clone());
+                result.push(delta);
+            }
         }
         Ok(result)
     }

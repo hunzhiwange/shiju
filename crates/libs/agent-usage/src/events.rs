@@ -1,6 +1,9 @@
-use std::{collections::BTreeMap, sync::OnceLock};
-use vw_api_transport::ProjectScope;
 use app_usage_store::cache::UsageCacheKey;
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
+use vw_api_transport::ProjectScope;
 
 #[derive(Clone)]
 pub struct CacheChange {
@@ -17,27 +20,47 @@ pub fn cache_channel() -> &'static tokio::sync::broadcast::Sender<CacheChange> {
     CHANNEL.get_or_init(|| tokio::sync::broadcast::channel(256).0)
 }
 
+pub fn revision_channel() -> &'static tokio::sync::watch::Sender<u64> {
+    static CHANNEL: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
+    CHANNEL.get_or_init(|| {
+        let (sender, _receiver) = tokio::sync::watch::channel(0u64);
+        let notify_sender = sender.clone();
+        app_usage_store::source_settings::register_statistics_revision_listener(Arc::new(
+            move || {
+                notify_sender.send_modify(|seq| *seq = seq.wrapping_add(1));
+            },
+        ));
+        sender
+    })
+}
+
+pub fn notify_revisions_changed() {
+    revision_channel().send_modify(|seq| *seq = seq.wrapping_add(1));
+}
+
 pub fn cache_updated(key: &UsageCacheKey, revision: uuid::Uuid) {
     let Ok(serde_json::Value::String(app)) = serde_json::to_value(key.app) else {
         tracing::warn!("usage cache event has invalid application identity");
         return;
     };
     let _ = cache_channel().send(CacheChange {
-        scope: key.project.clone(), principal: key.principal.clone(), host: key.host.clone(),
-        app, provider: key.provider.clone(), revision: revision.to_string(),
+        scope: key.project.clone(),
+        principal: key.principal.clone(),
+        host: key.host.clone(),
+        app,
+        provider: key.provider.clone(),
+        revision: revision.to_string(),
     });
 }
 
-pub fn revisions(database: &agent_database::GlobalDatabase, scope: &ProjectScope, host: &str) -> anyhow::Result<BTreeMap<String, u64>> {
-    let connection = rusqlite::Connection::open_with_flags(database.sqlite_path()?,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let mut statement = connection.prepare("SELECT scope_key, revision FROM usage_statistics_revisions")?;
-    let mut rows = statement.query([])?;
-    let mut result = BTreeMap::new();
-    while let Some(row) = rows.next()? {
-        let key: String = row.get(0)?;
-        let (owner, target, app): (ProjectScope, String, String) = serde_json::from_str(&key)?;
-        if owner == *scope && target == host { result.insert(app, row.get(1)?); }
-    }
-    Ok(result)
+pub fn revisions(
+    database: &agent_database::GlobalDatabase,
+    scope: &ProjectScope,
+    host: &str,
+) -> anyhow::Result<BTreeMap<String, u64>> {
+    crate::context::ensure_usage_store_schema(database)?;
+    database.with_sqlite_connection(|connection| {
+        app_usage_store::source_settings::load_scope_revisions(connection, scope, host)
+            .map_err(|error| anyhow::anyhow!("load usage statistics revisions: {error}"))
+    })
 }

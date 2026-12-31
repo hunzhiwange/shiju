@@ -2,12 +2,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::GatewayTransport;
-#[cfg(not(target_arch = "wasm32"))]
-use gateway_endpoint::GatewayEndpoint;
 use crate::http::{
     apply_request_context, log_request, log_request_succeeded, parse_json_response, response_error,
     transport_error,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use gateway_endpoint::GatewayEndpoint;
 
 impl GatewayTransport {
     fn json_request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
@@ -87,11 +87,7 @@ impl GatewayTransport {
         parse_json_response("PUT", &self.endpoint, path, response).await
     }
 
-    pub async fn delete_empty(
-        &self,
-        path: &str,
-        query: &[(String, String)],
-    ) -> Result<(), String> {
+    pub async fn delete_empty(&self, path: &str, query: &[(String, String)]) -> Result<(), String> {
         log_request::<()>("DELETE", &self.endpoint, path, query, None);
         let request =
             self.client.delete(format!("{}{}", self.endpoint.base_url(), path)).query(query);
@@ -155,6 +151,24 @@ impl GatewayTransport {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn pooled_blocking_client(is_loopback: bool) -> Result<reqwest::blocking::Client, String> {
+    use std::sync::OnceLock;
+
+    static BLOCKING_STANDARD_REMOTE: OnceLock<Result<reqwest::blocking::Client, String>> =
+        OnceLock::new();
+    static BLOCKING_STANDARD_LOOPBACK: OnceLock<Result<reqwest::blocking::Client, String>> =
+        OnceLock::new();
+    let slot = if is_loopback { &BLOCKING_STANDARD_LOOPBACK } else { &BLOCKING_STANDARD_REMOTE };
+    slot.get_or_init(|| {
+        let builder = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(crate::http::REQUEST_TIMEOUT_SECS));
+        let builder = if is_loopback { builder.no_proxy() } else { builder };
+        builder.build().map_err(|err| err.to_string())
+    })
+    .clone()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn get_json_blocking<T: DeserializeOwned>(
     endpoint: &GatewayEndpoint,
     path: &str,
@@ -163,10 +177,7 @@ pub fn get_json_blocking<T: DeserializeOwned>(
     use crate::http::{apply_blocking_request_context, response_error_blocking};
 
     log_request::<()>("GET", endpoint, path, query, None);
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(crate::http::REQUEST_TIMEOUT_SECS))
-        .build()
-        .map_err(|err| transport_error("GET", endpoint, path, err))?;
+    let client = pooled_blocking_client(endpoint.is_loopback())?;
     let request = client.get(format!("{}{}", endpoint.base_url(), path)).query(query);
     let response = apply_blocking_request_context(request, endpoint)
         .send()

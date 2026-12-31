@@ -3,9 +3,14 @@ use crate::config_gateway::{
 };
 use serde_json::json;
 use std::path::Path;
-use std::sync::Mutex;
-fn env_lock() -> &'static Mutex<()> {
-    &super::ENV_LOCK
+struct EnvLock;
+impl EnvLock {
+    fn lock(&self) -> Result<tokio::sync::MutexGuard<'static, ()>, ()> {
+        Ok(crate::TEST_ENV_LOCK.blocking_lock())
+    }
+}
+fn env_lock() -> EnvLock {
+    EnvLock
 }
 
 struct EnvVarGuard {

@@ -1,15 +1,15 @@
 use std::ffi::OsStr;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
+use config_ui::{GatewayClientServerConfig, GatewayClientSystemSettingsConfig};
 use serde_json::Value;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
-use config_ui::{GatewayClientServerConfig, GatewayClientSystemSettingsConfig};
 
 const SOURCE: &str = include_str!("config_cron_jobs.rs");
-static CRON_JOBS_ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+static CRON_JOBS_ENV_LOCK: &Mutex<()> = &crate::TEST_ENV_LOCK;
 
 #[derive(Debug, Clone)]
 struct RecordedRequest {
@@ -230,15 +230,9 @@ fn legacy_schedule_expression_preserves_cron_and_clamps_every_seconds() {
 
 #[test]
 fn requires_extended_cron_api_only_for_non_legacy_fields() {
-    assert!(!super::requires_extended_cron_api(
-        "shell", "cron", None, None, None, None, None
-    ));
-    assert!(super::requires_extended_cron_api(
-        "agent", "cron", None, None, None, None, None
-    ));
-    assert!(super::requires_extended_cron_api(
-        "shell", "every", None, None, None, None, None
-    ));
+    assert!(!super::requires_extended_cron_api("shell", "cron", None, None, None, None, None));
+    assert!(super::requires_extended_cron_api("agent", "cron", None, None, None, None, None));
+    assert!(super::requires_extended_cron_api("shell", "every", None, None, None, None, None));
     assert!(super::requires_extended_cron_api(
         "shell",
         "cron",
@@ -262,7 +256,8 @@ fn requires_extended_cron_api_only_for_non_legacy_fields() {
 #[tokio::test(flavor = "multi_thread")]
 async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
     assert_error_contains(
-        super::add_cron_job_async(test_client(),
+        super::add_cron_job_async(
+            test_client(),
             String::new(),
             "shell".to_string(),
             "cron".to_string(),
@@ -294,7 +289,8 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
         "Cron 表达式不能为空",
     );
     assert_error_contains(
-        super::add_cron_job_async(test_client(),
+        super::add_cron_job_async(
+            test_client(),
             String::new(),
             "shell".to_string(),
             "every".to_string(),
@@ -326,7 +322,8 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
         "固定间隔毫秒数无效",
     );
     assert_error_contains(
-        super::add_cron_job_async(test_client(),
+        super::add_cron_job_async(
+            test_client(),
             String::new(),
             "agent".to_string(),
             "at".to_string(),
@@ -362,7 +359,8 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
 #[tokio::test(flavor = "multi_thread")]
 async fn update_cron_job_async_rejects_missing_webhook_before_gateway() {
     assert_error_contains(
-        super::update_cron_job_async(test_client(),
+        super::update_cron_job_async(
+            test_client(),
             "job-1".to_string(),
             String::new(),
             "shell".to_string(),
@@ -400,7 +398,8 @@ async fn update_cron_job_async_rejects_missing_webhook_before_gateway() {
 #[tokio::test]
 async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_gateway() {
     assert_error_contains(
-        super::update_cron_job_async(test_client(),
+        super::update_cron_job_async(
+            test_client(),
             "job-1".to_string(),
             String::new(),
             "shell".to_string(),
@@ -434,7 +433,8 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
         "指定时间不能为空",
     );
     assert_error_contains(
-        super::update_cron_job_async(test_client(),
+        super::update_cron_job_async(
+            test_client(),
             "job-1".to_string(),
             String::new(),
             "shell".to_string(),
@@ -468,7 +468,8 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
         "固定间隔毫秒数不能为空",
     );
     assert_error_contains(
-        super::update_cron_job_async(test_client(),
+        super::update_cron_job_async(
+            test_client(),
             "job-1".to_string(),
             String::new(),
             "shell".to_string(),
@@ -509,8 +510,9 @@ async fn load_cron_jobs_and_runs_use_gateway_responses() {
     let gateway = TestGateway::start(2).await;
 
     let jobs = super::load_cron_jobs_async(test_client()).await.expect("jobs should load");
-    let runs =
-        super::load_cron_job_runs_async(test_client(), "job-1".to_string()).await.expect("runs should load");
+    let runs = super::load_cron_job_runs_async(test_client(), "job-1".to_string())
+        .await
+        .expect("runs should load");
 
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].id, "job-1");
@@ -529,7 +531,8 @@ async fn add_cron_job_async_sends_trimmed_agent_request() {
     let _guard = CRON_JOBS_ENV_LOCK.lock().await;
     let gateway = TestGateway::start(2).await;
 
-    super::add_cron_job_async(test_client(),
+    super::add_cron_job_async(
+        test_client(),
         "  Agent job ".to_string(),
         "agent".to_string(),
         "every".to_string(),
@@ -588,7 +591,8 @@ async fn update_cron_job_async_sends_cron_request_without_extended_probe() {
     let _guard = CRON_JOBS_ENV_LOCK.lock().await;
     let gateway = TestGateway::start(1).await;
 
-    super::update_cron_job_async(test_client(),
+    super::update_cron_job_async(
+        test_client(),
         "job-1".to_string(),
         " Shell job ".to_string(),
         "shell".to_string(),
@@ -687,10 +691,16 @@ async fn enabled_and_delete_helpers_send_one_request_per_job() {
     super::set_cron_job_enabled_async(test_client(), "job-1".to_string(), false)
         .await
         .expect("single enable update should succeed");
-    super::set_cron_jobs_enabled_async(test_client(), vec!["job-1".to_string(), "job-2".to_string()], true)
+    super::set_cron_jobs_enabled_async(
+        test_client(),
+        vec!["job-1".to_string(), "job-2".to_string()],
+        true,
+    )
+    .await
+    .expect("batch enable update should succeed");
+    super::delete_cron_job_async(test_client(), "job-1".to_string())
         .await
-        .expect("batch enable update should succeed");
-    super::delete_cron_job_async(test_client(), "job-1".to_string()).await.expect("delete should succeed");
+        .expect("delete should succeed");
 
     let requests = gateway.requests().await;
     assert_eq!(requests.len(), 4);
@@ -746,7 +756,8 @@ async fn wb_schedule_draft_typed_rule_clears_stale_legacy_inputs_before_validati
         schedule: Some("30 9 * * *".into()),
         ..Default::default()
     };
-    super::add_cron_job_async(test_client(),
+    super::add_cron_job_async(
+        test_client(),
         "calendar".into(),
         "shell".into(),
         "every".into(),
@@ -792,13 +803,27 @@ fn cron_history_unsupported_api_requires_upgrade() {
 }
 
 fn fs_write_config(config: &GatewayClientSystemSettingsConfig) {
-    std::fs::write(std::path::Path::new(&std::env::var_os("HOME").unwrap()).join("cron-test.json"), serde_json::to_vec(config).unwrap()).unwrap();
+    std::fs::write(
+        std::path::Path::new(&std::env::var_os("HOME").unwrap()).join("cron-test.json"),
+        serde_json::to_vec(config).unwrap(),
+    )
+    .unwrap();
 }
 fn test_client() -> Result<vw_gateway_client::GatewayClient, String> {
-    let config = std::env::var_os("HOME").and_then(|home| std::fs::read(std::path::Path::new(&home).join("cron-test.json")).ok()).and_then(|data| serde_json::from_slice::<GatewayClientSystemSettingsConfig>(&data).ok()).unwrap_or_default();
+    let config = std::env::var_os("HOME")
+        .and_then(|home| std::fs::read(std::path::Path::new(&home).join("cron-test.json")).ok())
+        .and_then(|data| serde_json::from_slice::<GatewayClientSystemSettingsConfig>(&data).ok())
+        .unwrap_or_default();
     let server = config.active_server();
-    let scope = vw_api_transport::id::TenantScope::new(server.platform_id, server.company_id).unwrap();
-    vw_gateway_client::GatewayClient::new(gateway_endpoint::GatewayEndpoint::new(server.host, server.port).with_tenant_scope(scope).with_auth(gateway_endpoint::GatewayAuth { skey: Some(if server.skey.is_empty() { server.bearer_token } else { server.skey }) }))
+    let scope =
+        vw_api_transport::id::TenantScope::new(server.platform_id, server.company_id).unwrap();
+    vw_gateway_client::GatewayClient::new(
+        gateway_endpoint::GatewayEndpoint::new(server.host, server.port)
+            .with_tenant_scope(scope)
+            .with_auth(gateway_endpoint::GatewayAuth {
+                skey: Some(if server.skey.is_empty() { server.bearer_token } else { server.skey }),
+            }),
+    )
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -809,12 +834,38 @@ async fn acp_native_06_config_load_and_update_keep_native_values_separate() {
     let selection = job.acp_native_selection.unwrap();
     assert_eq!(selection.backend, "local");
     super::update_cron_job_async(
-        test_client(), job.id, "renamed".into(), job.job_type, job.schedule_kind, job.expression,
-        String::new(), String::new(), job.command, job.prompt.unwrap(), "isolated".into(),
-        String::new(), job.acp_agent.unwrap(), String::new(), false, String::new(), None,
-        job.acp_model_source, Some(Some(selection.clone())), None, String::new(),
-        false, false, None, false, None, true, false, None,
-    ).await.unwrap();
+        test_client(),
+        job.id,
+        "renamed".into(),
+        job.job_type,
+        job.schedule_kind,
+        job.expression,
+        String::new(),
+        String::new(),
+        job.command,
+        job.prompt.unwrap(),
+        "isolated".into(),
+        String::new(),
+        job.acp_agent.unwrap(),
+        String::new(),
+        false,
+        String::new(),
+        None,
+        job.acp_model_source,
+        Some(Some(selection.clone())),
+        None,
+        String::new(),
+        false,
+        false,
+        None,
+        false,
+        None,
+        true,
+        false,
+        None,
+    )
+    .await
+    .unwrap();
     let requests = gateway.requests().await;
     let patch = &requests.last().unwrap().body;
     assert_eq!(patch["acp_native_selection"], serde_json::to_value(selection).unwrap());
@@ -829,19 +880,69 @@ async fn acp_native_20_copy_and_clear_send_distinct_requests() {
     let job = super::load_cron_jobs_async(test_client()).await.unwrap().remove(0);
     let selection = job.acp_native_selection.unwrap();
     super::add_cron_job_async(
-        test_client(), "copy".into(), "agent".into(), "cron".into(), job.expression.clone(),
-        String::new(), String::new(), String::new(), "run".into(), "isolated".into(),
-        String::new(), "local".into(), String::new(), false, String::new(), None,
-        job.acp_model_source, Some(selection.clone()), None, String::new(),
-        false, false, None, None, true, false, None,
-    ).await.unwrap();
+        test_client(),
+        "copy".into(),
+        "agent".into(),
+        "cron".into(),
+        job.expression.clone(),
+        String::new(),
+        String::new(),
+        String::new(),
+        "run".into(),
+        "isolated".into(),
+        String::new(),
+        "local".into(),
+        String::new(),
+        false,
+        String::new(),
+        None,
+        job.acp_model_source,
+        Some(selection.clone()),
+        None,
+        String::new(),
+        false,
+        false,
+        None,
+        None,
+        true,
+        false,
+        None,
+    )
+    .await
+    .unwrap();
     super::update_cron_job_async(
-        test_client(), job.id, "original".into(), job.job_type, job.schedule_kind, job.expression,
-        String::new(), String::new(), job.command, job.prompt.unwrap(), "isolated".into(),
-        String::new(), "local".into(), String::new(), false, String::new(), None,
-        job.acp_model_source, Some(None), None, String::new(),
-        false, false, None, false, None, true, false, None,
-    ).await.unwrap();
+        test_client(),
+        job.id,
+        "original".into(),
+        job.job_type,
+        job.schedule_kind,
+        job.expression,
+        String::new(),
+        String::new(),
+        job.command,
+        job.prompt.unwrap(),
+        "isolated".into(),
+        String::new(),
+        "local".into(),
+        String::new(),
+        false,
+        String::new(),
+        None,
+        job.acp_model_source,
+        Some(None),
+        None,
+        String::new(),
+        false,
+        false,
+        None,
+        false,
+        None,
+        true,
+        false,
+        None,
+    )
+    .await
+    .unwrap();
     let requests = gateway.requests().await;
     let copy = &requests.iter().find(|r| r.method == "POST").unwrap().body;
     assert_eq!(copy["acp_native_selection"], serde_json::to_value(selection).unwrap());

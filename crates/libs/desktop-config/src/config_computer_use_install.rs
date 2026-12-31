@@ -9,6 +9,13 @@ use std::{
 
 const RECEIPT: &str = "Contents/Resources/.shiju-bundle-inputs.plist";
 
+pub(super) fn is_installed(config_dir: &Path) -> bool {
+    let target = config_dir.join("Helpers").join(BUNDLED_COMPUTER_USE_APP_NAME);
+    fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.is_dir())
+        && target.join(RECEIPT).is_file()
+        && target.join(BUNDLED_COMPUTER_USE_EXECUTABLE).is_file()
+}
+
 pub(super) fn install(source: &Path, config_dir: &Path) -> io::Result<PathBuf> {
     let helpers = config_dir.join("Helpers");
     fs::create_dir_all(&helpers)?;

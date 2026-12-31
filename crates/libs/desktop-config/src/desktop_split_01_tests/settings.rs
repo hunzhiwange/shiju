@@ -5,9 +5,9 @@ use std::ffi::OsStr;
 use std::io::{Read, Write};
 #[cfg(not(target_arch = "wasm32"))]
 use std::net::{TcpListener, TcpStream};
-use std::sync::MutexGuard;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{self, Receiver};
+use tokio::sync::MutexGuard;
 
 use config_ui::{
     AppSystemSettingsConfig, GatewayClientServerConfig, GatewayClientSystemSettingsConfig,
@@ -43,7 +43,7 @@ impl Drop for EnvGuard {
 }
 
 fn env_lock() -> MutexGuard<'static, ()> {
-    super::ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner())
+    crate::TEST_ENV_LOCK.blocking_lock()
 }
 
 fn temp_home() -> (MutexGuard<'static, ()>, TempDir, EnvGuard) {
@@ -221,9 +221,19 @@ fn save_gateway_client_bootstrap_config_writes_loadable_json() {
 
     let path =
         config_runtime_paths::home_config_dir(home.path()).join("gateway-client-bootstrap.json");
-    let saved = std::fs::read_to_string(path).expect("bootstrap json should be written");
+    let saved = std::fs::read_to_string(&path).expect("bootstrap json should be written");
     assert!(saved.contains("10.0.0.8"));
     assert_eq!(store().load_gateway_client_bootstrap_config(), config);
+    assert_eq!(crate::config_system_settings::bootstrap_disk_read_count(&path), 0);
+
+    let updated = store()
+        .update_gateway_client_config(|cfg| {
+            let mut next = gateway_config("10.0.0.9", 49153);
+            std::mem::swap(cfg, &mut next);
+        })
+        .unwrap();
+    assert_eq!(store().load_gateway_client_bootstrap_config(), updated);
+    assert_eq!(crate::config_system_settings::bootstrap_disk_read_count(&path), 0);
 }
 
 #[test]

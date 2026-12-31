@@ -389,3 +389,55 @@ fn gateway_build_id_reads_running_executable_identity() {
     assert_eq!(gateway_build_id(&endpoint).as_deref(), Some("build-123"));
     server.join().expect("health stub should finish");
 }
+
+#[test]
+fn same_file_contents_streams_multi_chunk_files_and_detects_trailing_byte_diff() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let left = tmp.path().join("left.bin");
+    let right = tmp.path().join("right.bin");
+
+    // Larger than 3 * 64KB chunks to exercise multi-block streaming.
+    let mut payload = vec![0x5a_u8; FILE_STREAM_BUFFER_SIZE * 3 + 137];
+    for (idx, byte) in payload.iter_mut().enumerate() {
+        *byte = (idx % 251) as u8;
+    }
+    fs::write(&left, &payload).expect("write left");
+    fs::write(&right, &payload).expect("write right");
+    assert!(same_file_contents(&left, &right).expect("equal large files"));
+
+    // Mutate only the final byte of the file.
+    let mut modified = payload.clone();
+    *modified.last_mut().expect("non-empty") ^= 0x01;
+    fs::write(&right, &modified).expect("write modified right");
+    assert!(!same_file_contents(&left, &right).expect("trailing byte diff detected"));
+
+    // Unequal length short-circuits before reading.
+    modified.push(0x42);
+    fs::write(&right, &modified).expect("write longer right");
+    assert!(!same_file_contents(&left, &right).expect("length mismatch detected"));
+
+    // Empty files match.
+    fs::write(&left, b"").expect("write empty left");
+    fs::write(&right, b"").expect("write empty right");
+    assert!(same_file_contents(&left, &right).expect("empty files match"));
+}
+
+#[test]
+fn streaming_compare_and_copy_hashes_match_build_identity_across_boundaries() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    for size in [0_usize, 1, 55, 56, 63, 64, 65, 128, FILE_STREAM_BUFFER_SIZE * 2 + 37] {
+        let data: Vec<u8> = (0..size).map(|i| ((i * 31 + 17) & 0xff) as u8).collect();
+        let src = tmp.path().join(format!("src-{size}.bin"));
+        let dst = tmp.path().join(format!("dst-{size}.bin"));
+        fs::write(&src, &data).expect("write src");
+
+        let expected = build_identity::executable_build_id(&src).expect("build_identity hash");
+        let copied_hash = copy_file_and_hash(&src, &dst).expect("copy and hash");
+        assert_eq!(copied_hash, expected, "copy_file_and_hash mismatch for size={size}");
+
+        let compared_hash = compare_files_and_hash_left(&dst, &src)
+            .expect("compare and hash")
+            .expect("identical files should return hash");
+        assert_eq!(compared_hash, expected, "compare_files_and_hash_left mismatch for size={size}");
+    }
+}

@@ -1,10 +1,17 @@
 use std::fmt;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use reqwest::{StatusCode, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use {gateway_shiju_account::ShijuAccountDepartmentDto, gateway_shiju_account::ShijuAccountMeDto, gateway_shiju_account::ShijuAccountPasswordUpdateRequest, gateway_shiju_account::ShijuAccountProfileDto, gateway_shiju_account::ShijuAccountRoleDto, gateway_shiju_account::ShijuAccountUpdateRequest, gateway_shiju_account::ShijuAccountUpdateResponseDto};
+use {
+    gateway_shiju_account::ShijuAccountDepartmentDto, gateway_shiju_account::ShijuAccountMeDto,
+    gateway_shiju_account::ShijuAccountPasswordUpdateRequest,
+    gateway_shiju_account::ShijuAccountProfileDto, gateway_shiju_account::ShijuAccountRoleDto,
+    gateway_shiju_account::ShijuAccountUpdateRequest,
+    gateway_shiju_account::ShijuAccountUpdateResponseDto,
+};
 
 const PASSPORT_BASE_URL: &str = "https://passport.shiju.cloud";
 const GATEWAY_BASE_URL: &str = "https://gateway.shiju.cloud/sj/";
@@ -96,8 +103,50 @@ pub enum ShijuAccountPoll {
 pub struct ShijuAccountClient {
     http: reqwest::Client,
     knowledge_http: reqwest::Client,
+    no_redirect_http: reqwest::Client,
     passport_base: Url,
     gateway_base: Url,
+}
+
+fn pooled_account_http(loopback_fixture: bool) -> Result<reqwest::Client, ShijuAccountError> {
+    static REMOTE: OnceLock<Result<reqwest::Client, &'static str>> = OnceLock::new();
+    static LOOPBACK: OnceLock<Result<reqwest::Client, &'static str>> = OnceLock::new();
+    let slot = if loopback_fixture { &LOOPBACK } else { &REMOTE };
+    slot.get_or_init(|| {
+        let builder = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() < 10
+                    && attempt
+                        .previous()
+                        .first()
+                        .is_some_and(|origin| origin.origin() == attempt.url().origin())
+                {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }))
+            .timeout(Duration::from_secs(15));
+        let builder = if loopback_fixture { builder.no_proxy() } else { builder };
+        builder.build().map_err(|_| "failed to create SHIJU account client")
+    })
+    .clone()
+    .map_err(ShijuAccountError::Message)
+}
+
+fn pooled_no_redirect_http(loopback_fixture: bool) -> Result<reqwest::Client, ShijuAccountError> {
+    static REMOTE: OnceLock<Result<reqwest::Client, &'static str>> = OnceLock::new();
+    static LOOPBACK: OnceLock<Result<reqwest::Client, &'static str>> = OnceLock::new();
+    let slot = if loopback_fixture { &LOOPBACK } else { &REMOTE };
+    slot.get_or_init(|| {
+        let builder = reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none());
+        let builder = if loopback_fixture { builder.no_proxy() } else { builder };
+        builder.build().map_err(|_| "failed to create SHIJU account client")
+    })
+    .clone()
+    .map_err(ShijuAccountError::Message)
 }
 
 impl ShijuAccountClient {
@@ -133,24 +182,16 @@ impl ShijuAccountClient {
         gateway_base: &str,
         loopback_fixture: bool,
     ) -> Result<Self, ShijuAccountError> {
-        let builder = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() < 10
-                    && attempt.previous().first().is_some_and(|origin| origin.origin() == attempt.url().origin())
-                {
-                    attempt.follow()
-                } else {
-                    attempt.stop()
-                }
-            }))
-            .timeout(Duration::from_secs(15));
-        let builder = if loopback_fixture { builder.no_proxy() } else { builder };
-        let http = builder
-            .build()
-            .map_err(|_| ShijuAccountError::Message("failed to create SHIJU account client"))?;
+        let http = pooled_account_http(loopback_fixture)?;
+        let no_redirect_http = pooled_no_redirect_http(loopback_fixture)?;
         Ok(Self {
             http,
-            knowledge_http: knowledge::http_client()?,
+            knowledge_http: if loopback_fixture {
+                knowledge::http_client()?
+            } else {
+                no_redirect_http.clone()
+            },
+            no_redirect_http,
             passport_base: parse_base_url(passport_base)?,
             gateway_base: parse_base_url(gateway_base)?,
         })
@@ -174,10 +215,7 @@ impl ShijuAccountClient {
         })
     }
 
-    pub async fn poll_login(
-        &self,
-        state: &str,
-    ) -> Result<ShijuAccountPoll, ShijuAccountError> {
+    pub async fn poll_login(&self, state: &str) -> Result<ShijuAccountPoll, ShijuAccountError> {
         if state.trim().is_empty() {
             return Err(ShijuAccountError::Message("SHIJU login state cannot be empty"));
         }

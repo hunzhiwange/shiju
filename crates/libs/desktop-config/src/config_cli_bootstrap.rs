@@ -1,4 +1,8 @@
 #[cfg(not(target_arch = "wasm32"))]
+use config_gateway::DEFAULT_GATEWAY_PORT;
+#[cfg(not(target_arch = "wasm32"))]
+use config_ui::{GatewayClientServerConfig, GatewayClientSystemSettingsConfig};
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Write};
@@ -13,10 +17,6 @@ use std::time::Duration;
 #[cfg(all(not(target_arch = "wasm32"), any(not(windows), test)))]
 use std::time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
-use config_gateway::DEFAULT_GATEWAY_PORT;
-#[cfg(not(target_arch = "wasm32"))]
-use config_ui::{GatewayClientServerConfig, GatewayClientSystemSettingsConfig};
-#[cfg(not(target_arch = "wasm32"))]
 use vw_api_transport::id::TenantScope;
 
 #[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
@@ -29,6 +29,10 @@ const GATEWAY_HEALTH_CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
 const GATEWAY_STARTUP_POLL_INTERVAL: Duration = Duration::from_millis(200);
 #[cfg(not(target_arch = "wasm32"))]
 const GATEWAY_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(not(target_arch = "wasm32"))]
+const FILE_STREAM_BUFFER_SIZE: usize = 64 * 1024;
+#[cfg(not(target_arch = "wasm32"))]
+const CLI_BOOTSTRAP_RECEIPT_FILE: &str = "cli-bootstrap-receipt.json";
 #[cfg(all(not(target_arch = "wasm32"), any(windows, test)))]
 #[path = "config_cli_bootstrap_windows.rs"]
 mod windows_bootstrap;
@@ -76,7 +80,10 @@ impl GatewayRuntimeEndpoint {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn bootstrap_cli_service_async(config: GatewayClientSystemSettingsConfig, cache_path: Option<PathBuf>) -> Result<(), String> {
+pub async fn bootstrap_cli_service_async(
+    config: GatewayClientSystemSettingsConfig,
+    cache_path: Option<PathBuf>,
+) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         #[cfg(windows)]
         windows_bootstrap::record_startup("begin Windows direct-daemon-v3 log-failure-nonfatal");
@@ -93,7 +100,146 @@ pub async fn bootstrap_cli_service_async(config: GatewayClientSystemSettingsConf
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn bootstrap_cli_service(config: GatewayClientSystemSettingsConfig, cache_path: Option<PathBuf>) -> Result<(), String> {
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct CliBootstrapReceipt {
+    source_path: PathBuf,
+    source_len: u64,
+    source_mtime_ns: i64,
+    build_id: String,
+    #[serde(default)]
+    target_path: Option<PathBuf>,
+    #[serde(default)]
+    target_len: Option<u64>,
+    #[serde(default)]
+    target_mtime_ns: Option<i64>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn system_time_to_nanos(time: std::time::SystemTime) -> i64 {
+    match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(duration) => i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX),
+        Err(err) => i64::try_from(err.duration().as_nanos()).unwrap_or(i64::MAX).saturating_neg(),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn file_stamp(path: &Path) -> Result<(u64, i64), String> {
+    let meta = fs::metadata(path)
+        .map_err(|err| format!("读取文件元数据失败 {}: {err}", path.display()))?;
+    let modified =
+        meta.modified().map_err(|err| format!("读取文件修改时间失败 {}: {err}", path.display()))?;
+    Ok((meta.len(), system_time_to_nanos(modified)))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn cli_bootstrap_receipt_path(config_dir: &Path) -> PathBuf {
+    config_dir.join(CLI_BOOTSTRAP_RECEIPT_FILE)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_cli_bootstrap_receipt(config_dir: &Path) -> Option<CliBootstrapReceipt> {
+    let content = fs::read_to_string(cli_bootstrap_receipt_path(config_dir)).ok()?;
+    serde_json::from_str(&content).ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn save_cli_bootstrap_receipt(
+    config_dir: &Path,
+    source_bin: &Path,
+    target_bin: &Path,
+    build_id: &str,
+) -> Result<(), String> {
+    let (source_len, source_mtime_ns) = file_stamp(source_bin)?;
+    let target_stamp = file_stamp(target_bin).ok();
+    let receipt = CliBootstrapReceipt {
+        source_path: source_bin.to_path_buf(),
+        source_len,
+        source_mtime_ns,
+        build_id: build_id.to_string(),
+        target_path: target_stamp.map(|_| target_bin.to_path_buf()),
+        target_len: target_stamp.map(|(len, _)| len),
+        target_mtime_ns: target_stamp.map(|(_, mtime_ns)| mtime_ns),
+    };
+    fs::create_dir_all(config_dir).map_err(|err| err.to_string())?;
+    let mut file = tempfile::NamedTempFile::new_in(config_dir).map_err(|err| err.to_string())?;
+    serde_json::to_writer(file.as_file_mut(), &receipt).map_err(|err| err.to_string())?;
+    file.persist(cli_bootstrap_receipt_path(config_dir)).map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn fast_bootstrap_health_matches(
+    home: &Path,
+    config_dir: &Path,
+    source_bin: &Path,
+    target_bin: &Path,
+    health: &serde_json::Value,
+) -> bool {
+    let Some(running_build_id) = health_build_id(health).filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    #[cfg(windows)]
+    if health.pointer("/runtime/components/daemon/status").and_then(serde_json::Value::as_str)
+        != Some("ok")
+    {
+        return false;
+    }
+    #[cfg(not(windows))]
+    if !service_installed(home) {
+        return false;
+    }
+    #[cfg(windows)]
+    let _ = home;
+
+    let Some(receipt) = load_cli_bootstrap_receipt(config_dir) else {
+        return false;
+    };
+    if receipt.build_id != running_build_id || receipt.source_path != source_bin {
+        return false;
+    }
+    let Ok((source_len, source_mtime_ns)) = file_stamp(source_bin) else {
+        return false;
+    };
+    if receipt.source_len != source_len || receipt.source_mtime_ns != source_mtime_ns {
+        return false;
+    }
+    let Ok((target_len, target_mtime_ns)) = file_stamp(target_bin) else {
+        return false;
+    };
+    if let (Some(expected_path), Some(expected_len), Some(expected_mtime_ns)) =
+        (receipt.target_path.as_deref(), receipt.target_len, receipt.target_mtime_ns)
+        && (expected_path != target_bin
+            || expected_len != target_len
+            || expected_mtime_ns != target_mtime_ns)
+    {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    if installed_package_helper(source_bin).is_some()
+        && !computer_use_install::is_installed(config_dir)
+    {
+        return false;
+    }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if source_bin
+        .with_file_name("aionrs-acp")
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_file())
+        && !target_bin
+            .with_file_name("aionrs-acp")
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.is_file())
+    {
+        return false;
+    }
+    true
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn bootstrap_cli_service(
+    config: GatewayClientSystemSettingsConfig,
+    cache_path: Option<PathBuf>,
+) -> Result<(), String> {
     if cfg!(debug_assertions) {
         tracing::debug!(target: "vw_desktop", "development build uses a manually started gateway");
         return Ok(());
@@ -101,12 +247,32 @@ fn bootstrap_cli_service(config: GatewayClientSystemSettingsConfig, cache_path: 
 
     let home = resolve_home_dir()?;
     let config_dir = config_runtime_paths::home_config_dir(&home);
-    let cli = ensure_cli_installed(&home)?;
-    let cli_build_id = build_identity::executable_build_id(&cli)
-        .map_err(|error| format!("计算 CLI 构建标识失败 {}: {error}", cli.display()))?;
-    let endpoint = sync_gateway_client_bootstrap_from_runtime_config(&home, config, cache_path.as_deref())?;
+    let source_bin = resolve_agent_binary_path()
+        .map_err(|error| format!("{error}。请重新安装包含 shiju 的完整安装包。"))?;
+    let target_bin = config_dir.join("bin").join(cli_binary_name());
+
+    let fast_endpoint = load_gateway_runtime_endpoint(&home)?;
+    let initial_health = gateway_health(&fast_endpoint);
+    if let Some(health) = initial_health.as_ref()
+        && fast_bootstrap_health_matches(&home, &config_dir, &source_bin, &target_bin, health)
+    {
+        let _ = sync_gateway_client_bootstrap_from_runtime_config(
+            &home,
+            config,
+            cache_path.as_deref(),
+        )?;
+        return Ok(());
+    }
+
+    let (cli, cli_build_id) = ensure_cli_installed_with_build_id(&home, &source_bin)?;
+    let endpoint =
+        sync_gateway_client_bootstrap_from_runtime_config(&home, config, cache_path.as_deref())?;
     #[cfg(windows)]
-    return windows_bootstrap::bootstrap(&cli, &config_dir, &endpoint, &cli_build_id);
+    {
+        windows_bootstrap::bootstrap(&cli, &config_dir, &endpoint, &cli_build_id)?;
+        let _ = save_cli_bootstrap_receipt(&config_dir, &source_bin, &cli, &cli_build_id);
+        return Ok(());
+    }
 
     #[cfg(not(windows))]
     {
@@ -117,7 +283,8 @@ fn bootstrap_cli_service(config: GatewayClientSystemSettingsConfig, cache_path: 
         static START_PENDING: AtomicBool = AtomicBool::new(false);
 
         let installed = service_installed(&home);
-        let health = gateway_health(&endpoint);
+        let health =
+            if endpoint == fast_endpoint { initial_health } else { gateway_health(&endpoint) };
         let running = service_running(&home);
         #[cfg(target_os = "macos")]
         let start_pending = START_PENDING.load(Ordering::Relaxed);
@@ -131,11 +298,17 @@ fn bootstrap_cli_service(config: GatewayClientSystemSettingsConfig, cache_path: 
             && health.is_none()
             && wait_for_gateway_build(&endpoint, &cli_build_id, GATEWAY_STARTUP_TIMEOUT)
         {
+            let _ = save_cli_bootstrap_receipt(&config_dir, &source_bin, &cli, &cli_build_id);
             return Ok(());
         }
 
-        let install =
-            service_install_required(installed, running, health.as_ref(), &cli_build_id, start_pending);
+        let install = service_install_required(
+            installed,
+            running,
+            health.as_ref(),
+            &cli_build_id,
+            start_pending,
+        );
         if install {
             if installed {
                 tracing::info!(
@@ -159,29 +332,31 @@ fn bootstrap_cli_service(config: GatewayClientSystemSettingsConfig, cache_path: 
         }
         #[cfg(target_os = "macos")]
         START_PENDING.store(false, Ordering::Relaxed);
+        let _ = save_cli_bootstrap_receipt(&config_dir, &source_bin, &cli, &cli_build_id);
         Ok(())
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn ensure_cli_installed(home: &Path) -> Result<PathBuf, String> {
+fn ensure_cli_installed_with_build_id(
+    home: &Path,
+    source_bin: &Path,
+) -> Result<(PathBuf, String), String> {
     let config_dir = config_runtime_paths::home_config_dir(home);
     let install_dir = config_dir.join("bin");
     let target_bin = install_dir.join(cli_binary_name());
-    let source_bin = resolve_agent_binary_path()
-        .map_err(|error| format!("{error}。请重新安装包含 shiju 的完整安装包。"))?;
     #[cfg(target_os = "macos")]
-    if let Some(source_app) = installed_package_helper(&source_bin)
+    if let Some(source_app) = installed_package_helper(source_bin)
         && let Err(error) = computer_use_install::install(&source_app, &config_dir)
     {
         tracing::warn!(target: "vw_desktop", %error, "failed to install the bundled computer use app");
     }
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    if let Err(error) = sync_aionrs_bridge(&source_bin, &target_bin) {
+    if let Err(error) = sync_aionrs_bridge(source_bin, &target_bin) {
         tracing::warn!(target: "vw_desktop", %error, "failed to install the bundled aionrs ACP bridge");
     }
-    if installed_cli_matches_source(&target_bin, &source_bin) {
-        return Ok(target_bin);
+    if let Some(build_id) = installed_cli_matches_source_with_build_id(&target_bin, source_bin) {
+        return Ok((target_bin, build_id));
     }
 
     fs::create_dir_all(&install_dir).map_err(|err| format!("创建 CLI 安装目录失败: {err}"))?;
@@ -194,13 +369,13 @@ fn ensure_cli_installed(home: &Path) -> Result<PathBuf, String> {
         )?;
         windows_install::stop_installed_daemon(&target_bin, &load_gateway_runtime_endpoint(home)?)?;
     }
-    install_cli_from_source(&source_bin, &target_bin)?;
+    let build_id = install_cli_from_source_with_build_id(source_bin, &target_bin)?;
     let _ = ensure_path_profiles(home, &install_dir).map_err(|err| {
         tracing::warn!(target: "vw_desktop", error = %err, "failed to persist CLI PATH profile");
         err
     });
     verify_cli_binary(&target_bin)?;
-    Ok(target_bin)
+    Ok((target_bin, build_id))
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -215,16 +390,16 @@ fn sync_aionrs_bridge(source_cli: &Path, target_cli: &Path) -> std::io::Result<(
         Err(error) => return Err(error),
     }
     let target = target_cli.with_file_name("aionrs-acp");
-    if target.symlink_metadata().is_ok_and(|metadata| {
-        metadata.is_file() && metadata.permissions().mode() & 0o100 != 0
-    }) && same_file_contents(&source, &target).unwrap_or(false)
+    if target
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o100 != 0)
+        && same_file_contents(&source, &target).unwrap_or(false)
     {
         return Ok(());
     }
 
-    let install_dir = target
-        .parent()
-        .ok_or_else(|| std::io::Error::other("missing CLI install directory"))?;
+    let install_dir =
+        target.parent().ok_or_else(|| std::io::Error::other("missing CLI install directory"))?;
     fs::create_dir_all(install_dir)?;
     let mut staged = tempfile::NamedTempFile::new_in(install_dir)?;
     std::io::copy(&mut fs::File::open(source)?, staged.as_file_mut())?;
@@ -235,9 +410,11 @@ fn sync_aionrs_bridge(source_cli: &Path, target_cli: &Path) -> std::io::Result<(
 
 #[cfg(target_os = "macos")]
 pub fn install_computer_use_from_bundle() -> Result<PathBuf, String> {
-    let launcher = std::env::current_exe().map_err(|error| format!("无法定位识矩安装包：{error}"))?;
-    let source_app = installed_package_helper(&launcher)
-        .ok_or_else(|| "当前识矩安装包缺少 ShiJu Computer Use.app，请安装完整的 macOS 版本。".to_string())?;
+    let launcher =
+        std::env::current_exe().map_err(|error| format!("无法定位识矩安装包：{error}"))?;
+    let source_app = installed_package_helper(&launcher).ok_or_else(|| {
+        "当前识矩安装包缺少 ShiJu Computer Use.app，请安装完整的 macOS 版本。".to_string()
+    })?;
     let config_dir = config_runtime_paths::home_config_dir(resolve_home_dir()?);
     computer_use_install::install(&source_app, &config_dir)
         .map_err(|error| format!("无法为本机网关安装执行应用：{error}"))
@@ -247,7 +424,8 @@ pub fn install_computer_use_from_bundle() -> Result<PathBuf, String> {
 pub fn installed_computer_use_app() -> Result<PathBuf, String> {
     use config_runtime_paths::{BUNDLED_COMPUTER_USE_APP_NAME, BUNDLED_COMPUTER_USE_EXECUTABLE};
     let app = config_runtime_paths::home_config_dir(resolve_home_dir()?)
-        .join("Helpers").join(BUNDLED_COMPUTER_USE_APP_NAME);
+        .join("Helpers")
+        .join(BUNDLED_COMPUTER_USE_APP_NAME);
     if fs::symlink_metadata(&app).is_ok_and(|metadata| metadata.is_dir())
         && app.join(BUNDLED_COMPUTER_USE_EXECUTABLE).is_file()
     {
@@ -273,8 +451,13 @@ fn installed_package_helper(launcher: &Path) -> Option<PathBuf> {
     app.join(config_runtime_paths::BUNDLED_COMPUTER_USE_EXECUTABLE).is_file().then_some(app)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 fn install_cli_from_source(source: &Path, target: &Path) -> Result<(), String> {
+    install_cli_from_source_with_build_id(source, target).map(|_| ())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn install_cli_from_source_with_build_id(source: &Path, target: &Path) -> Result<String, String> {
     let file_name = target
         .file_name()
         .and_then(|name| name.to_str())
@@ -283,9 +466,7 @@ fn install_cli_from_source(source: &Path, target: &Path) -> Result<(), String> {
     let _ = fs::remove_file(&staged);
 
     let install_result = (|| {
-        fs::copy(source, &staged).map_err(|err| {
-            format!("复制 CLI 可执行文件失败: {} -> {}: {err}", source.display(), staged.display())
-        })?;
+        let build_id = copy_file_and_hash(source, &staged)?;
 
         #[cfg(unix)]
         {
@@ -295,7 +476,8 @@ fn install_cli_from_source(source: &Path, target: &Path) -> Result<(), String> {
         }
 
         verify_cli_binary(&staged)?;
-        replace_staged_cli(&staged, target)
+        replace_staged_cli(&staged, target)?;
+        Ok(build_id)
     })();
 
     if install_result.is_err() {
@@ -332,7 +514,7 @@ fn service_install_required(
     }
 }
 
-#[cfg(all(not(target_arch = "wasm32"), any(not(windows), test)))]
+#[cfg(not(target_arch = "wasm32"))]
 fn health_build_id(body: &serde_json::Value) -> Option<&str> {
     body.get("build_id").and_then(serde_json::Value::as_str)
 }
@@ -342,15 +524,31 @@ fn verify_cli_binary(path: &Path) -> Result<(), String> {
     cli_version(path).map(|_| ())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 fn installed_cli_matches_source(target: &Path, source: &Path) -> bool {
-    let Ok(target_version) = cli_version(target) else {
-        return false;
-    };
-    let Ok(source_version) = cli_version(source) else {
-        return false;
-    };
-    target_version == source_version && same_file_contents(target, source).unwrap_or(false)
+    installed_cli_matches_source_with_build_id(target, source).is_some()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn installed_cli_matches_source_with_build_id(target: &Path, source: &Path) -> Option<String> {
+    let build_id = compare_files_and_hash_left(target, source).ok()??;
+    let target_version = cli_version(target).ok()?;
+    let source_version = cli_version(source).ok()?;
+    (target_version == source_version).then_some(build_id)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_chunk(file: &mut fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match file.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(filled)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -363,11 +561,269 @@ fn same_file_contents(left: &Path, right: &Path) -> Result<bool, String> {
         return Ok(false);
     }
 
-    let left_bytes =
-        fs::read(left).map_err(|err| format!("读取文件失败 {}: {err}", left.display()))?;
-    let right_bytes =
-        fs::read(right).map_err(|err| format!("读取文件失败 {}: {err}", right.display()))?;
-    Ok(left_bytes == right_bytes)
+    let mut left_file =
+        fs::File::open(left).map_err(|err| format!("读取文件失败 {}: {err}", left.display()))?;
+    let mut right_file =
+        fs::File::open(right).map_err(|err| format!("读取文件失败 {}: {err}", right.display()))?;
+    let mut left_buf = vec![0_u8; FILE_STREAM_BUFFER_SIZE];
+    let mut right_buf = vec![0_u8; FILE_STREAM_BUFFER_SIZE];
+
+    loop {
+        let left_n = read_chunk(&mut left_file, &mut left_buf)
+            .map_err(|err| format!("读取文件失败 {}: {err}", left.display()))?;
+        let right_n = read_chunk(&mut right_file, &mut right_buf)
+            .map_err(|err| format!("读取文件失败 {}: {err}", right.display()))?;
+        if left_n != right_n || left_buf[..left_n] != right_buf[..right_n] {
+            return Ok(false);
+        }
+        if left_n == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn compare_files_and_hash_left(left: &Path, right: &Path) -> Result<Option<String>, String> {
+    let left_meta = fs::metadata(left)
+        .map_err(|err| format!("读取文件元数据失败 {}: {err}", left.display()))?;
+    let right_meta = fs::metadata(right)
+        .map_err(|err| format!("读取文件元数据失败 {}: {err}", right.display()))?;
+    if left_meta.len() != right_meta.len() {
+        return Ok(None);
+    }
+
+    let mut left_file =
+        fs::File::open(left).map_err(|err| format!("读取文件失败 {}: {err}", left.display()))?;
+    let mut right_file =
+        fs::File::open(right).map_err(|err| format!("读取文件失败 {}: {err}", right.display()))?;
+    let mut left_buf = vec![0_u8; FILE_STREAM_BUFFER_SIZE];
+    let mut right_buf = vec![0_u8; FILE_STREAM_BUFFER_SIZE];
+    let mut hasher = StreamingSha256::new();
+
+    loop {
+        let left_n = read_chunk(&mut left_file, &mut left_buf)
+            .map_err(|err| format!("读取文件失败 {}: {err}", left.display()))?;
+        let right_n = read_chunk(&mut right_file, &mut right_buf)
+            .map_err(|err| format!("读取文件失败 {}: {err}", right.display()))?;
+        if left_n != right_n || left_buf[..left_n] != right_buf[..right_n] {
+            return Ok(None);
+        }
+        if left_n == 0 {
+            return Ok(Some(hasher.finalize_hex()));
+        }
+        hasher.update(&left_buf[..left_n]);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn copy_file_and_hash(source: &Path, dest: &Path) -> Result<String, String> {
+    let mut reader = fs::File::open(source).map_err(|err| {
+        format!("复制 CLI 可执行文件失败: {} -> {}: {err}", source.display(), dest.display())
+    })?;
+    let mut writer = fs::File::create(dest).map_err(|err| {
+        format!("复制 CLI 可执行文件失败: {} -> {}: {err}", source.display(), dest.display())
+    })?;
+    let mut buf = vec![0_u8; FILE_STREAM_BUFFER_SIZE];
+    let mut hasher = StreamingSha256::new();
+
+    loop {
+        let read = read_chunk(&mut reader, &mut buf).map_err(|err| {
+            format!("复制 CLI 可执行文件失败: {} -> {}: {err}", source.display(), dest.display())
+        })?;
+        if read == 0 {
+            break;
+        }
+        writer.write_all(&buf[..read]).map_err(|err| {
+            format!("复制 CLI 可执行文件失败: {} -> {}: {err}", source.display(), dest.display())
+        })?;
+        hasher.update(&buf[..read]);
+    }
+    writer.flush().map_err(|err| {
+        format!("复制 CLI 可执行文件失败: {} -> {}: {err}", source.display(), dest.display())
+    })?;
+    Ok(hasher.finalize_hex())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct StreamingSha256 {
+    state: [u32; 8],
+    block: [u8; 64],
+    block_len: usize,
+    total_len: u64,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl StreamingSha256 {
+    const INIT_STATE: [u32; 8] = [
+        0x6a09_e667,
+        0xbb67_ae85,
+        0x3c6e_f372,
+        0xa54f_f53a,
+        0x510e_527f,
+        0x9b05_688c,
+        0x1f83_d9ab,
+        0x5be0_cd19,
+    ];
+
+    const K: [u32; 64] = [
+        0x428a_2f98,
+        0x7137_4491,
+        0xb5c0_fbcf,
+        0xe9b5_dba5,
+        0x3956_c25b,
+        0x59f1_11f1,
+        0x923f_82a4,
+        0xab1c_5ed5,
+        0xd807_aa98,
+        0x1283_5b01,
+        0x2431_85be,
+        0x550c_7dc3,
+        0x72be_5d74,
+        0x80de_b1fe,
+        0x9bdc_06a7,
+        0xc19b_f174,
+        0xe49b_69c1,
+        0xefbe_4786,
+        0x0fc1_9dc6,
+        0x240c_a1cc,
+        0x2de9_2c6f,
+        0x4a74_84aa,
+        0x5cb0_a9dc,
+        0x76f9_88da,
+        0x983e_5152,
+        0xa831_c66d,
+        0xb003_27c8,
+        0xbf59_7fc7,
+        0xc6e0_0bf3,
+        0xd5a7_9147,
+        0x06ca_6351,
+        0x1429_2967,
+        0x27b7_0a85,
+        0x2e1b_2138,
+        0x4d2c_6dfc,
+        0x5338_0d13,
+        0x650a_7354,
+        0x766a_0abb,
+        0x81c2_c92e,
+        0x9272_2c85,
+        0xa2bf_e8a1,
+        0xa81a_664b,
+        0xc24b_8b70,
+        0xc76c_51a3,
+        0xd192_e819,
+        0xd699_0624,
+        0xf40e_3585,
+        0x106a_a070,
+        0x19a4_c116,
+        0x1e37_6c08,
+        0x2748_774c,
+        0x34b0_bcb5,
+        0x391c_0cb3,
+        0x4ed8_aa4a,
+        0x5b9c_ca4f,
+        0x682e_6ff3,
+        0x748f_82ee,
+        0x78a5_636f,
+        0x84c8_7814,
+        0x8cc7_0208,
+        0x90be_fffa,
+        0xa450_6ceb,
+        0xbef9_a3f7,
+        0xc671_78f2,
+    ];
+
+    fn new() -> Self {
+        Self { state: Self::INIT_STATE, block: [0_u8; 64], block_len: 0, total_len: 0 }
+    }
+
+    fn update(&mut self, mut data: &[u8]) {
+        self.total_len = self.total_len.wrapping_add(data.len() as u64);
+        if self.block_len > 0 {
+            let take = (64 - self.block_len).min(data.len());
+            self.block[self.block_len..self.block_len + take].copy_from_slice(&data[..take]);
+            self.block_len += take;
+            data = &data[take..];
+            if self.block_len == 64 {
+                let block = self.block;
+                self.compress(&block);
+                self.block_len = 0;
+            }
+        }
+        while data.len() >= 64 {
+            let mut block = [0_u8; 64];
+            block.copy_from_slice(&data[..64]);
+            self.compress(&block);
+            data = &data[64..];
+        }
+        if !data.is_empty() {
+            self.block[..data.len()].copy_from_slice(data);
+            self.block_len = data.len();
+        }
+    }
+
+    fn finalize_hex(mut self) -> String {
+        let bit_len = self.total_len.wrapping_mul(8);
+        self.block[self.block_len] = 0x80;
+        self.block_len += 1;
+        if self.block_len > 56 {
+            self.block[self.block_len..64].fill(0);
+            let block = self.block;
+            self.compress(&block);
+            self.block_len = 0;
+        }
+        self.block[self.block_len..56].fill(0);
+        self.block[56..64].copy_from_slice(&bit_len.to_be_bytes());
+        let block = self.block;
+        self.compress(&block);
+
+        use std::fmt::Write as _;
+        let mut hex = String::with_capacity(64);
+        for word in self.state {
+            let _ = write!(&mut hex, "{word:08x}");
+        }
+        hex
+    }
+
+    fn compress(&mut self, block: &[u8; 64]) {
+        let mut w = [0_u32; 64];
+        for (i, chunk) in block.chunks_exact(4).enumerate() {
+            w[i] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 =
+                h.wrapping_add(s1).wrapping_add(ch).wrapping_add(Self::K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+
+        self.state[0] = self.state[0].wrapping_add(a);
+        self.state[1] = self.state[1].wrapping_add(b);
+        self.state[2] = self.state[2].wrapping_add(c);
+        self.state[3] = self.state[3].wrapping_add(d);
+        self.state[4] = self.state[4].wrapping_add(e);
+        self.state[5] = self.state[5].wrapping_add(f);
+        self.state[6] = self.state[6].wrapping_add(g);
+        self.state[7] = self.state[7].wrapping_add(h);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -477,6 +933,7 @@ fn sync_gateway_client_bootstrap_from_runtime_config(
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|err| err.to_string())?;
     serde_json::to_writer(file.as_file_mut(), &cfg).map_err(|err| err.to_string())?;
     file.persist(path).map_err(|err| err.to_string())?;
+    crate::config_system_settings::refresh_gateway_client_bootstrap_cache(path, &cfg);
     Ok(endpoint)
 }
 
@@ -500,12 +957,8 @@ fn should_refresh_gateway_client_bootstrap(
 fn load_gateway_runtime_endpoint(home: &Path) -> Result<GatewayRuntimeEndpoint, String> {
     let config_dir = config_runtime_paths::home_config_dir(home);
     let config_path = config_dir.join("gateway-client-bootstrap.json");
-    let config = fs::read_to_string(config_path)
-        .ok()
-        .and_then(|content| {
-            serde_json::from_str::<GatewayClientSystemSettingsConfig>(&content).ok()
-        })
-        .unwrap_or_default();
+    let config =
+        crate::config_system_settings::load_gateway_client_bootstrap_from_path(&config_path);
     let servers = config.normalized_servers();
     let local = servers
         .iter()

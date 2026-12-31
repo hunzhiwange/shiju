@@ -100,3 +100,57 @@ async fn check_servers_omits_tenant_headers() {
     assert!(!request.contains("x-platform-id:"));
     assert!(!request.contains("x-company-id:"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn check_servers_probes_all_servers_concurrently_and_preserves_order() {
+    use std::sync::{Arc, Barrier};
+
+    let barrier = Arc::new(Barrier::new(3));
+    let mut ports = Vec::new();
+    let mut handles = Vec::new();
+
+    for status in ["200 OK", "503 Service Unavailable", "200 OK"] {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind concurrent health fixture");
+        let port = listener.local_addr().expect("fixture addr").port();
+        ports.push(port);
+        let barrier = Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept concurrent probe");
+            let mut request = Vec::new();
+            let mut buf = [0_u8; 512];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let read = stream.read(&mut buf).expect("read request");
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buf[..read]);
+            }
+            // All 3 probes must arrive concurrently before any server responds.
+            barrier.wait();
+            let response =
+                format!("HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            stream.write_all(response.as_bytes()).expect("write response");
+        }));
+    }
+
+    let results = check_servers(vec![
+        server("127.0.0.1", ports[0]),
+        server("http://[", 8080),
+        server("127.0.0.1", ports[1]),
+        server("127.0.0.1", ports[2]),
+    ])
+    .await;
+
+    for handle in handles {
+        handle.join().expect("health fixture thread");
+    }
+
+    assert_eq!(
+        results,
+        vec![
+            (format!("http://127.0.0.1:{}/v1/health", ports[0]), true),
+            (format!("http://127.0.0.1:{}/v1/health", ports[1]), false),
+            (format!("http://127.0.0.1:{}/v1/health", ports[2]), true),
+        ]
+    );
+}

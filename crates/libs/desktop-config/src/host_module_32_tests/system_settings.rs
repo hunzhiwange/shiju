@@ -1,8 +1,6 @@
 use config_ui::{GatewayClientServerConfig, GatewayClientSystemSettingsConfig};
-use std::sync::{LazyLock, Mutex};
-static LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
-fn temp_home() -> (std::sync::MutexGuard<'static, ()>, tempfile::TempDir, EnvGuard) {
-    let lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+fn temp_home() -> (tokio::sync::MutexGuard<'static, ()>, tempfile::TempDir, EnvGuard) {
+    let lock = crate::TEST_ENV_LOCK.blocking_lock();
     let home = tempfile::tempdir().unwrap();
     let previous = std::env::var_os("VIBEWINDOW_CONFIG_DIR");
     unsafe {

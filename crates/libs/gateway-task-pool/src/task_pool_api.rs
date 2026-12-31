@@ -70,7 +70,9 @@ impl GatewayTaskPoolClient {
         endpoint: &gateway_endpoint::GatewayEndpoint,
         body: &TaskPlanRunRequest,
         resume: Option<&gateway_chat_stream::GatewayStreamResume>,
-        mut on_event: impl FnMut(gateway_chat_stream::GatewayStreamEvent<TaskPlanRunStreamEventDto>) -> bool,
+        mut on_event: impl FnMut(
+            gateway_chat_stream::GatewayStreamEvent<TaskPlanRunStreamEventDto>,
+        ) -> bool,
     ) -> Result<gateway_chat_stream::GatewayStreamAttemptResult, String> {
         use futures_util::StreamExt;
 
@@ -81,22 +83,15 @@ impl GatewayTaskPoolClient {
 
         log_request("POST", endpoint, TASK_PLAN_RUN_STREAM_PATH, &[], Some(body));
 
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(
-                gateway_chat_stream::STREAM_CONNECT_TIMEOUT_SECS,
-            ))
-            .timeout(std::time::Duration::from_secs(gateway_chat_stream::STREAM_REQUEST_TIMEOUT_SECS));
-        #[cfg(target_arch = "wasm32")]
-        let builder = reqwest::Client::builder();
-
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = if endpoint.is_loopback() { builder.no_proxy() } else { builder };
-        let client = builder
-            .build()
-            .map_err(|err| transport_error("POST", endpoint, TASK_PLAN_RUN_STREAM_PATH, err))?;
+        let client = gateway_http::pooled_streaming_client(endpoint.is_loopback())?;
         let mut request =
             client.post(format!("{}{}", endpoint.base_url(), TASK_PLAN_RUN_STREAM_PATH)).json(body);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            request = request.timeout(std::time::Duration::from_secs(
+                gateway_chat_stream::STREAM_REQUEST_TIMEOUT_SECS,
+            ));
+        }
         if let Some(resume) = resume {
             request = gateway_chat_stream::apply_stream_resume(request, resume);
         }
@@ -111,12 +106,13 @@ impl GatewayTaskPoolClient {
 
         log_request_succeeded("POST", endpoint, TASK_PLAN_RUN_STREAM_PATH);
         let mut bytes_stream = response.bytes_stream();
-        let mut sse_buffer = String::new();
+        let mut sse_buffer = gateway_chat_stream::SseFrameBuffer::new();
         while let Some(chunk) = bytes_stream.next().await {
             let chunk = chunk.map_err(|err| err.to_string())?;
-            sse_buffer.push_str(&String::from_utf8_lossy(&chunk));
-            while let Some(frame) = gateway_chat_stream::take_next_sse_event(&mut sse_buffer) {
-                let Some(frame) = gateway_chat_stream::parse_sse_frame(&frame)? else {
+            sse_buffer.extend_from_slice(&chunk);
+            while let Some(raw_bytes) = sse_buffer.next_frame_bytes() {
+                let raw_frame = String::from_utf8_lossy(raw_bytes);
+                let Some(frame) = gateway_chat_stream::parse_sse_frame(&raw_frame)? else {
                     continue;
                 };
                 let id = match (frame.id, resume.is_some()) {
@@ -143,6 +139,7 @@ impl GatewayTaskPoolClient {
                     return Ok(gateway_chat_stream::GatewayStreamAttemptResult::Terminated);
                 }
             }
+            sse_buffer.compact();
         }
 
         Ok(gateway_chat_stream::GatewayStreamAttemptResult::Incomplete)

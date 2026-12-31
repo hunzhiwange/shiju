@@ -1,5 +1,5 @@
-use serde_json::json;
 use super::sse::{event_name, parse_stream_event};
+use serde_json::json;
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Write};
@@ -16,8 +16,7 @@ use super::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 use {
-    vw_api_transport::id::COMPANY_ID_HEADER,
-    vw_api_transport::id::PLATFORM_ID_HEADER,
+    vw_api_transport::id::COMPANY_ID_HEADER, vw_api_transport::id::PLATFORM_ID_HEADER,
     vw_api_transport::id::TenantScope,
 };
 
@@ -1352,4 +1351,85 @@ async fn collab_12_rejection_validation_and_ordinary_stop() {
     .unwrap();
     assert_eq!(result, GatewayStreamAttemptResult::CallerStopped);
     assert!(server.join().starts_with("POST /v1/chat/stream "));
+}
+
+#[test]
+fn sse_frame_buffer_handles_chunked_separators_multi_frames_and_utf8_boundaries() {
+    let mut buffer = super::SseFrameBuffer::new();
+    let payload =
+        concat!("id: 1\ndata: 思考\n\n", "id: 2\r\ndata: 回答\r\n\r\n", "id: 3\ndata: tail\n\n")
+            .as_bytes();
+
+    // Feed small byte chunks that split both multi-byte UTF-8 characters and CRLF/LF delimiters.
+    let mut frames = Vec::new();
+    for chunk in payload.chunks(3) {
+        buffer.extend_from_slice(chunk);
+        while let Some(raw) = buffer.next_frame_bytes() {
+            let parsed = super::parse_sse_frame(&String::from_utf8_lossy(raw))
+                .expect("valid frame")
+                .expect("data frame");
+            frames.push(parsed);
+        }
+        buffer.compact();
+    }
+
+    assert!(buffer.is_empty());
+    assert_eq!(
+        frames,
+        vec![
+            super::GatewaySseFrame { id: Some(1), data: "思考".to_string() },
+            super::GatewaySseFrame { id: Some(2), data: "回答".to_string() },
+            super::GatewaySseFrame { id: Some(3), data: "tail".to_string() },
+        ]
+    );
+
+    // Feed multiple frames in a single chunk plus a partial frame, then complete the tail.
+    buffer.extend_from_slice(b"data: one\n\ndata: two\r\n\r\ndata: thr");
+    let mut batch = Vec::new();
+    while let Some(raw) = buffer.next_frame_bytes() {
+        batch.push(std::str::from_utf8(raw).expect("utf8").to_string());
+    }
+    buffer.compact();
+    assert_eq!(batch, vec!["data: one", "data: two"]);
+    assert!(!buffer.is_empty());
+
+    buffer.extend_from_slice(b"ee\r\n\r\n");
+    while let Some(raw) = buffer.next_frame_bytes() {
+        batch.push(std::str::from_utf8(raw).expect("utf8").to_string());
+    }
+    buffer.compact();
+    assert!(buffer.is_empty());
+    assert_eq!(batch, vec!["data: one", "data: two", "data: three"]);
+}
+
+#[test]
+fn parse_stream_event_str_matches_value_parser_across_key_orders_and_unknown_types() {
+    let cases = [
+        r#"{"type":"chat.delta","delta":"hello"}"#,
+        r#"{"delta":"world","type":"chat.delta"}"#,
+        r#"{"type":"chat.delta","delta":"ok","extra":{"nested":[1,2,3]}}"#,
+        r#"{"extra":1,"delta":"spilled","type":"chat.delta"}"#,
+        r#"{"type":"chat.delta"}"#,
+        r#"{"type":"chat.delta","delta":42}"#,
+        r#"{"type":"chat.error","error":"boom"}"#,
+        r#"{"error":"boom-rev","type":"chat.error"}"#,
+        r#"{"type":"chat.error"}"#,
+        r#"{"finish_reason":"stop","message_id":"m1","parent_message_id":"m0","type":"chat.done","usage":{"input_tokens":1,"output_tokens":2}}"#,
+        r#"{"type":"chat.done","finish_reason":123,"usage":null}"#,
+        r#"{"type":"chat.custom","delta":"kept","value":99}"#,
+        r#"{"delta":"kept-without-type"}"#,
+        r#"{"type":123,"x":true}"#,
+        r#"[1,2,3]"#,
+        r#"null"#,
+        r#""plain""#,
+    ];
+
+    for raw in cases {
+        let fast = super::parse_stream_event_str(raw).expect("fast parser should succeed");
+        let fallback = super::parse_stream_event(serde_json::from_str(raw).expect("valid json"));
+        assert_eq!(fast, fallback, "mismatch for payload: {raw}");
+    }
+
+    assert!(super::parse_stream_event_str("not-json").is_err());
+    assert!(super::parse_stream_event_str(r#"{"type":"chat.delta"} trailing"#).is_err());
 }

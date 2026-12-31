@@ -1,7 +1,5 @@
-use std::time::Duration;
-
-use serde::Deserialize;
 use gateway_shiju_account::ShijuMonthlyQuotaDto;
+use serde::Deserialize;
 
 use super::{ShijuAccountClient, ShijuAccountError, endpoint};
 
@@ -56,12 +54,8 @@ impl ShijuAccountClient {
             return Err(ShijuAccountError::Message("SHIJU credential cannot be empty"));
         }
         let failure = || ShijuAccountError::Message(REQUEST_FAILED);
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(15))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|_| failure())?;
-        let response = http
+        let response = self
+            .no_redirect_http
             .get(endpoint(&self.gateway_base, "/model/api/runtime/model-usage")?)
             .query(&[("include_monthly_quota", true)])
             .header("X-Api-Key", credential)

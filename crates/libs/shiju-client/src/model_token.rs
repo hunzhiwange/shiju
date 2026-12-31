@@ -1,5 +1,5 @@
 use super::{ShijuAccountClient, ShijuAccountError, endpoint};
-use reqwest::{StatusCode, redirect::Policy};
+use reqwest::StatusCode;
 use serde::Deserialize;
 use std::time::Duration;
 use {gateway_shiju_account::ShijuCredential, gateway_shiju_account::ShijuModelTokenDto};
@@ -29,13 +29,10 @@ impl ShijuAccountClient {
         if credential.is_empty() || !credential.bytes().all(|byte| (33..=126).contains(&byte)) {
             return Err(ShijuAccountError::Message("识矩登录凭据无效，请重新登录"));
         }
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .redirect(Policy::none())
-            .build()
-            .map_err(|_| failure())?;
-        let response = http
+        let response = self
+            .no_redirect_http
             .put(endpoint(&self.gateway_base, "/model/api/runtime/model-token")?)
+            .timeout(Duration::from_secs(20))
             .header("X-Api-Key", credential)
             .send()
             .await

@@ -1,12 +1,103 @@
+use std::sync::OnceLock;
+
 use gateway_endpoint::GatewayEndpoint;
 
 mod http;
-mod request_helpers;
 #[cfg(any(unix, windows))]
 pub mod local_media;
+mod request_helpers;
 pub use http::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use request_helpers::get_json_blocking;
+
+fn cached_client(
+    slot: &'static OnceLock<Result<reqwest::Client, String>>,
+    build: impl FnOnce() -> Result<reqwest::Client, reqwest::Error>,
+) -> Result<reqwest::Client, String> {
+    slot.get_or_init(|| build().map_err(|err| err.to_string())).clone()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn pooled_standard_client(is_loopback: bool) -> Result<reqwest::Client, String> {
+    static STANDARD_REMOTE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    static STANDARD_LOOPBACK: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let slot = if is_loopback { &STANDARD_LOOPBACK } else { &STANDARD_REMOTE };
+    cached_client(slot, || {
+        let builder = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(REQUEST_TIMEOUT_SECS));
+        let builder = if is_loopback { builder.no_proxy() } else { builder };
+        builder.build()
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn pooled_dynamic_host_client(is_loopback: bool) -> Result<reqwest::Client, String> {
+    static DYNAMIC_HOST_REMOTE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    static DYNAMIC_HOST_LOOPBACK: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let slot = if is_loopback { &DYNAMIC_HOST_LOOPBACK } else { &DYNAMIC_HOST_REMOTE };
+    cached_client(slot, || {
+        let builder = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(REQUEST_TIMEOUT_SECS))
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never());
+        let builder = if is_loopback { builder.no_proxy() } else { builder };
+        builder.build()
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn pooled_wasm_client() -> Result<reqwest::Client, String> {
+    static WASM_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    cached_client(&WASM_CLIENT, || reqwest::Client::builder().build())
+}
+
+pub fn pooled_streaming_client(is_loopback: bool) -> Result<reqwest::Client, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static LONG_RUNNING_REMOTE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+        static LONG_RUNNING_LOOPBACK: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+        let slot = if is_loopback { &LONG_RUNNING_LOOPBACK } else { &LONG_RUNNING_REMOTE };
+        cached_client(slot, || {
+            let builder = reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(REQUEST_TIMEOUT_SECS));
+            let builder = if is_loopback { builder.no_proxy() } else { builder };
+            builder.build()
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = is_loopback;
+        pooled_wasm_client()
+    }
+}
+
+pub fn pooled_restricted_streaming_client(is_loopback: bool) -> Result<reqwest::Client, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static LONG_RUNNING_RESTRICTED_REMOTE: OnceLock<Result<reqwest::Client, String>> =
+            OnceLock::new();
+        static LONG_RUNNING_RESTRICTED_LOOPBACK: OnceLock<Result<reqwest::Client, String>> =
+            OnceLock::new();
+        let slot = if is_loopback {
+            &LONG_RUNNING_RESTRICTED_LOOPBACK
+        } else {
+            &LONG_RUNNING_RESTRICTED_REMOTE
+        };
+        cached_client(slot, || {
+            let builder = reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(REQUEST_TIMEOUT_SECS))
+                .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never());
+            let builder = if is_loopback { builder.no_proxy() } else { builder };
+            builder.build()
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = is_loopback;
+        pooled_wasm_client()
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct GatewayTransport {
@@ -19,20 +110,13 @@ pub struct GatewayTransport {
 impl GatewayTransport {
     pub fn new(endpoint: GatewayEndpoint) -> Result<Self, String> {
         #[cfg(not(target_arch = "wasm32"))]
-        let builder = || {
-            let builder = reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(REQUEST_TIMEOUT_SECS));
-            if endpoint.is_loopback() { builder.no_proxy() } else { builder }
-        };
-        #[cfg(target_arch = "wasm32")]
-        let builder = reqwest::Client::builder;
+        let is_loopback = endpoint.is_loopback();
         #[cfg(not(target_arch = "wasm32"))]
-        let dynamic_host_client = builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .build()
-            .map_err(|err| err.to_string())?;
-        let client = builder().build().map_err(|err| err.to_string())?;
+        let dynamic_host_client = pooled_dynamic_host_client(is_loopback)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let client = pooled_standard_client(is_loopback)?;
+        #[cfg(target_arch = "wasm32")]
+        let client = pooled_wasm_client()?;
         Ok(Self {
             endpoint,
             client,
@@ -62,10 +146,7 @@ impl GatewayTransport {
     }
 
     pub fn long_running_client(&self) -> Result<reqwest::Client, String> {
-        let builder = reqwest::Client::builder();
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = if self.endpoint.is_loopback() { builder.no_proxy() } else { builder };
-        builder.build().map_err(|err| err.to_string())
+        pooled_streaming_client(self.endpoint.is_loopback())
     }
 
     pub fn client(&self) -> &reqwest::Client {

@@ -3,7 +3,6 @@ use serde_json::json;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
 
 fn bootstrap_store() -> crate::config_system_settings::BootstrapStore {
     crate::config_system_settings::BootstrapStore { legacy_config_dir: None }
@@ -20,9 +19,14 @@ fn load_tools_list_via_gateway() -> Vec<String> {
     crate::ConfigAccess::new(gateway_client_endpoint(), None).load_tools_list_via_gateway()
 }
 
-fn env_lock() -> &'static Mutex<()> {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(()))
+struct EnvLock;
+impl EnvLock {
+    fn lock(&self) -> Result<tokio::sync::MutexGuard<'static, ()>, ()> {
+        Ok(crate::TEST_ENV_LOCK.blocking_lock())
+    }
+}
+fn env_lock() -> EnvLock {
+    EnvLock
 }
 
 struct EnvVarGuard {

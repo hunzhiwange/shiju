@@ -1,7 +1,7 @@
-use tracing::{debug, error, info};
-use gateway_endpoint::GatewayEndpoint;
-use crate::types::*;
 use crate::sse::*;
+use crate::types::*;
+use gateway_endpoint::GatewayEndpoint;
+use tracing::{debug, error, info};
 
 const CHAT_STREAM_PATH: &str = "/v1/chat/stream";
 
@@ -40,19 +40,11 @@ pub async fn stream_json_sse(
     use gateway_http::{apply_request_context, log_request, response_error, transport_error};
 
     log_request::<serde_json::Value>("GET", endpoint, path, query, None);
+    let client = gateway_http::pooled_streaming_client(endpoint.is_loopback())?;
+    let request = client.get(format!("{}{}", endpoint.base_url(), path)).query(query);
     #[cfg(not(target_arch = "wasm32"))]
-    let builder = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(STREAM_CONNECT_TIMEOUT_SECS))
-        .timeout(std::time::Duration::from_secs(STREAM_REQUEST_TIMEOUT_SECS));
-    #[cfg(target_arch = "wasm32")]
-    let builder = reqwest::Client::builder();
-    #[cfg(not(target_arch = "wasm32"))]
-    let builder = if endpoint.is_loopback() { builder.no_proxy() } else { builder };
-    let client = builder.build().map_err(|error| transport_error("GET", endpoint, path, error))?;
-    let request = apply_request_context(
-        client.get(format!("{}{}", endpoint.base_url(), path)).query(query),
-        endpoint,
-    );
+    let request = request.timeout(std::time::Duration::from_secs(STREAM_REQUEST_TIMEOUT_SECS));
+    let request = apply_request_context(request, endpoint);
     let response =
         request.send().await.map_err(|error| transport_error("GET", endpoint, path, error))?;
     if !response.status().is_success() {
@@ -60,12 +52,13 @@ pub async fn stream_json_sse(
     }
 
     let mut bytes_stream = response.bytes_stream();
-    let mut buffer = Vec::new();
+    let mut buffer = SseFrameBuffer::new();
     while let Some(chunk) = bytes_stream.next().await {
         let chunk = chunk.map_err(|error| error.to_string())?;
         buffer.extend_from_slice(&chunk);
-        while let Some(raw_frame) = take_next_sse_bytes(&mut buffer) {
-            let Some(frame) = parse_sse_frame(&raw_frame)? else {
+        while let Some(raw_bytes) = buffer.next_frame_bytes() {
+            let raw_frame = String::from_utf8_lossy(raw_bytes);
+            let Some(frame) = parse_sse_frame_borrowed(&raw_frame)? else {
                 continue;
             };
             let event_name = raw_frame
@@ -79,6 +72,7 @@ pub async fn stream_json_sse(
                 return Ok(GatewayStreamAttemptResult::CallerStopped);
             }
         }
+        buffer.compact();
     }
     Ok(GatewayStreamAttemptResult::Incomplete)
 }
@@ -99,7 +93,15 @@ pub async fn stream_chat_resumable(
     resume: &GatewayStreamResume,
     on_event: impl FnMut(GatewayStreamEvent<GatewayChatStreamEvent>) -> bool,
 ) -> Result<GatewayStreamAttemptResult, String> {
-    stream_chat_resumable_with_headers(endpoint, directory, body, resume, Default::default(), on_event).await
+    stream_chat_resumable_with_headers(
+        endpoint,
+        directory,
+        body,
+        resume,
+        Default::default(),
+        on_event,
+    )
+    .await
 }
 
 pub async fn stream_chat_resumable_with_headers(
@@ -131,9 +133,15 @@ async fn stream_chat_inner(
     idle_timeout: Option<std::time::Duration>,
     mut on_event: impl FnMut(GatewayChatStreamEvent) -> bool,
 ) -> Result<(), String> {
-    stream_chat_attempt(endpoint, directory, body, None, idle_timeout, Default::default(), |event| {
-        on_event(event.event)
-    })
+    stream_chat_attempt(
+        endpoint,
+        directory,
+        body,
+        None,
+        idle_timeout,
+        Default::default(),
+        |event| on_event(event.event),
+    )
     .await
     .map(|_| ())
 }
@@ -169,25 +177,16 @@ async fn stream_chat_attempt(
     let path = chat_stream_path(body)?;
     log_request("POST", endpoint, path, &directory_query(directory), Some(body));
 
-    #[cfg(not(target_arch = "wasm32"))]
-    let builder = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(STREAM_CONNECT_TIMEOUT_SECS));
-    #[cfg(not(target_arch = "wasm32"))]
-    let builder = builder.timeout(std::time::Duration::from_secs(STREAM_REQUEST_TIMEOUT_SECS));
-    #[cfg(target_arch = "wasm32")]
-    let builder = reqwest::Client::builder();
-
-    #[cfg(not(target_arch = "wasm32"))]
-    let builder = if endpoint.is_loopback() { builder.no_proxy() } else { builder };
-    #[cfg(not(target_arch = "wasm32"))]
-    let builder = if !scoped_headers && path == CHAT_STREAM_PATH {
-        builder
+    let client = if !scoped_headers && path == CHAT_STREAM_PATH {
+        gateway_http::pooled_streaming_client(endpoint.is_loopback())?
     } else {
-        builder.redirect(reqwest::redirect::Policy::none()).retry(reqwest::retry::never())
+        gateway_http::pooled_restricted_streaming_client(endpoint.is_loopback())?
     };
-    let client =
-        builder.build().map_err(|err| transport_error("POST", endpoint, path, err))?;
     let mut request = client.post(format!("{base_url}{path}")).json(body);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        request = request.timeout(std::time::Duration::from_secs(STREAM_REQUEST_TIMEOUT_SECS));
+    }
     if let Some(directory) = directory.filter(|value| !value.trim().is_empty()) {
         request = request.query(&[("directory", directory)]);
     }
@@ -196,17 +195,12 @@ async fn stream_chat_attempt(
     }
     request = apply_request_context(request.headers(headers), endpoint);
 
-    let response = request
-        .send()
-        .await
-        .map_err(|err| transport_error("POST", endpoint, path, err))?;
+    let response =
+        request.send().await.map_err(|err| transport_error("POST", endpoint, path, err))?;
     if !response.status().is_success() {
         let status = response.status();
-        let body = if scoped_headers {
-            String::new()
-        } else {
-            response.text().await.unwrap_or_default()
-        };
+        let body =
+            if scoped_headers { String::new() } else { response.text().await.unwrap_or_default() };
         error!(
             target: "vw_gateway_client",
             method = "POST",
@@ -228,7 +222,7 @@ async fn stream_chat_attempt(
     );
 
     let mut bytes_stream = response.bytes_stream();
-    let mut sse_buffer = Vec::new();
+    let mut sse_buffer = SseFrameBuffer::new();
     let mut last_delivered_id = resume.and_then(|resume| resume.last_event_id).unwrap_or(0);
 
     loop {
@@ -251,8 +245,9 @@ async fn stream_chat_attempt(
         let chunk = chunk.map_err(|err| err.to_string())?;
         sse_buffer.extend_from_slice(&chunk);
 
-        while let Some(frame) = take_next_sse_bytes(&mut sse_buffer) {
-            let Some(frame) = parse_sse_frame(&frame)? else {
+        while let Some(raw_bytes) = sse_buffer.next_frame_bytes() {
+            let raw_frame = String::from_utf8_lossy(raw_bytes);
+            let Some(frame) = parse_sse_frame_borrowed(&raw_frame)? else {
                 continue;
             };
             let id = required_event_id(frame.id, resume.is_some())?;
@@ -263,9 +258,7 @@ async fn stream_chat_attempt(
                 last_delivered_id = id;
             }
 
-            let payload: serde_json::Value =
-                serde_json::from_str(&frame.data).map_err(|err| err.to_string())?;
-            let event = parse_stream_event(payload);
+            let event = parse_stream_event_str(&frame.data)?;
             debug!(
                 target: "vw_gateway_client",
                 endpoint = %endpoint.describe(),
@@ -298,6 +291,7 @@ async fn stream_chat_attempt(
                 return Ok(GatewayStreamAttemptResult::Terminated);
             }
         }
+        sse_buffer.compact();
     }
 
     info!(
@@ -309,6 +303,39 @@ async fn stream_chat_attempt(
     );
 
     Ok(GatewayStreamAttemptResult::Incomplete)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn pooled_blocking_stream_client(
+    is_loopback: bool,
+    restricted: bool,
+) -> Result<reqwest::blocking::Client, String> {
+    use std::sync::OnceLock;
+
+    static REMOTE: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    static LOOPBACK: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    static RESTRICTED_REMOTE: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    static RESTRICTED_LOOPBACK: OnceLock<Result<reqwest::blocking::Client, String>> =
+        OnceLock::new();
+
+    let slot = match (is_loopback, restricted) {
+        (false, false) => &REMOTE,
+        (true, false) => &LOOPBACK,
+        (false, true) => &RESTRICTED_REMOTE,
+        (true, true) => &RESTRICTED_LOOPBACK,
+    };
+    slot.get_or_init(|| {
+        let builder = reqwest::blocking::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(STREAM_CONNECT_TIMEOUT_SECS));
+        let builder = if is_loopback { builder.no_proxy() } else { builder };
+        let builder = if restricted {
+            builder.redirect(reqwest::redirect::Policy::none()).retry(reqwest::retry::never())
+        } else {
+            builder
+        };
+        builder.build().map_err(|err| err.to_string())
+    })
+    .clone()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -326,26 +353,17 @@ pub fn stream_chat_blocking(
 
     let path = chat_stream_path(body)?;
     log_request("POST", endpoint, path, &directory_query(directory), Some(body));
-    let builder = reqwest::blocking::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(STREAM_CONNECT_TIMEOUT_SECS))
-        .timeout(std::time::Duration::from_secs(STREAM_REQUEST_TIMEOUT_SECS));
-    let builder = if endpoint.is_loopback() { builder.no_proxy() } else { builder };
-    let builder = if path == CHAT_STREAM_PATH {
-        builder
-    } else {
-        builder.redirect(reqwest::redirect::Policy::none()).retry(reqwest::retry::never())
-    };
-    let client =
-        builder.build().map_err(|err| transport_error("POST", endpoint, path, err))?;
-    let mut request =
-        client.post(format!("{}{}", endpoint.base_url(), path)).json(body);
+    let client = pooled_blocking_stream_client(endpoint.is_loopback(), path != CHAT_STREAM_PATH)?;
+    let mut request = client
+        .post(format!("{}{}", endpoint.base_url(), path))
+        .timeout(std::time::Duration::from_secs(STREAM_REQUEST_TIMEOUT_SECS))
+        .json(body);
     if let Some(directory) = directory.filter(|value| !value.trim().is_empty()) {
         request = request.query(&[("directory", directory)]);
     }
     request = apply_blocking_request_context(request, endpoint);
 
-    let response =
-        request.send().map_err(|err| transport_error("POST", endpoint, path, err))?;
+    let response = request.send().map_err(|err| transport_error("POST", endpoint, path, err))?;
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().unwrap_or_default();
@@ -371,7 +389,7 @@ pub fn stream_chat_blocking(
 
     let mut reader = response;
     let mut chunk = [0_u8; 4096];
-    let mut sse_buffer = Vec::new();
+    let mut sse_buffer = SseFrameBuffer::new();
 
     loop {
         let bytes_read = reader.read(&mut chunk).map_err(|err| err.to_string())?;
@@ -381,21 +399,14 @@ pub fn stream_chat_blocking(
 
         sse_buffer.extend_from_slice(&chunk[..bytes_read]);
 
-        while let Some(frame) = take_next_sse_bytes(&mut sse_buffer) {
-            let payload = frame
-                .lines()
-                .filter_map(|line| line.trim_end_matches('\r').strip_prefix("data:"))
-                .map(|line| line.trim_start())
-                .collect::<Vec<_>>()
-                .join("\n");
-
+        while let Some(raw_bytes) = sse_buffer.next_frame_bytes() {
+            let raw_frame = String::from_utf8_lossy(raw_bytes);
+            let payload = extract_sse_data(&raw_frame);
             if payload.is_empty() {
                 continue;
             }
 
-            let payload: serde_json::Value =
-                serde_json::from_str(&payload).map_err(|err| err.to_string())?;
-            let event = parse_stream_event(payload);
+            let event = parse_stream_event_str(&payload)?;
             debug!(
                 target: "vw_gateway_client",
                 endpoint = %endpoint.describe(),
@@ -428,6 +439,7 @@ pub fn stream_chat_blocking(
                 return Ok(());
             }
         }
+        sse_buffer.compact();
     }
 
     info!(

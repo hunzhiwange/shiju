@@ -10,8 +10,7 @@ use tracing::{Event, Metadata};
 use crate::test_support;
 use gateway_endpoint::{GatewayAuth, GatewayEndpoint};
 use {
-    vw_api_transport::id::COMPANY_ID_HEADER,
-    vw_api_transport::id::PLATFORM_ID_HEADER,
+    vw_api_transport::id::COMPANY_ID_HEADER, vw_api_transport::id::PLATFORM_ID_HEADER,
     vw_api_transport::id::TenantScope,
 };
 
@@ -391,4 +390,123 @@ async fn message_delta_conflict_remains_an_error_without_generic_failure_log() {
     assert!(!logs.contains("gateway request returned non-success status"));
     assert_eq!(server.take_request().path, "/v1/session/test/ui/messages");
     server.join();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn gateway_transport_reuses_pooled_keep_alive_connection_across_instances() {
+    use std::io::{Read, Write};
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind keep-alive fixture");
+    let port = listener.local_addr().expect("fixture addr").port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept single keep-alive connection");
+        let mut paths = Vec::new();
+        for body in [r#"{"seq":1}"#, r#"{"seq":2}"#] {
+            let mut request = Vec::new();
+            let mut buf = [0_u8; 512];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let read = stream.read(&mut buf).expect("read keep-alive request");
+                assert!(read > 0, "expected second request on the same pooled connection");
+                request.extend_from_slice(&buf[..read]);
+            }
+            let text = String::from_utf8_lossy(&request);
+            let path = text
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_string();
+            paths.push(path);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).expect("write keep-alive response");
+            stream.flush().expect("flush keep-alive response");
+        }
+        paths
+    });
+
+    let endpoint = GatewayEndpoint::new("127.0.0.1", port);
+    let first_transport = crate::GatewayTransport::new(endpoint.clone()).expect("first transport");
+    let first: Value = first_transport.get_json("/pool/one", &[]).await.expect("first get");
+    drop(first_transport);
+
+    let second_transport = crate::GatewayTransport::new(endpoint).expect("second transport");
+    let second: Value = second_transport.get_json("/pool/two", &[]).await.expect("second get");
+
+    assert_eq!(first["seq"], 1);
+    assert_eq!(second["seq"], 2);
+    assert_eq!(server.join().expect("server thread"), vec!["/pool/one", "/pool/two"]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn dynamic_host_and_restricted_streaming_clients_disable_redirects_while_standard_follows() {
+    use std::io::{Read, Write};
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind redirect fixture");
+    let port = listener.local_addr().expect("fixture addr").port();
+    let server = std::thread::spawn(move || {
+        for expected in 0..4 {
+            let (mut stream, _) = listener.accept().expect("accept redirect test connection");
+            let mut request = Vec::new();
+            let mut buf = [0_u8; 512];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let read = stream.read(&mut buf).expect("read request");
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buf[..read]);
+            }
+            let text = String::from_utf8_lossy(&request);
+            let path = text
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default();
+            let response = if path == "/redirect" {
+                format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port}/target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+            } else {
+                assert_eq!(path, "/target", "unexpected request {expected}: {path}");
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_string()
+            };
+            stream.write_all(response.as_bytes()).expect("write response");
+        }
+    });
+
+    let endpoint = GatewayEndpoint::new("127.0.0.1", port);
+    let transport = crate::GatewayTransport::new(endpoint).expect("transport");
+    let redirect_url = format!("http://127.0.0.1:{port}/redirect");
+
+    let dynamic_resp =
+        transport.dynamic_host_client().get(&redirect_url).send().await.expect("dynamic");
+    assert_eq!(dynamic_resp.status(), reqwest::StatusCode::FOUND);
+
+    let restricted_stream =
+        crate::pooled_restricted_streaming_client(true).expect("restricted stream");
+    let restricted_resp = restricted_stream.get(&redirect_url).send().await.expect("restricted");
+    assert_eq!(restricted_resp.status(), reqwest::StatusCode::FOUND);
+
+    let standard_resp = transport.client().get(&redirect_url).send().await.expect("standard");
+    assert_eq!(standard_resp.status(), reqwest::StatusCode::OK);
+    assert_eq!(standard_resp.text().await.expect("body"), "ok");
+
+    // Loopback and remote pools both initialize cleanly.
+    let _remote_transport =
+        crate::GatewayTransport::new(GatewayEndpoint::new("gateway.example.test", 8080))
+            .expect("remote transport");
+    let _remote_stream = crate::pooled_streaming_client(false).expect("remote stream");
+    let _remote_restricted =
+        crate::pooled_restricted_streaming_client(false).expect("remote restricted");
+    let _loopback_long = transport.long_running_client().expect("loopback long running");
+
+    server.join().expect("redirect server finished");
 }

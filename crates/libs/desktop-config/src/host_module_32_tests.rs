@@ -27,7 +27,7 @@ fn project_read_rejects_old_revision_and_other_project() {
     let endpoint = endpoint();
     let mut state = ProjectChatPreferences::default();
     let scope = ProjectPreferencesScope::new(&endpoint, "/project".into());
-    let selected = ("model".into(), false, None);
+    let selected = ("model".into(), None);
     state.invalidate_read();
     assert!(
         state

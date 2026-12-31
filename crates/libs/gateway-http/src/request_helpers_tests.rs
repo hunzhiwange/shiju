@@ -1,7 +1,6 @@
 use serde_json::json;
 use {
-    vw_api_transport::id::COMPANY_ID_HEADER,
-    vw_api_transport::id::PLATFORM_ID_HEADER,
+    vw_api_transport::id::COMPANY_ID_HEADER, vw_api_transport::id::PLATFORM_ID_HEADER,
     vw_api_transport::id::TenantScope,
 };
 
@@ -204,4 +203,57 @@ fn get_json_blocking_maps_success_status_error_and_decode_error() {
     assert_eq!(requests[1].path, "/blocking/error");
     assert_eq!(requests[2].path, "/blocking/decode");
     server.join();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn get_json_blocking_reuses_pooled_keep_alive_connection() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind blocking keep-alive fixture");
+    let port = listener.local_addr().expect("addr").port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept single connection");
+        let mut paths = Vec::new();
+        for body in [r#"{"n":1}"#, r#"{"n":2}"#] {
+            let mut request = Vec::new();
+            let mut buf = [0_u8; 512];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let read = stream.read(&mut buf).expect("read request");
+                assert!(read > 0, "expected pooled blocking client to reuse TCP connection");
+                request.extend_from_slice(&buf[..read]);
+            }
+            let text = String::from_utf8_lossy(&request);
+            let path = text
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_string();
+            paths.push(path);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).expect("write response");
+            stream.flush().expect("flush response");
+        }
+        paths
+    });
+
+    let endpoint = gateway_endpoint::GatewayEndpoint::new("127.0.0.1", port);
+    let first: serde_json::Value =
+        super::get_json_blocking(&endpoint, "/blocking-pool/1", &[]).expect("first blocking get");
+    let second: serde_json::Value =
+        super::get_json_blocking(&endpoint, "/blocking-pool/2", &[]).expect("second blocking get");
+
+    assert_eq!(first["n"], 1);
+    assert_eq!(second["n"], 2);
+    assert_eq!(
+        server.join().expect("blocking pool server"),
+        vec!["/blocking-pool/1", "/blocking-pool/2"]
+    );
 }

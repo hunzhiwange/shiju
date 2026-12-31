@@ -27,6 +27,23 @@ pub fn scroll_to_file(root: &str, path: &str) -> Task<()> {
     })
 }
 
+pub fn scroll_to_row_index(
+    root: &str,
+    row_index: usize,
+    row_height: f32,
+    viewport_height: f32,
+) -> Task<()> {
+    let target_y = if viewport_height > 0.0 {
+        (row_index as f32 * row_height - viewport_height / 2.0 + row_height / 2.0).max(0.0)
+    } else {
+        (row_index as f32 * row_height).max(0.0)
+    };
+    operate(scrollable::scroll_to(
+        scroll_id(root),
+        scrollable::AbsoluteOffset { x: None, y: Some(target_y) },
+    ))
+}
+
 pub fn scroll_to_header(scroll: Id, row: Id) -> Task<()> {
     operate(RevealFile { scroll, row, viewport: None, offset: None, align_top: true })
 }

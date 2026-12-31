@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use iced::widget::{button, column, container, row, svg, text, tooltip};
+use iced::widget::{Space, button, column, container, row, svg, text, tooltip};
 use iced::{Background, Color, Element, Font, Length, Theme};
 
 use desktop_assets::assets::Icon;
@@ -10,7 +10,10 @@ use desktop_ui_controls::tooltip::project_tooltip;
 use super::{row_layout, tree_gutter};
 use crate::icons::{file_name_icon_svg, themed_icon_svg};
 use crate::menu::file_tree_menu_overlay;
-use crate::model::{FileTreeNode, matches_file_filter, normalize_file_filter};
+use crate::model::{
+    FileTreeViewport, TREE_ROW_HEIGHT, VirtualRowRange, VisibleTreeList, VisibleTreeRow,
+    VisibleTreeRowKind, compute_virtual_row_range, flatten_changes_list, flatten_file_tree,
+};
 use crate::widgets::RightClickArea;
 use crate::{FileTreeView, Message, ProjectMessage, message};
 
@@ -20,6 +23,7 @@ pub(super) struct DirNode {
     pub(super) files: Vec<String>,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn insert_path(tree: &mut DirNode, rel: &str) {
     let parts = rel.split('/').filter(|segment| !segment.is_empty()).collect::<Vec<_>>();
     if parts.is_empty() {
@@ -55,6 +59,10 @@ where
         }
     }
     keys
+}
+
+pub fn changed_tree_paths_set(files: &[String]) -> HashSet<String> {
+    changed_tree_paths(files)
 }
 
 pub(super) fn changed_tree_paths(files: &[String]) -> HashSet<String> {
@@ -123,8 +131,8 @@ pub(super) fn changes_row_button_style(
     status: iced::widget::button::Status,
     selected: bool,
 ) -> iced::widget::button::Style {
-    let background = (selected || status == button::Status::Pressed)
-        .then(|| primary_background(theme, 0.10));
+    let background =
+        (selected || status == button::Status::Pressed).then(|| primary_background(theme, 0.10));
     let mut style = button_style(theme, background);
     if status == button::Status::Hovered {
         let palette = theme.palette();
@@ -180,239 +188,22 @@ fn directory_drop_area<'a>(
     }
 }
 
-pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
-    file_tree_rows(app, &mut 0.0)
+fn empty_tree_view(app: FileTreeView<'_>) -> Element<'_, Message> {
+    column![
+        text(desktop_i18n::I18n::new(app.desktop_locale).__("暂无文件"))
+            .size(13)
+            .color(Color::from_rgb(0.5, 0.5, 0.5)),
+    ]
+    .spacing(10)
+    .padding(10)
+    .align_x(iced::Alignment::Center)
+    .into()
 }
 
-pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Element<'a, Message> {
-    fn render_dir<'a>(
-        app: FileTreeView<'a>,
-        node: &FileTreeNode,
-        prefix: String,
-        depth: usize,
-        project_root: &'a str,
-        filtering: bool,
-        changed: &HashSet<String>,
-        width: &mut f32,
-    ) -> Element<'a, Message> {
-        let mut col = column![].spacing(0).width(Length::Fill);
-        if let Some(draft) = app.file_tree_create.filter(|draft| draft.root == project_root) {
-            let parent = if prefix.is_empty() {
-                std::path::PathBuf::from(project_root)
-            } else {
-                std::path::Path::new(project_root).join(&prefix)
-            };
-            if std::path::Path::new(&draft.parent) == parent {
-                row_layout::include_editor(width, depth);
-                col = col.push(super::inline_rename::create_view(app, draft, depth));
-            }
-        }
-
-        for (name, child_node) in &node.children {
-            let full =
-                if prefix.is_empty() { name.clone() } else { format!("{}/{}", prefix, name) };
-            let expanded = filtering || app.file_tree_expanded_set.contains(&full);
-            let abs = std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
-            if app.file_tree_rename_path.as_deref() == Some(&abs) {
-                row_layout::include_editor(width, depth);
-                col = col.push(super::inline_rename::view(app, depth, true, expanded));
-                if expanded {
-                    col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering, changed, width));
-                }
-                continue;
-            }
-            let name = full.rsplit('/').next().unwrap_or(&full);
-            row_layout::include_name(width, depth, name, false);
-            let modified = changed.contains(&full);
-            let mut folder = themed_icon_svg(row_layout::folder_icon(expanded));
-            if modified {
-                folder = folder.style(|theme, _| svg::Style { color: Some(change_color(theme)) });
-            }
-            let header_row = row_layout::content(
-                depth,
-                folder,
-                text(name.to_owned()).size(13).wrapping(text::Wrapping::None),
-            );
-            let header_btn = button(container(header_row).width(Length::Fill))
-                .padding(row_layout::ROW_PADDING)
-                .on_press(Message::None)
-                .style({
-                    let targeted = app.file_tree_drop_target.as_deref()
-                        == Some(
-                            std::path::Path::new(project_root)
-                                .join(&full)
-                                .to_string_lossy()
-                                .as_ref(),
-                        );
-                    let selected = app.file_tree_selection.contains(
-                        project_root,
-                        &std::path::Path::new(project_root).join(&full).to_string_lossy(),
-                    );
-                    move |theme, status| {
-                        let mut style = if selected && !targeted {
-                            tree_file_button_style(theme, status, true)
-                        } else {
-                            file_tree_drop_directory_style(theme, status, targeted)
-                        };
-                        if modified {
-                            style.text_color = change_color(theme);
-                        }
-                        style
-                    }
-                })
-                .width(Length::Fill);
-
-            let abs_path =
-                std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
-            let abs_path_for_click = abs_path.clone();
-            let right_click = Element::new(
-                RightClickArea::new(
-                    tree_gutter::view(depth, header_btn.into()),
-                    Box::new(move |pos| {
-                        Message::Project(ProjectMessage::FileTreeRightClicked(
-                            abs_path_for_click.clone(),
-                            "tree-dir".to_string(),
-                            pos.x,
-                            pos.y,
-                        ))
-                    }),
-                    (app.drag_enabled).then(|| Message::Project(ProjectMessage::FileTreeInternalDragStart {
-                        project_path: project_root.to_string(),
-                        source_path: abs_path.clone(),
-                    })),
-                    (app.drag_enabled).then_some(Message::Project(ProjectMessage::FileTreeDragEnd)),
-                )
-                .on_select({
-                    let path = abs_path.clone();
-                    move |modifiers| {
-                        Message::Project(ProjectMessage::FileTreeSelected {
-                            project_path: project_root.to_string(),
-                            path: path.clone(),
-                            directory: true,
-                            modifiers,
-                        })
-                    }
-                })
-                .for_row("tree-dir", abs_path.clone())
-                .on_drag_cancel(Message::Project(ProjectMessage::FileTreeDragCancel)),
-            );
-
-            let right_click = directory_drop_area(app, right_click, abs_path.clone());
-
-            let item = if app.file_tree_menu_path.as_deref()
-                == Some(std::path::Path::new(project_root).join(&full).to_string_lossy().as_ref())
-                && app.file_tree_menu_source.as_deref() == Some("tree-dir")
-            {
-                file_tree_menu_overlay(app, right_click, true)
-            } else {
-                right_click
-            };
-
-            col = col.push(item);
-            if expanded {
-                col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering, changed, width));
-            }
-        }
-
-        for rel in &node.files {
-            let file_name = std::path::Path::new(rel)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(rel)
-                .to_string();
-            let abs = std::path::Path::new(project_root).join(rel).to_string_lossy().to_string();
-            if app.file_tree_rename_path.as_deref() == Some(&abs) {
-                row_layout::include_editor(width, depth);
-                col = col.push(super::inline_rename::view(app, depth, false, false));
-                continue;
-            }
-            let selected = app.file_tree_selection.contains(project_root, &abs);
-            row_layout::include_name(width, depth, &file_name, false);
-            let modified = changed.contains(rel);
-            let content_row = row_layout::content(
-                depth,
-                file_name_icon_svg(&file_name),
-                text(file_name).size(13).wrapping(text::Wrapping::None),
-            );
-            let btn = button(container(content_row).width(Length::Fill))
-                .padding(row_layout::ROW_PADDING)
-                .on_press(Message::None)
-                .style(move |theme, status| {
-                    let mut style = tree_file_button_style(theme, status, selected);
-                    if modified {
-                        style.text_color = change_color(theme);
-                    }
-                    style
-                })
-                .width(Length::Fill);
-
-            let abs_for_right_click = abs.clone();
-            let right_click = Element::new(
-                RightClickArea::new(
-                    tree_gutter::view(depth, btn.into()),
-                    Box::new(move |pos| {
-                        Message::Project(ProjectMessage::FileTreeRightClicked(
-                            abs_for_right_click.clone(),
-                            "tree-file".to_string(),
-                            pos.x,
-                            pos.y,
-                        ))
-                    }),
-                    (app.drag_enabled).then(|| Message::Project(ProjectMessage::FileTreeInternalDragStart {
-                        project_path: project_root.to_string(),
-                        source_path: abs.clone(),
-                    })),
-                    (app.drag_enabled).then_some(Message::Project(ProjectMessage::FileTreeDragEnd)),
-                )
-                .on_select({
-                    let path = abs.clone();
-                    move |modifiers| {
-                        Message::Project(ProjectMessage::FileTreeSelected {
-                            project_path: project_root.to_string(),
-                            path: path.clone(),
-                            directory: false,
-                            modifiers,
-                        })
-                    }
-                })
-                .for_row("tree-file", abs.clone())
-                .on_drag_cancel(Message::Project(ProjectMessage::FileTreeDragCancel)),
-            );
-
-            let item = if app.file_tree_menu_path.as_deref() == Some(&abs)
-                && app.file_tree_menu_source.as_deref() == Some("tree-file")
-            {
-                file_tree_menu_overlay(app, right_click, false)
-            } else {
-                right_click
-            };
-
-            col = col.push(container(item).width(Length::Fill).id(crate::reveal::row_id(&abs)));
-        }
-
-        col.into()
-    }
-
-    let empty = || {
-        column![
-            text(desktop_i18n::I18n::new(app.desktop_locale).__("暂无文件"))
-                .size(13)
-                .color(Color::from_rgb(0.5, 0.5, 0.5)),
-        ]
-        .spacing(10)
-        .padding(10)
-        .align_x(iced::Alignment::Center)
-    };
+pub fn build_visible_file_tree(app: FileTreeView<'_>) -> VisibleTreeList {
     let Some(root) = app.project_path.as_deref().filter(|root| !root.is_empty()) else {
-        return empty().into();
+        return VisibleTreeList::default();
     };
-    let query = normalize_file_filter(app.file_filter);
-    let filtering = !query.is_empty();
-    let collapsed = !filtering && app.collapsed_project_roots.contains(root);
-    let mut list = column![project_directory_row(app, root, collapsed, width)].width(Length::Fill);
-    if collapsed {
-        return list.into();
-    }
     let fallback;
     let tree = match app.file_tree_model.filter(|tree| tree.has_entries()) {
         Some(tree) => tree,
@@ -421,35 +212,314 @@ pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Elem
             &fallback
         }
     };
-    let filtered;
-    let tree = if filtering {
-        filtered = tree.filtered(&query);
-        &filtered
+    let changed = changed_tree_paths(app.git_changed_files);
+    let create_parent =
+        app.file_tree_create.filter(|draft| draft.root == root).map(|draft| draft.parent.as_str());
+    flatten_file_tree(
+        root,
+        tree,
+        app.file_tree_expanded_set,
+        app.collapsed_project_roots.contains(root),
+        app.file_filter,
+        &changed,
+        create_parent,
+        app.file_tree_rename_path.as_deref(),
+    )
+}
+
+pub fn build_visible_changes_list(app: FileTreeView<'_>, files: &[String]) -> VisibleTreeList {
+    let root = app.project_path.as_deref().unwrap_or("");
+    flatten_changes_list(
+        root,
+        files,
+        app.file_tree_expanded_set,
+        app.file_filter,
+        app.file_tree_rename_path.as_deref(),
+    )
+}
+
+pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
+    let mut width = 0.0;
+    file_tree_rows_virtualized(app, None, FileTreeViewport::default(), &mut width)
+}
+
+pub fn build_virtual_file_tree_list<'a>(
+    app: FileTreeView<'a>,
+    visible: &VisibleTreeList,
+    viewport: FileTreeViewport,
+) -> Element<'a, Message> {
+    build_virtual_file_tree_rows(app, visible, viewport).0
+}
+
+pub fn build_virtual_file_tree_rows<'a>(
+    app: FileTreeView<'a>,
+    visible: &VisibleTreeList,
+    viewport: FileTreeViewport,
+) -> (Element<'a, Message>, VirtualRowRange) {
+    let Some(root) = app.project_path.as_deref().filter(|root| !root.is_empty()) else {
+        return (
+            empty_tree_view(app),
+            VirtualRowRange {
+                start: 0,
+                end: 0,
+                top_spacer_height: 0.0,
+                bottom_spacer_height: 0.0,
+                total_height: 0.0,
+            },
+        );
+    };
+    if visible.rows.is_empty() {
+        return (
+            empty_tree_view(app),
+            VirtualRowRange {
+                start: 0,
+                end: 0,
+                top_spacer_height: 0.0,
+                bottom_spacer_height: 0.0,
+                total_height: 0.0,
+            },
+        );
+    }
+
+    let range = compute_virtual_row_range(visible.rows.len(), TREE_ROW_HEIGHT, viewport);
+    let mut col = column![].spacing(0).width(Length::Fill);
+    if range.top_spacer_height > 0.0 {
+        col = col.push(Space::new().height(Length::Fixed(range.top_spacer_height)));
+    }
+    for row in &visible.rows[range.start..range.end] {
+        col = col.push(render_file_tree_row(app, root, row));
+    }
+    if range.bottom_spacer_height > 0.0 {
+        col = col.push(Space::new().height(Length::Fixed(range.bottom_spacer_height)));
+    }
+
+    let root_expanded = visible
+        .rows
+        .first()
+        .is_some_and(|row| row.kind == VisibleTreeRowKind::ProjectRoot && row.is_expanded);
+    if root_expanded && !visible.has_tree_entries {
+        if visible.filtering {
+            col = col.push(no_matching_files(app));
+        } else {
+            col = col.push(tree_gutter::view(
+                1,
+                container(empty_tree_view(app))
+                    .padding(iced::Padding::ZERO.left(row_layout::INDENT))
+                    .into(),
+            ));
+        }
+    }
+
+    (col.into(), range)
+}
+
+#[allow(dead_code)]
+pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Element<'a, Message> {
+    file_tree_rows_virtualized(app, None, FileTreeViewport::default(), width)
+}
+
+pub(crate) fn file_tree_rows_virtualized<'a>(
+    app: FileTreeView<'a>,
+    precomputed: Option<&VisibleTreeList>,
+    viewport: FileTreeViewport,
+    width: &mut f32,
+) -> Element<'a, Message> {
+    let owned;
+    let visible = match precomputed {
+        Some(list) => list,
+        None => {
+            owned = build_visible_file_tree(app);
+            &owned
+        }
+    };
+    *width = width.max(visible.max_estimated_width);
+    build_virtual_file_tree_rows(app, visible, viewport).0
+}
+
+fn render_file_tree_row<'a>(
+    app: FileTreeView<'a>,
+    project_root: &'a str,
+    row: &VisibleTreeRow,
+) -> Element<'a, Message> {
+    match row.kind {
+        VisibleTreeRowKind::ProjectRoot => {
+            project_directory_row(app, project_root, !row.is_expanded, row.git_changed)
+        }
+        VisibleTreeRowKind::CreateDraft => {
+            if let Some(draft) = app.file_tree_create.filter(|draft| draft.root == project_root) {
+                super::inline_rename::create_view(app, draft, row.depth)
+            } else {
+                Space::new().height(Length::Fixed(0.0)).into()
+            }
+        }
+        VisibleTreeRowKind::Directory => render_file_tree_dir_row(app, project_root, row),
+        VisibleTreeRowKind::File => render_file_tree_file_row(app, project_root, row),
+    }
+}
+
+fn render_file_tree_dir_row<'a>(
+    app: FileTreeView<'a>,
+    project_root: &'a str,
+    row: &VisibleTreeRow,
+) -> Element<'a, Message> {
+    let abs = row.abs_path.as_str();
+    if app.file_tree_rename_path.as_deref() == Some(abs) {
+        return super::inline_rename::view(app, row.depth, true, row.is_expanded);
+    }
+
+    let modified = row.git_changed;
+    let mut folder = themed_icon_svg(row_layout::folder_icon(row.is_expanded));
+    if modified {
+        folder = folder.style(|theme, _| svg::Style { color: Some(change_color(theme)) });
+    }
+    let header_row = row_layout::content(
+        row.depth,
+        folder,
+        text(row.display_name.clone()).size(13).wrapping(text::Wrapping::None),
+    );
+    let targeted = app.file_tree_drop_target.as_deref() == Some(abs);
+    let selected = app.file_tree_selection.contains(project_root, abs);
+    let header_btn = button(container(header_row).width(Length::Fill))
+        .padding(row_layout::ROW_PADDING)
+        .on_press(Message::None)
+        .style(move |theme, status| {
+            let mut style = if selected && !targeted {
+                tree_file_button_style(theme, status, true)
+            } else {
+                file_tree_drop_directory_style(theme, status, targeted)
+            };
+            if modified {
+                style.text_color = change_color(theme);
+            }
+            style
+        })
+        .width(Length::Fill);
+
+    let abs_path = row.abs_path.clone();
+    let abs_path_for_click = abs_path.clone();
+    let abs_path_for_select = abs_path.clone();
+    let abs_path_for_drop = abs_path.clone();
+    let right_click = Element::new(
+        RightClickArea::new(
+            tree_gutter::view(row.depth, header_btn.into()),
+            Box::new(move |pos| {
+                Message::Project(ProjectMessage::FileTreeRightClicked(
+                    abs_path_for_click.clone(),
+                    "tree-dir".to_string(),
+                    pos.x,
+                    pos.y,
+                ))
+            }),
+            (app.drag_enabled).then(|| {
+                Message::Project(ProjectMessage::FileTreeInternalDragStart {
+                    project_path: project_root.to_string(),
+                    source_path: abs_path.clone(),
+                })
+            }),
+            (app.drag_enabled).then_some(Message::Project(ProjectMessage::FileTreeDragEnd)),
+        )
+        .on_select(move |modifiers| {
+            Message::Project(ProjectMessage::FileTreeSelected {
+                project_path: project_root.to_string(),
+                path: abs_path_for_select.clone(),
+                directory: true,
+                modifiers,
+            })
+        })
+        .for_row("tree-dir", abs_path)
+        .on_drag_cancel(Message::Project(ProjectMessage::FileTreeDragCancel)),
+    );
+
+    let right_click = directory_drop_area(app, right_click, abs_path_for_drop);
+
+    if app.file_tree_menu_path.as_deref() == Some(abs)
+        && app.file_tree_menu_source.as_deref() == Some("tree-dir")
+    {
+        file_tree_menu_overlay(app, right_click, true)
     } else {
-        tree
+        right_click
+    }
+}
+
+fn render_file_tree_file_row<'a>(
+    app: FileTreeView<'a>,
+    project_root: &'a str,
+    row: &VisibleTreeRow,
+) -> Element<'a, Message> {
+    let abs = row.abs_path.as_str();
+    if app.file_tree_rename_path.as_deref() == Some(abs) {
+        return super::inline_rename::view(app, row.depth, false, false);
+    }
+
+    let selected = app.file_tree_selection.contains(project_root, abs);
+    let modified = row.git_changed;
+    let content_row = row_layout::content(
+        row.depth,
+        file_name_icon_svg(&row.display_name),
+        text(row.display_name.clone()).size(13).wrapping(text::Wrapping::None),
+    );
+    let btn = button(container(content_row).width(Length::Fill))
+        .padding(row_layout::ROW_PADDING)
+        .on_press(Message::None)
+        .style(move |theme, status| {
+            let mut style = tree_file_button_style(theme, status, selected);
+            if modified {
+                style.text_color = change_color(theme);
+            }
+            style
+        })
+        .width(Length::Fill);
+
+    let abs_owned = row.abs_path.clone();
+    let abs_for_right_click = abs_owned.clone();
+    let abs_for_select = abs_owned.clone();
+    let right_click = Element::new(
+        RightClickArea::new(
+            tree_gutter::view(row.depth, btn.into()),
+            Box::new(move |pos| {
+                Message::Project(ProjectMessage::FileTreeRightClicked(
+                    abs_for_right_click.clone(),
+                    "tree-file".to_string(),
+                    pos.x,
+                    pos.y,
+                ))
+            }),
+            (app.drag_enabled).then(|| {
+                Message::Project(ProjectMessage::FileTreeInternalDragStart {
+                    project_path: project_root.to_string(),
+                    source_path: abs_owned.clone(),
+                })
+            }),
+            (app.drag_enabled).then_some(Message::Project(ProjectMessage::FileTreeDragEnd)),
+        )
+        .on_select(move |modifiers| {
+            Message::Project(ProjectMessage::FileTreeSelected {
+                project_path: project_root.to_string(),
+                path: abs_for_select.clone(),
+                directory: false,
+                modifiers,
+            })
+        })
+        .for_row("tree-file", abs_owned)
+        .on_drag_cancel(Message::Project(ProjectMessage::FileTreeDragCancel)),
+    );
+
+    let item = if app.file_tree_menu_path.as_deref() == Some(abs)
+        && app.file_tree_menu_source.as_deref() == Some("tree-file")
+    {
+        file_tree_menu_overlay(app, right_click, false)
+    } else {
+        right_click
     };
 
-    let creating_at_root =
-        app.file_tree_create.is_some_and(|draft| draft.root == root && draft.parent == root);
-    if tree.has_entries() || creating_at_root {
-        let changed = changed_tree_paths(app.git_changed_files);
-        list = list.push(render_dir(app, tree, String::new(), 1, root, filtering, &changed, width));
-    } else if filtering {
-        list = list.push(no_matching_files(app));
-    } else {
-        list = list.push(tree_gutter::view(
-            1,
-            container(empty()).padding(iced::Padding::ZERO.left(row_layout::INDENT)).into(),
-        ));
-    }
-    list.into()
+    container(item).width(Length::Fill).id(crate::reveal::row_id(abs)).into()
 }
 
 fn project_directory_row<'a>(
     app: FileTreeView<'a>,
     root: &'a str,
     collapsed: bool,
-    width: &mut f32,
+    modified: bool,
 ) -> Element<'a, Message> {
     let name = root
         .trim_end_matches(['/', '\\'])
@@ -457,10 +527,9 @@ fn project_directory_row<'a>(
         .next()
         .filter(|name| !name.is_empty())
         .unwrap_or(root);
-    row_layout::include_name(width, 0, name, true);
     let selected = app.file_tree_selection.contains(root, root);
     let targeted = app.file_tree_drop_target.as_deref() == Some(root);
-    let modified = !app.git_changed_files.is_empty();
+    let modified = modified || !app.git_changed_files.is_empty();
     let accent_icon = move |icon| {
         themed_icon_svg(icon).style(move |theme: &Theme, _| svg::Style {
             color: Some(if modified {
@@ -553,70 +622,142 @@ fn project_directory_row<'a>(
 }
 
 pub fn build_changes_list(app: FileTreeView<'_>) -> Element<'_, Message> {
-    build_changes_list_for(app, app.git_changed_files, &mut 0.0)
+    let mut width = 0.0;
+    build_changes_list_virtualized(
+        app,
+        app.git_changed_files,
+        None,
+        FileTreeViewport::default(),
+        &mut width,
+    )
 }
 
+pub fn build_virtual_changes_list<'a>(
+    app: FileTreeView<'a>,
+    visible: &VisibleTreeList,
+    viewport: FileTreeViewport,
+) -> Element<'a, Message> {
+    build_virtual_changes_rows(
+        app,
+        visible.rows.is_empty() && !visible.filtering,
+        visible,
+        viewport,
+    )
+    .0
+}
+
+pub fn build_virtual_changes_rows<'a>(
+    app: FileTreeView<'a>,
+    files_empty: bool,
+    visible: &VisibleTreeList,
+    viewport: FileTreeViewport,
+) -> (Element<'a, Message>, VirtualRowRange) {
+    let empty_range = VirtualRowRange {
+        start: 0,
+        end: 0,
+        top_spacer_height: 0.0,
+        bottom_spacer_height: 0.0,
+        total_height: 0.0,
+    };
+    if files_empty {
+        if app.git_changed_files_loading {
+            return (
+                column![text(desktop_i18n::I18n::new(app.desktop_locale).__("加载中"))]
+                    .padding(10)
+                    .into(),
+                empty_range,
+            );
+        }
+        return (
+            column![text(desktop_i18n::I18n::new(app.desktop_locale).__("无变更"))]
+                .padding(10)
+                .into(),
+            empty_range,
+        );
+    }
+
+    if visible.filtering && visible.rows.is_empty() {
+        return (no_matching_files(app), empty_range);
+    }
+
+    if visible.rows.is_empty() {
+        return (column![].spacing(0).width(Length::Fill).into(), empty_range);
+    }
+
+    let range = compute_virtual_row_range(visible.rows.len(), TREE_ROW_HEIGHT, viewport);
+    let mut col = column![].spacing(0).width(Length::Fill);
+    if range.top_spacer_height > 0.0 {
+        col = col.push(Space::new().height(Length::Fixed(range.top_spacer_height)));
+    }
+    for row in &visible.rows[range.start..range.end] {
+        col = col.push(render_changes_row(app, row, visible.filtering));
+    }
+    if range.bottom_spacer_height > 0.0 {
+        col = col.push(Space::new().height(Length::Fixed(range.bottom_spacer_height)));
+    }
+    (col.into(), range)
+}
+
+#[allow(dead_code)]
 pub(crate) fn build_changes_list_for<'a>(
     app: FileTreeView<'a>,
     files: &[String],
     width: &mut f32,
 ) -> Element<'a, Message> {
+    build_changes_list_virtualized(app, files, None, FileTreeViewport::default(), width)
+}
+
+pub(crate) fn build_changes_list_virtualized<'a>(
+    app: FileTreeView<'a>,
+    files: &[String],
+    precomputed: Option<&VisibleTreeList>,
+    viewport: FileTreeViewport,
+    width: &mut f32,
+) -> Element<'a, Message> {
     if files.is_empty() {
-        if app.git_changed_files_loading {
-            return column![text(desktop_i18n::I18n::new(app.desktop_locale).__("加载中"))]
-                .padding(10)
-                .into();
-        }
-        return column![text(desktop_i18n::I18n::new(app.desktop_locale).__("无变更"))]
-            .padding(10)
-            .into();
+        return build_virtual_changes_rows(app, true, &VisibleTreeList::default(), viewport).0;
     }
+    let owned;
+    let visible = match precomputed {
+        Some(list) => list,
+        None => {
+            owned = build_visible_changes_list(app, files);
+            &owned
+        }
+    };
+    *width = width.max(visible.max_estimated_width);
+    build_virtual_changes_rows(app, false, visible, viewport).0
+}
 
-    fn render_dir<'a>(
-        app: FileTreeView<'a>,
-        node: DirNode,
-        prefix: String,
-        depth: usize,
-        project_root: &'a str,
-        filtering: bool,
-        width: &mut f32,
-    ) -> Element<'a, Message> {
-        let mut col = column![].spacing(0).width(Length::Fill);
-
-        for (name, child) in node.children.into_iter() {
-            let full = if prefix.is_empty() { name } else { format!("{}/{}", prefix, name) };
-            let key = format!("chg:{}", full);
-            let expanded = filtering || app.file_tree_expanded_set.contains(&key);
-            let abs = std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
-            if app.file_tree_rename_path.as_deref() == Some(&abs) {
-                row_layout::include_editor(width, depth);
-                col = col.push(super::inline_rename::view(app, depth, true, expanded));
-                if expanded {
-                    col = col.push(render_dir(app, child, full, depth + 1, project_root, filtering, width));
-                }
-                continue;
+fn render_changes_row<'a>(
+    app: FileTreeView<'a>,
+    row: &VisibleTreeRow,
+    filtering: bool,
+) -> Element<'a, Message> {
+    let abs = row.abs_path.as_str();
+    match row.kind {
+        VisibleTreeRowKind::Directory => {
+            if app.file_tree_rename_path.as_deref() == Some(abs) {
+                return super::inline_rename::view(app, row.depth, true, row.is_expanded);
             }
-            let name = full.rsplit('/').next().unwrap_or(&full);
-            row_layout::include_name(width, depth, name, false);
             let header_row = row_layout::content(
-                depth,
-                themed_icon_svg(row_layout::folder_icon(expanded)),
-                text(name.to_owned()).size(13).wrapping(text::Wrapping::None),
+                row.depth,
+                themed_icon_svg(row_layout::folder_icon(row.is_expanded)),
+                text(row.display_name.clone()).size(13).wrapping(text::Wrapping::None),
             );
             let header_btn = button(container(header_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
                 .on_press_maybe((!filtering).then_some(Message::Project(
-                    message::ProjectMessage::ToggleTreeDir(key),
+                    message::ProjectMessage::ToggleTreeDir(row.expand_key.clone()),
                 )))
                 .style(|theme, status| changes_row_button_style(theme, status, false))
                 .width(Length::Fill);
 
-            let abs_path =
-                std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
+            let abs_path = row.abs_path.clone();
             let abs_path_for_click = abs_path.clone();
             let right_click = Element::new(
                 RightClickArea::new(
-                    tree_gutter::view(depth, header_btn.into()),
+                    tree_gutter::view(row.depth, header_btn.into()),
                     Box::new(move |pos| {
                         Message::Project(ProjectMessage::FileTreeRightClicked(
                             abs_path_for_click.clone(),
@@ -625,61 +766,45 @@ pub(crate) fn build_changes_list_for<'a>(
                             pos.y,
                         ))
                     }),
-                    (app.drag_enabled).then(|| Message::Project(ProjectMessage::FileTreeDragStart(
-                        abs_path.clone(),
-                        None,
-                    ))),
+                    (app.drag_enabled).then(|| {
+                        Message::Project(ProjectMessage::FileTreeDragStart(abs_path.clone(), None))
+                    }),
                     (app.drag_enabled).then_some(Message::Project(ProjectMessage::FileTreeDragEnd)),
                 )
-                .for_row("changes-dir", abs_path.clone()),
+                .for_row("changes-dir", abs_path),
             );
 
-            let item = if app.file_tree_menu_path.as_deref() == Some(&abs_path)
+            if app.file_tree_menu_path.as_deref() == Some(abs)
                 && app.file_tree_menu_source.as_deref() == Some("changes-dir")
             {
                 file_tree_menu_overlay(app, right_click, true)
             } else {
                 right_click
-            };
-
-            col = col.push(item);
-            if expanded {
-                col = col.push(render_dir(app, child, full, depth + 1, project_root, filtering, width));
             }
         }
-
-        for rel in node.files.into_iter() {
-            let file_name = std::path::Path::new(&rel)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&rel)
-                .to_string();
-            let rename_path =
-                std::path::Path::new(project_root).join(&rel).to_string_lossy().to_string();
-            if app.file_tree_rename_path.as_deref() == Some(&rename_path) {
-                row_layout::include_editor(width, depth);
-                col = col.push(super::inline_rename::view(app, depth, false, false));
-                continue;
+        VisibleTreeRowKind::File => {
+            if app.file_tree_rename_path.as_deref() == Some(abs) {
+                return super::inline_rename::view(app, row.depth, false, false);
             }
-            let selected = app.git_focused_file.as_deref() == Some(rel.as_str());
-            row_layout::include_name(width, depth, &file_name, false);
+            let selected = app.git_focused_file.as_deref() == Some(row.rel_path.as_str());
             let content_row = row_layout::content(
-                depth,
-                file_name_icon_svg(&file_name),
-                text(file_name).size(13).wrapping(text::Wrapping::None),
+                row.depth,
+                file_name_icon_svg(&row.display_name),
+                text(row.display_name.clone()).size(13).wrapping(text::Wrapping::None),
             );
-            let abs = std::path::Path::new(project_root).join(&rel).to_string_lossy().to_string();
-            let rel_for_open = rel.clone();
             let btn = button(container(content_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
-                .on_press(Message::Project(message::ProjectMessage::OpenChangedFile(rel_for_open)))
+                .on_press(Message::Project(message::ProjectMessage::OpenChangedFile(
+                    row.rel_path.clone(),
+                )))
                 .style(move |theme, status| changes_row_button_style(theme, status, selected))
                 .width(Length::Fill);
 
-            let abs_for_click = abs.clone();
+            let abs_owned = row.abs_path.clone();
+            let abs_for_click = abs_owned.clone();
             let right_click = Element::new(
                 RightClickArea::new(
-                    tree_gutter::view(depth, btn.into()),
+                    tree_gutter::view(row.depth, btn.into()),
                     Box::new(move |pos| {
                         Message::Project(ProjectMessage::FileTreeRightClicked(
                             abs_for_click.clone(),
@@ -688,13 +813,15 @@ pub(crate) fn build_changes_list_for<'a>(
                             pos.y,
                         ))
                     }),
-                    (app.drag_enabled).then(|| Message::Project(ProjectMessage::FileTreeDragStart(abs.clone(), None))),
+                    (app.drag_enabled).then(|| {
+                        Message::Project(ProjectMessage::FileTreeDragStart(abs_owned.clone(), None))
+                    }),
                     (app.drag_enabled).then_some(Message::Project(ProjectMessage::FileTreeDragEnd)),
                 )
-                .for_row("changes-file", abs.clone()),
+                .for_row("changes-file", abs_owned),
             );
 
-            let item = if app.file_tree_menu_path.as_deref() == Some(&abs)
+            let item = if app.file_tree_menu_path.as_deref() == Some(abs)
                 && app.file_tree_menu_source.as_deref() == Some("changes-file")
             {
                 file_tree_menu_overlay(app, right_click, false)
@@ -702,28 +829,14 @@ pub(crate) fn build_changes_list_for<'a>(
                 right_click
             };
 
-            col = col.push(container(item).width(Length::Fill).id(crate::reveal::row_id(&rel)));
+            container(item).width(Length::Fill).id(crate::reveal::row_id(&row.rel_path)).into()
         }
-
-        col.into()
+        VisibleTreeRowKind::ProjectRoot | VisibleTreeRowKind::CreateDraft => {
+            Space::new().height(Length::Fixed(0.0)).into()
+        }
     }
-
-    let root = app.project_path.as_deref().unwrap_or("");
-    let mut tree = DirNode::default();
-    let query = normalize_file_filter(app.file_filter);
-    for f in files.iter().filter(|path| matches_file_filter(path, &query)) {
-        insert_path(&mut tree, f);
-    }
-
-    if !query.is_empty() && tree.children.is_empty() && tree.files.is_empty() {
-        return no_matching_files(app);
-    }
-
-    render_dir(app, tree, String::new(), 0, root, !query.is_empty(), width)
 }
 
 fn no_matching_files(app: FileTreeView<'_>) -> Element<'_, Message> {
-    container(text(I18n::new(app.desktop_locale).__("没有匹配的文件")).size(13))
-        .padding(10)
-        .into()
+    container(text(I18n::new(app.desktop_locale).__("没有匹配的文件")).size(13)).padding(10).into()
 }

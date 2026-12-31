@@ -1,6 +1,14 @@
-use std::{cell::RefCell, collections::HashSet, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::{HashSet, VecDeque},
+    sync::Arc,
+};
+
+pub const HOVER_DETAILS_MAX_ENTRIES: usize = 128;
+
 pub struct SessionUiProjection<Agent, Sidebar> {
     pub hover_details: std::collections::HashMap<String, super::hover_details::SessionHoverDetails>,
+    hover_details_lru: VecDeque<String>,
     pub hover_details_loading: HashSet<String>,
     pub agent_sessions: RefCell<Option<Arc<Vec<Agent>>>>,
     pub agent_session_key: RefCell<(Option<String>, usize)>,
@@ -14,6 +22,7 @@ impl<Agent, Sidebar> Default for SessionUiProjection<Agent, Sidebar> {
     fn default() -> Self {
         Self {
             hover_details: Default::default(),
+            hover_details_lru: VecDeque::new(),
             hover_details_loading: Default::default(),
             agent_sessions: Default::default(),
             agent_session_key: Default::default(),
@@ -26,6 +35,58 @@ impl<Agent, Sidebar> Default for SessionUiProjection<Agent, Sidebar> {
 }
 
 impl<Agent, Sidebar> SessionUiProjection<Agent, Sidebar> {
+    pub fn touch_hover_details(&mut self, session_id: &str) {
+        if !self.hover_details.contains_key(session_id) {
+            return;
+        }
+        self.hover_details_lru.retain(|existing| existing != session_id);
+        self.hover_details_lru.push_back(session_id.to_owned());
+    }
+
+    pub fn insert_hover_details(
+        &mut self,
+        session_id: String,
+        details: super::hover_details::SessionHoverDetails,
+    ) -> Vec<String> {
+        self.hover_details.insert(session_id.clone(), details);
+        self.touch_hover_details(&session_id);
+        self.prune_hover_details()
+    }
+
+    pub fn clear_hover_details(&mut self) {
+        self.hover_details.clear();
+        self.hover_details_lru.clear();
+    }
+
+    pub fn prune_hover_details(&mut self) -> Vec<String> {
+        self.prune_hover_details_to(HOVER_DETAILS_MAX_ENTRIES)
+    }
+
+    pub fn prune_hover_details_to(&mut self, max_entries: usize) -> Vec<String> {
+        self.hover_details_lru.retain(|id| self.hover_details.contains_key(id));
+        let mut untracked: Vec<String> = self
+            .hover_details
+            .keys()
+            .filter(|id| !self.hover_details_lru.iter().any(|existing| existing == *id))
+            .cloned()
+            .collect();
+        untracked.sort();
+        for id in untracked.into_iter().rev() {
+            self.hover_details_lru.push_front(id);
+        }
+
+        let mut evicted = Vec::new();
+        while self.hover_details.len() > max_entries {
+            let Some(id) = self.hover_details_lru.pop_front() else {
+                break;
+            };
+            if self.hover_details.remove(&id).is_some() {
+                evicted.push(id);
+            }
+        }
+        evicted
+    }
+
     pub fn apply_pin(&mut self, key: (String, String), pinned: bool) {
         if pinned {
             self.pinned.insert(key);

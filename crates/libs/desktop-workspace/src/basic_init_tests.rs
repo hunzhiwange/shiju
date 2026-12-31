@@ -51,3 +51,33 @@ fn display_name_for_path_handles_relative_and_non_utf8_like_fallbacks() {
     assert_eq!(display_name_for_path(&meta, "workspace/app"), "app");
     assert_eq!(display_name_for_path(&meta, ""), "");
 }
+
+#[test]
+fn search_panel_file_results_matches_ascii_case_insensitively_and_preserves_order() {
+    let files = vec![
+        "README.md".to_string(),
+        "SRC/Components/Panel.rs".to_string(),
+        "docs/配置/Panel_Guide.md".to_string(),
+        "src/panel_extra.rs".to_string(),
+    ];
+
+    assert_eq!(
+        search_panel_file_results(&files, "panel"),
+        vec![
+            "SRC/Components/Panel.rs".to_string(),
+            "docs/配置/Panel_Guide.md".to_string(),
+            "src/panel_extra.rs".to_string(),
+        ]
+    );
+    assert_eq!(
+        search_panel_file_results(&files, "配置"),
+        vec!["docs/配置/Panel_Guide.md".to_string()]
+    );
+    assert!(search_panel_file_results(&files, "PANEL").is_empty());
+
+    let many = (0..12).map(|idx| format!("SRC/File_{idx}.rs")).collect::<Vec<_>>();
+    let hits = search_panel_file_results(&many, "file_");
+    assert_eq!(hits.len(), 8);
+    assert_eq!(hits[0], "SRC/File_0.rs");
+    assert_eq!(hits[7], "SRC/File_7.rs");
+}

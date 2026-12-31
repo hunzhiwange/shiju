@@ -4,6 +4,7 @@ pub mod components {
     mod search_panel_tests;
 }
 pub mod message;
+pub use components::search_panel::{CachedViewData, SearchResultsCache, SessionSearchMatch};
 pub use message::{Effect, FileTarget, SearchMessage, State, update};
 
 #[cfg(test)]

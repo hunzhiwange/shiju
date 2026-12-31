@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use iced::widget::{
     Id, Space, button, column, container, mouse_area, opaque, row, scrollable, stack,
 };
@@ -16,6 +18,15 @@ pub struct ViewData<'a> {
     pub files: &'a [String],
     pub projects: Vec<&'a str>,
     pub sessions: Vec<SessionSearchMatch>,
+    pub selected_result: Option<usize>,
+    pub labels: [&'static str; 5],
+}
+
+pub struct CachedViewData<'a> {
+    pub search_text: &'a str,
+    pub files: &'a [String],
+    pub projects: &'a [String],
+    pub sessions: &'a [SessionSearchMatch],
     pub selected_result: Option<usize>,
     pub labels: [&'static str; 5],
 }
@@ -43,6 +54,29 @@ impl ViewData<'_> {
     }
 }
 
+impl CachedViewData<'_> {
+    pub fn result_count(&self) -> usize {
+        if self.search_text.trim().is_empty() {
+            return 0;
+        }
+        self.files.len() + self.projects.len() + self.sessions.len()
+    }
+
+    pub fn selected_message(&self) -> Option<Message> {
+        let index = self.selected_result.filter(|&index| index < self.result_count())?;
+        if let Some(file) = self.files.get(index) {
+            return Some(Message::SelectFile(file.clone()));
+        }
+        let index = index - self.files.len();
+        if let Some(project) = self.projects.get(index) {
+            return Some(Message::SelectProject(project.clone()));
+        }
+        self.sessions
+            .get(index - self.projects.len())
+            .map(|session| Message::SelectSession(session.id.clone()))
+    }
+}
+
 const SEARCH_PANEL_SCROLLBAR_WIDTH: f32 = 4.0;
 const SEARCH_PANEL_SCROLLBAR_GUTTER: f32 = 12.0;
 
@@ -56,6 +90,132 @@ pub struct SessionSearchMatch {
     pub title: String,
     pub preview: Option<String>,
     pub directory: String,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SearchResultsCache {
+    projects_query: String,
+    projects_version: u64,
+    projects_valid: bool,
+    projects: Vec<String>,
+    sessions_query: String,
+    sessions_version: u64,
+    sessions_valid: bool,
+    sessions: Vec<SessionSearchMatch>,
+    project_recomputes: u64,
+    session_recomputes: u64,
+}
+
+impl SearchResultsCache {
+    pub fn invalidate(&mut self) {
+        self.invalidate_projects();
+        self.invalidate_sessions();
+    }
+
+    pub fn invalidate_projects(&mut self) {
+        self.projects_valid = false;
+        self.projects_query.clear();
+        self.projects.clear();
+    }
+
+    pub fn invalidate_sessions(&mut self) {
+        self.sessions_valid = false;
+        self.sessions_query.clear();
+        self.sessions.clear();
+    }
+
+    pub fn refresh_projects(
+        &mut self,
+        query: &str,
+        projects_version: u64,
+        projects: &[String],
+    ) -> bool {
+        let needle = query.trim().to_ascii_lowercase();
+        if self.projects_valid
+            && self.projects_version == projects_version
+            && self.projects_query == needle
+        {
+            return false;
+        }
+        self.projects_query = needle;
+        self.projects_version = projects_version;
+        self.projects_valid = true;
+        if self.projects_query.is_empty() {
+            self.projects.clear();
+            return true;
+        }
+        self.projects = matching_projects_with_needle(projects, &self.projects_query)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        self.project_recomputes = self.project_recomputes.wrapping_add(1);
+        true
+    }
+
+    pub fn refresh_sessions(
+        &mut self,
+        query: &str,
+        sessions_version: u64,
+        sessions: &[session_info::Info],
+        previews: &HashMap<String, String>,
+        title: impl Fn(&session_info::Info) -> String,
+    ) -> bool {
+        let needle = query.trim().to_ascii_lowercase();
+        if self.sessions_valid
+            && self.sessions_version == sessions_version
+            && self.sessions_query == needle
+        {
+            return false;
+        }
+        self.sessions_query = needle;
+        self.sessions_version = sessions_version;
+        self.sessions_valid = true;
+        if self.sessions_query.is_empty() {
+            self.sessions.clear();
+            return true;
+        }
+        self.sessions =
+            matching_sessions_with_needle(sessions, previews, title, &self.sessions_query);
+        self.session_recomputes = self.session_recomputes.wrapping_add(1);
+        true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn refresh(
+        &mut self,
+        query: &str,
+        projects_version: u64,
+        projects: &[String],
+        sessions_version: u64,
+        sessions: &[session_info::Info],
+        previews: &HashMap<String, String>,
+        title: impl Fn(&session_info::Info) -> String,
+    ) -> bool {
+        let updated_projects = self.refresh_projects(query, projects_version, projects);
+        let updated_sessions =
+            self.refresh_sessions(query, sessions_version, sessions, previews, title);
+        updated_projects || updated_sessions
+    }
+
+    pub fn projects(&self) -> &[String] {
+        &self.projects
+    }
+
+    pub fn project_refs(&self) -> Vec<&str> {
+        self.projects.iter().map(String::as_str).collect()
+    }
+
+    pub fn sessions(&self) -> &[SessionSearchMatch] {
+        &self.sessions
+    }
+
+    pub fn project_recompute_count(&self) -> u64 {
+        self.project_recomputes
+    }
+
+    pub fn session_recompute_count(&self) -> u64 {
+        self.session_recomputes
+    }
 }
 
 pub(super) fn result_button_style(
@@ -86,10 +246,9 @@ fn result_button<'a>(
     selected: Option<usize>,
 ) -> Element<'a, Message> {
     container(
-        button(content)
-            .width(Length::Fill)
-            .on_press(action)
-            .style(move |theme, status| result_button_style(theme, status, selected == Some(index))),
+        button(content).width(Length::Fill).on_press(action).style(move |theme, status| {
+            result_button_style(theme, status, selected == Some(index))
+        }),
     )
     .id(result_scroll::row_id(index))
     .into()
@@ -121,21 +280,61 @@ pub(super) fn search_input_style(
     }
 }
 
-pub fn matching_projects<'a>(projects: &'a [String], query: &str) -> Vec<&'a str> {
-    let needle = query.trim().to_ascii_lowercase();
+pub fn contains_ascii_lower(haystack: &str, needle_lower: &str) -> bool {
+    let needle = needle_lower.as_bytes();
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.iter().any(u8::is_ascii_uppercase) {
+        return false;
+    }
+    let haystack = haystack.as_bytes();
+    if haystack.len() < needle.len() {
+        return false;
+    }
+    let first = needle[0];
+    let limit = haystack.len() - needle.len();
+    for start in 0..=limit {
+        if haystack[start].to_ascii_lowercase() != first {
+            continue;
+        }
+        let mut matched = true;
+        for offset in 1..needle.len() {
+            if haystack[start + offset].to_ascii_lowercase() != needle[offset] {
+                matched = false;
+                break;
+            }
+        }
+        if matched {
+            return true;
+        }
+    }
+    false
+}
+
+fn matching_projects_with_needle<'a>(projects: &'a [String], needle: &str) -> Vec<&'a str> {
     if needle.is_empty() {
         return Vec::new();
     }
     projects
         .iter()
-        .filter(|path| path.to_ascii_lowercase().contains(&needle))
+        .filter(|path| contains_ascii_lower(path, needle))
         .take(8)
         .map(String::as_str)
         .collect()
 }
 
-pub fn matching_sessions(sessions: &[session_info::Info], previews: &std::collections::HashMap<String, String>, title: impl Fn(&session_info::Info) -> String, query: &str) -> Vec<SessionSearchMatch> {
+pub fn matching_projects<'a>(projects: &'a [String], query: &str) -> Vec<&'a str> {
     let needle = query.trim().to_ascii_lowercase();
+    matching_projects_with_needle(projects, &needle)
+}
+
+fn matching_sessions_with_needle(
+    sessions: &[session_info::Info],
+    previews: &HashMap<String, String>,
+    title: impl Fn(&session_info::Info) -> String,
+    needle: &str,
+) -> Vec<SessionSearchMatch> {
     if needle.is_empty() {
         return Vec::new();
     }
@@ -143,65 +342,80 @@ pub fn matching_sessions(sessions: &[session_info::Info], previews: &std::collec
     sessions
         .iter()
         .filter(|session| session.is_user_navigable())
-        .filter(|session| {
-            let preview =
-                previews.get(&session.id).map(String::as_str).unwrap_or_default();
-            session.title.to_ascii_lowercase().contains(&needle)
-                || title(session)
-                    .to_ascii_lowercase()
-                    .contains(&needle)
-                || preview.to_ascii_lowercase().contains(&needle)
-                || session.directory.to_ascii_lowercase().contains(&needle)
-                || session.id.to_ascii_lowercase().contains(&needle)
+        .filter_map(|session| {
+            let preview = previews.get(&session.id).map(String::as_str).unwrap_or_default();
+            let resolved_title = if contains_ascii_lower(&session.title, needle)
+                || contains_ascii_lower(preview, needle)
+                || contains_ascii_lower(&session.directory, needle)
+                || contains_ascii_lower(&session.id, needle)
+            {
+                title(session)
+            } else {
+                let computed = title(session);
+                if !contains_ascii_lower(&computed, needle) {
+                    return None;
+                }
+                computed
+            };
+            Some(SessionSearchMatch {
+                id: session.id.clone(),
+                title: resolved_title,
+                preview: previews.get(&session.id).cloned(),
+                directory: session.directory.clone(),
+            })
         })
         .take(8)
-        .map(|session| SessionSearchMatch {
-            id: session.id.clone(),
-            title: title(session),
-            preview: previews.get(&session.id).cloned(),
-            directory: session.directory.clone(),
-        })
         .collect()
 }
 
-pub fn overlay<'a>(app: ViewData<'a>) -> Element<'a, Message> {
-    let close = Message::Toggle(false);
-    let input = text_input(
-        app.labels[0],
-        app.search_text,
-    )
-    .id(input_id())
-    .on_input(Message::InputChanged)
-    .on_submit(Message::SelectCurrent)
-    .padding([8, 10])
-    .size(14)
-    .style(search_input_style);
+pub fn matching_sessions(
+    sessions: &[session_info::Info],
+    previews: &HashMap<String, String>,
+    title: impl Fn(&session_info::Info) -> String,
+    query: &str,
+) -> Vec<SessionSearchMatch> {
+    let needle = query.trim().to_ascii_lowercase();
+    matching_sessions_with_needle(sessions, previews, title, &needle)
+}
 
-    let close_btn =
-        button(text(app.labels[1]).size(12))
-            .on_press(close.clone())
-            .padding([8, 12])
-            .style(|theme: &Theme, status| {
-                let palette = theme.extended_palette();
-                let background = match status {
-                    iced::widget::button::Status::Hovered => palette.background.weak.color,
-                    iced::widget::button::Status::Pressed => palette.background.strong.color,
-                    _ => palette.background.base.color,
-                };
-                iced::widget::button::Style {
-                    background: Some(Background::Color(background)),
-                    text_color: palette.background.base.text,
-                    border: iced::Border {
-                        width: 1.0,
-                        color: palette.background.strong.color,
-                        radius: 8.0.into(),
-                    },
-                    ..Default::default()
-                }
-            });
+fn overlay_shell<'a>(
+    search_text: &'a str,
+    labels: [&'static str; 5],
+    body: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let close = Message::Toggle(false);
+    let input = text_input(labels[0], search_text)
+        .id(input_id())
+        .on_input(Message::InputChanged)
+        .on_submit(Message::SelectCurrent)
+        .padding([8, 10])
+        .size(14)
+        .style(search_input_style);
+
+    let close_btn = button(text(labels[1]).size(12))
+        .on_press(close.clone())
+        .padding([8, 12])
+        .style(|theme: &Theme, status| {
+            let palette = theme.extended_palette();
+            let background = match status {
+                iced::widget::button::Status::Hovered => palette.background.weak.color,
+                iced::widget::button::Status::Pressed => palette.background.strong.color,
+                _ => palette.background.base.color,
+            };
+            iced::widget::button::Style {
+                background: Some(Background::Color(background)),
+                text_color: palette.background.base.text,
+                border: iced::Border {
+                    width: 1.0,
+                    color: palette.background.strong.color,
+                    radius: 8.0.into(),
+                },
+                ..Default::default()
+            }
+        });
 
     let card = container(
-        column![row![input, close_btn].spacing(8).align_y(iced::Alignment::Center), view(app)]
+        column![row![input, close_btn].spacing(8).align_y(iced::Alignment::Center), body]
             .spacing(10),
     )
     .width(Length::Fixed(680.0))
@@ -239,6 +453,100 @@ pub fn overlay<'a>(app: ViewData<'a>) -> Element<'a, Message> {
         .into();
 
     stack![scrim, modal, Element::new(keyboard::Arrows)].into()
+}
+
+pub fn overlay<'a>(app: ViewData<'a>) -> Element<'a, Message> {
+    let search_text = app.search_text;
+    let labels = app.labels;
+    overlay_shell(search_text, labels, view(app))
+}
+
+pub fn overlay_cached<'a>(app: CachedViewData<'a>) -> Element<'a, Message> {
+    let search_text = app.search_text;
+    let labels = app.labels;
+    overlay_shell(search_text, labels, view_cached(app))
+}
+
+fn render_results_view<'a>(
+    search_text: &'a str,
+    files: &'a [String],
+    projects: impl ExactSizeIterator<Item = &'a str>,
+    sessions: impl ExactSizeIterator<Item = &'a SessionSearchMatch>,
+    selected_result: Option<usize>,
+    labels: [&'static str; 5],
+) -> Element<'a, Message> {
+    if search_text.trim().is_empty() {
+        return container(Space::new().height(Length::Fill))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into();
+    }
+
+    let mut content = column![].spacing(8);
+
+    if !files.is_empty() {
+        content = content.push(text(labels[2]));
+
+        for (index, path) in files.iter().enumerate() {
+            content = content.push(result_button(
+                text(path.clone()),
+                Message::SelectFile(path.clone()),
+                index,
+                selected_result,
+            ));
+        }
+    }
+
+    let project_len = projects.len();
+    let session_start = files.len() + project_len;
+
+    if project_len > 0 {
+        content = content.push(text(labels[3]));
+
+        for (index, path) in projects.enumerate() {
+            content = content.push(result_button(
+                text(path),
+                Message::SelectProject(path.to_owned()),
+                files.len() + index,
+                selected_result,
+            ));
+        }
+    }
+
+    if sessions.len() > 0 {
+        content = content.push(text(labels[4]));
+
+        for (index, session) in sessions.enumerate() {
+            let mut label = column![text(session.title.clone())].spacing(2);
+            if let Some(preview) =
+                session.preview.as_deref().filter(|value| !value.trim().is_empty())
+            {
+                label = label.push(text(preview.to_owned()).size(12));
+            }
+            if !session.directory.trim().is_empty() {
+                label = label.push(text(session.directory.clone()).size(11));
+            }
+
+            content = content.push(result_button(
+                label,
+                Message::SelectSession(session.id.clone()),
+                session_start + index,
+                selected_result,
+            ));
+        }
+    }
+
+    scrollable(container(content).width(Length::Fill).padding(iced::Padding::default().right(4.0)))
+        .id(result_scroll::scroll_id())
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::new()
+                .width(SEARCH_PANEL_SCROLLBAR_WIDTH)
+                .scroller_width(SEARCH_PANEL_SCROLLBAR_WIDTH)
+                .spacing(SEARCH_PANEL_SCROLLBAR_GUTTER - SEARCH_PANEL_SCROLLBAR_WIDTH),
+        ))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
@@ -285,12 +593,10 @@ pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
     let sessions = app.sessions;
 
     if !sessions.is_empty() {
-        content =
-            content.push(text(app.labels[4]));
+        content = content.push(text(app.labels[4]));
 
         for (index, session) in sessions.into_iter().enumerate() {
-            let mut label = column![text(session.title.clone())]
-            .spacing(2);
+            let mut label = column![text(session.title.clone())].spacing(2);
             if let Some(preview) = session.preview.filter(|value| !value.trim().is_empty()) {
                 label = label.push(text(preview).size(12));
             }
@@ -318,4 +624,15 @@ pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+pub fn view_cached<'a>(app: CachedViewData<'a>) -> Element<'a, Message> {
+    render_results_view(
+        app.search_text,
+        app.files,
+        app.projects.iter().map(String::as_str),
+        app.sessions.iter(),
+        app.selected_result,
+        app.labels,
+    )
 }

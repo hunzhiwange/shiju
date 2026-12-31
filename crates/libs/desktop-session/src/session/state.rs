@@ -1,6 +1,48 @@
 use crate::message::chat::request::{AcpHistoryReplayMode, ChatSendBehavior};
 use iced::widget::{Id, text_editor};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+
+pub const EMPTY_SESSION_KEY: &str = "__empty__";
+pub const SESSION_RUNTIME_STATES_MAX_ENTRIES: usize = 32;
+pub const SESSION_PREVIEWS_MAX_ENTRIES: usize = 256;
+
+pub fn is_runtime_state_protected<R>(runtime: &super::agent::SessionRuntimeState<R>) -> bool {
+    let has_mcp_panels = {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            !runtime.mcp_app_panels.is_empty()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            false
+        }
+    };
+    runtime.request_lifecycle.is_requesting
+        || runtime.request_lifecycle.active_agent_request.is_some()
+        || !runtime.request_lifecycle.queue.is_empty()
+        || runtime.request_lifecycle.pending_collaboration_stop.is_some()
+        || !runtime.request_lifecycle.collaboration_runs.is_empty()
+        || !runtime.pending_stream_delta.is_empty()
+        || runtime.stream_delta_flush_scheduled
+        || runtime.stream_save.in_flight.is_some()
+        || !runtime.stream_save.dirty_records.is_empty()
+        || runtime.draft.is_some()
+        || runtime.draft_publication_pending
+        || runtime.draft_request_failed
+        || runtime.has_unseen_success
+        || runtime.is_employee_chat()
+        || runtime.fork_request_submitted
+        || runtime.full_access_saving
+        || runtime.acp_options_state.pending
+        || runtime.acp_options_state.source_pending.is_some()
+        || !runtime.collaboration.body().trim().is_empty()
+        || !runtime.collaboration.mentions().is_empty()
+        || (!runtime.input_editor.is_empty() && !runtime.input_editor.text().trim().is_empty())
+        || runtime.draft_media_prompt.is_some()
+        || runtime.pending_media_model.is_some()
+        || runtime.parked_input_files.as_ref().is_some_and(|files| !files.is_empty())
+        || has_mcp_panels
+}
 
 pub struct State<R, S> {
     pub input_text: String,
@@ -32,6 +74,7 @@ pub struct State<R, S> {
     pub last_session_snapshot_path: Option<String>,
     pub sessions: Vec<session_info::Info>,
     pub session_previews: HashMap<String, String>,
+    session_preview_lru: VecDeque<String>,
     pub active_session_id: Option<String>,
     pub parked_project_tab_sessions: HashMap<String, String>,
     pub session_chat_cache: HashMap<String, super::cache::SharedChatMessages>,
@@ -43,15 +86,14 @@ pub struct State<R, S> {
     pub session_chat_message_id_cache: HashMap<String, Vec<Option<String>>>,
     pub session_history_reset_boundaries: crate::session::cache::HistoryResetBoundaries,
     pub session_runtime_states: HashMap<String, super::agent::SessionRuntimeState<R>>,
+    runtime_state_lru: VecDeque<String>,
     pub session_knowledge: HashMap<String, Vec<String>>,
     pub session_reasoning_efforts:
         HashMap<String, Option<vw_api_chat_identity::ReasoningEffortDto>>,
     pub last_llm_full_access: Option<bool>,
     pub archived_session_ids: HashSet<String>,
-    pub chat_context_menu:
-        crate::message::chat::input::context_menus::MessageContextMenuState,
-    pub input_context_menu:
-        crate::message::chat::input::context_menus::InputContextMenuState,
+    pub chat_context_menu: crate::message::chat::input::context_menus::MessageContextMenuState,
+    pub input_context_menu: crate::message::chat::input::context_menus::InputContextMenuState,
     pub chat_reset_menu_idx: Option<usize>,
     pub chat_fork_dialog: Option<crate::message::chat::fork::ForkSessionDialog>,
     pub input_popovers: crate::message::chat::input::popovers::InputPopoverState,
@@ -117,6 +159,7 @@ impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
             last_session_snapshot_path: None,
             sessions: Vec::new(),
             session_previews: HashMap::new(),
+            session_preview_lru: VecDeque::new(),
             active_session_id: None,
             parked_project_tab_sessions: HashMap::new(),
             session_chat_cache: HashMap::new(),
@@ -128,11 +171,10 @@ impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
             session_chat_message_id_cache: HashMap::new(),
             session_history_reset_boundaries: Default::default(),
             session_runtime_states: std::collections::HashMap::from([(
-                "__empty__".to_string(),
-                super::agent::SessionRuntimeState::<R>::with_defaults(
-                    cfg_model.clone(),
-                ),
+                EMPTY_SESSION_KEY.to_string(),
+                super::agent::SessionRuntimeState::<R>::with_defaults(cfg_model.clone()),
             )]),
+            runtime_state_lru: VecDeque::from([EMPTY_SESSION_KEY.to_string()]),
             session_knowledge: super::runtime::knowledge_preferences(cfg),
             session_reasoning_efforts:
                 desktop_config::config_desktop::session_reasoning_efforts_from_config(cfg),
@@ -169,7 +211,7 @@ impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
             cfg.get("last_llm_full_access").and_then(serde_json::Value::as_bool)
         {
             self.last_llm_full_access = Some(full_access);
-            if let Some(runtime) = self.session_runtime_states.get_mut("__empty__")
+            if let Some(runtime) = self.session_runtime_states.get_mut(EMPTY_SESSION_KEY)
                 && runtime.acp_agent.is_none()
                 && !runtime.full_access_overridden
             {
@@ -207,14 +249,10 @@ impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
 }
 
 impl<R, S> State<R, S> {
-    pub fn apply_project_defaults(
-        &mut self,
-        model: String,
-        acp_agent: Option<String>,
-    ) {
+    pub fn apply_project_defaults(&mut self, model: String, acp_agent: Option<String>) {
         self.model = model;
         if self.active_session_id.is_none() {
-            if let Some(runtime) = self.session_runtime_states.get_mut("__empty__")
+            if let Some(runtime) = self.session_runtime_states.get_mut(EMPTY_SESSION_KEY)
                 && runtime.acp_agent != acp_agent
             {
                 runtime.acp_options_state.clear_native();
@@ -222,4 +260,129 @@ impl<R, S> State<R, S> {
             self.acp_agent = acp_agent;
         }
     }
+
+    pub fn is_session_runtime_protected(&self, session_id: &str) -> bool {
+        session_id == EMPTY_SESSION_KEY
+            || self.active_session_id.as_deref() == Some(session_id)
+            || self.parked_project_tab_sessions.values().any(|parked| parked == session_id)
+            || self.session_runtime_states.get(session_id).is_some_and(is_runtime_state_protected)
+    }
+
+    pub fn touch_runtime_state(&mut self, session_id: &str) {
+        if !self.session_runtime_states.contains_key(session_id) {
+            return;
+        }
+        self.runtime_state_lru.retain(|existing| existing != session_id);
+        self.runtime_state_lru.push_back(session_id.to_owned());
+    }
+
+    pub fn insert_runtime_state(
+        &mut self,
+        session_id: String,
+        runtime: super::agent::SessionRuntimeState<R>,
+    ) -> Vec<String> {
+        self.session_runtime_states.insert(session_id.clone(), runtime);
+        self.touch_runtime_state(&session_id);
+        self.evict_idle_runtime_states()
+    }
+
+    pub fn evict_idle_runtime_states(&mut self) -> Vec<String> {
+        self.evict_idle_runtime_states_to(SESSION_RUNTIME_STATES_MAX_ENTRIES)
+    }
+
+    pub fn evict_idle_runtime_states_to(&mut self, max_entries: usize) -> Vec<String> {
+        self.runtime_state_lru.retain(|id| self.session_runtime_states.contains_key(id));
+        let mut untracked: Vec<String> = self
+            .session_runtime_states
+            .keys()
+            .filter(|id| !self.runtime_state_lru.iter().any(|existing| existing == *id))
+            .cloned()
+            .collect();
+        untracked.sort();
+        for id in untracked.into_iter().rev() {
+            self.runtime_state_lru.push_front(id);
+        }
+
+        let mut evicted = Vec::new();
+        while self.session_runtime_states.len() > max_entries {
+            let Some(pos) =
+                self.runtime_state_lru.iter().position(|id| !self.is_session_runtime_protected(id))
+            else {
+                break;
+            };
+            let Some(id) = self.runtime_state_lru.remove(pos) else {
+                break;
+            };
+            if self.session_runtime_states.remove(&id).is_some() {
+                evicted.push(id);
+            }
+        }
+        evicted
+    }
+
+    pub fn touch_session_preview(&mut self, session_id: &str) {
+        if !self.session_previews.contains_key(session_id) {
+            return;
+        }
+        self.session_preview_lru.retain(|existing| existing != session_id);
+        self.session_preview_lru.push_back(session_id.to_owned());
+    }
+
+    pub fn insert_session_preview(&mut self, session_id: String, preview: String) -> Vec<String> {
+        self.session_previews.insert(session_id.clone(), preview);
+        self.touch_session_preview(&session_id);
+        self.prune_session_previews()
+    }
+
+    pub fn extend_session_previews(
+        &mut self,
+        previews: impl IntoIterator<Item = (String, String)>,
+    ) -> Vec<String> {
+        for (session_id, preview) in previews {
+            self.session_previews.insert(session_id.clone(), preview);
+            self.touch_session_preview(&session_id);
+        }
+        self.prune_session_previews()
+    }
+
+    pub fn prune_session_previews(&mut self) -> Vec<String> {
+        self.prune_session_previews_to(SESSION_PREVIEWS_MAX_ENTRIES)
+    }
+
+    pub fn prune_session_previews_to(&mut self, max_entries: usize) -> Vec<String> {
+        self.session_preview_lru.retain(|id| self.session_previews.contains_key(id));
+        let mut untracked: Vec<String> = self
+            .session_previews
+            .keys()
+            .filter(|id| !self.session_preview_lru.iter().any(|existing| existing == *id))
+            .cloned()
+            .collect();
+        untracked.sort();
+        for id in untracked.into_iter().rev() {
+            self.session_preview_lru.push_front(id);
+        }
+
+        let mut evicted = Vec::new();
+        while self.session_previews.len() > max_entries {
+            let pos = self
+                .session_preview_lru
+                .iter()
+                .position(|id| self.active_session_id.as_deref() != Some(id.as_str()))
+                .or(Some(0));
+            let Some(pos) = pos else {
+                break;
+            };
+            let Some(id) = self.session_preview_lru.remove(pos) else {
+                break;
+            };
+            if self.session_previews.remove(&id).is_some() {
+                evicted.push(id);
+            }
+        }
+        evicted
+    }
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;

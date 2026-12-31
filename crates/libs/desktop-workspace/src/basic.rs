@@ -5,7 +5,9 @@ pub async fn pick_file() -> Option<String> {
         handle.map(|file| file.path().to_string_lossy().to_string())
     }
     #[cfg(target_arch = "wasm32")]
-    { None }
+    {
+        None
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -21,11 +23,17 @@ pub fn pick_folder() -> Option<String> {
 }
 
 pub fn project_path_to_open(input: &str) -> Option<String> {
-    if !input.is_empty() { return Some(input.to_string()); }
+    if !input.is_empty() {
+        return Some(input.to_string());
+    }
     #[cfg(not(target_arch = "wasm32"))]
-    { std::env::current_dir().ok()?.to_str().map(str::to_string) }
+    {
+        std::env::current_dir().ok()?.to_str().map(str::to_string)
+    }
     #[cfg(target_arch = "wasm32")]
-    { None }
+    {
+        None
+    }
 }
 
 pub fn file_mention(root: &str, path: &str, line: usize, column: usize) -> Option<String> {
@@ -34,7 +42,10 @@ pub fn file_mention(root: &str, path: &str, line: usize, column: usize) -> Optio
     Some(format!("@{relative}:{line}:{column} "))
 }
 
-pub fn display_name_for_path(meta: &[crate::project_message::edit_meta::RecentProjectMeta], path: &str) -> String {
+pub fn display_name_for_path(
+    meta: &[crate::project_message::edit_meta::RecentProjectMeta],
+    path: &str,
+) -> String {
     if crate::projects::is_builtin_workspace_project(path) {
         return crate::projects::BUILTIN_WORKSPACE_PROJECT_NAME.to_owned();
     }
@@ -49,18 +60,60 @@ pub fn display_name_for_path(meta: &[crate::project_message::edit_meta::RecentPr
         .to_string()
 }
 
-
 #[cfg(test)]
 #[path = "basic_init_tests.rs"]
 mod init_tests;
 
+/// Zero-allocation check equivalent to `haystack.to_ascii_lowercase().contains(needle_lower)`.
+pub fn contains_ascii_lowercase_needle(haystack: &str, needle_lower: &str) -> bool {
+    let needle = needle_lower.as_bytes();
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.iter().any(u8::is_ascii_uppercase) {
+        return false;
+    }
+    let haystack = haystack.as_bytes();
+    if haystack.len() < needle.len() {
+        return false;
+    }
+    let first = needle[0];
+    let limit = haystack.len() - needle.len();
+    for start in 0..=limit {
+        if haystack[start].to_ascii_lowercase() != first {
+            continue;
+        }
+        let mut matched = true;
+        for offset in 1..needle.len() {
+            if haystack[start + offset].to_ascii_lowercase() != needle[offset] {
+                matched = false;
+                break;
+            }
+        }
+        if matched {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn search_panel_file_results(files: &[String], query: &str) -> Vec<String> {
-    files.iter().filter(|path| path.to_ascii_lowercase().contains(query)).take(8).cloned().collect()
+    files
+        .iter()
+        .filter(|path| contains_ascii_lowercase_needle(path, query))
+        .take(8)
+        .cloned()
+        .collect()
 }
 
 pub fn refresh_search_panel_file_results(
-    files: &[String], query: &str, project: Option<&str>, revision: u64,
-    cached_query: &str, cached_project: Option<&str>, cached_revision: u64,
+    files: &[String],
+    query: &str,
+    project: Option<&str>,
+    revision: u64,
+    cached_query: &str,
+    cached_project: Option<&str>,
+    cached_revision: u64,
 ) -> Option<Vec<String>> {
     if cached_query == query && cached_project == project && cached_revision == revision {
         return None;
@@ -73,7 +126,11 @@ pub struct InputState {
     pub project_path_input: String,
     pub file_url_input: String,
 }
-pub fn handle_input<P, H, U>(state: &mut InputState, files: &mut Vec<String>, message: &crate::project_message::message::ProjectMessage<P, H, U>) -> bool {
+pub fn handle_input<P, H, U>(
+    state: &mut InputState,
+    files: &mut Vec<String>,
+    message: &crate::project_message::message::ProjectMessage<P, H, U>,
+) -> bool {
     use crate::project_message::message::ProjectMessage as M;
     match message {
         M::ProjectPathChanged(value) => state.project_path_input = value.clone(),

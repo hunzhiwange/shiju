@@ -14,9 +14,7 @@ pub enum SearchMessage {
 
     InputChanged(String),
 
-    Navigate {
-        down: bool,
-    },
+    Navigate { down: bool },
     SelectCurrent,
 
     Toggle(bool),
@@ -34,6 +32,7 @@ pub struct State {
     pub show_search_overlay: bool,
     pub selected_result: Option<usize>,
     pub file_target: Option<FileTarget>,
+    pub results_cache: crate::components::search_panel::SearchResultsCache,
 }
 
 impl State {
@@ -41,6 +40,7 @@ impl State {
         self.show_search_overlay = false;
         self.selected_result = None;
         self.file_target = None;
+        self.results_cache.invalidate();
     }
 
     pub fn navigate(&mut self, down: bool, count: usize) -> Option<usize> {
@@ -53,6 +53,43 @@ impl State {
             }
         });
         self.selected_result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn refresh_results(
+        &mut self,
+        projects_version: u64,
+        projects: &[String],
+        sessions_version: u64,
+        sessions: &[session_info::Info],
+        previews: &std::collections::HashMap<String, String>,
+        title: impl Fn(&session_info::Info) -> String,
+    ) -> bool {
+        if self.file_target.is_some() {
+            self.results_cache.invalidate();
+            return false;
+        }
+        self.results_cache.refresh(
+            &self.search_text,
+            projects_version,
+            projects,
+            sessions_version,
+            sessions,
+            previews,
+            title,
+        )
+    }
+
+    pub fn cached_projects(&self) -> &[String] {
+        self.results_cache.projects()
+    }
+
+    pub fn cached_project_refs(&self) -> Vec<&str> {
+        self.results_cache.project_refs()
+    }
+
+    pub fn cached_sessions(&self) -> &[crate::components::search_panel::SessionSearchMatch] {
+        self.results_cache.sessions()
     }
 }
 
@@ -77,6 +114,7 @@ pub fn update(state: &mut State, message: SearchMessage) -> Effect {
                 SearchMessage::OpenFiles(target) => Some(target),
                 _ => None,
             };
+            state.results_cache.invalidate();
             Effect::RefreshFiles { focus: true }
         }
         SearchMessage::InputChanged(value) => {

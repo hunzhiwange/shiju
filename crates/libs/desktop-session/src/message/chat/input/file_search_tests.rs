@@ -216,3 +216,81 @@ fn collab_21_draft_snapshot_tracks_clear_and_external_edit() {
     assert!(runtime.collaboration.body().is_empty());
     assert!(runtime.draft.unwrap().collaboration.body.is_empty());
 }
+
+#[test]
+fn top_k_heap_search_matches_full_ranked_order_across_queries_and_ties() {
+    let mut files = Vec::with_capacity(600);
+    for dir in 0..30 {
+        for idx in 0..20 {
+            files.push(format!("crates/mod_{dir:02}/alpha_service_{idx:02}.rs"));
+        }
+    }
+    files.push("alpha.rs".to_string());
+    files.push("src/alpha_service.rs".to_string());
+    files.push("docs/ALPHA_GUIDE.MD".to_string());
+
+    let index = FileSearchIndex::new(&files);
+    for query in ["", "a", "alpha", "mod_1", "alpha_service", "guide"] {
+        let full = index.search(query, usize::MAX);
+        for limit in [0usize, 1, 5, 20, 50] {
+            let expected = full.iter().take(limit).cloned().collect::<Vec<_>>();
+            let actual = index.search(query, limit);
+            assert_eq!(actual, expected, "mismatch for query={query:?}, limit={limit}");
+        }
+    }
+}
+
+#[test]
+fn shared_file_search_index_cache_shares_arc_and_evicts_lru() {
+    let files_a = vec!["src/main.rs".to_string(), "src/lib.rs".to_string()];
+    let files_b = vec!["app/index.ts".to_string()];
+    let mut cache = SharedFileSearchIndexCache::with_capacity(2);
+
+    let first = cache.get_or_build(Some("/proj/a"), 1, &files_a);
+    let second = cache.get_or_build(Some("/proj/a"), 1, &files_a);
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+
+    let _b = cache.get_or_build(Some("/proj/b"), 1, &files_b);
+    // Touch /proj/a so /proj/b becomes least recently used.
+    let touched = cache.get(Some("/proj/a"), 1).expect("cached /proj/a");
+    assert!(std::sync::Arc::ptr_eq(&first, &touched));
+
+    let _c = cache.get_or_build(Some("/proj/c"), 1, &files_b);
+    assert_eq!(cache.len(), 2);
+    assert!(cache.get(Some("/proj/a"), 1).is_some());
+    assert!(cache.get(Some("/proj/b"), 1).is_none());
+    assert!(cache.get(Some("/proj/c"), 1).is_some());
+}
+
+#[test]
+fn zero_alloc_ascii_match_helpers_agree_with_normalized_scoring() {
+    assert!(contains_ascii_case_insensitive("SRC/Main.RS", "main.rs"));
+    assert!(contains_ascii_case_insensitive("docs/中文说明.md", "中文"));
+    assert!(!contains_ascii_case_insensitive("src/lib.rs", "missing"));
+
+    assert!(contains_path_ascii_case_insensitive(r"SRC\Components\Panel.RS", "src/components"));
+    assert!(!contains_path_ascii_case_insensitive("src/lib.rs", "tests/lib.rs"));
+
+    let samples = [
+        ("SRC\\Main.RS", "main.rs", true),
+        ("crates/app/src/File_Search.rs", "file_search", true),
+        ("src/domain.rs", "main", true),
+        ("src/", "src", true),
+        ("docs/README.md", "xyz", false),
+    ];
+    for (path, query, expected_match) in samples {
+        let normalized = normalized_lower_path(path);
+        let score = file_match_score(path, query);
+        let normalized_score = file_match_score(&normalized, query);
+        assert_eq!(score, normalized_score, "path={path}, norm={normalized}");
+        assert_eq!(score.is_some(), expected_match, "path={path}, query={query}");
+    }
+
+    let index = FileSearchIndex::new(&[
+        "SRC/Alpha.rs".to_string(),
+        "src/beta.rs".to_string(),
+        "docs/alpha_guide.md".to_string(),
+    ]);
+    let hits = index.search_substring_paths("alpha", 8);
+    assert_eq!(hits, vec!["SRC/Alpha.rs".to_string(), "docs/alpha_guide.md".to_string()]);
+}

@@ -1,4 +1,4 @@
-use super::search_panel::{result_button_style, search_input_style, SessionSearchMatch};
+use super::search_panel::{SessionSearchMatch, result_button_style, search_input_style};
 use iced::widget::{button, text_input};
 use iced::{Background, Color, Theme};
 #[derive(Default)]
@@ -7,7 +7,12 @@ struct Fixture {
     session_previews: std::collections::HashMap<String, String>,
 }
 fn matching_sessions(app: &Fixture, query: &str) -> Vec<SessionSearchMatch> {
-    super::search_panel::matching_sessions(&app.sessions, &app.session_previews, |s| s.title.clone(), query)
+    super::search_panel::matching_sessions(
+        &app.sessions,
+        &app.session_previews,
+        |s| s.title.clone(),
+        query,
+    )
 }
 fn session(id: &str, title: &str, directory: &str) -> session_info::Info {
     session_info::Info {
@@ -20,12 +25,7 @@ fn session(id: &str, title: &str, directory: &str) -> session_info::Info {
         share: None,
         title: title.to_string(),
         version: "0.0.0".to_string(),
-        time: session_info::TimeInfo {
-            created: 0,
-            updated: 0,
-            compacting: None,
-            archived: None,
-        },
+        time: session_info::TimeInfo { created: 0, updated: 0, compacting: None, archived: None },
         permission: None,
         fork_execution_started: None,
         revert: None,
@@ -199,4 +199,94 @@ fn matching_sessions_preserves_session_order_across_different_matching_fields() 
         matching_sessions(&app, "needle").into_iter().map(|session| session.id).collect::<Vec<_>>();
 
     assert_eq!(ids, ["needle-id", "session-2", "session-3"].map(str::to_string));
+}
+
+#[test]
+fn search_results_cache_hits_avoid_rescanning_and_recompute_on_version_or_query_change() {
+    use super::search_panel::{CachedViewData, SearchResultsCache, view_cached};
+    use crate::message::{SearchMessage, State, update};
+    use std::cell::Cell;
+
+    let projects = vec![
+        "/workspace/alpha-service".to_string(),
+        "/workspace/beta-worker".to_string(),
+        "/workspace/alpha-web".to_string(),
+    ];
+    let sessions = vec![
+        session("session-1", "Alpha Migration", "/workspace/alpha-service"),
+        session("session-2", "Beta Ops", "/workspace/beta-worker"),
+    ];
+    let previews = std::collections::HashMap::from([(
+        "session-2".to_string(),
+        "Alpha preview hint".to_string(),
+    )]);
+
+    let title_calls = Cell::new(0usize);
+    let title_fn = |item: &session_info::Info| {
+        title_calls.set(title_calls.get() + 1);
+        item.title.clone()
+    };
+
+    let mut state = State::default();
+    let _ = update(&mut state, SearchMessage::Open);
+    let _ = update(&mut state, SearchMessage::InputChanged("  ALPHA  ".to_string()));
+
+    assert!(state.refresh_results(1, &projects, 1, &sessions, &previews, &title_fn));
+    assert_eq!(state.results_cache.project_recompute_count(), 1);
+    assert_eq!(state.results_cache.session_recompute_count(), 1);
+    assert_eq!(state.cached_projects(), ["/workspace/alpha-service", "/workspace/alpha-web"]);
+    assert_eq!(
+        state.cached_sessions().iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+        ["session-1", "session-2"]
+    );
+    let calls_after_first = title_calls.get();
+    assert!(calls_after_first > 0);
+
+    // Simulating repeated per-frame view() calls with unchanged query and versions must not rescan.
+    for _ in 0..10 {
+        assert!(!state.refresh_results(1, &projects, 1, &sessions, &previews, &title_fn));
+    }
+    assert_eq!(state.results_cache.project_recompute_count(), 1);
+    assert_eq!(state.results_cache.session_recompute_count(), 1);
+    assert_eq!(title_calls.get(), calls_after_first);
+
+    // CachedViewData renders directly from cached slices without recomputing.
+    let cached_view = CachedViewData {
+        search_text: &state.search_text,
+        files: &[],
+        projects: state.cached_projects(),
+        sessions: state.cached_sessions(),
+        selected_result: Some(2),
+        labels: ["搜索", "关闭", "文件", "项目", "历史会话"],
+    };
+    assert_eq!(cached_view.result_count(), 4);
+    assert!(matches!(
+        cached_view.selected_message(),
+        Some(SearchMessage::SelectSession(ref id)) if id == "session-1"
+    ));
+    let _ = view_cached(cached_view);
+
+    // Bumping sessions_version recomputes only sessions, not projects.
+    assert!(state.refresh_results(1, &projects, 2, &sessions, &previews, &title_fn));
+    assert_eq!(state.results_cache.project_recompute_count(), 1);
+    assert_eq!(state.results_cache.session_recompute_count(), 2);
+
+    // Changing query recomputes both caches.
+    let _ = update(&mut state, SearchMessage::InputChanged("beta".to_string()));
+    assert!(state.refresh_results(1, &projects, 2, &sessions, &previews, &title_fn));
+    assert_eq!(state.results_cache.project_recompute_count(), 2);
+    assert_eq!(state.results_cache.session_recompute_count(), 3);
+    assert_eq!(state.cached_projects(), ["/workspace/beta-worker"]);
+    assert_eq!(state.cached_sessions().len(), 1);
+    assert_eq!(state.cached_sessions()[0].id, "session-2");
+
+    // Dismiss invalidates cached matches.
+    state.dismiss();
+    assert!(state.cached_projects().is_empty());
+    assert!(state.cached_sessions().is_empty());
+
+    let mut standalone = SearchResultsCache::default();
+    assert!(standalone.refresh_projects("   ", 1, &projects));
+    assert!(standalone.projects().is_empty());
+    assert_eq!(standalone.project_recompute_count(), 0);
 }

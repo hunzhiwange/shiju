@@ -1,6 +1,9 @@
 use crate::project_message::edit_meta::RecentProjectMeta;
 use iced::Point;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+
+pub const PROJECT_FILE_CACHE_MAX_PROJECTS: usize = 8;
 
 pub struct State<Message> {
     pub project_is_git_repo: bool,
@@ -12,6 +15,11 @@ pub struct State<Message> {
     pub next_tree_refresh: u64,
     pub tree_refreshes: HashMap<String, (u64, iced::task::Handle)>,
     pub file_tree_model_cache: HashMap<String, desktop_file_tree::model::FileTreeNode>,
+    file_cache_lru: VecDeque<String>,
+    pub file_tree_visible_cache: desktop_file_tree::model::VisibleTreeCache,
+    pub file_tree_expanded_revision: u64,
+    pub file_tree_viewport: desktop_file_tree::model::FileTreeViewport,
+    pub search_panel_projects_revision: u64,
     pub search_panel_file_cache_query: String,
     pub search_panel_file_cache_project_path: Option<String>,
     pub search_panel_file_cache_revision: u64,
@@ -85,6 +93,11 @@ impl<Message> State<Message> {
             next_tree_refresh: 0,
             tree_refreshes: HashMap::new(),
             file_tree_model_cache: HashMap::new(),
+            file_cache_lru: VecDeque::new(),
+            file_tree_visible_cache: desktop_file_tree::model::VisibleTreeCache::default(),
+            file_tree_expanded_revision: 0,
+            file_tree_viewport: desktop_file_tree::model::FileTreeViewport::default(),
+            search_panel_projects_revision: 0,
             search_panel_file_cache_query: String::new(),
             search_panel_file_cache_project_path: None,
             search_panel_file_cache_revision: 0,
@@ -130,6 +143,7 @@ impl<Message> State<Message> {
             self.file_tree_expanded =
                 paths.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect();
             self.file_tree_expanded_set = self.file_tree_expanded.iter().cloned().collect();
+            self.file_tree_expanded_revision = self.file_tree_expanded_revision.wrapping_add(1);
         }
         if let Some(value) = cfg.get("new_session_last_directory") {
             self.new_session_last_directory = value.as_str().map(str::to_owned);
@@ -141,7 +155,65 @@ impl<Message> State<Message> {
     pub fn current_file_index(&self, project: Option<&str>) -> &[String] {
         project.and_then(|path| self.file_index_cache.get(path).map(Vec::as_slice)).unwrap_or(&[])
     }
+
+    pub fn touch_project_file_cache(&mut self, path: &str) {
+        if !self.file_index_cache.contains_key(path)
+            && !self.file_tree_model_cache.contains_key(path)
+        {
+            return;
+        }
+        self.file_cache_lru.retain(|entry| entry != path);
+        self.file_cache_lru.push_back(path.to_owned());
+    }
+
+    pub fn prune_project_file_caches(
+        &mut self,
+        max_projects: usize,
+        protected: Option<&str>,
+    ) -> Vec<String> {
+        self.file_cache_lru.retain(|path| {
+            self.file_index_cache.contains_key(path)
+                || self.file_tree_model_cache.contains_key(path)
+        });
+
+        let mut untracked: Vec<String> = self
+            .file_index_cache
+            .keys()
+            .chain(self.file_tree_model_cache.keys())
+            .filter(|path| !self.file_cache_lru.iter().any(|entry| entry == *path))
+            .cloned()
+            .collect();
+        untracked.sort();
+        untracked.dedup();
+        for path in untracked.into_iter().rev() {
+            self.file_cache_lru.push_front(path);
+        }
+
+        let mut evicted = Vec::new();
+        while self.file_index_cache.len() > max_projects
+            || self.file_tree_model_cache.len() > max_projects
+        {
+            let Some(pos) =
+                self.file_cache_lru.iter().position(|path| protected != Some(path.as_str()))
+            else {
+                break;
+            };
+            let Some(oldest) = self.file_cache_lru.remove(pos) else {
+                break;
+            };
+            let removed_index = self.file_index_cache.remove(&oldest).is_some();
+            let removed_tree = self.file_tree_model_cache.remove(&oldest).is_some();
+            if removed_index || removed_tree {
+                evicted.push(oldest);
+            }
+        }
+        evicted
+    }
+
     pub fn refresh_search_panel(&mut self, project: Option<&str>, query: String) {
+        if let Some(path) = project {
+            self.touch_project_file_cache(path);
+        }
         let Some(results) = crate::basic::refresh_search_panel_file_results(
             self.current_file_index(project),
             &query,
@@ -158,10 +230,12 @@ impl<Message> State<Message> {
         self.search_panel_file_cache_revision = self.file_index_revision;
         self.search_panel_file_cache_results = results;
     }
+
     pub fn set_file_index(&mut self, path: &str, files: Vec<String>) {
         let tree = desktop_file_tree::model::build_file_tree_model(path, &files);
         self.set_file_tree(path, files, tree);
     }
+
     pub fn set_file_tree(
         &mut self,
         path: &str,
@@ -170,6 +244,76 @@ impl<Message> State<Message> {
     ) {
         self.file_index_cache.insert(path.to_owned(), files);
         self.file_tree_model_cache.insert(path.to_owned(), tree);
+        self.touch_project_file_cache(path);
+        let _ = self.prune_project_file_caches(PROJECT_FILE_CACHE_MAX_PROJECTS, Some(path));
+        self.file_tree_visible_cache.invalidate();
         self.file_index_revision = self.file_index_revision.wrapping_add(1);
     }
+
+    pub fn bump_file_tree_expanded_revision(&mut self) {
+        self.file_tree_expanded_revision = self.file_tree_expanded_revision.wrapping_add(1);
+    }
+
+    pub fn bump_search_panel_projects_revision(&mut self) {
+        self.search_panel_projects_revision = self.search_panel_projects_revision.wrapping_add(1);
+    }
+
+    pub fn set_file_tree_scroll(&mut self, scroll_offset_y: f32, viewport_height: f32) {
+        self.file_tree_viewport.scroll_offset_y = scroll_offset_y.max(0.0);
+        if viewport_height > 0.0 {
+            self.file_tree_viewport.viewport_height = viewport_height;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn visible_file_tree_rows(
+        &mut self,
+        project_root: &str,
+        filter: &str,
+        root_collapsed: bool,
+        git_changed_files: &[String],
+        git_changes_revision: u64,
+        create_parent: Option<&str>,
+        rename_path: Option<&str>,
+    ) -> Arc<desktop_file_tree::model::VisibleTreeList> {
+        let key = desktop_file_tree::model::VisibleTreeCacheKey {
+            project_root: project_root.to_owned(),
+            tree_revision: self.file_index_revision,
+            expanded_revision: self.file_tree_expanded_revision,
+            filter_query: filter.to_owned(),
+            root_collapsed,
+            git_changes_revision,
+            create_parent: create_parent.map(str::to_owned),
+            rename_path: rename_path.map(str::to_owned),
+        };
+        let tree_model = self.file_tree_model_cache.get(project_root);
+        let file_index = self.file_index_cache.get(project_root).map(Vec::as_slice).unwrap_or(&[]);
+        let expanded = &self.file_tree_expanded_set;
+        self.file_tree_visible_cache.get_or_build(key, || {
+            let fallback;
+            let tree = match tree_model.filter(|tree| tree.has_entries()) {
+                Some(tree) => tree,
+                None => {
+                    fallback =
+                        desktop_file_tree::model::build_file_tree_model(project_root, file_index);
+                    &fallback
+                }
+            };
+            let changed = desktop_file_tree::tree_list::changed_tree_paths_set(git_changed_files);
+            desktop_file_tree::model::flatten_file_tree(
+                project_root,
+                tree,
+                expanded,
+                root_collapsed,
+                filter,
+                &changed,
+                create_parent,
+                rename_path,
+            )
+        })
+    }
 }
+
+#[cfg(test)]
+#[path = "project_state_tests.rs"]
+mod tests;

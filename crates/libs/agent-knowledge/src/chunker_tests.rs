@@ -206,3 +206,36 @@ fn validate_chunks_rejects_invalid_chunk_shapes() {
     let tiny_chunks = vec![chunk("a"), chunk("b"), chunk("c"), chunk("d"), chunk("final")];
     assert_eq!(validate_chunks(&tiny_chunks, 9, 100), Err("too many tiny chunks"));
 }
+
+#[test]
+fn large_multi_heading_document_has_strictly_sequential_ordinals_and_exact_offsets() {
+    let mut markdown = String::from(
+        "# Operations Manual\n\nOverview paragraph describes the handbook structure and conventions for all teams.\n\n",
+    );
+    for section in 0..80 {
+        markdown.push_str(&format!("## Section {section}\n"));
+        if section % 2 == 0 {
+            for sentence in 0..5 {
+                markdown.push_str(&format!(
+                    "Section {section} sentence {sentence} provides operational guidance and rollback details. "
+                ));
+            }
+            markdown.push_str("\n\n");
+        } else {
+            markdown.push_str(&format!(
+                "Short section {section} stays within one chunk while keeping enough detail for indexing.\n\n"
+            ));
+        }
+    }
+
+    let chunks = chunk_text_with_limits(&markdown, 180, 20);
+    assert!(chunks.len() > 100, "expected many chunks across 80 sections, got {}", chunks.len());
+    for (expected_ordinal, chunk) in chunks.iter().enumerate() {
+        assert_eq!(chunk.ordinal, expected_ordinal);
+        assert_source_offsets(&markdown, chunk);
+        assert!(chunk.context_header.starts_with("# Operations Manual"));
+    }
+    assert!(
+        chunks.iter().any(|chunk| chunk.context_header == "# Operations Manual\n## Section 79")
+    );
+}

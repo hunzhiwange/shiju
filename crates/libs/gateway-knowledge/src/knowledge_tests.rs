@@ -14,8 +14,9 @@ use vw_api_knowledge::KnowledgeEmbeddingTestRequest;
 use vw_api_knowledge::{
     KnowledgeChunkingMode, KnowledgeDatasetCreateRequest, KnowledgeDocumentCreateRequest,
     KnowledgeDocumentImportRequest, KnowledgeDocumentListQuery, KnowledgeDocumentPatchRequest,
-    KnowledgeDocumentReindexRequest, KnowledgeDocumentStatus, KnowledgeDocumentsBatchAction, KnowledgeIndexJobStatus, KnowledgeIndexingMode,
-    KnowledgeMatchType, KnowledgeRetrievalMode, KnowledgeRetrieveRequest,
+    KnowledgeDocumentReindexRequest, KnowledgeDocumentStatus, KnowledgeDocumentsBatchAction,
+    KnowledgeIndexJobStatus, KnowledgeIndexingMode, KnowledgeMatchType, KnowledgeRetrievalMode,
+    KnowledgeRetrieveRequest,
 };
 
 static TEST_HOME: Once = Once::new();
@@ -963,9 +964,7 @@ async fn knowledge_store_helper_uses_state_config() {
         temperature: 0.0,
         pairing: std::sync::Arc::new(gateway_pairing::pairing::PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
-        rate_limiter: std::sync::Arc::new(gateway_types::GatewayRateLimiter::new(
-            10, 10, 10,
-        )),
+        rate_limiter: std::sync::Arc::new(gateway_types::GatewayRateLimiter::new(10, 10, 10)),
         idempotency_store: std::sync::Arc::new(gateway_types::IdempotencyStore::new(
             std::time::Duration::from_secs(60),
             10,
@@ -991,6 +990,92 @@ async fn knowledge_store_helper_uses_state_config() {
             .path()
             .to_path_buf()
     );
+}
+
+#[tokio::test]
+async fn knowledge_handlers_cache_store_instance_and_serve_reads_without_sqlite_write_lock() {
+    let _guard = KNOWLEDGE_TEST_LOCK.lock().await;
+    ensure_test_home();
+    let suffix = uuid::Uuid::new_v4();
+    let tenant =
+        TenantScope::new("platform-knowledge", format!("company-cache-{suffix}")).expect("tenant");
+
+    let Json(dataset) = knowledge_dataset_create(
+        Extension(tenant.clone()),
+        Json(dataset_request(&format!("cached-handler-{suffix}"))),
+    )
+    .await
+    .expect("dataset create should succeed");
+    let Json(document) = knowledge_document_create(
+        Extension(tenant.clone()),
+        Path(dataset.id.clone()),
+        Json(document_request(
+            "cached-guide",
+            &format!(
+                "{} HANDLER_LOCK_FREE_NEEDLE {}",
+                "Opening handler paragraph. ".repeat(40),
+                "Closing handler paragraph. ".repeat(40)
+            ),
+        )),
+    )
+    .await
+    .expect("document create should succeed");
+
+    let first_store =
+        knowledge_store_from_global_config(tenant.clone()).await.expect("first cached store");
+    let second_store =
+        knowledge_store_from_global_config(tenant.clone()).await.expect("second cached store");
+    assert!(Arc::ptr_eq(&first_store, &second_store));
+
+    // Acquire an exclusive SQLite write lock to verify read-only handlers never issue DDL or writes.
+    let writer = rusqlite::Connection::open(knowledge_db_path()).expect("open sqlite writer");
+    writer.busy_timeout(std::time::Duration::from_secs(5)).expect("set writer busy timeout");
+    writer.execute_batch("BEGIN IMMEDIATE;").expect("acquire exclusive sqlite write lock");
+
+    let Json(status) =
+        knowledge_status(Extension(tenant.clone())).await.expect("status under write lock");
+    assert!(status.full_text);
+
+    let Json(datasets) = knowledge_datasets_list(Extension(tenant.clone()))
+        .await
+        .expect("datasets list under write lock");
+    let listed_ds = datasets.iter().find(|item| item.id == dataset.id).expect("dataset listed");
+    assert_eq!(listed_ds.document_count, 1);
+    assert_eq!(listed_ds.chunk_count, document.chunk_count);
+
+    let Json(documents) = knowledge_documents_list(
+        Extension(tenant.clone()),
+        Path(dataset.id.clone()),
+        Query(KnowledgeDocumentListQuery::default()),
+    )
+    .await
+    .expect("documents list under write lock");
+    assert_eq!(documents.len(), 1);
+    assert_eq!(documents[0].id, document.id);
+    assert_eq!(documents[0].chunk_count, document.chunk_count);
+
+    let Json(retrieved) = knowledge_retrieve(
+        Extension(tenant.clone()),
+        Json(KnowledgeRetrieveRequest {
+            query: "HANDLER_LOCK_FREE_NEEDLE".to_string(),
+            dataset_ids: vec![dataset.id.clone()],
+            top_k: 3,
+            score_threshold: Some(0.0),
+            metadata_filter: None,
+            include_context: true,
+        }),
+    )
+    .await
+    .expect("retrieve under write lock");
+    assert!(!retrieved.chunks.is_empty());
+    assert!(
+        retrieved.chunks[0]
+            .context
+            .as_deref()
+            .is_some_and(|ctx| ctx.contains("HANDLER_LOCK_FREE_NEEDLE"))
+    );
+
+    writer.execute_batch("ROLLBACK;").expect("release sqlite write lock");
 }
 
 struct StaticProvider;

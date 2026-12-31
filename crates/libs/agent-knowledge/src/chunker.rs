@@ -151,9 +151,9 @@ fn split_by_headings(
             &protected_spans,
         );
         chunks.append(&mut section_chunks);
-        resequence(&mut chunks);
     }
 
+    resequence(&mut chunks);
     chunks
 }
 
@@ -239,14 +239,14 @@ fn heading_boundaries(text: &str, dominant_level: usize) -> Vec<HeadingBoundary>
         }
         if !in_fence
             && let Some(heading) = parse_markdown_heading(line)
-                && heading.level <= dominant_level {
-                    if position == 0 {
-                        boundaries[0].heading = Some(heading);
-                    } else {
-                        boundaries
-                            .push(HeadingBoundary { start_at: position, heading: Some(heading) });
-                    }
-                }
+            && heading.level <= dominant_level
+        {
+            if position == 0 {
+                boundaries[0].heading = Some(heading);
+            } else {
+                boundaries.push(HeadingBoundary { start_at: position, heading: Some(heading) });
+            }
+        }
         position += segment.chars().count();
     }
 

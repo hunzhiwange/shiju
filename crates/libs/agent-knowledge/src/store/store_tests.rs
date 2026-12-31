@@ -1,9 +1,9 @@
-use crate::fusion::{RetrievalSource, RetrievedCandidate};
 use super::*;
+use crate::embeddings::EmbeddingProvider;
+use crate::fusion::{RetrievalSource, RetrievedCandidate};
+use crate::vector;
 use agent_database::global_database::GlobalDatabase;
 use agent_database::global_database::config::DatabaseProvider;
-use crate::embeddings::EmbeddingProvider;
-use crate::vector;
 use async_trait::async_trait;
 use axum::http::StatusCode;
 use rusqlite::{Connection, params};
@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use vw_api_transport::TenantScope;
 use vw_api_knowledge::{
     KnowledgeCapabilitiesDto, KnowledgeChunkDto, KnowledgeChunkType, KnowledgeChunkingMode,
     KnowledgeDatasetCreateRequest, KnowledgeDatasetDto, KnowledgeDocumentCreateRequest,
@@ -19,6 +18,7 @@ use vw_api_knowledge::{
     KnowledgeDocumentsBatchAction, KnowledgeDocumentsBatchActionRequest, KnowledgeIndexJobStatus,
     KnowledgeIndexingMode, KnowledgeMatchType, KnowledgeRetrievalMode, KnowledgeRetrieveRequest,
 };
+use vw_api_transport::TenantScope;
 
 fn db_path() -> PathBuf {
     tempfile::tempdir().expect("tempdir").keep().join("knowledge.sqlite")
@@ -3005,7 +3005,6 @@ async fn invalid_and_missing_records_return_stable_api_errors() {
     );
 }
 
-
 async fn assert_knowledge_indexing_chunks_and_cache(database: GlobalDatabase) {
     let tenant = TenantScope::new("platform-index", "company-index").expect("index tenant");
     let other = TenantScope::new("platform-index", "company-other").expect("other tenant");
@@ -3326,4 +3325,370 @@ async fn batch_embeddings_preserve_positions_and_skip_cached_duplicates() {
     assert_eq!(cached, [values[1].clone(), values[0].clone()]);
     assert_eq!(provider.calls.load(Ordering::SeqCst), 2);
     assert_eq!(provider.requests.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn multi_dataset_alternating_vector_retrieval_preserves_per_dataset_cache_and_local_invalidation()
+ {
+    let path = db_path();
+    let database = GlobalDatabase::new(path.clone()).expect("global database");
+    let tenant = TenantScope::new("platform-cache", "company-cache").expect("tenant");
+    let provider = Arc::new(CountingEmbedding::default());
+    let store = vector_store_for_database(provider, database.clone(), tenant.clone());
+
+    let mut req_a = dataset_request("Dataset A");
+    req_a.indexing_mode = KnowledgeIndexingMode::HighQuality;
+    req_a.retrieval_mode = KnowledgeRetrievalMode::Vector;
+    req_a.embedding_model = Some("fake-embedding".to_string());
+    let dataset_a = store.create_dataset(req_a).await.expect("dataset a");
+
+    let mut req_b = dataset_request("Dataset B");
+    req_b.indexing_mode = KnowledgeIndexingMode::HighQuality;
+    req_b.retrieval_mode = KnowledgeRetrievalMode::Vector;
+    req_b.embedding_model = Some("fake-embedding".to_string());
+    let dataset_b = store.create_dataset(req_b).await.expect("dataset b");
+
+    store
+        .create_document(
+            dataset_a.id.clone(),
+            document_request("Refund A", "Refund policy in dataset A.", json!({ "ds": "a" })),
+        )
+        .await
+        .expect("doc a");
+    store
+        .create_document(
+            dataset_b.id.clone(),
+            document_request(
+                "Image B",
+                "Catalog image settings in dataset B.",
+                json!({ "ds": "b" }),
+            ),
+        )
+        .await
+        .expect("doc b");
+
+    let hit_a = store
+        .retrieve(KnowledgeRetrieveRequest {
+            query: "refund".to_string(),
+            dataset_ids: vec![dataset_a.id.clone()],
+            top_k: 3,
+            score_threshold: Some(0.0),
+            metadata_filter: None,
+            include_context: false,
+        })
+        .await
+        .expect("retrieve a");
+    assert_eq!(hit_a.chunks.len(), 1);
+    assert!(dataset_vector_cache_contains(&database, &tenant, &dataset_a.id));
+
+    let hit_b = store
+        .retrieve(KnowledgeRetrieveRequest {
+            query: "image".to_string(),
+            dataset_ids: vec![dataset_b.id.clone()],
+            top_k: 3,
+            score_threshold: Some(0.0),
+            metadata_filter: None,
+            include_context: false,
+        })
+        .await
+        .expect("retrieve b");
+    assert_eq!(hit_b.chunks.len(), 1);
+    // Alternating across datasets must keep both cached without thrashing.
+    assert!(dataset_vector_cache_contains(&database, &tenant, &dataset_a.id));
+    assert!(dataset_vector_cache_contains(&database, &tenant, &dataset_b.id));
+
+    // Mutating dataset A invalidates only dataset A and preserves dataset B's matrix cache.
+    let added = store
+        .create_document(
+            dataset_a.id.clone(),
+            document_request(
+                "Return A2",
+                "Return window extension in dataset A.",
+                json!({ "ds": "a2" }),
+            ),
+        )
+        .await
+        .expect("doc a2");
+    assert!(!dataset_vector_cache_contains(&database, &tenant, &dataset_a.id));
+    assert!(dataset_vector_cache_contains(&database, &tenant, &dataset_b.id));
+
+    let hit_a_after = store
+        .retrieve(KnowledgeRetrieveRequest {
+            query: "refund".to_string(),
+            dataset_ids: vec![dataset_a.id.clone()],
+            top_k: 5,
+            score_threshold: Some(0.0),
+            metadata_filter: Some(json!({ "ds": "a2" })),
+            include_context: false,
+        })
+        .await
+        .expect("retrieve a after mutation");
+    assert_eq!(hit_a_after.chunks.len(), 1);
+    assert_eq!(hit_a_after.chunks[0].document_id, added.id);
+    assert!(dataset_vector_cache_contains(&database, &tenant, &dataset_a.id));
+    assert!(dataset_vector_cache_contains(&database, &tenant, &dataset_b.id));
+
+    // Verify legacy unnormalized BLOBs produce accurate cosine similarity on reload.
+    let conn = open_db(&path).expect("open db");
+    conn.execute(
+        "UPDATE knowledge_chunks SET embedding = ?1 WHERE document_id = ?2",
+        params![vector::vec_to_bytes(&[30.0, 40.0, 0.0]), added.id],
+    )
+    .expect("write legacy unnormalized blob");
+    drop(conn);
+    invalidate_dataset_vector_cache(&database, &tenant, &dataset_a.id);
+
+    let legacy_hit = store
+        .retrieve(KnowledgeRetrieveRequest {
+            query: "refund".to_string(),
+            dataset_ids: vec![dataset_a.id],
+            top_k: 5,
+            score_threshold: Some(0.0),
+            metadata_filter: Some(json!({ "ds": "a2" })),
+            include_context: false,
+        })
+        .await
+        .expect("retrieve legacy unnormalized blob");
+    assert_eq!(legacy_hit.chunks.len(), 1);
+    let score = legacy_hit.chunks[0].vector_score.expect("vector score");
+    assert!(
+        (score - 0.6).abs() < 1e-5,
+        "expected cosine 0.6 for [1,0,0] vs [30,40,0], got {score}"
+    );
+}
+
+#[tokio::test]
+async fn pure_retrieval_path_takes_zero_sqlite_write_locks_and_flushes_recall_counts() {
+    let path = db_path();
+    let database = GlobalDatabase::new(path.clone()).expect("global database");
+    let tenant = TenantScope::new("platform-nolock", "company-nolock").expect("tenant");
+    let provider = Arc::new(CountingEmbedding::default());
+    let store = vector_store_for_database(provider.clone(), database.clone(), tenant.clone());
+
+    let mut request = dataset_request("Hybrid NoLock");
+    request.indexing_mode = KnowledgeIndexingMode::HighQuality;
+    request.retrieval_mode = KnowledgeRetrievalMode::Hybrid;
+    request.embedding_model = Some("fake-embedding".to_string());
+    let dataset = store.create_dataset(request).await.expect("dataset");
+    let doc = store
+        .create_document(
+            dataset.id.clone(),
+            document_request(
+                "Refund Policy",
+                &format!(
+                    "{} REFUND_LOCK_FREE_MARKER {}",
+                    "Opening refund context. ".repeat(40),
+                    "Closing refund context. ".repeat(40)
+                ),
+                json!({ "kind": "support" }),
+            ),
+        )
+        .await
+        .expect("document");
+
+    let retrieve_req = KnowledgeRetrieveRequest {
+        query: "refund".to_string(),
+        dataset_ids: vec![dataset.id.clone()],
+        top_k: 2,
+        score_threshold: Some(0.0),
+        metadata_filter: Some(json!({ "kind": "support" })),
+        include_context: true,
+    };
+
+    // Warm the query embedding cache so subsequent pure retrievals perform zero writes.
+    let warm = store.retrieve(retrieve_req.clone()).await.expect("warm retrieve");
+    assert!(!warm.chunks.is_empty());
+    let calls_after_warm = provider.calls.load(Ordering::SeqCst);
+
+    // Hold an exclusive SQLite write lock on a separate connection.
+    let writer = Connection::open(&path).expect("writer connection");
+    writer.busy_timeout(std::time::Duration::from_secs(5)).expect("busy timeout");
+    writer.execute_batch("BEGIN IMMEDIATE;").expect("acquire exclusive sqlite write lock");
+
+    let locked_hit_1 =
+        store.retrieve(retrieve_req.clone()).await.expect("retrieve under write lock 1");
+    let locked_hit_2 = store.retrieve(retrieve_req).await.expect("retrieve under write lock 2");
+    assert!(!locked_hit_1.chunks.is_empty());
+    assert!(!locked_hit_2.chunks.is_empty());
+    assert_eq!(provider.calls.load(Ordering::SeqCst), calls_after_warm);
+
+    let datasets = store.list_datasets().await.expect("list datasets under write lock");
+    assert_eq!(datasets.len(), 1);
+    assert_eq!(datasets[0].document_count, 1);
+
+    let docs = store.list_documents(dataset.id.clone()).await.expect("list docs under write lock");
+    assert_eq!(docs.len(), 1);
+    let expected_recalls =
+        (warm.chunks.len() + locked_hit_1.chunks.len() + locked_hit_2.chunks.len()) as u64;
+    assert_eq!(docs[0].recall_count, expected_recalls);
+
+    writer.execute_batch("ROLLBACK;").expect("release sqlite write lock");
+    drop(writer);
+
+    // Flush deferred recall counts to SQLite and confirm exact persistence without double-counting.
+    flush_pending_maintenance_for_db(&database).expect("flush maintenance");
+    let conn = open_db(&path).expect("open db");
+    let persisted_recall_count: i64 = conn
+        .query_row(
+            "SELECT recall_count FROM knowledge_documents WHERE id = ?1",
+            params![doc.id],
+            |row| row.get(0),
+        )
+        .expect("read persisted recall count");
+    assert_eq!(persisted_recall_count as u64, expected_recalls);
+    let dto_after_flush =
+        query_document(&conn, &tenant, &doc.id).unwrap().expect("doc after flush");
+    assert_eq!(dto_after_flush.recall_count, expected_recalls);
+}
+
+#[tokio::test]
+async fn aggregated_lists_batch_context_enrichment_and_new_indexes_are_consistent() {
+    let path = db_path();
+    let database = GlobalDatabase::new(path.clone()).expect("global database");
+    let tenant = TenantScope::new("platform-agg", "company-agg").expect("tenant");
+    let store = SqliteKnowledgeStore::new(database.clone(), tenant.clone()).expect("store");
+
+    // Verify new composite indexes exist after schema initialization.
+    let conn = open_db(&path).expect("open db");
+    for index_name in ["idx_knowledge_embedding_cache_lru", "idx_knowledge_chunks_dataset_enabled"]
+    {
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                [index_name],
+                |row| row.get(0),
+            )
+            .expect("check index exists");
+        assert!(exists, "expected SQLite index {index_name} to exist");
+    }
+    drop(conn);
+
+    let ds_populated = store.create_dataset(dataset_request("Populated")).await.expect("ds1");
+    let ds_empty = store.create_dataset(dataset_request("Empty")).await.expect("ds2");
+
+    let doc_multi = store
+        .create_document(
+            ds_populated.id.clone(),
+            document_request(
+                "Long Guide",
+                &format!(
+                    "{} {} {}",
+                    "ALPHA_SEGMENT context text. ".repeat(50),
+                    "MIDDLE_SHARED_NEEDLE important phrase. ".repeat(10),
+                    "OMEGA_SEGMENT trailing text. ".repeat(50),
+                ),
+                json!({ "tier": "primary" }),
+            ),
+        )
+        .await
+        .expect("multi-chunk doc");
+    let mut disabled_req =
+        document_request("Disabled Doc", "Disabled single chunk document.", json!({}));
+    disabled_req.enabled = false;
+    let doc_disabled =
+        store.create_document(ds_populated.id.clone(), disabled_req).await.expect("disabled doc");
+
+    let datasets = store.list_datasets().await.expect("list datasets");
+    let pop = datasets.iter().find(|d| d.id == ds_populated.id).expect("populated dataset");
+    let emp = datasets.iter().find(|d| d.id == ds_empty.id).expect("empty dataset");
+    assert_eq!(pop.document_count, 2);
+    assert_eq!(pop.chunk_count, doc_multi.chunk_count + doc_disabled.chunk_count);
+    assert_eq!(emp.document_count, 0);
+    assert_eq!(emp.chunk_count, 0);
+
+    let all_docs = store.list_documents(ds_populated.id.clone()).await.expect("all docs");
+    assert_eq!(all_docs.len(), 2);
+    assert_eq!(
+        all_docs.iter().find(|d| d.id == doc_multi.id).expect("multi").chunk_count,
+        doc_multi.chunk_count
+    );
+    assert_eq!(
+        all_docs.iter().find(|d| d.id == doc_disabled.id).expect("disabled").chunk_count,
+        doc_disabled.chunk_count
+    );
+
+    let completed_docs = store
+        .list_documents_with_query(
+            ds_populated.id.clone(),
+            KnowledgeDocumentListQuery { status: Some(KnowledgeDocumentStatus::Completed) },
+        )
+        .await
+        .expect("completed docs");
+    assert_eq!(completed_docs.len(), 1);
+    assert_eq!(completed_docs[0].id, doc_multi.id);
+    assert_eq!(completed_docs[0].chunk_count, doc_multi.chunk_count);
+
+    // Retrieve multiple adjacent chunks with include_context=true so enrich_chunk_contexts exercises
+    // both self-held neighbors and remote neighbor loading in one batch query.
+    let retrieved = store
+        .retrieve(KnowledgeRetrieveRequest {
+            query: "ALPHA_SEGMENT MIDDLE_SHARED_NEEDLE OMEGA_SEGMENT".to_string(),
+            dataset_ids: vec![ds_populated.id],
+            top_k: 10,
+            score_threshold: Some(0.0),
+            metadata_filter: None,
+            include_context: true,
+        })
+        .await
+        .expect("retrieve multi-chunk context");
+    assert!(retrieved.chunks.len() >= 2);
+    let middle_chunk = retrieved
+        .chunks
+        .iter()
+        .find(|chunk| chunk.content.contains("MIDDLE_SHARED_NEEDLE"))
+        .expect("middle chunk retrieved");
+    let middle_ctx = middle_chunk.context.as_deref().expect("enriched middle context");
+    assert!(middle_ctx.contains("ALPHA_SEGMENT"));
+    assert!(middle_ctx.contains("MIDDLE_SHARED_NEEDLE"));
+    assert!(middle_ctx.contains("OMEGA_SEGMENT"));
+    assert!(
+        retrieved
+            .chunks
+            .iter()
+            .all(|chunk| { chunk.context.as_deref().is_some_and(|ctx| !ctx.is_empty()) })
+    );
+}
+
+#[tokio::test]
+async fn runtime_store_cache_reuses_instance_per_db_and_fingerprint_and_shares_throttle() {
+    let home = tempfile::tempdir().expect("temp home");
+    let tenant_a = TenantScope::new("platform-rt", "company-a").expect("tenant a");
+    let tenant_b = TenantScope::new("platform-rt", "company-b").expect("tenant b");
+    let config = agent_config::runtime::Config::default();
+
+    let store_a1 = crate::runtime_store::cached_knowledge_store_from_config_async(
+        config.clone(),
+        home.path(),
+        tenant_a.clone(),
+    )
+    .await
+    .expect("first cached store");
+    let store_a2 = crate::runtime_store::cached_knowledge_store_from_config_async(
+        config.clone(),
+        home.path(),
+        tenant_a.clone(),
+    )
+    .await
+    .expect("second cached store");
+    assert!(Arc::ptr_eq(&store_a1, &store_a2));
+
+    let store_b = crate::runtime_store::cached_knowledge_store_from_config_async(
+        config.clone(),
+        home.path(),
+        tenant_b,
+    )
+    .await
+    .expect("tenant b cached store");
+    assert!(store_a1.shares_throttle_state_with(&store_b));
+
+    let mut changed_config = config;
+    changed_config.knowledge.vector_weight = 0.85;
+    let store_a3 = crate::runtime_store::cached_knowledge_store_from_config_async(
+        changed_config,
+        home.path(),
+        tenant_a,
+    )
+    .await
+    .expect("store with changed fingerprint");
+    assert!(!Arc::ptr_eq(&store_a1, &store_a3));
 }

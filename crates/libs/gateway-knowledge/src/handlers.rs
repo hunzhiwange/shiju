@@ -5,8 +5,8 @@ use axum::{
 };
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
-use vw_api_transport::TenantScope;
 use vw_api_knowledge::{
     KnowledgeChunkDto, KnowledgeDatasetCreateRequest, KnowledgeDatasetDto,
     KnowledgeDocumentCreateRequest, KnowledgeDocumentDto, KnowledgeDocumentImportQueuedResponse,
@@ -17,12 +17,13 @@ use vw_api_knowledge::{
     KnowledgeIndexJobStatus, KnowledgeRetrievalMode, KnowledgeRetrieveRequest,
     KnowledgeRetrieveResponse, KnowledgeRuntimeStatus,
 };
+use vw_api_transport::TenantScope;
 
+use agent_database::GlobalDatabase;
+use agent_knowledge::import::parse_document_import;
+use agent_knowledge::store::SqliteKnowledgeStore;
 use gateway_types::ApiError;
 use gateway_types::AppState;
-use agent_database::GlobalDatabase;
-use agent_knowledge::store::SqliteKnowledgeStore;
-use agent_knowledge::import::parse_document_import;
 
 pub fn router<S>() -> Router<S>
 where
@@ -78,8 +79,11 @@ async fn knowledge_embedding_status_from_config(
         config.api_key.as_deref(),
     );
     let catalog = resolved.provider == "catalog";
-    let vector_available = embedder.dimensions() > 0 && (!catalog ||
-        agent_knowledge::embeddings::catalog::resolve(&resolved.model, resolved.dimensions).await.is_ok());
+    let vector_available = embedder.dimensions() > 0
+        && (!catalog
+            || agent_knowledge::embeddings::catalog::resolve(&resolved.model, resolved.dimensions)
+                .await
+                .is_ok());
     let mut retrieval_modes = vec![KnowledgeRetrievalMode::FullText];
     if vector_available {
         retrieval_modes.push(KnowledgeRetrievalMode::Vector);
@@ -87,8 +91,10 @@ async fn knowledge_embedding_status_from_config(
     }
 
     let mut notes = BTreeMap::new();
-    notes
-        .insert("embedding_cache_size".to_string(), config.knowledge.embedding_cache_size.to_string());
+    notes.insert(
+        "embedding_cache_size".to_string(),
+        config.knowledge.embedding_cache_size.to_string(),
+    );
     if !vector_available {
         notes.insert(
             "vector".to_string(),
@@ -97,7 +103,11 @@ async fn knowledge_embedding_status_from_config(
     }
 
     Ok(Json(KnowledgeEmbeddingStatusDto {
-        provider_id: if catalog { resolved.model.split_once('/').map_or("", |v| v.0).to_owned() } else { resolved.provider.clone() },
+        provider_id: if catalog {
+            resolved.model.split_once('/').map_or("", |v| v.0).to_owned()
+        } else {
+            resolved.provider.clone()
+        },
         route_hint: resolved_embedding_route_hint(&config),
         model: resolved.model.clone(),
         dimensions: resolved.dimensions,
@@ -110,25 +120,31 @@ async fn knowledge_embedding_status_from_config(
 }
 
 async fn knowledge_embedding_presets() -> Result<Json<Vec<KnowledgeEmbeddingPresetDto>>, ApiError> {
-    let models = agent_knowledge::embeddings::catalog::models().await
+    let models = agent_knowledge::embeddings::catalog::models()
+        .await
         .map_err(|_| ApiError::internal("unable to load embedding models"))?;
     if models.is_empty() {
         return Ok(Json(Vec::new()));
     }
     let dimensions = agent_config::runtime::get().await.knowledge.embedding_dimensions;
-    Ok(Json(models.into_iter().filter_map(|id| {
-        let (provider, model) = id.split_once('/')?;
-        Some(KnowledgeEmbeddingPresetDto {
-            id: format!("catalog:{id}"),
-            label: id.clone(),
-            provider_id: provider.to_owned(),
-            model: model.to_owned(),
-            dimensions,
-            endpoint_url: None,
-            api_key_env_vars: Vec::new(),
-            description: String::new(),
-        })
-    }).collect()))
+    Ok(Json(
+        models
+            .into_iter()
+            .filter_map(|id| {
+                let (provider, model) = id.split_once('/')?;
+                Some(KnowledgeEmbeddingPresetDto {
+                    id: format!("catalog:{id}"),
+                    label: id.clone(),
+                    provider_id: provider.to_owned(),
+                    model: model.to_owned(),
+                    dimensions,
+                    endpoint_url: None,
+                    api_key_env_vars: Vec::new(),
+                    description: String::new(),
+                })
+            })
+            .collect(),
+    ))
 }
 
 async fn knowledge_embedding_test(
@@ -214,7 +230,8 @@ async fn knowledge_embedding_test_with_config(
             message: "embedding test succeeded".to_string(),
         })),
         Err(_) if resolved.provider == "catalog" => Ok(Json(response_template.failure(
-            Some(started_at.elapsed().as_millis() as u64), "embedding request failed".to_owned(),
+            Some(started_at.elapsed().as_millis() as u64),
+            "embedding request failed".to_owned(),
         ))),
         Err(error) => {
             let message = sanitize_embedding_error(
@@ -323,7 +340,7 @@ async fn knowledge_index_job_get(
     Ok(Json(job))
 }
 
-fn trigger_index_job_drain(store: SqliteKnowledgeStore) {
+fn trigger_index_job_drain(store: Arc<SqliteKnowledgeStore>) {
     tokio::spawn(async move {
         loop {
             match store.process_next_index_job().await {
@@ -397,15 +414,22 @@ pub fn knowledge_store<S, C, H>(
 
 async fn knowledge_store_from_global_config(
     tenant: TenantScope,
-) -> Result<SqliteKnowledgeStore, ApiError> {
-    knowledge_store_from_config(agent_config::runtime::get().await, tenant)
+) -> Result<Arc<SqliteKnowledgeStore>, ApiError> {
+    let config = agent_config::runtime::get().await;
+    let home = agent_paths::paths().home;
+    agent_knowledge::runtime_store::cached_knowledge_store_from_config_async(config, &home, tenant)
+        .await
 }
 
 fn knowledge_store_from_config(
     config: agent_config::runtime::Config,
     tenant: TenantScope,
 ) -> Result<SqliteKnowledgeStore, ApiError> {
-    agent_knowledge::runtime_store::knowledge_store_from_config(config, &agent_paths::paths().home, tenant)
+    agent_knowledge::runtime_store::knowledge_store_from_config(
+        config,
+        &agent_paths::paths().home,
+        tenant,
+    )
 }
 
 struct EmbeddingTestResponseTemplate {
@@ -457,8 +481,10 @@ fn normalize_embedding_provider_id(provider_id: &str) -> String {
 fn embedding_provider_is_supported(provider_id: &str) -> bool {
     let trimmed = provider_id.trim();
     let normalized = trimmed.to_ascii_lowercase();
-    matches!(normalized.as_str(), "catalog" | "none" | "openai" | "openrouter" | "alibaba" | "alibaba-cn")
-        || trimmed.strip_prefix("custom:").map(str::trim).is_some_and(|url| !url.is_empty())
+    matches!(
+        normalized.as_str(),
+        "catalog" | "none" | "openai" | "openrouter" | "alibaba" | "alibaba-cn"
+    ) || trimmed.strip_prefix("custom:").map(str::trim).is_some_and(|url| !url.is_empty())
 }
 
 fn embedding_provider_requires_api_key(provider_id: &str) -> bool {
@@ -503,9 +529,7 @@ fn sanitize_embedding_error(error: &str, secrets: &[Option<&str>]) -> String {
 pub fn knowledge_db_path() -> PathBuf {
     GlobalDatabase::for_home(&agent_paths::paths().home)
         .map(|database| database.path().to_path_buf())
-        .unwrap_or_else(|_| {
-            config_runtime_paths::global_database_path(&agent_paths::paths().home)
-        })
+        .unwrap_or_else(|_| config_runtime_paths::global_database_path(&agent_paths::paths().home))
 }
 
 #[cfg(test)]

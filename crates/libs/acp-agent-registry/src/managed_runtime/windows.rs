@@ -1,13 +1,14 @@
 use super::{Contract, Digest, Path, PathBuf, Sha256};
 use serde::Deserialize;
 use std::io::{Read, Seek, SeekFrom};
+use std::sync::OnceLock;
 
 macro_rules! windows_contracts {
     ($($key:literal),+ $(,)?) => {
         const WINDOWS_CONTRACTS: &[(&str, &[u8], &[u8])] = &[
             $((
                 $key,
-                include_bytes!(concat!("windows/", $key, ".json")),
+                include_bytes!(concat!(env!("OUT_DIR"), "/windows_contracts/", $key, ".json.zst")),
                 include_bytes!(concat!("windows/", $key, ".patch")),
             )),+
         ];
@@ -186,9 +187,25 @@ const NO_ARTIFACT: &str = "当前 Windows 架构暂无受审 ACP 托管制品";
 const AUTHENTICATED_HOST: &str = "数字员工 ACP 由认证宿主提供";
 const INVALID_CONTRACT: &str = "Windows ACP 制品合约无效";
 
+static DECODED_WINDOWS_CONTRACTS: [OnceLock<Result<Box<[u8]>, String>>; WINDOWS_CONTRACTS.len()] =
+    [const { OnceLock::new() }; WINDOWS_CONTRACTS.len()];
+
+fn decode_contract_json(index: usize) -> Result<&'static [u8], String> {
+    let cached = DECODED_WINDOWS_CONTRACTS[index].get_or_init(|| {
+        zstd::decode_all(WINDOWS_CONTRACTS[index].1)
+            .map(Vec::into_boxed_slice)
+            .map_err(|_| INVALID_CONTRACT.to_owned())
+    });
+    cached.as_deref().map_err(Clone::clone)
+}
+
 fn select(agent: &str, arch: &str) -> Result<(Target, (&'static [u8], &'static [u8])), String> {
-    let &(_, json, patch) =
-        WINDOWS_CONTRACTS.iter().find(|(key, _, _)| *key == agent).ok_or("未知的内置 ACP")?;
+    let (index, &(_, _, patch)) = WINDOWS_CONTRACTS
+        .iter()
+        .enumerate()
+        .find(|(_, (key, _, _))| *key == agent)
+        .ok_or("未知的内置 ACP")?;
+    let json = decode_contract_json(index)?;
     let contract: WindowsContract = serde_json::from_slice(json).map_err(|_| INVALID_CONTRACT)?;
     if contract.key != agent {
         return Err(INVALID_CONTRACT.into());

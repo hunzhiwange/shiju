@@ -4,6 +4,9 @@ use super::config_io::{
 };
 use super::config_secrets::{decrypt_config_secrets, encrypt_config_secrets};
 use super::config_validate::validate_config;
+use super::unknown_keys::collect_unknown_config_keys;
+#[cfg(not(target_arch = "wasm32"))]
+use super::unknown_keys::toml_value_to_json;
 use anyhow::{Context, Result, bail};
 use config_aggregate::Config;
 use serde_json::Value;
@@ -55,16 +58,9 @@ pub async fn load_config_from_toml_path(
         let mut raw_toml: toml::Value =
             toml::from_str(&contents).context("Failed to parse config file")?;
         normalize_top_level_table_aliases(&mut raw_toml);
-        let normalized_contents =
-            toml::to_string(&raw_toml).context("Failed to normalize config file")?;
-
-        let mut ignored_paths: Vec<String> = Vec::new();
-        let deserializer = toml::Deserializer::parse(&normalized_contents)
-            .context("Failed to prepare normalized config")?;
-        let mut config: Config = serde_ignored::deserialize(deserializer, |path| {
-            ignored_paths.push(path.to_string());
-        })
-        .context("Failed to deserialize config file")?;
+        let normalized_payload = toml_value_to_json(raw_toml);
+        let (mut config, ignored_paths) = deserialize_config_value(normalized_payload)
+            .context("Failed to deserialize config file")?;
 
         for path in ignored_paths {
             log_ignored_config_key(&path);
@@ -92,11 +88,9 @@ pub(crate) fn deserialize_config_value(mut config_payload: Value) -> Result<(Con
     }
 
     normalize_legacy_alias_conflicts(&mut config_payload);
-    let mut ignored_paths = Vec::new();
-    let config: Config = serde_ignored::deserialize(config_payload, |path| {
-        ignored_paths.push(path.to_string());
-    })
-    .context("Failed to deserialize config payload")?;
+    let ignored_paths = collect_unknown_config_keys(&config_payload);
+    let config: Config =
+        serde_json::from_value(config_payload).context("Failed to deserialize config payload")?;
     Ok((config, ignored_paths))
 }
 

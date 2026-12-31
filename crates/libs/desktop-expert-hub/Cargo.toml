@@ -52,7 +52,7 @@ web-sys = { version = "0.3", features = ["Window"] }
 [dev-dependencies]
 gateway-endpoint = { path = "../gateway-endpoint" }
 vw-gateway-client = { path = "../../vw-gateway-client" }
-image = "0.25"
+image = { workspace = true }
 urlencoding = "2.1"
 tokio = { version = "1", features = ["macros", "rt"] }
 iced = { version = "0.14", features = ["tiny-skia"] }

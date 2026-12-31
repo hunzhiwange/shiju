@@ -13,7 +13,7 @@ acceptance-fixture = ["dep:tokio-tungstenite"]
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 audio-capture = { path = "../audio-capture" }
 voice-recordings = { path = "../voice-recordings" }
-image = "0.25.9"
+image = { workspace = true }
 audio-playback = { path = "../audio-playback" }
 voice-permissions = { path = "../voice-permissions" }
 config-voice = { path = "../config-voice" }

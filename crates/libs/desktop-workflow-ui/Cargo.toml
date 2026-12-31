@@ -35,7 +35,7 @@ serde_yaml.workspace = true
 rfd = "0.17"
 resvg = "0.46.0"
 tiny-skia = "0.11.4"
-image = "0.25.9"
+image = { workspace = true }
 
 [dev-dependencies]
 vw-api-chat-identity = { path = "../api-chat-identity" }
@@ -43,4 +43,4 @@ urlencoding = "2"
 config-ui = { path = "../config-ui" }
 iced_runtime = "0.14"
 tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros"] }
-image = "0.25.9"
+image = { workspace = true }

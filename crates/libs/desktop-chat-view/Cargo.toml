@@ -47,7 +47,7 @@ desktop-web-runtime = { path = "../desktop-web-runtime" }
 iced_runtime = "0.14"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
-image = "0.25.9"
+image = { workspace = true }
 desktop-settings-agents = { path = "../desktop-settings-agents" }
 desktop-settings-skills = { path = "../desktop-settings-skills" }
 config-agent = { path = "../config-agent" }

@@ -3,57 +3,22 @@ use iced::widget::image;
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
 
+const IMAGE_ASSETS: &[(Icon, &[u8])] = &[
+    (Icon::Logo, include_bytes!("../../../../../assets/logo.png")),
+    (Icon::AppFinder, include_bytes!("../../../../../assets/icons/app/finder.png")),
+    (Icon::AppTerminal, include_bytes!("../../../../../assets/icons/app/terminal.png")),
+    (Icon::AppTextMate, include_bytes!("../../../../../assets/icons/app/textmate.png")),
+    (Icon::AppXcode, include_bytes!("../../../../../assets/icons/app/xcode.png")),
+    (Icon::AppWindsurf, include_bytes!("../../../../../assets/icons/app/windsurf.png")),
+    (Icon::AppHermes, include_bytes!("../../../../../assets/icons/app/hermes.png")),
+];
+
+pub(crate) fn image_asset_bytes(icon: Icon) -> Option<&'static [u8]> {
+    IMAGE_ASSETS.iter().find_map(|&(candidate, bytes)| (candidate == icon).then_some(bytes))
+}
+
 static IMAGES: Lazy<HashMap<Icon, image::Handle>> = Lazy::new(|| {
-    let mut m = HashMap::new();
-
-    m.insert(
-        Icon::Logo,
-        image::Handle::from_bytes(include_bytes!("../../../../../assets/logo.png").as_slice()),
-    );
-
-    m.insert(
-        Icon::AppFinder,
-        image::Handle::from_bytes(
-            include_bytes!("../../../../../assets/icons/app/finder.png").as_slice(),
-        ),
-    );
-
-    m.insert(
-        Icon::AppTerminal,
-        image::Handle::from_bytes(
-            include_bytes!("../../../../../assets/icons/app/terminal.png").as_slice(),
-        ),
-    );
-
-    m.insert(
-        Icon::AppTextMate,
-        image::Handle::from_bytes(
-            include_bytes!("../../../../../assets/icons/app/textmate.png").as_slice(),
-        ),
-    );
-
-    m.insert(
-        Icon::AppXcode,
-        image::Handle::from_bytes(
-            include_bytes!("../../../../../assets/icons/app/xcode.png").as_slice(),
-        ),
-    );
-
-    m.insert(
-        Icon::AppWindsurf,
-        image::Handle::from_bytes(
-            include_bytes!("../../../../../assets/icons/app/windsurf.png").as_slice(),
-        ),
-    );
-
-    m.insert(
-        Icon::AppHermes,
-        image::Handle::from_bytes(
-            include_bytes!("../../../../../assets/icons/app/hermes.png").as_slice(),
-        ),
-    );
-
-    m
+    IMAGE_ASSETS.iter().map(|&(icon, bytes)| (icon, image::Handle::from_bytes(bytes))).collect()
 });
 
 pub fn get_image(icon: Icon) -> image::Handle {

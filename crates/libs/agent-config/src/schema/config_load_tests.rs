@@ -654,3 +654,124 @@ fn decode_json_config_direct_value_preserves_unknown_and_retired_key_diagnostics
     assert_eq!(decoded.default_model.as_deref(), Some("gpt-5"));
     assert_eq!(decoded.gateway.port, 18888);
 }
+
+#[test]
+fn schema_unknown_key_collector_accepts_aliases_dynamic_maps_and_flags_nested_unknowns() {
+    let payload = json!({
+        "model": "legacy-model",
+        "model_provider": "legacy-provider",
+        "providers": {
+            "custom": {
+                "arbitrary_nested": {"deep": true}
+            }
+        },
+        "mcpServers": [
+            {"name": "demo", "custom_flag": true}
+        ],
+        "agents": {
+            "main": {
+                "provider": "",
+                "model": "",
+                "prompt": "legacy prompt alias",
+                "tools": ["file_read"],
+                "skills": ["pdf"],
+                "runtime": {"kind": "acp", "backend": "codex"},
+                "defaults": {
+                    "model": {
+                        "mode": "fixed",
+                        "value": {"provider": "openai", "model": "gpt-5"}
+                    },
+                    "permission": {
+                        "mode": "fixed",
+                        "value": {"*": "allow"}
+                    }
+                },
+                "options": {"custom_opt": 42},
+                "permission": {"*": "allow"}
+            }
+        },
+        "channels_config": {
+            "cli": true,
+            "email": {
+                "imap_host": "imap.example.com",
+                "smtp_host": "smtp.example.com",
+                "username": "user",
+                "password": "secret",
+                "from_address": "user@example.com",
+                "poll_interval_secs": 300
+            },
+            "dingtalk": {
+                "client_id": "id",
+                "client_secret": "sec",
+                "unknown_dingtalk_key": true
+            }
+        },
+        "computer_control": {
+            "users": {
+                "u1": {
+                    "native_apps": true,
+                    "chrome": true
+                }
+            }
+        },
+        "embedding_routes": [
+            {
+                "hint": "semantic",
+                "provider": "openai",
+                "model": "text-embedding-3-small",
+                "unknown_route_key": 1
+            }
+        ],
+        "acp": {
+            "codex": {
+                "command": "codex-acp",
+                "unknown_acp_key": "ignored"
+            }
+        },
+        "workspace_dir": "/should-be-ignored-as-skipped"
+    });
+
+    let (parsed, ignored_paths) =
+        crate::schema::config_load::deserialize_config_value(payload).unwrap();
+    assert_eq!(parsed.default_model.as_deref(), Some("legacy-model"));
+    assert_eq!(parsed.default_provider.as_deref(), Some("legacy-provider"));
+    assert_eq!(parsed.agents["main"].system_prompt.as_deref(), Some("legacy prompt alias"));
+    assert_eq!(parsed.agents["main"].allowed_tools, vec!["file_read".to_string()]);
+    assert_eq!(parsed.agents["main"].allowed_skills, vec!["pdf".to_string()]);
+    assert_eq!(parsed.channels_config.email.as_ref().unwrap().idle_timeout_secs, 300);
+
+    let mut sorted = ignored_paths;
+    sorted.sort();
+    assert_eq!(
+        sorted,
+        vec![
+            "acp.codex.unknown_acp_key".to_string(),
+            "channels_config.dingtalk.unknown_dingtalk_key".to_string(),
+            "embedding_routes.0.unknown_route_key".to_string(),
+            "workspace_dir".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn parse_config_contents_decodes_json_and_toml_without_serde_ignored() {
+    let from_json = crate::schema::config_io::parse_config_contents(
+        r#"{"default_model":"gpt-5","unknown_top":{"nested":1},"gateway":{"port":19001}}"#,
+    )
+    .unwrap();
+    assert_eq!(from_json.default_model.as_deref(), Some("gpt-5"));
+    assert_eq!(from_json.gateway.port, 19001);
+
+    let from_toml = crate::schema::config_io::parse_config_contents(
+        "default_model = \"claude-sonnet\"\nunknown_toml = 1\n[Gateway]\nport = 19002\n",
+    )
+    .unwrap();
+    assert_eq!(from_toml.default_model.as_deref(), Some("claude-sonnet"));
+    assert_eq!(from_toml.gateway.port, 19002);
+
+    let invalid_toml =
+        crate::schema::config_io::parse_config_contents("default_temperature = \"warm\"\n")
+            .unwrap_err()
+            .to_string();
+    assert!(invalid_toml.contains("Failed to deserialize TOML config"));
+}

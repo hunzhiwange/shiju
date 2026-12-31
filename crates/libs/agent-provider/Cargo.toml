@@ -39,7 +39,7 @@ config-voice = { path = "../config-voice" }
 vw-api-voice = { path = "../api-voice" }
 base64 = "0.23"
 futures-util = "0.3.32"
-image = "0.25.9"
+image = { workspace = true }
 reqwest = { version = "0.13", default-features = false, features = ["multipart", "stream", "rustls"] }
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 tokio-util = "0.7.18"

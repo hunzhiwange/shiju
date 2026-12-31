@@ -38,6 +38,6 @@ git2 = { version = "0.21.0", default-features = false, features = ["https", "ssh
 urlencoding = "2"
 session-info = { path = "../session-info" }
 iced_runtime = "0.14"
-image = "0.25.9"
+image = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tempfile = "3"

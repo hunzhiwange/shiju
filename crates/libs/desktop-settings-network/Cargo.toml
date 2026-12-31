@@ -42,7 +42,7 @@ path = "../gateway-endpoint"
 
 [dev-dependencies]
 iced_runtime = "0.14"
-image = "0.25"
+image = { workspace = true }
 tempfile = "3"
 urlencoding = "2"
 desktop-chat-view = { path = "../desktop-chat-view" }

@@ -52,4 +52,4 @@ desktop-task-model = { path = "../desktop-task-model", features = ["test-support
 vw-api-task-lifecycle = { path = "../api-task-lifecycle" }
 
 iced_runtime = "0.14"
-image = "0.25"
+image = { workspace = true }

@@ -14,6 +14,7 @@ mod config_helpers_tests;
 pub mod config_io;
 #[cfg(test)]
 mod config_io_tests;
+pub mod config_save;
 pub mod config_secrets;
 #[cfg(test)]
 mod config_secrets_tests;
@@ -24,12 +25,12 @@ pub mod provider;
 pub mod proxy;
 pub mod security;
 pub mod skills;
-pub mod config_save;
 pub use provider::*;
 pub use proxy::*;
 pub use security::*;
 pub use skills::*;
 pub mod config_load;
+pub(crate) mod unknown_keys;
 
 pub mod workspace;
 #[cfg(test)]

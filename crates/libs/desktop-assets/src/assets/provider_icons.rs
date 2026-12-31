@@ -7,11 +7,10 @@ static PROVIDER_ICONS: Lazy<HashMap<&'static str, svg::Handle>> = Lazy::new(|| {
         ($m:ident, $id:literal) => {
             $m.insert(
                 $id,
-                svg::Handle::from_memory(include_bytes!(concat!(
-                    "../../../../../assets/icons/provider/",
-                    $id,
-                    ".svg"
-                ))),
+                svg::Handle::from_memory(
+                    super::named_icons::embedded_icon_svg_bytes(concat!("provider/", $id, ".svg"))
+                        .expect(concat!("Provider icon missing in named icon table: ", $id)),
+                ),
             );
         };
     }

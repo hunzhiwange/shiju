@@ -33,5 +33,5 @@ desktop-session = { path = "../desktop-session" }
 iced_runtime = "0.14"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-image = "0.25.9"
+image = { workspace = true }
 desktop-settings-appearance = { path = "../desktop-settings-appearance" }

@@ -11,7 +11,7 @@ doctest = false
 iced_runtime = "0.14"
 config-ui = { path = "../config-ui" }
 desktop-i18n = { path = "../desktop-i18n" }
-image = "0.25"
+image = { workspace = true }
 gateway-app-lifecycle = { path = "../gateway-app-lifecycle" }
 gateway-endpoint = { path = "../gateway-endpoint" }
 desktop-apps-ui = { path = "../desktop-apps-ui" }

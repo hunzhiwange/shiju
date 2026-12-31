@@ -15,7 +15,7 @@ vw-api-transport = { path = "../api-transport" }
 axum = { version = "0.8.8", features = ["json"] }
 base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
-image = "0.25.9"
+image = { workspace = true }
 qrcode = "0.14"
 rand = "0.10.3"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }

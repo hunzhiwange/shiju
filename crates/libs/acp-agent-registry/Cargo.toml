@@ -23,9 +23,16 @@ tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync
 
 [target.'cfg(windows)'.dependencies]
 config-runtime-paths = { path = "../config-runtime-paths" }
+zstd = { version = "0.13", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[build-dependencies]
+zstd = { version = "0.13", default-features = false }
+
 [dev-dependencies]
 tempfile = "3"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+zstd = { version = "0.13", default-features = false }

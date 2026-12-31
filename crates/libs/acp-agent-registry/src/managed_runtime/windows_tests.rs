@@ -368,3 +368,34 @@ fn windows_deepagents_pnpm_paths_keep_literal_version_names_within_the_pinned_tr
         assert!(!node_artifact_path(path), "{path}");
     }
 }
+
+#[test]
+fn windows_contracts_embed_zstd_payloads_that_decompress_byte_for_byte_and_cache() {
+    const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+    let windows_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/managed_runtime/windows");
+    let mut total_raw = 0usize;
+    let mut total_compressed = 0usize;
+
+    for (index, &(key, compressed, _)) in WINDOWS_CONTRACTS.iter().enumerate() {
+        assert!(
+            compressed.starts_with(&ZSTD_MAGIC),
+            "embedded contract {key} must be zstd-compressed"
+        );
+        let expected = std::fs::read(windows_dir.join(format!("{key}.json")))
+            .unwrap_or_else(|err| panic!("read source contract {key}.json: {err}"));
+        let first = decode_contract_json(index).expect("decompress embedded contract");
+        let second = decode_contract_json(index).expect("reuse cached embedded contract");
+        assert!(
+            std::ptr::eq(first, second),
+            "contract {key} decompression must be cached per agent"
+        );
+        assert_eq!(first, expected.as_slice(), "decompressed contract {key} differs from source");
+        total_raw += expected.len();
+        total_compressed += compressed.len();
+    }
+
+    assert!(
+        total_compressed * 5 < total_raw,
+        "zstd compression must cut embedded Windows contracts by >80% (raw={total_raw}, compressed={total_compressed})"
+    );
+}

@@ -61,4 +61,4 @@ agent-question = { path = "../agent-question" }
 shell-command = { path = "../shell-command", features = ["shell-tokio"] }
 agent-util = { path = "../agent-util" }
 base64 = "0.23"
-image = "0.25.9"
+image = { workspace = true }

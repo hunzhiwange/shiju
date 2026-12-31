@@ -23,6 +23,6 @@ vw-api-media = { path = "../api-media" }
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 iced_runtime = "0.14"
-image = "0.25"
+image = { workspace = true }
 tempfile = "3"
 desktop-chat-view = { path = "../desktop-chat-view" }

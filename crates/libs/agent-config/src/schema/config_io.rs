@@ -1,8 +1,8 @@
 use anyhow::{Context, Result, bail};
+use config_aggregate::Config;
 use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::fs;
-use config_aggregate::Config;
 
 use super::CONFIG_AGENT_KEY;
 
@@ -73,10 +73,7 @@ pub fn extract_config_payload(root: &serde_json::Value) -> Option<serde_json::Va
     if obj.is_empty() { None } else { Some(root.clone()) }
 }
 
-pub fn upsert_config_payload(
-    root: &mut serde_json::Value,
-    config_payload: serde_json::Value,
-) {
+pub fn upsert_config_payload(root: &mut serde_json::Value, config_payload: serde_json::Value) {
     if !root.is_object() {
         *root = serde_json::json!({});
     }
@@ -124,26 +121,19 @@ pub fn parse_config_contents(contents: &str) -> Result<Config> {
     }
 
     match serde_json::from_str::<serde_json::Value>(contents) {
-        Ok(mut payload) => {
+        Ok(payload) => {
             if !payload.is_object() {
                 bail!("config JSON root must be an object");
             }
-            normalize_legacy_alias_conflicts(&mut payload);
-            let normalized =
-                serde_json::to_string(&payload).context("Failed to normalize JSON config")?;
-            let mut deserializer = serde_json::Deserializer::from_str(&normalized);
-            deserialize_config(&mut deserializer, "JSON")
+            deserialize_config_for_migration(payload, "JSON")
         }
         Err(json_error) => {
             let mut raw_toml: toml::Value = toml::from_str(contents).with_context(|| {
                 format!("Failed to parse config as JSON or TOML; JSON error: {json_error}")
             })?;
             normalize_top_level_table_aliases(&mut raw_toml);
-            let normalized =
-                toml::to_string(&raw_toml).context("Failed to normalize TOML config")?;
-            let deserializer = toml::Deserializer::parse(&normalized)
-                .context("Failed to prepare normalized TOML config")?;
-            deserialize_config(deserializer, "TOML")
+            let payload = super::unknown_keys::toml_value_to_json(raw_toml);
+            deserialize_config_for_migration(payload, "TOML")
         }
     }
 }
@@ -159,15 +149,9 @@ pub(super) fn remove_retired_acp_bindings(config: &mut Config) {
     config.acp.remove(BACKEND);
 }
 
-fn deserialize_config<'de, D>(deserializer: D, format: &str) -> Result<Config>
-where
-    D: serde::Deserializer<'de>,
-{
-    let mut ignored_paths = Vec::new();
-    let mut config = serde_ignored::deserialize(deserializer, |path| {
-        ignored_paths.push(path.to_string());
-    })
-    .map_err(|error| anyhow::anyhow!("Failed to deserialize {format} config: {error}"))?;
+fn deserialize_config_for_migration(payload: serde_json::Value, format: &str) -> Result<Config> {
+    let (mut config, ignored_paths) = super::config_load::deserialize_config_value(payload)
+        .map_err(|error| anyhow::anyhow!("Failed to deserialize {format} config: {error}"))?;
 
     for path in ignored_paths {
         tracing::warn!(key = %path, format, "Unknown config key ignored during migration");

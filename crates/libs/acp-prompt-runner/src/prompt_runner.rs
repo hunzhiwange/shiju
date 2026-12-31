@@ -9,26 +9,28 @@ use agent_client_protocol::{McpServer, SessionConfigKind, SetSessionConfigOption
 use parking_lot::Mutex;
 use tokio::sync::Mutex as AsyncMutex;
 
-use acp_types::error::AcpError;
-use acp_types::errors::{AcpxErrorOptions, QueueConnectionError};
-use acp_queue::queue_ipc::{
-    try_set_config_option_on_running_owner, try_set_mode_on_running_owner,
-    try_set_model_on_running_owner,
-};
-use acp_queue::queue_owner_turn_controller::{QueueControlFuture, QueueOwnerActiveSessionController};
 use acp_access_policy::session_mode_preference::{
     is_reasoning_config, is_reasoning_config_id, resolve_config_value, resolve_model_config_value,
     set_current_model_id, set_desired_config_option, set_desired_mode_id, set_desired_model_id,
     sync_config_options,
 };
-use acp_storage::session_persistence::{
-    absolute_path, iso_now, resolve_session_record, write_session_record,
-};
-use acp_session_connect::ConnectAndLoadClient;
-use acp_lifecycle::apply_lifecycle_snapshot_to_record;
 use acp_async_control::{
     InterruptedError, TimeoutError, WithInterruptError, with_interrupt, with_timeout,
 };
+use acp_lifecycle::apply_lifecycle_snapshot_to_record;
+use acp_queue::queue_ipc::{
+    try_set_config_option_on_running_owner, try_set_mode_on_running_owner,
+    try_set_model_on_running_owner,
+};
+use acp_queue::queue_owner_turn_controller::{
+    QueueControlFuture, QueueOwnerActiveSessionController,
+};
+use acp_session_connect::ConnectAndLoadClient;
+use acp_storage::session_persistence::{
+    absolute_path, iso_now, resolve_session_record, write_session_record,
+};
+use acp_types::error::AcpError;
+use acp_types::errors::{AcpxErrorOptions, QueueConnectionError};
 use acp_types::{
     AcpAgentConfig, AcpSessionOptions, AuthPolicy, NonInteractivePermissionPolicy, PermissionMode,
     SessionRecord, SessionSetConfigOptionResult, SessionSetModeResult, SessionSetModelResult,
@@ -43,7 +45,7 @@ pub type ActiveSessionController = Arc<dyn QueueOwnerActiveSessionController>;
 pub type ClientAvailableCallback = Arc<dyn Fn(ActiveSessionController) + Send + Sync>;
 pub type ClientClosedCallback = Arc<dyn Fn() + Send + Sync>;
 
-type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, PromptRunnerError>> + 'a>>;
+type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, PromptRunnerError>> + Send + 'a>>;
 
 struct WithConnectedSessionOptions {
     session_record_id: String,
@@ -431,9 +433,10 @@ fn requested_config_id(
     let config_id = config_id.trim();
     let advertised = record.vwacp.as_ref().and_then(|state| state.config_options.as_deref());
     if is_reasoning_config_id(config_id)
-        || advertised.into_iter().flatten().any(|option| {
-            option.id.0.as_ref() == config_id && is_reasoning_config(option)
-        })
+        || advertised
+            .into_iter()
+            .flatten()
+            .any(|option| option.id.0.as_ref() == config_id && is_reasoning_config(option))
     {
         return Ok(config_id.to_owned());
     }
@@ -478,7 +481,9 @@ fn save_config_selection(
                             .iter()
                             .flatten()
                             .chain(&response.config_options)
-                            .any(|option| option.id.0.as_ref() == id && !is_reasoning_config(option))
+                            .any(|option| {
+                                option.id.0.as_ref() == id && !is_reasoning_config(option)
+                            })
                 });
             }
         }
@@ -584,7 +589,11 @@ async fn with_connected_session<T, Run>(
     run: Run,
 ) -> Result<WithConnectedSessionResult<T>, PromptRunnerError>
 where
-    Run: for<'a> FnOnce(Arc<acp_client::AcpClient>, String, &'a mut SessionRecord) -> BoxFuture<'a, T>,
+    Run: for<'a> FnOnce(
+        Arc<acp_client::AcpClient>,
+        String,
+        &'a mut SessionRecord,
+    ) -> BoxFuture<'a, T>,
 {
     let record =
         Arc::new(AsyncMutex::new(resolve_session_record(&options.session_record_id).await?));
@@ -683,7 +692,9 @@ where
     let mut record_guard = record.lock().await;
     apply_lifecycle_snapshot_to_record(
         &mut record_guard,
-        &<acp_client::AcpClient as ConnectAndLoadClient>::get_agent_lifecycle_snapshot(client.as_ref()),
+        &<acp_client::AcpClient as ConnectAndLoadClient>::get_agent_lifecycle_snapshot(
+            client.as_ref(),
+        ),
     );
     let _ = write_session_record(&record_guard).await;
 
@@ -714,41 +725,15 @@ pub fn queue_control_task<T, F, Fut>(run: F) -> QueueControlFuture<T>
 where
     T: Send + 'static,
     F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = Result<T, QueueConnectionError>> + 'static,
+    Fut: Future<Output = Result<T, QueueConnectionError>> + Send + 'static,
 {
-    Box::pin(async move {
-        tokio::task::spawn_blocking(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|error| {
-                    QueueConnectionError::new(
-                        error.to_string(),
-                        AcpxErrorOptions {
-                            source: Some(Box::new(error)),
-                            retryable: Some(true),
-                            ..AcpxErrorOptions::default()
-                        },
-                    )
-                })?;
-
-            runtime.block_on(run())
-        })
-        .await
-        .map_err(|error| {
-            QueueConnectionError::new(
-                error.to_string(),
-                AcpxErrorOptions {
-                    source: Some(Box::new(error)),
-                    retryable: Some(true),
-                    ..AcpxErrorOptions::default()
-                },
-            )
-        })?
-    })
+    Box::pin(async move { run().await })
 }
 
-fn build_client(record: &SessionRecord, options: &WithConnectedSessionOptions) -> acp_client::AcpClient {
+fn build_client(
+    record: &SessionRecord,
+    options: &WithConnectedSessionOptions,
+) -> acp_client::AcpClient {
     let agent_config = parse_agent_command(&record.agent_command);
     let mut client = acp_client::AcpClient::new(record.agent_command.clone(), agent_config)
         .with_mcp_servers(options.mcp_servers.clone().unwrap_or_default())

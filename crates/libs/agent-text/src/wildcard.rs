@@ -1,29 +1,54 @@
-use regex::Regex;
+fn wildcard_match_exact(input: &str, pattern: &str) -> bool {
+    let mut inp = input;
+    let mut pat = pattern;
+    let mut star_pat: Option<&str> = None;
+    let mut star_inp = "";
 
-fn escape_regex(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '.' | '+' | '^' | '$' | '{' | '}' | '(' | ')' | '|' | '[' | ']' | '\\' => {
-                out.push('\\');
-                out.push(ch);
+    while let Some(inp_ch) = inp.chars().next() {
+        match pat.chars().next() {
+            Some('*') => {
+                while let Some(rest) = pat.strip_prefix('*') {
+                    pat = rest;
+                }
+                if pat.is_empty() {
+                    return true;
+                }
+                star_pat = Some(pat);
+                star_inp = inp;
             }
-            _ => out.push(ch),
+            Some('?') => {
+                inp = &inp[inp_ch.len_utf8()..];
+                pat = &pat[1..];
+            }
+            Some(pat_ch) if pat_ch == inp_ch => {
+                let len = inp_ch.len_utf8();
+                inp = &inp[len..];
+                pat = &pat[len..];
+            }
+            _ => {
+                if let Some(saved_pat) = star_pat
+                    && let Some(next_ch) = star_inp.chars().next()
+                {
+                    star_inp = &star_inp[next_ch.len_utf8()..];
+                    inp = star_inp;
+                    pat = saved_pat;
+                } else {
+                    return false;
+                }
+            }
         }
     }
-    out
+
+    pat.bytes().all(|byte| byte == b'*')
 }
 
 pub fn matches(input: &str, pattern: &str) -> bool {
-    let mut escaped = escape_regex(pattern).replace('*', ".*").replace('?', ".");
-
-    if escaped.ends_with(" .*") {
-        escaped.truncate(escaped.len().saturating_sub(3));
-        escaped.push_str("( .*)?");
+    if let Some(prefix) = pattern.strip_suffix(" *")
+        && wildcard_match_exact(input, prefix)
+    {
+        return true;
     }
-
-    let re = Regex::new(&format!("(?s)^{}$", escaped)).ok();
-    re.is_some_and(|re| re.is_match(input))
+    wildcard_match_exact(input, pattern)
 }
 
 pub fn all<T: Clone>(input: &str, patterns: &[(String, T)]) -> Option<T> {

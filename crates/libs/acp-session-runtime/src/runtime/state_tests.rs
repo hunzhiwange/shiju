@@ -295,6 +295,8 @@ fn duplicate_acp_message_returns_independent_copy() {
     let duplicate = duplicate_acp_message(&message).expect("duplicate message");
 
     assert_eq!(acp_value(&duplicate), acp_value(&message));
+    let wire = serde_json::to_string(&duplicate).expect("serialize duplicate");
+    assert_eq!(wire.matches("\"jsonrpc\"").count(), 1);
 }
 
 #[test]

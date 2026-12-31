@@ -182,3 +182,13 @@ async fn connect_to_queue_owner_returns_error_for_non_retryable_failure() {
     assert_eq!(error.origin(), Some(OutputErrorOrigin::Queue));
     assert_eq!(error.retryable(), Some(false));
 }
+
+#[test]
+fn queue_connect_retry_delay_uses_exponential_backoff_capped_at_retry_ms() {
+    let delays: Vec<u64> = (0..6).map(queue_connect_retry_delay_ms).collect();
+    assert_eq!(delays, vec![5, 10, 20, 50, 50, 50]);
+
+    let total_wait_ms: u64 =
+        (0..QUEUE_CONNECT_ATTEMPTS.saturating_sub(1)).map(queue_connect_retry_delay_ms).sum();
+    assert!(total_wait_ms >= 39 * QUEUE_CONNECT_RETRY_MS);
+}

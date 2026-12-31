@@ -1,17 +1,18 @@
 use std::collections::HashMap;
 use std::io::Write;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
 use crate::read_output_suppression::{ReadLikeToolDescriptor, is_read_like_tool};
+use crate::{JsonOutputFormatter, SUPPRESSED_READ_OUTPUT};
 use acp_types::types::{
     AcpJsonRpcMessage, OutputErrorParams, OutputFormat, OutputFormatter, OutputFormatterContext,
 };
-use crate::{JsonOutputFormatter, SUPPRESSED_READ_OUTPUT};
-use acp_types::{parse_json_rpc_error_message, parse_prompt_stop_reason};
 
 const MAX_OUTPUT_LENGTH: usize = 2_000;
 const INDENT: &str = "  ";
+const STREAM_FLUSH_INTERVAL: Duration = Duration::from_millis(16);
 
 fn json_rpc_id_key(value: Option<&Value>) -> Option<String> {
     match value {
@@ -19,6 +20,33 @@ fn json_rpc_id_key(value: Option<&Value>) -> Option<String> {
         Some(Value::Number(n)) => Some(n.to_string()),
         _ => None,
     }
+}
+
+fn json_rpc_id_matches(value: Option<&Value>, expected: &str) -> bool {
+    match value {
+        Some(Value::String(s)) => s == expected,
+        Some(Value::Number(n)) => n.to_string() == expected,
+        _ => false,
+    }
+}
+
+fn prompt_stop_reason_str(value: &Value) -> Option<&str> {
+    value.as_object()?.get("result")?.as_object()?.get("stopReason")?.as_str()
+}
+
+fn json_rpc_error_message_str(value: &Value) -> Option<&str> {
+    value.as_object()?.get("error")?.as_object()?.get("message")?.as_str()
+}
+
+fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
+    let needle_bytes = needle.as_bytes();
+    if needle_bytes.is_empty() {
+        return true;
+    }
+    haystack
+        .as_bytes()
+        .windows(needle_bytes.len())
+        .any(|window| window.eq_ignore_ascii_case(needle_bytes))
 }
 
 #[derive(Debug, Clone, Default)]
@@ -142,6 +170,8 @@ pub struct TextOutputFormatter<W: Write> {
     tool_states: HashMap<String, ToolRenderState>,
     last_load_request_id: Option<String>,
     last_client_op: Option<String>,
+    last_flush_at: Option<Instant>,
+    has_unflushed_output: bool,
 }
 
 impl<W: Write> TextOutputFormatter<W> {
@@ -156,11 +186,19 @@ impl<W: Write> TextOutputFormatter<W> {
             tool_states: HashMap::new(),
             last_load_request_id: None,
             last_client_op: None,
+            last_flush_at: None,
+            has_unflushed_output: false,
         }
     }
 
     pub fn into_inner(self) -> W {
         self.stdout
+    }
+
+    fn flush_stdout(&mut self) {
+        let _ = self.stdout.flush();
+        self.last_flush_at = Some(Instant::now());
+        self.has_unflushed_output = false;
     }
 
     fn write_line(&mut self, line: impl AsRef<str>) {
@@ -169,12 +207,18 @@ impl<W: Write> TextOutputFormatter<W> {
             self.chunk_buffer.push('\n');
         }
         let _ = writeln!(self.stdout, "{}", line.as_ref());
-        let _ = self.stdout.flush();
+        self.flush_stdout();
     }
 
     fn write_block(&mut self, block: impl AsRef<str>) {
-        let _ = self.stdout.write_all(block.as_ref().as_bytes());
-        let _ = self.stdout.flush();
+        let text = block.as_ref();
+        let _ = self.stdout.write_all(text.as_bytes());
+        self.has_unflushed_output = true;
+        let should_flush = text.contains('\n')
+            || self.last_flush_at.is_none_or(|last| last.elapsed() >= STREAM_FLUSH_INTERVAL);
+        if should_flush {
+            self.flush_stdout();
+        }
     }
 
     fn flush_chunk_buffer(&mut self) {
@@ -183,7 +227,9 @@ impl<W: Write> TextOutputFormatter<W> {
         }
         if !self.chunk_buffer.ends_with('\n') {
             let _ = writeln!(self.stdout);
-            let _ = self.stdout.flush();
+            self.flush_stdout();
+        } else if self.has_unflushed_output {
+            self.flush_stdout();
         }
         self.chunk_buffer.clear();
     }
@@ -205,63 +251,66 @@ impl<W: Write> TextOutputFormatter<W> {
             return;
         };
 
-        let snapshot = {
-            let state = self.tool_states.entry(tool_call_id.to_string()).or_default();
-            if let Some(title) = update.get("title").and_then(Value::as_str) {
-                state.title = Some(title.to_string());
-            }
-            if let Some(kind) = update.get("kind").and_then(Value::as_str) {
-                state.kind = Some(kind.to_string());
-            }
-            if let Some(status) = update.get("status").and_then(Value::as_str) {
-                state.status = Some(status.to_string());
-            }
-            if let Some(locations) = update.get("locations").and_then(Value::as_array) {
-                state.locations = locations.clone();
-            }
-            if let Some(raw_input) = update.get("rawInput") {
-                state.raw_input = Some(raw_input.clone());
-            }
-            if let Some(raw_output) = update.get("rawOutput") {
-                state.raw_output = Some(raw_output.clone());
-            }
-            if let Some(content) = update.get("content").and_then(Value::as_array) {
-                state.content = content.clone();
-            }
-            state.clone()
-        };
+        let mut state = self.tool_states.remove(tool_call_id).unwrap_or_default();
+        if let Some(title) = update.get("title").and_then(Value::as_str) {
+            state.title = Some(title.to_string());
+        }
+        if let Some(kind) = update.get("kind").and_then(Value::as_str) {
+            state.kind = Some(kind.to_string());
+        }
+        if let Some(status) = update.get("status").and_then(Value::as_str) {
+            state.status = Some(status.to_string());
+        }
+        if let Some(locations) = update.get("locations").and_then(Value::as_array) {
+            state.locations = locations.clone();
+        }
+        if let Some(raw_input) = update.get("rawInput") {
+            state.raw_input = Some(raw_input.clone());
+        }
+        if let Some(raw_output) = update.get("rawOutput") {
+            state.raw_output = Some(raw_output.clone());
+        }
+        if let Some(content) = update.get("content").and_then(Value::as_array) {
+            state.content = content.clone();
+        }
 
-        let title = snapshot.title.clone().unwrap_or_else(|| "Tool".to_string());
-        let status = ToolStatus::from_value(snapshot.status.as_deref());
+        let title = state.title.as_deref().unwrap_or("Tool");
+        let status = ToolStatus::from_value(state.status.as_deref());
         let status_text = match status {
             ToolStatus::Running => self.colorize("33", status.label()),
             ToolStatus::Completed => self.colorize("32", status.label()),
             ToolStatus::Failed => self.colorize("31", status.label()),
         };
-        self.write_line(format!("{} {} ({status_text})", self.colorize("1", "[tool]"), title));
+        let header = format!("{} {} ({status_text})", self.colorize("1", "[tool]"), title);
+        let input_summary = summarize_tool_input(state.raw_input.as_ref());
+        let locations = format_locations(&state.locations);
+        let completed_output = matches!(status, ToolStatus::Completed | ToolStatus::Failed)
+            .then(|| {
+                render_tool_output(
+                    self.suppress_reads,
+                    ToolDescriptorView {
+                        title: state.title.as_deref(),
+                        kind: state.kind.as_deref(),
+                    },
+                    state.raw_output.as_ref(),
+                    &state.content,
+                )
+            })
+            .flatten();
 
-        if let Some(input_summary) = summarize_tool_input(snapshot.raw_input.as_ref()) {
+        self.write_line(header);
+        if let Some(input_summary) = input_summary {
             self.write_line(format!("{INDENT}{input_summary}"));
         }
-
-        let locations = format_locations(&snapshot.locations);
         if !locations.is_empty() {
             self.write_line(format!("{INDENT}locations: {locations}"));
         }
+        if let Some(output) = completed_output {
+            self.write_line(format!("{INDENT}{output}"));
+        }
 
-        if matches!(status, ToolStatus::Completed | ToolStatus::Failed) {
-            if let Some(output) = render_tool_output(
-                self.suppress_reads,
-                ToolDescriptorView {
-                    title: snapshot.title.as_deref(),
-                    kind: snapshot.kind.as_deref(),
-                },
-                snapshot.raw_output.as_ref(),
-                &snapshot.content,
-            ) {
-                self.write_line(format!("{INDENT}{output}"));
-            }
-            self.tool_states.remove(tool_call_id);
+        if !matches!(status, ToolStatus::Completed | ToolStatus::Failed) {
+            self.tool_states.insert(tool_call_id.to_string(), state);
         }
     }
 
@@ -340,21 +389,23 @@ impl<W: Write> OutputFormatter for TextOutputFormatter<W> {
             return;
         }
 
-        if let Some(stop_reason) = parse_prompt_stop_reason(&value) {
+        if let Some(stop_reason) = prompt_stop_reason_str(&value) {
             self.flush_thought_buffer();
             self.flush_chunk_buffer();
-            self.render_done(&stop_reason);
+            self.render_done(stop_reason);
             return;
         }
 
-        if let Some(error_message) = parse_json_rpc_error_message(&value) {
-            let id = json_rpc_id_key(value.get("id"));
-            let is_load_error = id.is_some() && id == self.last_load_request_id;
+        if let Some(error_message) = json_rpc_error_message_str(&value) {
+            let is_load_error = self
+                .last_load_request_id
+                .as_deref()
+                .is_some_and(|expected| json_rpc_id_matches(value.get("id"), expected));
 
-            if !is_load_error && !error_message.to_lowercase().contains("internal error") {
+            if !is_load_error && !contains_ascii_case_insensitive(error_message, "internal error") {
                 self.flush_thought_buffer();
                 self.flush_chunk_buffer();
-                self.render_error_message(&error_message);
+                self.render_error_message(error_message);
             }
             return;
         }
@@ -401,7 +452,7 @@ impl<W: Write> OutputFormatter for TextOutputFormatter<W> {
     fn flush(&mut self) {
         self.flush_thought_buffer();
         self.flush_chunk_buffer();
-        let _ = self.stdout.flush();
+        self.flush_stdout();
     }
 }
 
@@ -445,7 +496,7 @@ impl<W: Write> OutputFormatter for QuietOutputFormatter<W> {
             }
         }
 
-        if parse_prompt_stop_reason(&value).is_some() && !self.output.trim().is_empty() {
+        if prompt_stop_reason_str(&value).is_some() && !self.output.trim().is_empty() {
             if !self.output.ends_with('\n') {
                 let _ = writeln!(self.stdout);
                 let _ = self.stdout.flush();

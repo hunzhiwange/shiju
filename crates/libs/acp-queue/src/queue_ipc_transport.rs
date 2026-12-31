@@ -6,14 +6,23 @@ use std::time::Duration;
 
 use tokio::time::timeout;
 
-use acp_types::errors::{AcpxErrorOptions, QueueConnectionError};
-use acp_metrics::perf_metrics::measure_perf;
 use acp_lease::queue_lease_store::{QueueOwnerRecord, wait_ms};
+use acp_metrics::perf_metrics::measure_perf;
+use acp_types::errors::{AcpxErrorOptions, QueueConnectionError};
 use acp_types::types::OutputErrorOrigin;
 
-const QUEUE_CONNECT_ATTEMPTS: usize = 40;
+const QUEUE_CONNECT_ATTEMPTS: usize = 43;
 pub const QUEUE_CONNECT_RETRY_MS: u64 = 50;
 pub const SOCKET_CONNECTION_TIMEOUT_MS: u64 = 5_000;
+
+fn queue_connect_retry_delay_ms(retry_index: usize) -> u64 {
+    match retry_index {
+        0 => 5,
+        1 => 10,
+        2 => 20,
+        _ => QUEUE_CONNECT_RETRY_MS,
+    }
+}
 
 #[cfg(unix)]
 pub type QueueOwnerConnection = tokio::net::UnixStream;
@@ -103,8 +112,9 @@ pub async fn connect_to_queue_owner(
         {
             Ok(connection) => return Ok(Some(connection)),
             Err(error) if should_retry_queue_connect(&error) && attempt + 1 < attempts => {
+                let delay_ms = queue_connect_retry_delay_ms(attempt);
                 attempt += 1;
-                wait_ms(QUEUE_CONNECT_RETRY_MS).await;
+                wait_ms(delay_ms).await;
             }
             Err(error) if should_retry_queue_connect(&error) => return Ok(None),
             Err(error) => return Err(to_queue_connection_error(error)),

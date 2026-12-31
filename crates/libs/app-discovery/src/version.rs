@@ -264,27 +264,35 @@ fn probe_with_input(
     }
     let mut bytes = Vec::new();
     let mut exited = None;
+    let mut eof = false;
+    let mut exit_wait_ms = 2u64;
     loop {
         if started.elapsed() >= timeout {
             return Ok(VersionProbe::failed(installed, Failure::TimedOut));
         }
-        let mut buffer = [0; 4096];
-        let eof = match stdout.read(&mut buffer) {
-            Ok(0) => true,
-            Ok(count) => {
-                bytes.extend_from_slice(&buffer[..count]);
-                if bytes.len() > OUTPUT_LIMIT {
-                    return Ok(VersionProbe::failed(installed, Failure::OutputTooLarge));
+        if !eof {
+            let mut buffer = [0; 4096];
+            loop {
+                match stdout.read(&mut buffer) {
+                    Ok(0) => {
+                        eof = true;
+                        break;
+                    }
+                    Ok(count) => {
+                        bytes.extend_from_slice(&buffer[..count]);
+                        if bytes.len() > OUTPUT_LIMIT {
+                            return Ok(VersionProbe::failed(installed, Failure::OutputTooLarge));
+                        }
+                        if input.is_some() && buffer[..count].contains(&b'\n') {
+                            drop(child.0.stdin.take());
+                        }
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
                 }
-                if input.is_some() && buffer[..count].contains(&b'\n') {
-                    drop(child.0.stdin.take());
-                }
-                false
             }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => false,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        };
+        }
         if exited.is_none() {
             exited = child.0.try_wait()?;
         }
@@ -311,6 +319,26 @@ fn probe_with_input(
                 });
             }
         }
-        std::thread::sleep(Duration::from_millis(2));
+        let Some(remaining) = timeout.checked_sub(started.elapsed()) else {
+            return Ok(VersionProbe::failed(installed, Failure::TimedOut));
+        };
+        if !eof {
+            let wait_ms = remaining.as_millis().clamp(1, 25) as libc::c_int;
+            let mut poll_fd =
+                libc::pollfd { fd: stdout.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let poll_res = unsafe { libc::poll(&mut poll_fd, 1, wait_ms) };
+            if poll_res < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
+            }
+        } else {
+            std::thread::sleep(Duration::from_millis(exit_wait_ms).min(remaining));
+            exit_wait_ms = match exit_wait_ms {
+                2 => 10,
+                _ => 25,
+            };
+        }
     }
 }

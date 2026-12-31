@@ -274,20 +274,70 @@ pub fn parse_task_import_content(content: &str) -> Result<Vec<TaskImportRecord>,
         .collect()
 }
 
-fn intern_status_key(key: &str) -> &'static str {
+pub const MAX_CUSTOM_STATUS_KEY_LEN: usize = 128;
+pub const MAX_INTERNED_CUSTOM_STATUSES: usize = 256;
+
+fn builtin_custom_status_key(key: &str) -> Option<&'static str> {
+    use std::collections::HashSet;
+    use std::sync::LazyLock;
+
+    static BUILTIN_KEYS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+        let mut set = HashSet::new();
+        for workflow in crate::workflow::builtin_task_workflows() {
+            for definition in workflow.statuses {
+                if let TaskStatus::Custom(static_key) = definition.status {
+                    set.insert(static_key);
+                }
+            }
+        }
+        set
+    });
+
+    BUILTIN_KEYS.get(key).copied()
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn try_intern_status_key_in(
+    set: &mut std::collections::HashSet<&'static str>,
+    key: &str,
+    max_entries: usize,
+) -> Option<&'static str> {
+    intern_status_key_in(set, key, max_entries)
+}
+
+fn intern_status_key_in(
+    set: &mut std::collections::HashSet<&'static str>,
+    key: &str,
+    max_entries: usize,
+) -> Option<&'static str> {
+    if key.is_empty() || key.len() > MAX_CUSTOM_STATUS_KEY_LEN || key.chars().any(char::is_control)
+    {
+        return None;
+    }
+    if let Some(existing) = set.get(key) {
+        return Some(existing);
+    }
+    if set.len() >= max_entries {
+        return None;
+    }
+    let leaked: &'static str = Box::leak(key.to_owned().into_boxed_str());
+    set.insert(leaked);
+    Some(leaked)
+}
+
+fn intern_status_key(key: &str) -> Option<&'static str> {
     use std::collections::HashSet;
     use std::sync::{LazyLock, Mutex};
+
+    if let Some(static_key) = builtin_custom_status_key(key) {
+        return Some(static_key);
+    }
 
     static INTERNED: LazyLock<Mutex<HashSet<&'static str>>> =
         LazyLock::new(|| Mutex::new(HashSet::new()));
 
     let mut set = INTERNED.lock().expect("status key interner mutex poisoned");
-    if let Some(existing) = set.get(key) {
-        return existing;
-    }
-    let leaked: &'static str = Box::leak(key.to_owned().into_boxed_str());
-    set.insert(leaked);
-    leaked
+    intern_status_key_in(&mut set, key, MAX_INTERNED_CUSTOM_STATUSES)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -374,7 +424,7 @@ impl TaskStatus {
             "completed" | "Completed" => Some(TaskStatus::Completed),
             "archived" | "Archived" => Some(TaskStatus::Archived),
             "" => None,
-            other => Some(TaskStatus::Custom(intern_status_key(other))),
+            other => intern_status_key(other).map(TaskStatus::Custom),
         }
     }
 
@@ -432,8 +482,11 @@ impl<'de> Deserialize<'de> for TaskStatus {
             where
                 E: serde::de::Error,
             {
+                if value.is_empty() {
+                    return Err(E::custom("empty task status key is not allowed"));
+                }
                 TaskStatus::parse_key(value)
-                    .ok_or_else(|| E::custom("empty task status key is not allowed"))
+                    .ok_or_else(|| E::custom("unsupported custom task status key"))
             }
         }
 

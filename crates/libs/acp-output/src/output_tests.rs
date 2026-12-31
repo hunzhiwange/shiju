@@ -649,3 +649,72 @@ fn session_update_returns_none_for_non_object_shapes() {
     assert_eq!(session_update(&json!({ "params": [] })), None);
     assert_eq!(session_update(&json!({ "params": { "update": [] } })), None);
 }
+
+struct CountingWriter {
+    bytes: Vec<u8>,
+    flush_count: usize,
+}
+
+impl CountingWriter {
+    fn new() -> Self {
+        Self { bytes: Vec::new(), flush_count: 0 }
+    }
+}
+
+impl std::io::Write for CountingWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.bytes.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.flush_count += 1;
+        Ok(())
+    }
+}
+
+#[test]
+fn text_formatter_throttles_stream_chunk_flushes_and_flushes_on_newline_or_done() {
+    let mut formatter =
+        TextOutputFormatter::new(CountingWriter::new(), OutputFormatterOptions::default());
+
+    for chunk in ["hel", "lo", " ", "world"] {
+        formatter.on_acp_message(acp_message(json!({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": { "type": "text", "text": chunk }
+                }
+            }
+        })));
+    }
+    assert_eq!(
+        formatter.stdout.flush_count, 1,
+        "first chunk flushes immediately, subsequent rapid chunks are coalesced"
+    );
+
+    formatter.on_acp_message(acp_message(json!({
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": { "type": "text", "text": "!\n" }
+            }
+        }
+    })));
+    assert_eq!(formatter.stdout.flush_count, 2, "newline chunk triggers immediate flush");
+
+    formatter.on_acp_message(acp_message(json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": { "stopReason": "end_turn" }
+    })));
+    assert!(formatter.stdout.flush_count >= 3, "terminal event flushes stdout");
+
+    let writer = formatter.into_inner();
+    let rendered = String::from_utf8(writer.bytes).expect("utf-8 output");
+    assert_eq!(rendered, "hello world!\n[done] end_turn\n");
+}

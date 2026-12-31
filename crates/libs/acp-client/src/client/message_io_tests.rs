@@ -383,3 +383,46 @@ fn tapped_writer_preserves_pending_writes() {
     assert!(matches!(result, Poll::Pending));
     assert!(seen.lock().is_empty());
 }
+
+#[test]
+fn tap_batches_multiple_lines_and_preserves_truncated_tail() {
+    let raw_seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let output_seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let make_cb = |sink: &Arc<Mutex<Vec<String>>>| -> crate::types::AcpMessageCallback {
+        let sink = Arc::clone(sink);
+        Arc::new(move |_, message| {
+            sink.lock().push(serde_json::to_string(&message).expect("serialize message"));
+        })
+    };
+    let mut tap = MessageTap::new(
+        AcpMessageDirection::Inbound,
+        Some(make_cb(&raw_seen)),
+        Some(make_cb(&output_seen)),
+    );
+
+    tap.consume(
+        concat!(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}\r\n",
+            "\r\n",
+            "not-json\n",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"n\":2}}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"partial\":"
+        )
+        .as_bytes(),
+    );
+
+    assert_eq!(raw_seen.lock().len(), 2);
+    assert_eq!(output_seen.lock().len(), 2);
+    assert!(!tap.buffer.is_empty());
+    assert_eq!(raw_seen.lock()[0].matches("\"jsonrpc\"").count(), 1);
+    assert_eq!(output_seen.lock()[1].matches("\"jsonrpc\"").count(), 1);
+
+    tap.consume(b"true}}\n");
+
+    assert_eq!(raw_seen.lock().len(), 3);
+    assert_eq!(output_seen.lock().len(), 3);
+    assert!(tap.buffer.is_empty());
+    let third: Value = serde_json::from_str(&raw_seen.lock()[2]).expect("valid json");
+    assert_eq!(third["id"], 3);
+    assert_eq!(third["result"]["partial"], true);
+}

@@ -14,15 +14,6 @@ use crate::session_events::{
     SessionEventAppendOptions, SessionEventWriter, SessionEventWriterOptions,
 };
 use crate::session_persistence::{absolute_path, iso_now, resolve_session_record};
-use acp_session_connect::{
-    ConnectAndLoadClient, ConnectAndLoadSessionOptions, connect_and_load_session,
-};
-use acp_lifecycle::apply_lifecycle_snapshot_to_record;
-use acp_prompt_runner::{
-    ClientAvailableCallback, ClientClosedCallback, PromptRunnerActiveSessionController,
-    parse_agent_command,
-};
-use acp_async_control::with_timeout;
 use crate::types::{
     AcpAgentConfig, AcpJsonRpcMessage, AcpMessageCallback, AcpSessionOptions, AuthPolicy,
     ClientOperationCallback, NonInteractivePermissionPolicy, OutputFormatter,
@@ -32,6 +23,15 @@ use crate::types::{
 use crate::{
     AcpClient, PromptRequest, SessionStrategy,
     is_retryable_prompt_error as is_retryable_prompt_error_value,
+};
+use acp_async_control::with_timeout;
+use acp_lifecycle::apply_lifecycle_snapshot_to_record;
+use acp_prompt_runner::{
+    ClientAvailableCallback, ClientClosedCallback, PromptRunnerActiveSessionController,
+    parse_agent_command,
+};
+use acp_session_connect::{
+    ConnectAndLoadClient, ConnectAndLoadSessionOptions, connect_and_load_session,
 };
 
 use super::RunOnceOptions;
@@ -448,11 +448,13 @@ pub async fn run_once(options: RunOnceOptions<'_>) -> Result<RunPromptResult, Se
             let prompt_output_messages = prompt_output_messages.clone();
             let on_acp_message = on_acp_message_for_output.clone();
             move |direction, message| {
-                if let Some(duplicate) = duplicate_acp_message(&message) {
-                    prompt_output_messages.lock().push(duplicate);
-                }
                 if let Some(callback) = on_acp_message.as_ref() {
+                    if let Some(duplicate) = duplicate_acp_message(&message) {
+                        prompt_output_messages.lock().push(duplicate);
+                    }
                     callback(direction, message);
+                } else {
+                    prompt_output_messages.lock().push(message);
                 }
             }
         })),

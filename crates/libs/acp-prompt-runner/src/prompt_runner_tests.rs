@@ -327,6 +327,17 @@ fn queue_connection_error_marks_acp_failures_retryable() {
     );
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn queue_control_task_runs_on_current_tokio_runtime_without_temp_thread() {
+    let caller_thread = std::thread::current().id();
+    let executed_thread =
+        queue_control_task(|| async { Ok::<_, QueueConnectionError>(std::thread::current().id()) })
+            .await
+            .expect("queue control task should run inline on current runtime");
+
+    assert_eq!(executed_thread, caller_thread);
+}
+
 #[tokio::test]
 async fn queue_control_task_returns_successful_result() {
     let value = queue_control_task(|| async { Ok::<_, QueueConnectionError>(42) })
@@ -410,7 +421,8 @@ async fn with_connected_session_updates_record_and_runs_callbacks() {
         vec!["available", "run", "closed"]
     );
 
-    let persisted = acp_storage::resolve_session_record("record-1").await.expect("resolve persisted");
+    let persisted =
+        acp_storage::resolve_session_record("record-1").await.expect("resolve persisted");
     assert_eq!(persisted.title.as_deref(), Some("updated title"));
     assert_eq!(persisted.closed, Some(false));
     assert_eq!(persisted.closed_at, None);

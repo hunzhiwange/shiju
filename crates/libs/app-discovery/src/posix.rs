@@ -175,6 +175,7 @@ fn capture_shell_output(mut command: Command, timeout: Duration) -> io::Result<V
         .process_group(0)
         .spawn()?;
     let started = Instant::now();
+    let mut sleep_ms = 2u64;
     let result = loop {
         match output.metadata() {
             Ok(metadata) if metadata.len() > LIMIT => {
@@ -192,10 +193,16 @@ fn capture_shell_output(mut command: Command, timeout: Duration) -> io::Result<V
                 };
             }
             Err(error) => break Err(error),
-            Ok(None) if started.elapsed() >= timeout => {
-                break Err(io::Error::new(io::ErrorKind::TimedOut, "login shell timed out"));
+            Ok(None) => {
+                let Some(remaining) = timeout.checked_sub(started.elapsed()) else {
+                    break Err(io::Error::new(io::ErrorKind::TimedOut, "login shell timed out"));
+                };
+                std::thread::sleep(Duration::from_millis(sleep_ms).min(remaining));
+                sleep_ms = match sleep_ms {
+                    2 => 10,
+                    _ => 25,
+                };
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
         }
     };
     unsafe {

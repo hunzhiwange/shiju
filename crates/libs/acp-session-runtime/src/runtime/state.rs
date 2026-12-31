@@ -17,13 +17,13 @@ use crate::session_event_log::{
 };
 use crate::session_events::{SessionEventAppendOptions, SessionEventWriter};
 use crate::session_persistence::iso_now;
-use acp_lifecycle::apply_conversation;
 use crate::types::{
     AcpJsonRpcMessage, AcpMessageCallback, AcpSessionOptions, ClientOperation,
     ClientOperationCallback, OutputErrorOrigin, OutputErrorParams, OutputFormatter,
     OutputFormatterContext, SessionConversation, SessionEventLog, SessionRecord,
     SessionStateOptions, SessionUpdateCallback,
 };
+use acp_lifecycle::apply_conversation;
 
 use super::SessionRuntimeError;
 
@@ -114,7 +114,12 @@ impl RuntimeState {
 }
 
 pub(super) fn duplicate_acp_message(message: &AcpJsonRpcMessage) -> Option<AcpJsonRpcMessage> {
-    serde_json::to_value(message).ok().and_then(|value| serde_json::from_value(value).ok())
+    let mut value = serde_json::to_value(message).ok()?;
+    if let serde_json::Value::Object(map) = &mut value {
+        map.remove("jsonrpc");
+        return Some(AcpJsonRpcMessage::wrap(value));
+    }
+    None
 }
 
 pub(super) struct QueueTaskOutputFormatter {
@@ -235,11 +240,13 @@ pub(super) fn build_runtime_state_callbacks(
         let on_acp_message = on_acp_message.clone();
         Some(Arc::new(move |direction, message: AcpJsonRpcMessage| {
             state.saw_acp_message.store(true, Ordering::SeqCst);
-            if let Some(duplicate) = duplicate_acp_message(&message) {
-                state.pending_messages.lock().push(duplicate);
-            }
             if let Some(callback) = on_acp_message.as_ref() {
+                if let Some(duplicate) = duplicate_acp_message(&message) {
+                    state.pending_messages.lock().push(duplicate);
+                }
                 callback(direction, message);
+            } else {
+                state.pending_messages.lock().push(message);
             }
         }) as AcpMessageCallback)
     };
@@ -247,16 +254,20 @@ pub(super) fn build_runtime_state_callbacks(
     let on_output_callback = {
         let state = state.clone();
         Some(Arc::new(move |direction, message: AcpJsonRpcMessage| {
-            let duplicate = duplicate_acp_message(&message);
-            if state.buffering_connect_output.load(Ordering::SeqCst) {
-                if let Some(duplicate) = duplicate {
-                    state.pending_connect_output_messages.lock().push(duplicate);
+            let push_output = |msg: AcpJsonRpcMessage| {
+                if state.buffering_connect_output.load(Ordering::SeqCst) {
+                    state.pending_connect_output_messages.lock().push(msg);
+                } else {
+                    state.pending_prompt_output_messages.lock().push(msg);
                 }
-            } else if let Some(duplicate) = duplicate {
-                state.pending_prompt_output_messages.lock().push(duplicate);
-            }
+            };
             if let Some(callback) = on_acp_message.as_ref() {
+                if let Some(duplicate) = duplicate_acp_message(&message) {
+                    push_output(duplicate);
+                }
                 callback(direction, message);
+            } else {
+                push_output(message);
             }
         }) as AcpMessageCallback)
     };

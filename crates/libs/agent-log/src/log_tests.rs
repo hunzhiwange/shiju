@@ -316,6 +316,34 @@ fn clone_logger_snapshots_non_service_tags_independently() {
 }
 
 #[test]
+fn clone_logger_isolates_service_logger_tags_from_parent() {
+    let parent = create(Some(map_from_pairs([
+        ("service", Value::String("task-6-isolated-service".to_string())),
+        ("env", Value::String("prod".to_string())),
+    ])));
+    let child = parent.clone_logger();
+
+    assert!(!Arc::ptr_eq(&parent.inner, &child.inner));
+    assert_eq!(
+        child.tags_snapshot().get("service"),
+        Some(&Value::String("task-6-isolated-service".to_string()))
+    );
+    assert_eq!(child.tags_snapshot().get("env"), Some(&Value::String("prod".to_string())));
+
+    child.tag("providerID", "anthropic").tag("modelID", "claude");
+    assert!(!parent.tags_snapshot().contains_key("providerID"));
+    assert!(!parent.tags_snapshot().contains_key("modelID"));
+
+    parent.tag("parentOnly", "yes");
+    assert!(!child.tags_snapshot().contains_key("parentOnly"));
+
+    let default_child = DEFAULT.clone_logger();
+    assert!(!Arc::ptr_eq(&DEFAULT.inner, &default_child.inner));
+    default_child.tag("requestId", "req-isolated");
+    assert!(!DEFAULT.tags_snapshot().contains_key("requestId"));
+}
+
+#[test]
 fn build_merges_tags_overrides_values_and_filters_nulls() {
     let logger = create(Some(map_from_pairs([
         ("inherited", Value::String("kept".to_string())),

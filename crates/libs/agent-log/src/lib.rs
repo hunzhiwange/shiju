@@ -300,7 +300,7 @@ impl Logger {
 
     pub fn clone_logger(&self) -> Self {
         let snap = self.tags_snapshot();
-        create(Some(snap))
+        Logger { inner: Arc::new(LoggerInner { tags: Mutex::new(snap) }) }
     }
 
     pub fn debug(&self, message: impl ToString, extra: Option<Map<String, Value>>) {

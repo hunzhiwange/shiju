@@ -38,6 +38,19 @@ impl AcpClient {
     }
 }
 
+const MAX_RETAINED_TAP_BUFFER_CAPACITY: usize = 64 * 1024;
+const SHRUNK_TAP_BUFFER_CAPACITY: usize = 16 * 1024;
+
+fn strip_jsonrpc_version(mut value: Value) -> Option<Value> {
+    let Value::Object(map) = &mut value else {
+        return None;
+    };
+    match map.remove("jsonrpc") {
+        Some(Value::String(version)) if version == "2.0" => Some(value),
+        _ => None,
+    }
+}
+
 impl MessageTap {
     pub(super) fn new(
         direction: AcpMessageDirection,
@@ -47,7 +60,7 @@ impl MessageTap {
         Self { config_order: None, direction, on_message, on_output_message, buffer: Vec::new() }
     }
 
-    fn consume(&mut self, bytes: &[u8]) {
+    pub(super) fn consume(&mut self, bytes: &[u8]) {
         if self.on_message.is_none()
             && self.on_output_message.is_none()
             && !self.config_order.as_ref().is_some_and(|order| order.lock().active)
@@ -56,15 +69,28 @@ impl MessageTap {
             return;
         }
         self.buffer.extend_from_slice(bytes);
-        while let Some(newline_idx) = self.buffer.iter().position(|byte| *byte == b'\n') {
-            let mut line = self.buffer.drain(..=newline_idx).collect::<Vec<_>>();
-            while matches!(line.last(), Some(b'\n' | b'\r')) {
-                let _ = line.pop();
+        let mut read_pos = 0;
+        while let Some(rel_newline) = self.buffer[read_pos..].iter().position(|byte| *byte == b'\n')
+        {
+            let line_end = read_pos + rel_newline;
+            let mut line = &self.buffer[read_pos..line_end];
+            while matches!(line.last(), Some(b'\r')) {
+                line = &line[..line.len() - 1];
             }
-            if line.is_empty() {
-                continue;
+            if !line.is_empty() {
+                self.dispatch_line(line);
             }
-            self.dispatch_line(&line);
+            read_pos = line_end + 1;
+        }
+        if read_pos == self.buffer.len() {
+            self.buffer.clear();
+            if self.buffer.capacity() > MAX_RETAINED_TAP_BUFFER_CAPACITY {
+                self.buffer.shrink_to(SHRUNK_TAP_BUFFER_CAPACITY);
+            }
+        } else if read_pos > 0 {
+            let remaining = self.buffer.len() - read_pos;
+            self.buffer.copy_within(read_pos.., 0);
+            self.buffer.truncate(remaining);
         }
     }
 
@@ -86,15 +112,24 @@ impl MessageTap {
                 "ACP protocol boundary"
             );
         }
-        if let Some(callback) = &self.on_output_message
-            && let Ok(message) = serde_json::from_value::<AcpJsonRpcMessage>(value.clone())
-        {
-            callback(self.direction, message);
-        }
-        if let Some(callback) = &self.on_message
-            && let Ok(message) = serde_json::from_value::<AcpJsonRpcMessage>(value)
-        {
-            callback(self.direction, message);
+        match (&self.on_output_message, &self.on_message) {
+            (Some(output_callback), Some(raw_callback)) => {
+                if let Some(payload) = strip_jsonrpc_version(value) {
+                    output_callback(self.direction, AcpJsonRpcMessage::wrap(payload.clone()));
+                    raw_callback(self.direction, AcpJsonRpcMessage::wrap(payload));
+                }
+            }
+            (Some(output_callback), None) => {
+                if let Some(payload) = strip_jsonrpc_version(value) {
+                    output_callback(self.direction, AcpJsonRpcMessage::wrap(payload));
+                }
+            }
+            (None, Some(raw_callback)) => {
+                if let Some(payload) = strip_jsonrpc_version(value) {
+                    raw_callback(self.direction, AcpJsonRpcMessage::wrap(payload));
+                }
+            }
+            (None, None) => {}
         }
     }
 }

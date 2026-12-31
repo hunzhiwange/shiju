@@ -521,7 +521,8 @@ async fn retire_inactive_session_clears_a_stale_pid_without_signalling_it() {
     let _home = HomeEnvGuard::set(&home_dir);
     let cwd = absolute_path("/tmp/project");
     let mut session = record("retired-worker", "vw-session-model:harn", &cwd, None);
-    let mut unrelated = std::process::Command::new("sleep").arg("30").spawn().expect("spawn fixture");
+    let mut unrelated =
+        std::process::Command::new("sleep").arg("30").spawn().expect("spawn fixture");
     session.pid = Some(unrelated.id());
 
     let retired = retire_inactive_session(session).await;
@@ -538,5 +539,93 @@ async fn retire_inactive_session_clears_a_stale_pid_without_signalling_it() {
     let persisted = resolve_session_record("retired-worker").await.expect("resolve retired record");
     assert_eq!(persisted.closed, Some(true));
     assert_eq!(persisted.pid, None);
+    let _ = tokio::fs::remove_dir_all(&home_dir).await;
+}
+
+#[tokio::test]
+async fn create_and_close_multiple_sessions_maintain_index_without_full_rebuild() {
+    let _lock = TEST_HOME_ENV_LOCK.lock().await;
+    let home_dir = clean_home("incremental-create-close").await;
+    let _home = HomeEnvGuard::set(&home_dir);
+    let session_dir = session_dir_for(&home_dir);
+    tokio::fs::create_dir_all(&session_dir).await.expect("create session dir");
+    let cwd = absolute_path("/tmp/project");
+
+    let existing = record("existing", "from-disk", &cwd, Some("seed"));
+    write_record_file(&session_dir, &existing).await;
+    let mut sentinel_entry = crate::to_session_index_entry(&existing, "existing.json");
+    sentinel_entry.agent_command = "cached-without-rebuild".to_string();
+    crate::write_session_index(
+        &session_dir,
+        &crate::SessionIndex {
+            files: vec!["existing.json".to_string()],
+            entries: vec![sentinel_entry],
+        },
+    )
+    .await
+    .expect("seed index");
+
+    let mut first = record("session-one", "agent", &cwd, Some("one"));
+    first.last_used_at = "2026-01-02T00:00:00Z".to_string();
+    let mut second = record("session-two", "agent", &cwd, Some("two"));
+    second.last_used_at = "2026-01-03T00:00:00Z".to_string();
+
+    write_session_record(&first).await.expect("write first session");
+    write_session_record(&second).await.expect("write second session");
+
+    let after_create = crate::read_session_index(&session_dir).await.expect("read index");
+    assert_eq!(
+        after_create.files,
+        vec![
+            "existing.json".to_string(),
+            "session-one.json".to_string(),
+            "session-two.json".to_string(),
+        ]
+    );
+    assert_eq!(after_create.entries.len(), 3);
+    assert_eq!(
+        after_create
+            .entries
+            .iter()
+            .find(|entry| entry.vwacp_record_id == "existing")
+            .expect("existing entry")
+            .agent_command,
+        "cached-without-rebuild",
+        "creating new sessions must update index incrementally without full directory rebuild"
+    );
+
+    close_session("session-one").await.expect("close first session");
+
+    let after_close =
+        crate::read_session_index(&session_dir).await.expect("read index after close");
+    assert_eq!(after_close.files, after_create.files);
+    assert_eq!(after_close.entries.len(), 3);
+    assert_eq!(
+        after_close
+            .entries
+            .iter()
+            .find(|entry| entry.vwacp_record_id == "existing")
+            .expect("existing entry after close")
+            .agent_command,
+        "cached-without-rebuild",
+        "closing a session must not trigger a redundant full directory rebuild"
+    );
+    assert!(
+        after_close
+            .entries
+            .iter()
+            .find(|entry| entry.vwacp_record_id == "session-one")
+            .expect("closed entry")
+            .closed
+    );
+    assert!(
+        !after_close
+            .entries
+            .iter()
+            .find(|entry| entry.vwacp_record_id == "session-two")
+            .expect("open entry")
+            .closed
+    );
+
     let _ = tokio::fs::remove_dir_all(&home_dir).await;
 }

@@ -9,9 +9,8 @@ use tokio::fs;
 use crate::{
     PersistedKeyPolicyError, SessionIndexEntry, SessionNotFoundError, SessionRecord,
     SessionResolutionError, assert_persisted_key_policy, default_home_dir,
-    load_or_rebuild_session_index, measure_perf, rebuild_session_index,
-    serialize_session_record_for_disk, session_base_dir, terminate_process, to_session_index_entry,
-    write_session_index,
+    load_or_rebuild_session_index, measure_perf, serialize_session_record_for_disk,
+    session_base_dir, terminate_process, to_session_index_entry,
 };
 
 #[cfg(test)]
@@ -210,20 +209,17 @@ pub async fn write_session_record(record: &SessionRecord) -> SessionRepositoryRe
         let file_path = session_file_path(&session_dir, &record.vwacp_record_id);
         let temp_file =
             format!("{}.{}.{}.tmp", file_path.display(), std::process::id(), temp_suffix());
-        let payload = serde_json::to_vec_pretty(&persisted)?;
-        fs::write(&temp_file, [&payload[..], b"\n"].concat()).await?;
+        let mut payload = serde_json::to_vec_pretty(&persisted)?;
+        payload.push(b'\n');
+        fs::write(&temp_file, payload).await?;
         fs::rename(temp_file, &file_path).await?;
 
-        let mut index = load_or_rebuild_session_index(&session_dir).await?;
         let file_name =
             file_path.file_name().map(|value| value.to_string_lossy().into_owned()).ok_or_else(
                 || io::Error::new(io::ErrorKind::InvalidInput, "invalid session file path"),
             )?;
-        index.entries.retain(|entry| entry.file != file_name);
-        index.entries.push(to_session_index_entry(record, &file_name));
-        index.files.retain(|entry| entry != &file_name);
-        index.files.push(file_name);
-        write_session_index(&session_dir, &index).await?;
+        let entry = to_session_index_entry(record, &file_name);
+        super::index::upsert_session_index_entry(&session_dir, entry).await?;
         Ok(())
     })
     .await
@@ -402,11 +398,16 @@ pub async fn close_session(id: &str) -> SessionRepositoryResult<SessionRecord> {
     finish_closing_session(record, now).await
 }
 
-pub async fn retire_inactive_session(record: SessionRecord) -> SessionRepositoryResult<SessionRecord> {
+pub async fn retire_inactive_session(
+    record: SessionRecord,
+) -> SessionRepositoryResult<SessionRecord> {
     finish_closing_session(record, iso_now()).await
 }
 
-async fn finish_closing_session(mut record: SessionRecord, now: String) -> SessionRepositoryResult<SessionRecord> {
+async fn finish_closing_session(
+    mut record: SessionRecord,
+    now: String,
+) -> SessionRepositoryResult<SessionRecord> {
     record.closed = Some(true);
     record.closed_at = Some(now.clone());
     record.pid = None;
@@ -416,8 +417,5 @@ async fn finish_closing_session(mut record: SessionRecord, now: String) -> Sessi
     }
 
     write_session_record(&record).await?;
-    if let Ok(session_dir) = default_repository_dir() {
-        let _ = rebuild_session_index(&session_dir).await;
-    }
     Ok(record)
 }

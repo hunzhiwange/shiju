@@ -393,8 +393,10 @@ fn index_files_with_cache_reuses_unchanged_root_entry() {
         }],
     };
 
-    let updated = index_files_with_cache(&root_string, Some(&cache));
+    let (files, updated, changed) = index_files_with_cache(&root_string, Some(cache));
 
+    assert!(!changed);
+    assert_eq!(files, vec![cached_file.clone()]);
     assert_eq!(cache_files(&updated), vec![cached_file]);
 }
 
@@ -555,4 +557,131 @@ fn indexers_skip_non_utf8_file_paths() {
     assert!(index_files(root_string.clone()).is_empty());
     assert!(refresh_file_index(&root_string, Some(cache_dir.path())).is_empty());
     remove_cache_for(&root_string, cache_dir.path());
+}
+
+#[test]
+fn refresh_file_index_skips_rewriting_unchanged_cache_and_matches_full_scan() {
+    let cache_dir = tempfile::tempdir().expect("cache dir should be created");
+    let temp = tempfile::tempdir().expect("temp dir should be created");
+    let root = temp.path();
+    let root_string = root.to_string_lossy().to_string();
+    remove_cache_for(&root_string, cache_dir.path());
+
+    write_file(&root.join(".gitignore"), "*.log\n!keep.log\n");
+    write_file(&root.join("README.md"), "root doc");
+    write_file(&root.join("keep.log"), "kept");
+    write_file(&root.join("drop.log"), "ignored");
+    for idx in 0..6 {
+        write_file(&root.join(format!("dir_{idx}/File_{idx}.rs")), "code");
+        write_file(&root.join(format!("dir_{idx}/nested/item.txt")), "nested");
+    }
+    write_file(&root.join("target/ignored.bin"), "ignored");
+
+    let first = rel_files(root, refresh_file_index(&root_string, Some(cache_dir.path())));
+    let cache_path = file_index_cache_path(&root_string, Some(cache_dir.path()))
+        .expect("cache path should exist");
+    assert!(cache_path.exists());
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let sentinel = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&cache_path)
+            .expect("open cache file")
+            .set_modified(sentinel)
+            .expect("set sentinel mtime");
+    }
+
+    let loaded = load_file_index(&root_string, Some(cache_dir.path()));
+    assert_eq!(rel_files(root, loaded.files), first);
+    assert!(loaded.needs_refresh);
+
+    let second = rel_files(root, refresh_file_index(&root_string, Some(cache_dir.path())));
+    assert_eq!(second, first);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let after_unchanged =
+            fs::metadata(&cache_path).expect("cache metadata").modified().expect("cache mtime");
+        assert_eq!(
+            after_unchanged, sentinel,
+            "unchanged refresh must not rewrite cache file on disk"
+        );
+    }
+
+    let mut full_scan = rel_files(root, index_files(root_string.clone()));
+    let mut refreshed_sorted = second.clone();
+    full_scan.sort();
+    refreshed_sorted.sort();
+    assert_eq!(refreshed_sorted, full_scan);
+
+    write_file(&root.join("added_after_cache.txt"), "trigger update");
+    let third = rel_files(root, refresh_file_index(&root_string, Some(cache_dir.path())));
+    assert!(third.iter().any(|path| path == "added_after_cache.txt"));
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let after_changed =
+            fs::metadata(&cache_path).expect("cache metadata").modified().expect("cache mtime");
+        assert_ne!(after_changed, sentinel, "changed refresh must persist updated cache file");
+    }
+    remove_cache_for(&root_string, cache_dir.path());
+}
+
+#[test]
+fn parallel_cold_scan_preserves_deterministic_order_and_ignores() {
+    let cache_dir = tempfile::tempdir().expect("cache dir should be created");
+    let temp = tempfile::tempdir().expect("temp dir should be created");
+    let root = temp.path();
+    let root_string = root.to_string_lossy().to_string();
+
+    write_file(&root.join("Zebra.txt"), "z");
+    write_file(&root.join("alpha.txt"), "a");
+    for name in ["D_four", "b_two", "A_one", "c_three", "e_five"] {
+        write_file(&root.join(format!("{name}/zeta.rs")), "z");
+        write_file(&root.join(format!("{name}/Alpha.rs")), "a");
+    }
+    write_file(&root.join("node_modules/pkg/index.js"), "ignored");
+
+    let bfs = rel_files(root, index_files(root_string.clone()));
+    let dfs = rel_files(root, refresh_file_index(&root_string, Some(cache_dir.path())));
+
+    let expected = vec![
+        "alpha.txt",
+        "Zebra.txt",
+        "A_one/Alpha.rs",
+        "A_one/zeta.rs",
+        "b_two/Alpha.rs",
+        "b_two/zeta.rs",
+        "c_three/Alpha.rs",
+        "c_three/zeta.rs",
+        "D_four/Alpha.rs",
+        "D_four/zeta.rs",
+        "e_five/Alpha.rs",
+        "e_five/zeta.rs",
+    ];
+    assert_eq!(bfs, expected);
+    assert_eq!(dfs, expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn indexers_follow_symlinked_directories() {
+    let cache_dir = tempfile::tempdir().expect("cache dir should be created");
+    let temp = tempfile::tempdir().expect("temp dir should be created");
+    let target_dir = tempfile::tempdir().expect("external target dir should be created");
+    write_file(&target_dir.path().join("linked.txt"), "via symlink");
+
+    let root = temp.path();
+    let root_string = root.to_string_lossy().to_string();
+    std::os::unix::fs::symlink(target_dir.path(), root.join("link_dir"))
+        .expect("create dir symlink");
+
+    let bfs = rel_files(root, index_files(root_string.clone()));
+    let dfs = rel_files(root, refresh_file_index(&root_string, Some(cache_dir.path())));
+
+    assert_eq!(bfs, vec!["link_dir/linked.txt"]);
+    assert_eq!(dfs, vec!["link_dir/linked.txt"]);
 }

@@ -129,6 +129,13 @@ pub async fn read_session_index(session_dir: impl AsRef<Path>) -> Option<Session
     Some(SessionIndex { files, entries })
 }
 
+#[derive(Serialize)]
+struct WireSessionIndex<'a> {
+    schema: &'static str,
+    files: &'a [String],
+    entries: &'a [SessionIndexEntry],
+}
+
 pub async fn write_session_index(
     session_dir: impl AsRef<Path>,
     index: &SessionIndex,
@@ -141,14 +148,64 @@ pub async fn write_session_index(
     let mut entries = index.entries.clone();
     entries.sort_by(|left, right| right.last_used_at.cmp(&left.last_used_at));
 
-    let payload = serde_json::to_vec_pretty(&serde_json::json!({
-        "schema": SESSION_INDEX_SCHEMA,
-        "files": files,
-        "entries": entries,
-    }))?;
+    let mut payload = serde_json::to_vec_pretty(&WireSessionIndex {
+        schema: SESSION_INDEX_SCHEMA,
+        files: &files,
+        entries: &entries,
+    })?;
+    payload.push(b'\n');
 
-    fs::write(&temp_file, [&payload[..], b"\n"].concat()).await?;
+    fs::write(&temp_file, payload).await?;
     fs::rename(temp_file, file_path).await
+}
+
+fn files_match_with_optional_new_file(
+    existing_files: &[String],
+    current_files: &[String],
+    written_file: &str,
+) -> bool {
+    if existing_files.len() == current_files.len() {
+        return existing_files == current_files;
+    }
+    if existing_files.len() + 1 != current_files.len() {
+        return false;
+    }
+    let mut existing_iter = existing_files.iter();
+    let mut skipped_written = false;
+    for current in current_files {
+        if !skipped_written && current == written_file {
+            skipped_written = true;
+            continue;
+        }
+        if existing_iter.next() != Some(current) {
+            return false;
+        }
+    }
+    skipped_written && existing_iter.next().is_none()
+}
+
+pub(crate) async fn upsert_session_index_entry(
+    session_dir: impl AsRef<Path>,
+    entry: SessionIndexEntry,
+) -> std::io::Result<SessionIndex> {
+    let session_dir = session_dir.as_ref();
+    let files = session_files(session_dir).await?;
+
+    if let Some(mut existing) = read_session_index(session_dir).await {
+        if files_match_with_optional_new_file(&existing.files, &files, &entry.file) {
+            existing.entries.retain(|item| item.file != entry.file);
+            existing.entries.push(entry);
+            existing.files = files;
+            write_session_index(session_dir, &existing).await?;
+            return Ok(existing);
+        }
+    } else if files.len() == 1 && files[0] == entry.file {
+        let index = SessionIndex { files, entries: vec![entry] };
+        write_session_index(session_dir, &index).await?;
+        return Ok(index);
+    }
+
+    rebuild_session_index(session_dir).await
 }
 
 pub async fn rebuild_session_index(session_dir: impl AsRef<Path>) -> std::io::Result<SessionIndex> {

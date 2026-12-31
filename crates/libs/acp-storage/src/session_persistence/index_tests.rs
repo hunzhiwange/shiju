@@ -410,3 +410,77 @@ async fn load_or_rebuild_session_index_returns_read_dir_error_for_missing_direct
 
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
 }
+
+#[tokio::test]
+async fn upsert_session_index_entry_inserts_new_file_without_rebuilding_existing_entries() {
+    let dir = create_clean_dir("upsert-incremental").await;
+    let mut existing_disk = test_record("existing", "2026-01-01T00:00:00Z");
+    existing_disk.agent_command = "from-disk".to_string();
+    write_record_file(&dir, "existing.json", &existing_disk).await;
+
+    let mut sentinel_entry = to_session_index_entry(&existing_disk, "existing.json");
+    sentinel_entry.agent_command = "from-cached-index".to_string();
+    write_session_index(
+        &dir,
+        &SessionIndex { files: vec!["existing.json".to_string()], entries: vec![sentinel_entry] },
+    )
+    .await
+    .expect("write initial index");
+
+    let new_record = test_record("new", "2026-01-02T00:00:00Z");
+    write_record_file(&dir, "new.json", &new_record).await;
+    let new_entry = to_session_index_entry(&new_record, "new.json");
+
+    upsert_session_index_entry(&dir, new_entry).await.expect("upsert new entry");
+    let persisted = read_session_index(&dir).await.expect("read persisted index");
+
+    assert_eq!(persisted.files, vec!["existing.json".to_string(), "new.json".to_string()]);
+    assert_eq!(persisted.entries.len(), 2);
+    assert_eq!(persisted.entries[0].vwacp_record_id, "new");
+    let preserved = persisted
+        .entries
+        .iter()
+        .find(|item| item.file == "existing.json")
+        .expect("existing entry should remain");
+    assert_eq!(
+        preserved.agent_command, "from-cached-index",
+        "incremental upsert must not re-parse existing session files"
+    );
+
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+#[tokio::test]
+async fn upsert_session_index_entry_rebuilds_when_untracked_file_appears() {
+    let dir = create_clean_dir("upsert-fallback-rebuild").await;
+    let existing = test_record("existing", "2026-01-01T00:00:00Z");
+    write_record_file(&dir, "existing.json", &existing).await;
+    write_session_index(
+        &dir,
+        &SessionIndex {
+            files: vec!["existing.json".to_string()],
+            entries: vec![to_session_index_entry(&existing, "existing.json")],
+        },
+    )
+    .await
+    .expect("write initial index");
+
+    let external = test_record("external", "2026-01-02T00:00:00Z");
+    let added = test_record("added", "2026-01-03T00:00:00Z");
+    write_record_file(&dir, "external.json", &external).await;
+    write_record_file(&dir, "added.json", &added).await;
+
+    upsert_session_index_entry(&dir, to_session_index_entry(&added, "added.json"))
+        .await
+        .expect("upsert should fall back to rebuild");
+    let persisted = read_session_index(&dir).await.expect("read rebuilt index");
+
+    assert_eq!(
+        persisted.files,
+        vec!["added.json".to_string(), "existing.json".to_string(), "external.json".to_string()]
+    );
+    assert_eq!(persisted.entries.len(), 3);
+    assert_eq!(persisted.entries[0].vwacp_record_id, "added");
+
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}

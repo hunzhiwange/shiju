@@ -1,8 +1,8 @@
-use iced::widget::{MouseArea, column, container, row, text};
+use iced::widget::{MouseArea, Space, column, container, row, text};
 use iced::{Color, Element, Length};
 
 use crate::DiffTheme;
-use crate::git_panel::diff_view::{DiffViewState, DiffMessage as Message};
+use crate::git_panel::diff_view::{DiffMessage as Message, DiffViewState};
 
 use super::super::super::utils::{Lang, render_line_content};
 use super::super::markers::{
@@ -33,8 +33,20 @@ pub fn render_added_lines(
     _has_selection: bool,
     _allow_revert: bool,
 ) -> iced::widget::Column<'static, Message> {
+    let window = super::diff_cache::compute_diff_line_virtual_window(
+        new_lines.len(),
+        app.scroll_offset_y,
+        app.scroll_viewport_h,
+    );
     let mut col = column![].spacing(0);
-    for (new_idx, content) in new_lines.iter().enumerate() {
+    if window.top_spacer_px > 0.0 {
+        col = col.push(Space::new().height(Length::Fixed(window.top_spacer_px)));
+    }
+    for (new_idx, content) in new_lines[window.start..window.end]
+        .iter()
+        .enumerate()
+        .map(|(offset, line)| (window.start + offset, line))
+    {
         let new_num = (new_idx + 1).to_string();
         let hovered = is_diff_hovered(app, file, new_idx, false);
         let selected = is_diff_selected(app, render_ctx, file, new_idx, false);
@@ -62,11 +74,7 @@ pub fn render_added_lines(
                     false,
                     (*content).to_string(),
                 ))
-                .on_enter(Message::DiffDragSelectHover(
-                    file.to_string(),
-                    new_idx,
-                    false,
-                ))
+                .on_enter(Message::DiffDragSelectHover(file.to_string(), new_idx, false))
                 .into();
         let new_num_area = diff_line_number_with_background(new_num_area, add_line_bg);
         let content_area: Element<'_, Message> =
@@ -77,11 +85,7 @@ pub fn render_added_lines(
                     false,
                     (*content).to_string(),
                 ))
-                .on_enter(Message::DiffDragSelectHover(
-                    file.to_string(),
-                    new_idx,
-                    false,
-                ))
+                .on_enter(Message::DiffDragSelectHover(file.to_string(), new_idx, false))
                 .into();
 
         if app.merge_view {
@@ -94,16 +98,8 @@ pub fn render_added_lines(
                 add_line_bg,
             );
             let wrapped = MouseArea::new(r)
-                .on_enter(Message::DiffHoverEnter(
-                    file.to_string(),
-                    new_idx,
-                    false,
-                ))
-                .on_exit(Message::DiffHoverExit(
-                    file.to_string(),
-                    new_idx,
-                    false,
-                ));
+                .on_enter(Message::DiffHoverEnter(file.to_string(), new_idx, false))
+                .on_exit(Message::DiffHoverExit(file.to_string(), new_idx, false));
             col = col.push(wrap_diff_row_with_context_menu(
                 app,
                 file,
@@ -152,16 +148,8 @@ pub fn render_added_lines(
                 marker_emphasis,
             );
             let wrapped = MouseArea::new(r)
-                .on_enter(Message::DiffHoverEnter(
-                    file.to_string(),
-                    new_idx,
-                    false,
-                ))
-                .on_exit(Message::DiffHoverExit(
-                    file.to_string(),
-                    new_idx,
-                    false,
-                ));
+                .on_enter(Message::DiffHoverEnter(file.to_string(), new_idx, false))
+                .on_exit(Message::DiffHoverExit(file.to_string(), new_idx, false));
             col = col.push(wrap_diff_row_with_context_menu(
                 app,
                 file,
@@ -171,6 +159,10 @@ pub fn render_added_lines(
                 wrapped.into(),
             ));
         }
+    }
+
+    if window.bottom_spacer_px > 0.0 {
+        col = col.push(Space::new().height(Length::Fixed(window.bottom_spacer_px)));
     }
 
     col
@@ -190,8 +182,20 @@ pub fn render_deleted_lines(
     _has_selection: bool,
     _allow_revert: bool,
 ) -> iced::widget::Column<'static, Message> {
+    let window = super::diff_cache::compute_diff_line_virtual_window(
+        old_lines.len(),
+        app.scroll_offset_y,
+        app.scroll_viewport_h,
+    );
     let mut col = column![].spacing(0);
-    for (old_idx, content) in old_lines.iter().enumerate() {
+    if window.top_spacer_px > 0.0 {
+        col = col.push(Space::new().height(Length::Fixed(window.top_spacer_px)));
+    }
+    for (old_idx, content) in old_lines[window.start..window.end]
+        .iter()
+        .enumerate()
+        .map(|(offset, line)| (window.start + offset, line))
+    {
         let old_num = (old_idx + 1).to_string();
         let hovered = is_diff_hovered(app, file, old_idx, true);
         let selected = is_diff_selected(app, render_ctx, file, old_idx, true);
@@ -222,11 +226,7 @@ pub fn render_deleted_lines(
             true,
             (*content).to_string(),
         ))
-        .on_enter(Message::DiffDragSelectHover(
-            file.to_string(),
-            old_idx,
-            true,
-        ))
+        .on_enter(Message::DiffDragSelectHover(file.to_string(), old_idx, true))
         .into();
         let old_num_area = diff_line_number_with_background(old_num_area, del_line_bg);
         let content_area: Element<'_, Message> =
@@ -237,11 +237,7 @@ pub fn render_deleted_lines(
                     true,
                     (*content).to_string(),
                 ))
-                .on_enter(Message::DiffDragSelectHover(
-                    file.to_string(),
-                    old_idx,
-                    true,
-                ))
+                .on_enter(Message::DiffDragSelectHover(file.to_string(), old_idx, true))
                 .into();
 
         if app.merge_view {
@@ -254,16 +250,8 @@ pub fn render_deleted_lines(
                 del_line_bg,
             );
             let wrapped = MouseArea::new(r)
-                .on_enter(Message::DiffHoverEnter(
-                    file.to_string(),
-                    old_idx,
-                    true,
-                ))
-                .on_exit(Message::DiffHoverExit(
-                    file.to_string(),
-                    old_idx,
-                    true,
-                ));
+                .on_enter(Message::DiffHoverEnter(file.to_string(), old_idx, true))
+                .on_exit(Message::DiffHoverExit(file.to_string(), old_idx, true));
             col = col.push(wrap_diff_row_with_context_menu(
                 app,
                 file,
@@ -317,16 +305,8 @@ pub fn render_deleted_lines(
                 marker_emphasis,
             );
             let wrapped = MouseArea::new(r)
-                .on_enter(Message::DiffHoverEnter(
-                    file.to_string(),
-                    old_idx,
-                    true,
-                ))
-                .on_exit(Message::DiffHoverExit(
-                    file.to_string(),
-                    old_idx,
-                    true,
-                ));
+                .on_enter(Message::DiffHoverEnter(file.to_string(), old_idx, true))
+                .on_exit(Message::DiffHoverExit(file.to_string(), old_idx, true));
             col = col.push(wrap_diff_row_with_context_menu(
                 app,
                 file,
@@ -336,6 +316,10 @@ pub fn render_deleted_lines(
                 wrapped.into(),
             ));
         }
+    }
+
+    if window.bottom_spacer_px > 0.0 {
+        col = col.push(Space::new().height(Length::Fixed(window.bottom_spacer_px)));
     }
 
     col

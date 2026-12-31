@@ -2,6 +2,32 @@ use crate::message_view::ParsedChatBlock;
 use desktop_session::timeline_identity::{ChatEntryKey, ChatEntryRevision};
 
 #[derive(Debug, Clone, Default)]
+pub struct StreamingCacheState {
+    pub stable_prefix_bytes: usize,
+    pub raw_len: usize,
+    pub stable_block_count: usize,
+    pub stable_last_text_block_len: Option<usize>,
+    pub stable_special_text_count: usize,
+    pub stable_last_special_text_len: Option<usize>,
+    pub stable_last_block_had_special_text: bool,
+    pub stable_tool_card_count: usize,
+    pub stable_explore_summary_count: usize,
+    pub stable_trailing_explore_items: Vec<String>,
+    pub stable_group_idx: usize,
+    pub stable_explore_force_running: bool,
+    pub stable_has_special_blocks: bool,
+    pub stable_expanded_height: f32,
+    pub stable_display_len: usize,
+    pub stable_visible_len: usize,
+    pub stable_raw_lines: usize,
+    pub stable_tool_block_count: usize,
+    pub stable_code_fence_count: usize,
+    pub stable_raw_hash: u64,
+    pub stable_visible_hash: u64,
+    pub visible_text: String,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct ChatRenderCacheEntry {
     pub revision_key: Option<RevisionRenderKey>,
     pub content_hash: u64,
@@ -20,6 +46,7 @@ pub struct ChatRenderCacheEntry {
     pub is_large_message: bool,
     pub estimated_collapsed_height: f32,
     pub estimated_expanded_height: f32,
+    pub streaming: Option<StreamingCacheState>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,7 +54,6 @@ pub struct ToolBlockRenderMetadata {
     pub name: Option<String>,
     pub identity: Option<String>,
 }
-
 
 #[derive(Debug, Clone)]
 pub struct ToolCardTextSource {

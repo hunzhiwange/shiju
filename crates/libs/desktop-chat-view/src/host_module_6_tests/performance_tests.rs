@@ -340,3 +340,115 @@ fn chat_performance_probe_long_session() {
         "chat_performance_probe before_fixture={fixture_elapsed:?} before_load={load_elapsed:?} before_stream={stream_elapsed:?} before_height={height_elapsed:?} before={before:?} after_load={optimized_load_elapsed:?} after_stream={optimized_stream_elapsed:?} after={after:?}"
     );
 }
+
+#[test]
+fn chat_performance_streaming_512kb_incremental_cache_and_message_view_avoids_quadratic_parses() {
+    use crate::host_module_5_tests::fixture::RenderFixture;
+    use crate::message_view::bubble::message_view_with_runtime;
+    use crate::message_view::render_cache::update_streaming_render_cache_entry_with_options;
+
+    reset();
+    let mut fixture = RenderFixture::new().0;
+    fixture.is_requesting = true;
+    fixture.dialogue_flow_show_reasoning_summary = true;
+    fixture.chat.push(message(ChatRole::User, "请输出 512KB 内容".to_owned()));
+    fixture.chat.push(message(ChatRole::Assistant, String::new()));
+    fixture.chat_message_ids = vec![Some("u-1".to_owned()), Some("a-1".to_owned())];
+    fixture.chat_visible_text_cache = vec![None, None];
+    fixture.chat_copy_hash_cache = vec![None, None];
+
+    // User message without a cached entry should skip assistant block parsing completely.
+    {
+        let fallback_cache = crate::render_cache::ChatRenderCacheEntry::default();
+        let snap = fixture.snapshot();
+        let user_elem = message_view_with_runtime(
+            &snap,
+            0,
+            ChatRole::User,
+            &fixture.chat[0].content,
+            &[],
+            None,
+            None,
+            &fallback_cache,
+            true,
+            true,
+            None,
+        );
+        std::hint::black_box(user_elem);
+    }
+    let after_user = snapshot();
+    assert_eq!(after_user.full_content_parses, 0);
+    assert_eq!(after_user.full_content_hashes, 1);
+
+    reset();
+    let mut render = StreamRenderState::default();
+    render.begin("stream-512k", 1, 1, "");
+
+    let base = LARGE_ASSISTANT_BYTES / STREAM_DELTAS;
+    let remainder = LARGE_ASSISTANT_BYTES % STREAM_DELTAS;
+    let mut rendered_frames = 0usize;
+
+    for index in 0..STREAM_DELTAS {
+        let len = base + usize::from(index < remainder);
+        let delta = if index == 0 {
+            format!("<think>plan</think>\n{}", "a".repeat(len.saturating_sub(20)))
+        } else if index % 25 == 0 {
+            format!("{}\n", "b".repeat(len.saturating_sub(1)))
+        } else {
+            "x".repeat(len)
+        };
+        fixture.chat[1].content.push_str(&delta);
+        assert!(render.append_delta("stream-512k", 1, 1, &delta));
+        let created = update_streaming_render_cache_entry_with_options(
+            fixture.chat_render_cache.get_mut(&1),
+            &fixture.chat[1].content,
+            &render,
+            fixture.dialogue_flow_show_reasoning_summary,
+        );
+        if let Some(entry) = created {
+            fixture.chat_render_cache.insert(1, entry);
+        }
+
+        // Render on sampled frames (and final frame) to verify view() hits incremental cache.
+        if index % 20 == 0 || index + 1 == STREAM_DELTAS {
+            let snap = fixture.snapshot();
+            let cache_entry = &fixture.chat_render_cache[&1];
+            let view = message_view_with_runtime(
+                &snap,
+                1,
+                ChatRole::Assistant,
+                &fixture.chat[1].content,
+                &[],
+                None,
+                None,
+                cache_entry,
+                true,
+                true,
+                None,
+            );
+            std::hint::black_box(view);
+            rendered_frames += 1;
+        }
+    }
+
+    assert!(rendered_frames >= 50);
+    assert!(fixture.chat[1].content.len() >= LARGE_ASSISTANT_BYTES - 32);
+    assert!(fixture.chat_render_cache[&1].has_special_blocks);
+    assert!(fixture.chat_render_cache[&1].display_text.len() > LARGE_ASSISTANT_BYTES - 128);
+    assert!(render.stable_prefix_bytes() > 0);
+
+    // Syncing completed stream text should reuse the already-updated render cache entry.
+    fixture.sync_completed_stream_text(1);
+
+    let counters = snapshot();
+    assert_eq!(
+        counters.full_content_parses, 0,
+        "streaming incremental cache must avoid full-content reparses across 1000 deltas"
+    );
+    assert_eq!(
+        counters.full_content_hashes, 0,
+        "streaming incremental cache must avoid full-content rehashes across 1000 deltas"
+    );
+    assert!(render.complete("stream-512k", 1, &fixture.chat[1].content));
+    assert_eq!(snapshot().full_content_parses, 0);
+}

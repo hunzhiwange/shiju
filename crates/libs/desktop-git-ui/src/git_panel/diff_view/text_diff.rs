@@ -1,12 +1,17 @@
-use iced::widget::{MouseArea, column, container, row, text};
+use iced::widget::{MouseArea, Space, column, container, row, text};
 use iced::{Background, Color, Element, Length};
-use similar::{ChangeTag, TextDiff};
+use similar::ChangeTag;
 
+use super::{DiffMessage, DiffRenderCtx, DiffViewState};
 use crate::DiffTheme;
-use super::{DiffMessage, DiffViewState, DiffRenderCtx};
 
 #[derive(Debug, Clone)]
-pub enum TextDiffMessage { Diff(DiffMessage), FileMenu(String), Toggle, Close }
+pub enum TextDiffMessage {
+    Diff(DiffMessage),
+    FileMenu(String),
+    Toggle,
+    Close,
+}
 
 use super::super::utils::{lang_for_file, render_line_content};
 use super::{
@@ -110,32 +115,57 @@ pub fn view_custom_text_diff(
 ) -> Element<'static, TextDiffMessage> {
     let file_key = file.clone().unwrap_or_else(|| title.clone());
     let lang = lang_for_file(&file_key);
-    let diff = TextDiff::from_lines(&old_content, &new_content);
+    let cached = super::file_view::diff_cache::cached_custom_text_diff(
+        &file_key,
+        &old_content,
+        &new_content,
+    );
+    let insertions = cached.insertions;
+    let deletions = cached.deletions;
 
-    let mut old_line: usize = 0;
-    let mut new_line: usize = 0;
-    let mut insertions: usize = 0;
-    let mut deletions: usize = 0;
+    let status = header::text_diff_status(&old_content, &new_content);
+    let build = |more| {
+        header::build_diff_header(
+            title.clone(),
+            status,
+            insertions,
+            deletions,
+            close_control,
+            more,
+            expanded,
+            Some(TextDiffMessage::Toggle),
+        )
+    };
+    let header = match file.filter(|path| !path.trim().is_empty()) {
+        Some(path) => super::file_view::file_header::with_actions(
+            desktop_i18n::I18n::new(state.desktop_locale),
+            TextDiffMessage::FileMenu(path),
+            |more| build(Some(more)),
+        ),
+        None => build(None),
+    };
+
+    if !expanded {
+        return header;
+    }
 
     let hover_color = Color::from_rgba8(255, 210, 0, 1.0);
     let hover_alpha: f32 = 0.22;
     let hover_mix: f32 = 0.22;
     let hover_tint = Color::from_rgba(hover_color.r, hover_color.g, hover_color.b, hover_alpha);
 
+    let window = super::file_view::diff_cache::compute_diff_line_virtual_window(
+        cached.lines.len(),
+        state.scroll_offset_y,
+        state.scroll_viewport_h,
+    );
     let mut list = column![].spacing(0);
+    if window.top_spacer_px > 0.0 {
+        list = list.push(Space::new().height(Length::Fixed(window.top_spacer_px)));
+    }
 
-    for change in diff.iter_all_changes() {
-        let tag = change.tag();
-
-        match tag {
-            ChangeTag::Insert => insertions = insertions.saturating_add(1),
-            ChangeTag::Delete => deletions = deletions.saturating_add(1),
-            ChangeTag::Equal => {}
-        }
-
-        if !expanded {
-            continue;
-        }
+    for line in &cached.lines[window.start..window.end] {
+        let tag = line.tag;
 
         let marker = match tag {
             ChangeTag::Insert => markers::LineMarkerKind::Add,
@@ -143,11 +173,9 @@ pub fn view_custom_text_diff(
             ChangeTag::Equal => markers::LineMarkerKind::None,
         };
 
-        let old_idx = if matches!(tag, ChangeTag::Insert) { None } else { Some(old_line) };
-        let new_idx = if matches!(tag, ChangeTag::Delete) { None } else { Some(new_line) };
-
-        let raw = change.to_string();
-        let content = raw.strip_suffix('\n').unwrap_or(raw.as_str());
+        let old_idx = line.old_idx;
+        let new_idx = line.new_idx;
+        let content = line.text.as_str();
 
         let event_is_old = matches!(tag, ChangeTag::Delete);
         let event_line = if event_is_old { old_idx.unwrap_or(0) } else { new_idx.unwrap_or(0) };
@@ -217,11 +245,7 @@ pub fn view_custom_text_diff(
                         is_old,
                         content.to_string(),
                     ))
-                    .on_enter(DiffMessage::DiffDragSelectHover(
-                        file_key.clone(),
-                        i,
-                        is_old,
-                    ))
+                    .on_enter(DiffMessage::DiffDragSelectHover(file_key.clone(), i, is_old))
                     .into()
             } else {
                 markers::empty_line_number_cell()
@@ -261,25 +285,19 @@ pub fn view_custom_text_diff(
                 line_bg,
             );
             let row = if selected {
-                container(row).style(|_| iced::widget::container::Style {
-                    border: selection::selected_border(),
-                    ..Default::default()
-                }).into()
+                container(row)
+                    .style(|_| iced::widget::container::Style {
+                        border: selection::selected_border(),
+                        ..Default::default()
+                    })
+                    .into()
             } else {
                 row
             };
 
             let wrapped = MouseArea::new(row)
-                .on_enter(DiffMessage::DiffHoverEnter(
-                    file_key.clone(),
-                    event_line,
-                    event_is_old,
-                ))
-                .on_exit(DiffMessage::DiffHoverExit(
-                    file_key.clone(),
-                    event_line,
-                    event_is_old,
-                ))
+                .on_enter(DiffMessage::DiffHoverEnter(file_key.clone(), event_line, event_is_old))
+                .on_exit(DiffMessage::DiffHoverExit(file_key.clone(), event_line, event_is_old))
                 .into();
 
             wrap_diff_row_with_context_menu(
@@ -291,8 +309,9 @@ pub fn view_custom_text_diff(
                 wrapped,
             )
         } else {
-            let left_selected = old_idx
-                .is_some_and(|i| selection::is_diff_selected(state, render_ctx, &file_key, i, true));
+            let left_selected = old_idx.is_some_and(|i| {
+                selection::is_diff_selected(state, render_ctx, &file_key, i, true)
+            });
             let right_selected = new_idx.is_some_and(|i| {
                 selection::is_diff_selected(state, render_ctx, &file_key, i, false)
             });
@@ -336,11 +355,7 @@ pub fn view_custom_text_diff(
                                 true,
                                 content.to_string(),
                             ))
-                            .on_enter(DiffMessage::DiffDragSelectHover(
-                                file_key.clone(),
-                                i,
-                                true,
-                            ))
+                            .on_enter(DiffMessage::DiffDragSelectHover(file_key.clone(), i, true))
                             .into()
                     } else {
                         container(text("")).width(Length::Fill).into()
@@ -393,11 +408,7 @@ pub fn view_custom_text_diff(
                                 false,
                                 content.to_string(),
                             ))
-                            .on_enter(DiffMessage::DiffDragSelectHover(
-                                file_key.clone(),
-                                i,
-                                false,
-                            ))
+                            .on_enter(DiffMessage::DiffDragSelectHover(file_key.clone(), i, false))
                             .into()
                     } else {
                         container(text("")).width(Length::Fill).into()
@@ -442,16 +453,8 @@ pub fn view_custom_text_diff(
             });
 
             let wrapped = MouseArea::new(row)
-                .on_enter(DiffMessage::DiffHoverEnter(
-                    file_key.clone(),
-                    event_line,
-                    event_is_old,
-                ))
-                .on_exit(DiffMessage::DiffHoverExit(
-                    file_key.clone(),
-                    event_line,
-                    event_is_old,
-                ))
+                .on_enter(DiffMessage::DiffHoverEnter(file_key.clone(), event_line, event_is_old))
+                .on_exit(DiffMessage::DiffHoverExit(file_key.clone(), event_line, event_is_old))
                 .into();
 
             wrap_diff_row_with_context_menu(
@@ -465,32 +468,15 @@ pub fn view_custom_text_diff(
         };
 
         list = list.push(row_element);
-
-        if old_idx.is_some() {
-            old_line = old_line.saturating_add(1);
-        }
-        if new_idx.is_some() {
-            new_line = new_line.saturating_add(1);
-        }
     }
 
-    let status = header::text_diff_status(&old_content, &new_content);
-    let build = |more| {
-        header::build_diff_header(title, status, insertions, deletions, close_control, more, expanded, Some(TextDiffMessage::Toggle))
-    };
-    let header = match file.filter(|path| !path.trim().is_empty()) {
-        Some(path) => super::file_view::file_header::with_actions(
-            desktop_i18n::I18n::new(state.desktop_locale),
-            TextDiffMessage::FileMenu(path),
-            |more| build(Some(more)),
-        ),
-        None => build(None),
-    };
-
-    if !expanded {
-        return header;
+    if window.bottom_spacer_px > 0.0 {
+        list = list.push(Space::new().height(Length::Fixed(window.bottom_spacer_px)));
     }
 
     let body: Element<'static, DiffMessage> = list.into();
-    container(column![header, container(body.map(TextDiffMessage::Diff)).padding([0, 0])].spacing(0)).into()
+    container(
+        column![header, container(body.map(TextDiffMessage::Diff)).padding([0, 0])].spacing(0),
+    )
+    .into()
 }

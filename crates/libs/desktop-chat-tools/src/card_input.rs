@@ -22,6 +22,14 @@ impl CardInput<'_> {
     }
 }
 
+pub fn open_tool_detail_from_arc<Host>(
+    msg_idx: usize,
+    tool_idx: usize,
+    raw: std::sync::Arc<str>,
+) -> impl Fn() -> Message<Host> {
+    move || Message::OpenToolDetail(msg_idx, tool_idx, raw.to_string())
+}
+
 #[derive(Debug, Clone)]
 pub enum Message<Host = std::convert::Infallible> {
     OpenToolDetail(usize, usize, String),

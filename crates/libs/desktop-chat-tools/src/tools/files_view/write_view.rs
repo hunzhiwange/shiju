@@ -3,15 +3,15 @@ use std::path::Path;
 use iced::widget::{column, container, text};
 use iced::{Alignment, Color, Element, Length, Theme};
 
-use crate::card_style::{
-    chat_context_target_key, chat_secondary_muted_text_color,
-};
-use desktop_ui_controls::right_click_area::RightClickArea;
 use crate::card_input::Message;
+use crate::card_style::{chat_context_target_key, chat_secondary_muted_text_color};
+use desktop_ui_controls::right_click_area::RightClickArea;
 
-use super::super::tool_permission::{ToolPermissionState, tool_permission_state, tool_permission_target_summary};
-use crate::tool_text_support::selected_chat_text_for_target;
+use super::super::tool_permission::{
+    ToolPermissionState, tool_permission_state, tool_permission_target_summary,
+};
 use super::{FileListState, FilesViewContext};
+use crate::tool_text_support::selected_chat_text_for_target;
 
 pub(super) fn write_tool_summary(
     i18n: desktop_i18n::I18n,
@@ -51,11 +51,7 @@ pub(super) fn write_tool_title(
     if is_running {
         i18n.format("%s中", &[i18n.__(verb).into()]).expect("valid file activity template")
     } else if let Some(permission_state) = permission_state {
-        crate::tools::localized_tool_permission_title(
-            i18n,
-            verb,
-            permission_state,
-        )
+        crate::tools::localized_tool_permission_title(i18n, verb, permission_state)
     } else if is_error {
         i18n.format("%s失败", &[i18n.__(verb).into()]).expect("valid file failure template")
     } else {
@@ -92,31 +88,31 @@ pub(super) fn write_tool_context_menu_message<Host: Clone>(
     point: iced::Point,
     text: String,
 ) -> Message<Host> {
-    Message::OpenMessageContextMenu {
-        target,
-        x: point.x,
-        y: point.y,
-        text,
-    }
+    Message::OpenMessageContextMenu { target, x: point.x, y: point.y, text }
 }
 
 pub(super) fn build_write_tool_view<'a, Host: Clone + 'static>(
-    view_ctx: &FilesViewContext<'a>,
+    view_ctx: &FilesViewContext<'a, '_>,
     render_state: &FileListState,
     list_column: iced::widget::Column<'a, Message<Host>>,
 ) -> Element<'a, Message<Host>> {
     let context_key = chat_context_target_key(view_ctx.msg_idx, Some(view_ctx.tool_idx));
     let selected_context_text = selected_chat_text_for_target(&view_ctx.app.text, context_key);
 
+    let parsed_fallback = if view_ctx.parsed.is_none() {
+        super::super::tool_renderer::parsed_tool_payload(view_ctx.visible.as_ref())
+    } else {
+        None
+    };
     let tool_value = view_ctx
-        .visible
-        .split_once('\n')
-        .and_then(|(_, rest)| serde_json::from_str::<serde_json::Value>(rest.trim()).ok());
+        .parsed
+        .as_deref()
+        .or(parsed_fallback.as_deref())
+        .and_then(|parsed| parsed.value.as_ref());
     let permission_state =
-        tool_value.as_ref().and_then(|value| tool_permission_state(&view_ctx.tool_name, value));
-    let permission_target = tool_value
-        .as_ref()
-        .and_then(|value| tool_permission_target_summary(&view_ctx.tool_name, value));
+        tool_value.and_then(|value| tool_permission_state(&view_ctx.tool_name, value));
+    let permission_target =
+        tool_value.and_then(|value| tool_permission_target_summary(&view_ctx.tool_name, value));
     let title = write_tool_title(
         view_ctx.app.i18n,
         view_ctx.verb,
@@ -126,9 +122,8 @@ pub(super) fn build_write_tool_view<'a, Host: Clone + 'static>(
     );
     let is_error = view_ctx.is_error;
 
-    let summary = permission_target.clone().or_else(|| {
-        write_tool_summary(view_ctx.app.i18n, render_state)
-    });
+    let summary =
+        permission_target.clone().or_else(|| write_tool_summary(view_ctx.app.i18n, render_state));
     let fallback_summary = summary.clone().unwrap_or_else(|| title.clone());
     let body: Element<'a, Message<Host>> = if render_state.total_items > 0 {
         container(list_column).width(Length::Fill).into()

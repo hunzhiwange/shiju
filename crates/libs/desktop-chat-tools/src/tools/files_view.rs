@@ -12,35 +12,39 @@ mod list_ui_tests;
 #[cfg(test)]
 mod write_view_tests;
 
+use std::borrow::Cow;
+use std::sync::Arc;
+
 use iced::widget::{Space, button, column, container, mouse_area};
 use iced::{Element, Length, Theme};
 
-use desktop_assets::assets::Icon;
+use super::files_input::FilesInput;
+use crate::card_input::{Message, open_tool_detail_from_arc};
 use crate::card_style::{
     eye_icon_button_style, eye_icon_svg_style, icon_svg, simplified_block_style,
 };
-use super::files_input::FilesInput;
-use crate::card_input::Message;
+use desktop_assets::assets::Icon;
 
 use super::tool_meta::{tool_activity_header, tool_verb, tool_visual_state};
-use super::tool_parse::{tool_error_text, tool_input, tool_output_text, tool_status};
-use super::{canonical_tool_name, tool_permission_state};
 use super::tool_permission::tool_permission_target_summary;
+use super::tool_permission_state;
+use super::tool_renderer::{ParsedToolPayload, parsed_tool_payload};
 
-struct FilesViewContext<'a> {
+struct FilesViewContext<'a, 'b> {
     app: FilesInput<'a>,
     msg_idx: usize,
     tool_idx: usize,
-    visible: String,
-    tool_name: String,
-    error_text: Option<String>,
-    input: String,
-    output: String,
+    visible: Cow<'b, str>,
+    tool_name: Cow<'b, str>,
+    error_text: Option<Cow<'b, str>>,
+    input: Cow<'b, str>,
+    output: Cow<'b, str>,
+    parsed: Option<Arc<ParsedToolPayload>>,
     verb: &'static str,
     is_error: bool,
     is_running: bool,
     is_edit_like: bool,
-    read_range: Option<String>,
+    read_range: Option<Cow<'b, str>>,
 }
 
 pub struct FileListState {
@@ -56,7 +60,6 @@ pub struct FileListState {
     pub is_search: bool,
 }
 
-
 pub fn tool_files_view<'a, Host: Clone + 'static>(
     app: &FilesInput<'a>,
     msg_idx: usize,
@@ -64,56 +67,64 @@ pub fn tool_files_view<'a, Host: Clone + 'static>(
     visible: &str,
     render_diff: &impl Fn(String, Option<String>, String, String) -> Element<'a, Host>,
 ) -> Option<Element<'a, Message<Host>>> {
-    let (first, rest) = visible.split_once('\n')?;
-    let tool_name = canonical_tool_name(first.trim().strip_prefix("tool ")?.trim());
+    let parsed = parsed_tool_payload(visible)?;
+    let tool_name = parsed.canonical_name.as_ref();
     if tool_name.is_empty() {
         return None;
     }
-    let v = serde_json::from_str::<serde_json::Value>(rest.trim()).ok()?;
-    let input = tool_input(&v);
+    let v = parsed.value.as_ref()?;
+    let input = parsed.raw_input();
 
-    if parse::should_skip_files_view(tool_name, input) {
+    if parse::should_skip_files_view_parsed(tool_name, parsed.is_git_diff_operation) {
         return None;
     }
 
-    let raw_status = tool_status(&v);
+    let raw_status = parsed.raw_status();
     let is_error = matches!(raw_status, "error" | "failed" | "denied");
     let is_running = matches!(raw_status, "waiting" | "queued" | "running");
-    let output = tool_output_text(&v).unwrap_or_default();
-    let error_text = tool_error_text(&v);
-    let (changes_by_path, items) = parse::parse_output_files(app.project_path, tool_name, input, &output, &v);
+    let output = parsed.output_text.as_ref();
+    let (changes_by_path, items) = parse::parse_output_files_with_input(
+        app.project_path,
+        tool_name,
+        input,
+        parsed.parsed_input_json.as_ref(),
+        output,
+        v,
+    );
     let is_edit_like = parse::is_edit_like_tool(tool_name);
 
     if items.is_empty() && !is_edit_like && !parse::is_search_tool(tool_name) {
         return None;
     }
-    let render_state = parse::build_file_list_state(
-        items,
-        parse::is_search_tool(tool_name),
-        app.filter,
-        100,
-    );
+    let render_state =
+        parse::build_file_list_state(items, parse::is_search_tool(tool_name), app.filter, 100);
     let view_ctx = FilesViewContext {
         app: app.clone(),
         msg_idx,
         tool_idx,
-        visible: visible.to_string(),
-        tool_name: tool_name.to_string(),
-        error_text,
-        input: input.to_string(),
-        output: output.to_string(),
+        visible: Cow::Borrowed(visible),
+        tool_name: Cow::Borrowed(tool_name),
+        error_text: parsed.error_text.as_deref().map(Cow::Borrowed),
+        input: Cow::Borrowed(input),
+        output: Cow::Borrowed(output),
+        parsed: Some(Arc::clone(&parsed)),
         verb: tool_verb(tool_name),
         is_error,
         is_running,
         is_edit_like,
-        read_range: parse::parse_read_range(tool_name, input),
+        read_range: parsed.read_range.as_deref().map(Cow::Borrowed),
     };
 
-    let list_column =
-        list_ui::build_file_list_column(app, &render_state, &view_ctx, &changes_by_path, render_diff);
+    let list_column = list_ui::build_file_list_column(
+        app,
+        &render_state,
+        &view_ctx,
+        &changes_by_path,
+        render_diff,
+    );
 
     if matches!(tool_name, "write" | "file_write" | "file_edit" | "notebook_edit") {
-        let permission_state = tool_permission_state(tool_name, &v);
+        let permission_state = tool_permission_state(tool_name, v);
         let title = write_view::write_tool_title(
             app.i18n,
             view_ctx.verb,
@@ -121,30 +132,21 @@ pub fn tool_files_view<'a, Host: Clone + 'static>(
             permission_state,
             view_ctx.is_error,
         );
-        let summary = tool_permission_target_summary(tool_name, &v)
-            .or_else(|| {
-                write_view::write_tool_summary(
-                    app.i18n,
-                    &render_state,
-                )
-            })
+        let summary = tool_permission_target_summary(tool_name, v)
+            .or_else(|| write_view::write_tool_summary(app.i18n, &render_state))
             .unwrap_or_default();
         let key = ((msg_idx as u64) << 32) | tool_idx as u64;
-        let detail_btn = button(
-            icon_svg(Icon::ChevronRight)
-                .width(Length::Fixed(10.0))
-                .height(Length::Fixed(10.0))
-                .style(eye_icon_svg_style),
-        )
-        .padding([2, 4])
-        .style(|theme: &Theme, status| eye_icon_button_style(theme, status))
-        .on_press(Message::OpenToolDetail(
-            msg_idx,
-            tool_idx,
-            visible.to_string(),
-        ));
         let detail_slot: Element<'a, Message<Host>> = if app.hovered == Some(key) {
-            detail_btn.into()
+            button(
+                icon_svg(Icon::ChevronRight)
+                    .width(Length::Fixed(10.0))
+                    .height(Length::Fixed(10.0))
+                    .style(eye_icon_svg_style),
+            )
+            .padding([2, 4])
+            .style(|theme: &Theme, status| eye_icon_button_style(theme, status))
+            .on_press_with(open_tool_detail_from_arc(msg_idx, tool_idx, Arc::clone(&parsed.raw)))
+            .into()
         } else {
             Space::new().width(Length::Fixed(22.0)).into()
         };

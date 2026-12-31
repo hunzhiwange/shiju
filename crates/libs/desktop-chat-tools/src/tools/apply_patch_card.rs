@@ -1,14 +1,17 @@
-use std::path::Path;
-use iced::widget::{button, container, row, svg, text, tooltip};
-use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
-use desktop_assets::assets::{self, Icon};
-use crate::card_input::{CardInput, Message};
-use crate::card_style::{bold_font, chat_danger_color, chat_success_color, icon_svg};
-use super::types::ChangeFile;
 use super::apply_patch_preview::find_apply_patch_change;
 #[cfg(not(target_arch = "wasm32"))]
 use super::apply_patch_preview::parse_unified_diff_change_files;
-pub(super) fn view_changes_toggle_button<'a, Host: Clone + 'static>(expanded: bool, on_press: Message<Host>) -> Element<'a, Message<Host>> {
+use super::types::ChangeFile;
+use crate::card_input::{CardInput, Message};
+use crate::card_style::{bold_font, chat_danger_color, chat_success_color, icon_svg};
+use desktop_assets::assets::{self, Icon};
+use iced::widget::{button, container, row, svg, text, tooltip};
+use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
+use std::path::Path;
+pub(super) fn view_changes_toggle_button<'a, Host: Clone + 'static>(
+    expanded: bool,
+    on_press: Message<Host>,
+) -> Element<'a, Message<Host>> {
     button(
         icon_svg(if expanded { Icon::ChevronDown } else { Icon::ChevronRight })
             .width(Length::Fixed(10.0))
@@ -23,9 +26,9 @@ pub(super) fn view_changes_toggle_button<'a, Host: Clone + 'static>(expanded: bo
     .into()
 }
 
-pub(super) fn external_diff_button<'a, Host: Clone + 'static>(
+pub(super) fn external_diff_button_with<'a, Host: Clone + 'static>(
     i18n: desktop_i18n::I18n,
-    on_press: Message<Host>,
+    on_press: impl Fn() -> Message<Host> + 'a,
 ) -> Element<'a, Message<Host>> {
     let icon = icon_svg(Icon::FileDiff)
         .width(Length::Fixed(14.0))
@@ -33,10 +36,8 @@ pub(super) fn external_diff_button<'a, Host: Clone + 'static>(
         .style(|theme: &Theme, _| svg::Style {
             color: Some(apply_patch_secondary_text(theme, 0.9, 1.0)),
         });
-    let action = button(icon)
-        .padding([2, 4])
-        .style(apply_patch_file_button_style)
-        .on_press(on_press);
+    let action =
+        button(icon).padding([2, 4]).style(apply_patch_file_button_style).on_press_with(on_press);
     tooltip(action, text(i18n.__("查看变更")).size(12), tooltip::Position::Top)
         .gap(6)
         .padding(6)
@@ -53,8 +54,16 @@ pub(super) fn resolve_apply_patch_change_preview(
     let resolved = find_apply_patch_change(changes, path).cloned();
     #[cfg(not(target_arch = "wasm32"))]
     let resolved = resolved
-        .or_else(|| (kind == 'D').then(|| deleted_file_preview_from_repo_diff(app.project_path, path)).flatten())
-        .or_else(|| (kind == 'D').then(|| deleted_file_preview_from_history(app.project_path, path)).flatten())
+        .or_else(|| {
+            (kind == 'D')
+                .then(|| deleted_file_preview_from_repo_diff(app.project_path, path))
+                .flatten()
+        })
+        .or_else(|| {
+            (kind == 'D')
+                .then(|| deleted_file_preview_from_history(app.project_path, path))
+                .flatten()
+        })
         .or_else(|| {
             let change = find_apply_patch_change(changes, path)?;
             if kind == 'D' && change.before.is_empty() {
@@ -117,7 +126,10 @@ pub(crate) fn apply_patch_secondary_text(
     }
 }
 
-pub(crate) fn apply_patch_change_totals<'a, Host: Clone + 'static>(adds: usize, dels: usize) -> Element<'a, Message<Host>> {
+pub(crate) fn apply_patch_change_totals<'a, Host: Clone + 'static>(
+    adds: usize,
+    dels: usize,
+) -> Element<'a, Message<Host>> {
     row![
         text(format!("+{}", adds)).size(14).font(bold_font()).style(|theme: &Theme| {
             iced::widget::text::Style { color: Some(chat_success_color(theme)) }
@@ -159,7 +171,9 @@ pub(crate) fn apply_patch_file_button_style(
     }
 }
 
-pub(super) fn apply_patch_file_icon<'a, Host: Clone + 'static>(icon: Icon) -> Element<'a, Message<Host>> {
+pub(super) fn apply_patch_file_icon<'a, Host: Clone + 'static>(
+    icon: Icon,
+) -> Element<'a, Message<Host>> {
     container(icon_svg(icon).width(Length::Fixed(13.0)).height(Length::Fixed(13.0)).style(
         |_theme: &Theme, _status| svg::Style { color: Some(Color::from_rgb8(0xF4, 0x72, 0x42)) },
     ))
@@ -230,7 +244,10 @@ pub fn apply_patch_file_expand_key(msg_idx: usize, tool_idx: usize, path: &str) 
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn deleted_file_preview_from_history(root: Option<&str>, path: &str) -> Option<ChangeFile> {
+pub(crate) fn deleted_file_preview_from_history(
+    root: Option<&str>,
+    path: &str,
+) -> Option<ChangeFile> {
     let root = root?;
     let repo = git2::Repository::open(root).ok()?;
     let head = repo.head().ok()?;
@@ -250,7 +267,10 @@ pub(crate) fn deleted_file_preview_from_history(root: Option<&str>, path: &str) 
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn deleted_file_preview_from_repo_diff(root: Option<&str>, path: &str) -> Option<ChangeFile> {
+pub(crate) fn deleted_file_preview_from_repo_diff(
+    root: Option<&str>,
+    path: &str,
+) -> Option<ChangeFile> {
     let root = root?;
     let repo = git2::Repository::open(root).ok()?;
     let head = repo.head().ok()?;

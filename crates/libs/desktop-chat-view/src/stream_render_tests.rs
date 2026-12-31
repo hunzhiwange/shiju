@@ -57,3 +57,60 @@ fn stream_render_rejects_stale_generation() {
     assert!(!state.append("session", 2, 0, "stale"));
     assert_eq!(state.revision(), 0);
 }
+
+#[test]
+fn stream_render_complete_does_not_discard_a_full_render_cache_parse() {
+    crate::performance::reset();
+    let content = "段落内容\n".repeat(400);
+    let mut state = StreamRenderState::default();
+    state.begin("session", 9, 0, &content);
+    assert!(state.complete("session", 9, &content));
+    assert_eq!(state.work().canonical_parses, 1);
+    let perf = crate::performance::snapshot();
+    assert_eq!(perf.full_content_parses, 0);
+    assert_eq!(perf.full_content_hashes, 0);
+}
+
+#[test]
+fn update_streaming_render_cache_preserves_closed_blocks_and_tracks_visible_text() {
+    use crate::message_view::ParsedChatBlock;
+    use crate::message_view::render_cache::{
+        resolve_visible_text_and_copy_hash, update_streaming_render_cache_entry,
+    };
+
+    let mut state = StreamRenderState::default();
+    let mut content = String::new();
+    let mut entry = None;
+    state.begin("session", 4, 0, "");
+
+    let deltas = [
+        "<think>先分析一下",
+        "</think>\n第一段说明。\n",
+        "tool bash\n{\"input\":\"pwd\",\"status\":\"completed\",\"output\":\"/tmp\"}\n",
+        "继续流式输出正文",
+        "的尾部内容。",
+    ];
+    for delta in deltas {
+        content.push_str(delta);
+        assert!(state.append_delta("session", 4, 0, delta));
+        if let Some(created) = update_streaming_render_cache_entry(entry.as_mut(), &content, &state)
+        {
+            entry = Some(created);
+        }
+    }
+
+    let entry = entry.expect("streaming render cache entry");
+    assert!(entry.has_special_blocks);
+    assert!(matches!(entry.blocks.first(), Some(ParsedChatBlock::Think { open: false, .. })));
+    assert!(entry.blocks.iter().any(|block| matches!(block, ParsedChatBlock::Tool { .. })));
+    assert!(entry.display_text.contains("第一段说明。"));
+    assert!(entry.display_text.contains("继续流式输出正文的尾部内容。"));
+    assert!(!entry.display_text.contains("先分析一下"));
+
+    let (visible, copy_hash) =
+        resolve_visible_text_and_copy_hash(None, None, &content, entry.content_hash, &entry);
+    assert!(matches!(visible, std::borrow::Cow::Borrowed(_)));
+    assert!(visible.contains("第一段说明。"));
+    assert!(visible.contains("继续流式输出正文的尾部内容。"));
+    assert_eq!(Some(copy_hash), entry.copy_content_hash);
+}

@@ -25,11 +25,13 @@ pub(super) fn sync_chat_explore_summary_animations_for_message(
                 }
             }
             std::collections::hash_map::Entry::Vacant(entry) => {
-                entry.insert(desktop_chat_tools::tools::explore_input::ExploreSummaryAnimationState {
-                    previous_summary_text: summary_text.clone(),
-                    current_summary_text: summary_text.clone(),
-                    changed_at_ms: None,
-                });
+                entry.insert(
+                    desktop_chat_tools::tools::explore_input::ExploreSummaryAnimationState {
+                        previous_summary_text: summary_text.clone(),
+                        current_summary_text: summary_text.clone(),
+                        changed_at_ms: None,
+                    },
+                );
             }
         }
     }
@@ -52,8 +54,10 @@ fn assistant_markdown_texts(entry: &ChatRenderCacheEntry) -> &[String] {
     }
 }
 
-fn sync_markdown_blocks_for_text(
-    app: &mut ChatUi<'_>,
+fn sync_markdown_blocks_in_caches(
+    chat_markdown_block_editors: &mut HashMap<u128, text_editor::Content>,
+    chat_markdown_blocks: &mut HashMap<u64, Vec<crate::message_view::markdown::MarkdownBlock>>,
+    chat_markdown_selection: &mut Option<ChatMarkdownSelection>,
     msg_idx: usize,
     text_idx: usize,
     text: &str,
@@ -63,20 +67,36 @@ fn sync_markdown_blocks_for_text(
     let blocks = message_view::parse_markdown_blocks(text);
     let block_key = ((msg_idx as u64) << 32) | (text_idx as u64);
     let editor_key = message_view::markdown_block_key(msg_idx, text_idx, 0);
-    app.chat_markdown_block_editors.remove(&editor_key);
+    chat_markdown_block_editors.remove(&editor_key);
     if blocks.iter().all(message_view::MarkdownBlock::joins_prose)
         && let Some(editor) =
             read_only_chat_editor_content(&message_view::markdown_editor_text(&blocks))
     {
-        app.chat_markdown_block_editors.insert(editor_key, editor);
+        chat_markdown_block_editors.insert(editor_key, editor);
     }
-    if (*app.chat_markdown_selection)
+    if chat_markdown_selection
         .as_ref()
         .is_some_and(|selection| selection.message_idx == msg_idx && selection.text_idx == text_idx)
     {
-        (*app.chat_markdown_selection) = None;
+        *chat_markdown_selection = None;
     }
-    app.chat_markdown_blocks.insert(block_key, blocks);
+    chat_markdown_blocks.insert(block_key, blocks);
+}
+
+fn sync_markdown_blocks_for_text(
+    app: &mut ChatUi<'_>,
+    msg_idx: usize,
+    text_idx: usize,
+    text: &str,
+) {
+    sync_markdown_blocks_in_caches(
+        app.chat_markdown_block_editors,
+        app.chat_markdown_blocks,
+        app.chat_markdown_selection,
+        msg_idx,
+        text_idx,
+        text,
+    );
 }
 pub(super) fn sync_chat_aux_text_editors_for_message(
     app: &mut ChatUi<'_>,
@@ -116,11 +136,8 @@ pub(super) fn sync_chat_aux_text_editors_for_message(
     for (group_tool_idx, summary_text) in &render_entry.explore_summary_text_blocks {
         let summary_text = summary_text.render(desktop_i18n::I18n::new(app.desktop_locale));
         if let Some(editor) = read_only_chat_editor_content(&summary_text) {
-            let key = desktop_chat_tools::tool_text_support::tool_text_key(
-                msg_idx,
-                *group_tool_idx,
-                0,
-            );
+            let key =
+                desktop_chat_tools::tool_text_support::tool_text_key(msg_idx, *group_tool_idx, 0);
             app.chat_tool_text_editors.insert(key, editor);
         }
     }
@@ -150,23 +167,62 @@ impl ChatUi<'_> {
         })
     }
 
+    pub fn update_streaming_render_cache(
+        &mut self,
+        msg_idx: usize,
+        stream_state: &crate::stream_render::StreamRenderState,
+    ) {
+        let Some(message) = self.chat.get(msg_idx) else {
+            return;
+        };
+        let show_reasoning_summary = self.dialogue_flow_show_reasoning_summary;
+        let inserted =
+            crate::message_view::render_cache::update_streaming_render_cache_entry_with_options(
+                self.chat_render_cache.get_mut(&msg_idx),
+                &message.content,
+                stream_state,
+                show_reasoning_summary,
+            );
+        if let Some(entry) = inserted {
+            self.chat_render_cache.insert(msg_idx, entry);
+        }
+        let rev_key = revision_render_key(self, msg_idx);
+        if let Some(entry) = self.chat_render_cache.get_mut(&msg_idx) {
+            entry.revision_key = rev_key;
+        }
+    }
+
     pub fn sync_completed_stream_text(&mut self, msg_idx: usize) {
         let Some(message) = self.chat.get(msg_idx) else { return };
-        let entry = crate::message_view::render_cache::build_render_cache_entry(
-            &message.content,
-            "",
-            0,
-            self.dialogue_flow_show_reasoning_summary,
-        );
+        let show_reasoning_summary = self.dialogue_flow_show_reasoning_summary;
+        let cached_matches = self.chat_render_cache.get(&msg_idx).is_some_and(|entry| {
+            entry.show_reasoning_summary == show_reasoning_summary
+                && entry.content_hash != 0
+                && entry.streaming.as_ref().map_or_else(
+                    || {
+                        entry.content_hash
+                            == crate::message_view::parse::hash_chat_content(&message.content)
+                    },
+                    |streaming| streaming.raw_len == message.content.len(),
+                )
+        });
+        let entry: std::borrow::Cow<'_, ChatRenderCacheEntry> = if cached_matches {
+            std::borrow::Cow::Borrowed(&self.chat_render_cache[&msg_idx])
+        } else {
+            std::borrow::Cow::Owned(crate::message_view::render_cache::build_render_cache_entry(
+                &message.content,
+                "",
+                0,
+                show_reasoning_summary,
+            ))
+        };
         let mut text_idx = 0;
         let mut think_idx = 0;
         for (block_idx, block) in entry.blocks.iter().enumerate() {
             match block {
                 ParsedChatBlock::Text { content } => {
                     let cleaned =
-                        crate::message_view::cache_text_support::strip_internal_tool_trace(
-                            content,
-                        );
+                        crate::message_view::cache_text_support::strip_internal_tool_trace(content);
                     if crate::message_view::cache_text_support::normalize_display_text(
                         cleaned.trim(),
                     )
@@ -192,7 +248,14 @@ impl ChatUi<'_> {
                     if let Some(editor) = read_only_chat_editor_content(text) {
                         self.chat_special_text_editors.insert(key, editor);
                     }
-                    sync_markdown_blocks_for_text(self, msg_idx, current_idx, text);
+                    sync_markdown_blocks_in_caches(
+                        self.chat_markdown_block_editors,
+                        self.chat_markdown_blocks,
+                        self.chat_markdown_selection,
+                        msg_idx,
+                        current_idx,
+                        text,
+                    );
                 }
                 ParsedChatBlock::Think { content, open } => {
                     let key = ((msg_idx as u64) << 32) | think_idx as u64;

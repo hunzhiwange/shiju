@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::path::{normalize_file_url_to_path, resolve_path};
+use crate::path::{normalize_file_reference_to_path, normalize_file_url_to_path, resolve_path};
 
 use super::super::changes::parse_changes_files;
 use super::super::tool_parse::{tool_change_files, tool_input_path, tool_output_path};
@@ -26,6 +26,28 @@ pub fn should_skip_files_view(tool_name: &str, input: &str) -> bool {
     tool_name == "apply_patch" || is_git_diff_tool(tool_name, input)
 }
 
+pub(super) fn should_skip_files_view_parsed(tool_name: &str, is_git_diff_operation: bool) -> bool {
+    tool_name == "apply_patch" || is_git_diff_operation
+}
+
+fn tool_input_path_from_parsed(
+    input: &str,
+    parsed_input: Option<&serde_json::Value>,
+) -> Option<String> {
+    if let Some(value) = parsed_input {
+        value
+            .get("filePath")
+            .or_else(|| value.get("file_path"))
+            .or_else(|| value.get("path"))
+            .and_then(|item| item.as_str())
+            .and_then(normalize_file_reference_to_path)
+    } else if input.trim_start().starts_with('{') {
+        tool_input_path(input)
+    } else {
+        normalize_file_reference_to_path(input)
+    }
+}
+
 pub fn is_edit_like_tool(tool_name: &str) -> bool {
     matches!(tool_name, "write" | "file_write" | "file_edit" | "notebook_edit" | "apply_patch")
 }
@@ -38,6 +60,17 @@ pub fn parse_output_files(
     project_root: Option<&str>,
     tool_name: &str,
     input: &str,
+    output: &str,
+    value: &serde_json::Value,
+) -> (HashMap<String, ChangeFile>, Vec<(String, String)>) {
+    parse_output_files_with_input(project_root, tool_name, input, None, output, value)
+}
+
+pub(super) fn parse_output_files_with_input(
+    project_root: Option<&str>,
+    tool_name: &str,
+    input: &str,
+    parsed_input: Option<&serde_json::Value>,
     output: &str,
     value: &serde_json::Value,
 ) -> (HashMap<String, ChangeFile>, Vec<(String, String)>) {
@@ -120,14 +153,16 @@ pub fn parse_output_files(
     }
 
     if items.is_empty()
-        && let Some(path) = tool_output_path(value).and_then(|path| resolve_path(project_root, &path))
+        && let Some(path) =
+            tool_output_path(value).and_then(|path| resolve_path(project_root, &path))
     {
         items.push((path.clone(), path));
     }
 
     if items.is_empty()
         && matches!(tool_name, "read" | "file_read")
-        && let Some(path) = tool_input_path(input).and_then(|path| resolve_path(project_root, &path))
+        && let Some(path) = tool_input_path_from_parsed(input, parsed_input)
+            .and_then(|path| resolve_path(project_root, &path))
     {
         items.push((path.clone(), path));
     }
@@ -135,7 +170,8 @@ pub fn parse_output_files(
     if items.is_empty()
         && is_edit_like_tool(tool_name)
         && input.trim_start().starts_with('{')
-        && let Some(path) = tool_input_path(input).and_then(|path| resolve_path(project_root, &path))
+        && let Some(path) = tool_input_path_from_parsed(input, parsed_input)
+            .and_then(|path| resolve_path(project_root, &path))
     {
         items.push((path.clone(), path));
     }

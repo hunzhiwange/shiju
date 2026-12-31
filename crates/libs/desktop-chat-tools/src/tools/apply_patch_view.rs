@@ -1,37 +1,29 @@
-use crate::tool_text_support::{ToolTextTarget, selected_chat_text_for_target, tool_text_editor};
+use std::sync::Arc;
+
 use super::tool_permission::tool_permission_target_summary;
+use crate::tool_text_support::{ToolTextTarget, selected_chat_text_for_target, tool_text_editor};
 
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Space, button, column, container, mouse_area, row, scrollable, text};
 use iced::{Alignment, Element, Length, Theme, mouse};
 
+use crate::card_input::{CardInput, Message, open_tool_detail_from_arc};
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::right_click_area::RightClickArea;
-use crate::card_input::{CardInput, Message};
 
-use super::apply_patch_preview::collect_apply_patch_changes;
-use super::apply_patch_card::*;
 pub use super::apply_patch_card::apply_patch_file_expand_key;
-use super::changes::parse_changes_file_summaries;
-use super::diff_utils::{
-    count_apply_patch_format_changes, count_unified_diff_changes, extract_diff_block,
-    parse_apply_patch_line_changes, parse_apply_patch_summary,
-};
+use super::apply_patch_card::*;
 use super::file_link::{file_name_link, file_name_only, file_path_tooltip};
 
 use super::tool_meta::{tool_activity_header, tool_visual_state};
-use super::tool_parse::{
-    resolve_output_path, tool_change_file_summaries, tool_change_files, tool_error_text,
-    tool_input, tool_output_path, tool_output_text, tool_status, tool_structured_diff_text,
-};
-use super::{
-    canonical_tool_name, tool_permission_state,
-};
+use super::tool_parse::{resolve_output_path, tool_error_text};
+use super::tool_permission_state;
+use super::tool_renderer::parsed_tool_payload;
 use crate::card_style::{
     change_pills, chat_context_target_key, chat_scroll_direction, deletions_pill,
-    eye_icon_button_style, eye_icon_svg_style, file_button_style, icon_svg,
-    simplified_block_style, simplified_code_block_style, truncate_chars, truncate_lines_middle,
+    eye_icon_button_style, eye_icon_svg_style, file_button_style, icon_svg, simplified_block_style,
+    simplified_code_block_style, truncate_chars, truncate_lines_middle,
 };
 
 pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
@@ -41,54 +33,24 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
     visible: &str,
     render_diff: impl Fn(String, Option<String>, String, String) -> Element<'a, Host>,
 ) -> Option<Element<'a, Message<Host>>> {
-    let (first, rest) = visible.split_once('\n')?;
-    let tool_name = canonical_tool_name(first.trim().strip_prefix("tool ")?.trim());
+    let parsed = parsed_tool_payload(visible)?;
+    let tool_name = parsed.canonical_name.as_ref();
     if tool_name != "apply_patch" {
         return None;
     }
-    let v = serde_json::from_str::<serde_json::Value>(rest.trim()).ok()?;
-    let status = tool_status(&v);
+    let v = parsed.value.as_ref()?;
+    let patch_data = parsed.apply_patch_data()?;
+    let status = parsed.raw_status();
     let visual = tool_visual_state(status);
     let is_error = matches!(status, "error" | "failed" | "denied");
     let is_running = status == "running";
 
-    let input = tool_input(&v);
-    let output = tool_output_text(&v).unwrap_or_default();
     let expanded = true;
-    let structured_summaries = tool_change_file_summaries(&v);
-    let mut files = if structured_summaries.is_empty() {
-        parse_apply_patch_summary(&output)
-    } else {
-        structured_summaries.iter().map(|c| (c.kind, c.path.clone())).collect()
-    };
-    let diff = tool_structured_diff_text(&v).or_else(|| extract_diff_block(&output));
-    let change_summaries = if structured_summaries.is_empty() {
-        parse_changes_file_summaries(&output)
-    } else {
-        structured_summaries
-    };
-    let summaries_by_path = change_summaries
-        .iter()
-        .map(|c| (c.path.clone(), c.clone()))
-        .collect::<std::collections::HashMap<String, super::types::ChangeFileSummary>>(
-    );
-    if !summaries_by_path.is_empty() {
-        files.retain(|(_, path)| summaries_by_path.contains_key(path));
-        if files.is_empty() {
-            files = change_summaries.iter().map(|c| (c.kind, c.path.clone())).collect();
-        }
-    }
-    let changes = if !summaries_by_path.is_empty() {
-        let structured_changes = tool_change_files(&v);
-        if structured_changes.is_empty() {
-            collect_apply_patch_changes(&output, input)
-        } else {
-            structured_changes
-        }
-    } else {
-        Vec::new()
-    };
-    let output_path = tool_output_path(&v);
+    let files = &patch_data.files;
+    let diff = patch_data.diff.as_deref();
+    let summaries_by_path = &patch_data.summaries_by_path;
+    let changes = &patch_data.changes;
+    let output_path = patch_data.output_path.as_deref();
 
     let (adds, mods, dels) = files.iter().fold((0usize, 0usize, 0usize), |acc, (k, _)| match k {
         'A' => (acc.0 + 1, acc.1, acc.2),
@@ -96,16 +58,8 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
         'D' => (acc.0, acc.1, acc.2 + 1),
         _ => acc,
     });
-    let (mut line_adds, mut line_dels) = parse_apply_patch_line_changes(&output);
-    if line_adds == 0 && line_dels == 0 {
-        if let Some(d) = diff.as_deref() {
-            (line_adds, line_dels) = count_unified_diff_changes(d);
-        } else if diff_utils_looks_like_unified_diff(input) {
-            (line_adds, line_dels) = count_unified_diff_changes(input);
-        } else if input.contains("*** Begin Patch") {
-            (line_adds, line_dels) = count_apply_patch_format_changes(input);
-        }
-    }
+    let line_adds = patch_data.line_adds;
+    let line_dels = patch_data.line_dels;
 
     let key = ((msg_idx as u64) << 32) | (tool_idx as u64);
     let _is_hovered = app.hovered == Some(key);
@@ -119,11 +73,7 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
     )
     .padding([2, 4])
     .style(|theme: &Theme, status| eye_icon_button_style(theme, status))
-    .on_press(Message::OpenToolDetail(
-        msg_idx,
-        tool_idx,
-        visible.to_string(),
-    ));
+    .on_press_with(open_tool_detail_from_arc(msg_idx, tool_idx, Arc::clone(&parsed.raw)));
 
     let (primary_name, _primary_dir, trailing_summary) =
         apply_patch_header_summary(app.i18n, &files);
@@ -180,13 +130,11 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
     let mut content = column![head_with_hover].spacing(10);
     if is_running {
         content = content.push(
-            container(
-                text(app.i18n.__("应用补丁中…"))
-                    .size(14)
-                    .style(|theme: &Theme| iced::widget::text::Style {
-                        color: Some(theme.extended_palette().secondary.base.text.scale_alpha(0.85)),
-                    }),
-            )
+            container(text(app.i18n.__("应用补丁中…")).size(14).style(|theme: &Theme| {
+                iced::widget::text::Style {
+                    color: Some(theme.extended_palette().secondary.base.text.scale_alpha(0.85)),
+                }
+            }))
             .width(Length::Fill),
         );
         return Some(
@@ -201,13 +149,9 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
     if !is_error || expanded {
         if is_error {
             let err_full =
-                crate::tools::localized_tool_permission_error_text(
-                    app.i18n,
-                    tool_name,
-                    &v,
-                )
-                .or_else(|| tool_error_text(&v))
-                .unwrap_or_default();
+                crate::tools::localized_tool_permission_error_text(app.i18n, tool_name, &v)
+                    .or_else(|| tool_error_text(&v))
+                    .unwrap_or_default();
             if !err_full.trim().is_empty() {
                 let err_view: Element<'a, Message<Host>> = tool_text_editor(
                     &app.text,
@@ -236,13 +180,11 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                         let text = selected_context_text
                             .clone()
                             .unwrap_or_else(|| err_full.trim().to_string());
-                        move |point| {
-                            Message::OpenMessageContextMenu {
-                                target: context_key,
-                                x: point.x,
-                                y: point.y,
-                                text: text.clone(),
-                            }
+                        move |point| Message::OpenMessageContextMenu {
+                            target: context_key,
+                            x: point.x,
+                            y: point.y,
+                            text: text.clone(),
                         }
                     }),
                 )
@@ -260,33 +202,39 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                     'D' => Icon::Trash,
                     _ => Icon::File,
                 };
-                let abs_for_preview = if *kind != 'D' { crate::path::resolve_path(app.project_path, path) } else { None };
-                let full_path = crate::path::resolve_path(app.project_path, path).unwrap_or_else(|| path.clone());
-                let file_ref: Element<'a, Message<Host>> = if let Some(abs) = abs_for_preview.as_deref() {
-                    file_name_link(path, abs)
+                let abs_for_preview = if *kind != 'D' {
+                    crate::path::resolve_path(app.project_path, path)
                 } else {
-                    Tooltip::new(
-                        text(file_name_only(path)).size(14).style(|theme: &Theme| {
-                            iced::widget::text::Style {
-                                color: Some(theme.palette().text.scale_alpha(0.92)),
-                            }
-                        }),
-                        file_path_tooltip(full_path),
-                        TooltipPosition::Top,
-                    )
-                    .gap(6)
-                    .into()
+                    None
                 };
-                let count_meta: Element<'a, Message<Host>> = if let Some(c) = summaries_by_path.get(path)
-                {
-                    if *kind == 'D' {
-                        deletions_pill(c.deletions)
+                let full_path = crate::path::resolve_path(app.project_path, path)
+                    .unwrap_or_else(|| path.clone());
+                let file_ref: Element<'a, Message<Host>> =
+                    if let Some(abs) = abs_for_preview.as_deref() {
+                        file_name_link(path, abs)
                     } else {
-                        change_pills(c.additions, c.deletions)
-                    }
-                } else {
-                    Space::new().into()
-                };
+                        Tooltip::new(
+                            text(file_name_only(path)).size(14).style(|theme: &Theme| {
+                                iced::widget::text::Style {
+                                    color: Some(theme.palette().text.scale_alpha(0.92)),
+                                }
+                            }),
+                            file_path_tooltip(full_path),
+                            TooltipPosition::Top,
+                        )
+                        .gap(6)
+                        .into()
+                    };
+                let count_meta: Element<'a, Message<Host>> =
+                    if let Some(c) = summaries_by_path.get(path) {
+                        if *kind == 'D' {
+                            deletions_pill(c.deletions)
+                        } else {
+                            change_pills(c.additions, c.deletions)
+                        }
+                    } else {
+                        Space::new().into()
+                    };
 
                 if let Some(c) = summaries_by_path.get(path) {
                     let expanded_key = apply_patch_file_expand_key(msg_idx, tool_idx, path);
@@ -297,26 +245,22 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                         format!("{}  +{}-{}", path, c.additions, c.deletions)
                     };
                     let resolved_change =
-                        resolve_apply_patch_change_preview(app, &changes, *kind, path);
+                        resolve_apply_patch_change_preview(app, changes, *kind, path);
+                    let resolved_change = resolved_change.map(Arc::new);
                     let external_diff_btn: Element<'a, Message<Host>> =
-                        if let Some(change) = resolved_change.clone() {
-                            external_diff_button(
-                                app.i18n,
-                                Message::OpenChatTextDiff {
-                                    title: title.clone(),
-                                    file: path.clone(),
-                                    before: change.before,
-                                    after: change.after,
-                                },
-                            )
+                        if let Some(change) = resolved_change.as_ref().map(Arc::clone) {
+                            let diff_title = title.clone();
+                            let diff_file = path.clone();
+                            external_diff_button_with(app.i18n, move || Message::OpenChatTextDiff {
+                                title: diff_title.clone(),
+                                file: diff_file.clone(),
+                                before: change.before.clone(),
+                                after: change.after.clone(),
+                            })
                         } else {
                             Space::new().width(Length::Fixed(20.0)).into()
                         };
-                    let toggle_message = Message::ToggleToolFile(
-                        msg_idx,
-                        tool_idx,
-                        path.clone(),
-                    );
+                    let toggle_message = Message::ToggleToolFile(msg_idx, tool_idx, path.clone());
                     let view_changes_btn =
                         view_changes_toggle_button(file_expanded, toggle_message.clone());
                     let header_row = row![
@@ -336,35 +280,33 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                     )
                     .on_press(toggle_message)
                     .interaction(mouse::Interaction::Pointer);
-                    let header = crate::card_input::file_menu_area(
-                        header, path.clone(), Message::FileMenu,
-                    );
+                    let header =
+                        crate::card_input::file_menu_area(header, path.clone(), Message::FileMenu);
 
                     if file_expanded {
-                        let diff_body: Element<'a, Message<Host>> = if let Some(change) = resolved_change
+                        let diff_body: Element<'a, Message<Host>> = if let Some(change) =
+                            resolved_change
                         {
-                            container(render_diff(
-                                title,
-                                Some(path.clone()),
-                                change.before,
-                                change.after,
-                            ).map(Message::Diff))
+                            container(
+                                render_diff(
+                                    title,
+                                    Some(path.clone()),
+                                    change.before.clone(),
+                                    change.after.clone(),
+                                )
+                                .map(Message::Diff),
+                            )
                             .width(Length::Fill)
                             .clip(true)
                             .padding([4, 0])
                             .into()
                         } else if *kind == 'D' {
                             container(
-                                text(
-                                    app.i18n
-                                        .__("文件已删除，但当前记录未包含删除前内容预览"),
-                                )
-                                .size(14)
-                                .style(|theme: &Theme| {
-                                    iced::widget::text::Style {
+                                text(app.i18n.__("文件已删除，但当前记录未包含删除前内容预览"))
+                                    .size(14)
+                                    .style(|theme: &Theme| iced::widget::text::Style {
                                         color: Some(apply_patch_secondary_text(theme, 0.72, 0.74)),
-                                    }
-                                }),
+                                    }),
                             )
                             .width(Length::Fill)
                             .clip(true)
@@ -372,18 +314,11 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                             .style(apply_patch_inner_card_style)
                             .into()
                         } else {
-                            container(
-                                text(
-                                    app.i18n
-                                        .__("未能解析文件变更"),
-                                )
-                                .size(14)
-                                .style(|theme: &Theme| {
-                                    iced::widget::text::Style {
-                                        color: Some(apply_patch_secondary_text(theme, 0.72, 0.74)),
-                                    }
-                                }),
-                            )
+                            container(text(app.i18n.__("未能解析文件变更")).size(14).style(
+                                |theme: &Theme| iced::widget::text::Style {
+                                    color: Some(apply_patch_secondary_text(theme, 0.72, 0.74)),
+                                },
+                            ))
                             .width(Length::Fill)
                             .clip(true)
                             .padding([10, 0])
@@ -414,7 +349,9 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                         .width(Length::Fill)
                         .style(apply_patch_inner_card_style);
                     list = list.push(crate::card_input::file_menu_area(
-                        row, path.clone(), Message::FileMenu,
+                        row,
+                        path.clone(),
+                        Message::FileMenu,
                     ));
                 }
             }
@@ -425,15 +362,14 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
     let has_inline_file_diffs = !summaries_by_path.is_empty();
 
     if expanded && !has_inline_file_diffs {
-        if let Some(op) = output_path.as_ref() {
+        if let Some(op) = output_path {
             let open_path = resolve_output_path(app.project_path, op);
             let btn = button(
                 row![
                     icon_svg(Icon::ChevronRight).style(|theme: &Theme, _status| {
                         svg::Style { color: Some(apply_patch_secondary_text(theme, 0.92, 0.90)) }
                     }),
-                    text(app.i18n.__("打开完整输出"))
-                        .size(14)
+                    text(app.i18n.__("打开完整输出")).size(14)
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -442,11 +378,13 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
             .style(file_button_style)
             .on_press(Message::OpenPreview(open_path.clone()));
             content = content.push(crate::card_input::file_menu_area(
-                container(btn).width(Length::Fill), open_path, Message::FileMenu,
+                container(btn).width(Length::Fill),
+                open_path,
+                Message::FileMenu,
             ));
         }
 
-        if let Some(d) = diff.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if let Some(d) = diff.map(str::trim).filter(|s| !s.is_empty()) {
             let out = truncate_lines_middle(d, 200, 2000);
             let code = tool_text_editor(
                 &app.text,
@@ -479,13 +417,11 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                 body,
                 Box::new({
                     let text = selected_context_text.clone().unwrap_or_else(|| d.to_string());
-                    move |point| {
-                        Message::OpenMessageContextMenu {
-                            target: context_key,
-                            x: point.x,
-                            y: point.y,
-                            text: text.clone(),
-                        }
+                    move |point| Message::OpenMessageContextMenu {
+                        target: context_key,
+                        x: point.x,
+                        y: point.y,
+                        text: text.clone(),
                     }
                 }),
             )

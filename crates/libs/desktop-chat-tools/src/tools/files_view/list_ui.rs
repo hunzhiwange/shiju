@@ -2,14 +2,13 @@ use iced::widget::svg;
 use iced::widget::{Space, button, column, container, mouse_area, row, text};
 use iced::{Alignment, Border, Color, Element, Length, Theme, mouse};
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use desktop_assets::assets::Icon;
-use crate::card_style::{
-    bold_font, icon_svg,
-};
+use crate::card_input::Message;
+use crate::card_style::{bold_font, icon_svg};
 use crate::path::resolve_path;
 use crate::tools::files_input::FilesInput;
-use crate::card_input::Message;
+use desktop_assets::assets::Icon;
 
 use super::super::diff_utils::file_preview;
 use super::super::file_link::{file_name_link, file_name_only};
@@ -22,7 +21,7 @@ const EDIT_TOGGLE_SLOT_WIDTH: f32 = 18.0;
 pub(super) fn build_file_list_column<'a, Host: Clone + 'static>(
     app: &FilesInput<'a>,
     render_state: &super::FileListState,
-    view_ctx: &super::FilesViewContext<'a>,
+    view_ctx: &super::FilesViewContext<'a, '_>,
     changes_by_path: &HashMap<String, ChangeFile>,
     render_diff: &impl Fn(String, Option<String>, String, String) -> Element<'a, Host>,
 ) -> iced::widget::Column<'a, Message<Host>> {
@@ -48,7 +47,7 @@ pub(super) fn build_file_list_column<'a, Host: Clone + 'static>(
                 app.i18n.__(view_ctx.verb),
                 file_name_link(&file_name, abs),
                 light,
-                view_ctx.read_range.clone(),
+                view_ctx.read_range.as_deref().map(str::to_owned),
             )
         };
 
@@ -57,24 +56,25 @@ pub(super) fn build_file_list_column<'a, Host: Clone + 'static>(
         if view_ctx.is_edit_like
             && !render_state.is_search
             && let Some(rel) = relative_to_project_root(app.project_path, abs)
-            && let Some(change) = changes_by_path.get(rel.as_str()) {
-                let title = format!("{}  +{}-{}", rel, change.additions, change.deletions);
-                column_view = column_view.push(edit_file_change_block(
-                    app,
-                    view_ctx.msg_idx,
-                    view_ctx.tool_idx,
-                    abs,
-                    rel,
-                    edit_result_label(&view_ctx.tool_name, view_ctx.is_running, view_ctx.is_error),
-                    file_row_label(app, view_ctx, display, abs),
-                    Some((change.additions, change.deletions)),
-                    title,
-                    change.before.clone(),
-                    change.after.clone(),
-                    render_diff,
-                ));
-                continue;
-            }
+            && let Some(change) = changes_by_path.get(rel.as_str())
+        {
+            let title = format!("{}  +{}-{}", rel, change.additions, change.deletions);
+            column_view = column_view.push(edit_file_change_block(
+                app,
+                view_ctx.msg_idx,
+                view_ctx.tool_idx,
+                abs,
+                rel,
+                edit_result_label(&view_ctx.tool_name, view_ctx.is_running, view_ctx.is_error),
+                file_row_label(app, view_ctx, display, abs),
+                Some((change.additions, change.deletions)),
+                title,
+                change.before.clone(),
+                change.after.clone(),
+                render_diff,
+            ));
+            continue;
+        }
 
         if let Some((title, file, after)) = fallback_edit_diff_payload(app, view_ctx, display, abs)
         {
@@ -96,7 +96,9 @@ pub(super) fn build_file_list_column<'a, Host: Clone + 'static>(
         }
 
         column_view = column_view.push(crate::card_input::file_menu_area(
-            open_row, abs.to_owned(), Message::FileMenu,
+            open_row,
+            abs.to_owned(),
+            Message::FileMenu,
         ));
     }
 
@@ -120,13 +122,11 @@ pub(super) fn build_file_list_column<'a, Host: Clone + 'static>(
 
     if !render_state.filter_query.is_empty() && render_state.is_empty_filtered {
         column_view = column_view.push(
-            container(
-                text(app.i18n.__("没有匹配的文件"))
-                    .size(14)
-                    .style(|theme: &Theme| iced::widget::text::Style {
-                        color: Some(theme.extended_palette().secondary.base.text.scale_alpha(0.65)),
-                    }),
-            )
+            container(text(app.i18n.__("没有匹配的文件")).size(14).style(|theme: &Theme| {
+                iced::widget::text::Style {
+                    color: Some(theme.extended_palette().secondary.base.text.scale_alpha(0.65)),
+                }
+            }))
             .padding([2, 6])
             .width(Length::Fill),
         );
@@ -153,7 +153,7 @@ pub(super) fn build_file_list_column<'a, Host: Clone + 'static>(
 
 pub(super) fn file_row_label(
     _app: &FilesInput<'_>,
-    _view_ctx: &super::FilesViewContext<'_>,
+    _view_ctx: &super::FilesViewContext<'_, '_>,
     display: &str,
     _abs: &str,
 ) -> String {
@@ -162,7 +162,7 @@ pub(super) fn file_row_label(
 
 pub(super) fn fallback_edit_diff_payload(
     app: &FilesInput<'_>,
-    view_ctx: &super::FilesViewContext<'_>,
+    view_ctx: &super::FilesViewContext<'_, '_>,
     display: &str,
     abs: &str,
 ) -> Option<(String, String, String)> {
@@ -170,7 +170,8 @@ pub(super) fn fallback_edit_diff_payload(
         return None;
     }
 
-    let input_path = tool_input_path(&view_ctx.input).and_then(|path| resolve_path(app.project_path, &path))?;
+    let input_path =
+        tool_input_path(&view_ctx.input).and_then(|path| resolve_path(app.project_path, &path))?;
     if input_path != abs {
         return None;
     }
@@ -181,8 +182,10 @@ pub(super) fn fallback_edit_diff_payload(
         return None;
     }
 
-    let file = relative_to_project_root(app.project_path, abs).unwrap_or_else(|| display.to_string());
-    let title = app.i18n
+    let file =
+        relative_to_project_root(app.project_path, abs).unwrap_or_else(|| display.to_string());
+    let title = app
+        .i18n
         .format("%s  写入内容", &[file.as_str().into()])
         .expect("valid file preview template");
     Some((title, file, after))
@@ -210,19 +213,22 @@ pub(super) fn edit_file_change_block<'a, Host: Clone + 'static>(
     let file_expanded = app.edit_diff_expanded(&expand_key);
     let hover_key = tool_file_hover_key(msg_idx, tool_idx, abs);
     let is_hovered = app.file_hovered == Some(hover_key.as_str());
-    let open_diff_message = Message::OpenChatTextDiff {
-        title: title.clone(),
-        file: file.clone(),
-        before: before.clone(),
-        after: after.clone(),
+    let toggle_message = Message::ToggleToolFile(msg_idx, tool_idx, file.clone());
+    let diff_payload = Arc::new((title, file, before, after));
+    let on_open_diff = {
+        let diff_payload = Arc::clone(&diff_payload);
+        move || Message::OpenChatTextDiff {
+            title: diff_payload.0.clone(),
+            file: diff_payload.1.clone(),
+            before: diff_payload.2.clone(),
+            after: diff_payload.3.clone(),
+        }
     };
-    let toggle_message =
-        Message::ToggleToolFile(msg_idx, tool_idx, file.clone());
 
     let mut header = row![
         edit_verb_text(app.i18n.__(verb)),
         edit_file_name_link(abs, file_name),
-        external_diff_button(app.i18n, open_diff_message),
+        external_diff_button_with(app.i18n, on_open_diff),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
@@ -244,9 +250,17 @@ pub(super) fn edit_file_change_block<'a, Host: Clone + 'static>(
     let header = crate::card_input::file_menu_area(header, abs.to_owned(), Message::FileMenu);
 
     let block: Element<'a, Message<Host>> = if file_expanded {
-        let diff_body = container(render_diff(title, Some(file), before, after).map(Message::Diff))
-            .width(Length::Fill)
-            .clip(true);
+        let diff_body = container(
+            render_diff(
+                diff_payload.0.clone(),
+                Some(diff_payload.1.clone()),
+                diff_payload.2.clone(),
+                diff_payload.3.clone(),
+            )
+            .map(Message::Diff),
+        )
+        .width(Length::Fill)
+        .clip(true);
         column![header, diff_body].spacing(0).into()
     } else {
         header.into()
@@ -258,11 +272,16 @@ pub(super) fn edit_file_change_block<'a, Host: Clone + 'static>(
         .into()
 }
 
-pub(super) fn edit_file_name_link<'a, Host: Clone + 'static>(abs: &str, file_name: String) -> Element<'a, Message<Host>> {
+pub(super) fn edit_file_name_link<'a, Host: Clone + 'static>(
+    abs: &str,
+    file_name: String,
+) -> Element<'a, Message<Host>> {
     file_name_link(&file_name, abs)
 }
 
-pub(super) fn edit_verb_text<'a, Host: Clone + 'static>(verb: &'static str) -> Element<'a, Message<Host>> {
+pub(super) fn edit_verb_text<'a, Host: Clone + 'static>(
+    verb: &'static str,
+) -> Element<'a, Message<Host>> {
     text(verb)
         .size(14)
         .style(move |theme: &Theme| {
@@ -281,6 +300,7 @@ pub(super) fn edit_verb_text<'a, Host: Clone + 'static>(verb: &'static str) -> E
         .into()
 }
 
+#[cfg(test)]
 pub(super) fn external_diff_button<'a, Host: Clone + 'static>(
     i18n: desktop_i18n::I18n,
     on_press: Message<Host>,
@@ -289,6 +309,17 @@ pub(super) fn external_diff_button<'a, Host: Clone + 'static>(
         .padding([0, 2])
         .style(edit_file_change_button_style)
         .on_press(on_press)
+        .into()
+}
+
+pub(super) fn external_diff_button_with<'a, Host: Clone + 'static>(
+    i18n: desktop_i18n::I18n,
+    on_press: impl Fn() -> Message<Host> + 'a,
+) -> Element<'a, Message<Host>> {
+    button(view_changes_pill(i18n))
+        .padding([0, 2])
+        .style(edit_file_change_button_style)
+        .on_press_with(on_press)
         .into()
 }
 
@@ -310,7 +341,9 @@ pub(super) fn view_changes_toggle_button<'a, Host: Clone + 'static>(
     .into()
 }
 
-pub(super) fn view_changes_pill<'a, Host: Clone + 'static>(i18n: desktop_i18n::I18n) -> Element<'a, Message<Host>> {
+pub(super) fn view_changes_pill<'a, Host: Clone + 'static>(
+    i18n: desktop_i18n::I18n,
+) -> Element<'a, Message<Host>> {
     text(i18n.__("查看变更")).size(14).into()
 }
 
@@ -354,16 +387,14 @@ pub(super) fn tool_file_left<'a, Host: Clone + 'static>(
     light: bool,
     read_range: Option<String>,
 ) -> Element<'a, Message<Host>> {
-    let verb_text = text(verb).size(14).style(move |theme: &Theme| {
-        iced::widget::text::Style {
-            color: Some(if crate::card_style::is_dark_theme(theme) {
-                theme.palette().text.scale_alpha(0.76)
-            } else if light {
-                theme.extended_palette().secondary.base.text.scale_alpha(0.65)
-            } else {
-                theme.extended_palette().secondary.base.text
-            }),
-        }
+    let verb_text = text(verb).size(14).style(move |theme: &Theme| iced::widget::text::Style {
+        color: Some(if crate::card_style::is_dark_theme(theme) {
+            theme.palette().text.scale_alpha(0.76)
+        } else if light {
+            theme.extended_palette().secondary.base.text.scale_alpha(0.65)
+        } else {
+            theme.extended_palette().secondary.base.text
+        }),
     });
 
     let mut row_view = row![verb_text, file_name].spacing(8).align_y(Alignment::Center);
@@ -407,7 +438,10 @@ pub(super) fn edit_result_label(tool_name: &str, is_running: bool, is_error: boo
     }
 }
 
-pub(super) fn edit_change_counts<'a, Host: Clone + 'static>(adds: usize, dels: usize) -> Element<'a, Message<Host>> {
+pub(super) fn edit_change_counts<'a, Host: Clone + 'static>(
+    adds: usize,
+    dels: usize,
+) -> Element<'a, Message<Host>> {
     row![
         text(format!("+{}", adds)).size(14).font(bold_font()).style(|theme: &Theme| {
             iced::widget::text::Style { color: Some(theme.extended_palette().success.base.color) }
@@ -422,6 +456,6 @@ pub(super) fn edit_change_counts<'a, Host: Clone + 'static>(adds: usize, dels: u
 }
 
 fn relative_to_project_root(root: Option<&str>, abs: &str) -> Option<String> {
- let rel = std::path::Path::new(abs).strip_prefix(std::path::Path::new(root?)).ok()?;
- Some(rel.to_string_lossy().trim_start_matches('/').to_string())
+    let rel = std::path::Path::new(abs).strip_prefix(std::path::Path::new(root?)).ok()?;
+    Some(rel.to_string_lossy().trim_start_matches('/').to_string())
 }

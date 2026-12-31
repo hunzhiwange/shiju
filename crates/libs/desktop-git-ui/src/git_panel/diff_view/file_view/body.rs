@@ -2,7 +2,7 @@ use super::{
     DiffRenderCtx, FileStatus, Lang, added_deleted, gaps, hunk_ops, lang_for_file, start_end,
 };
 use crate::DiffTheme;
-use crate::git_panel::diff_view::{DiffViewState, DiffMessage as Message};
+use crate::git_panel::diff_view::{DiffMessage as Message, DiffViewState};
 use iced::widget::{column, container, text};
 use iced::{Background, Border, Color, Element, Length};
 
@@ -21,10 +21,6 @@ pub fn view_file_body(
     del_word_bg: Color,
     is_modified: bool,
 ) -> Element<'static, Message> {
-    let (old_content, new_content) = contents.unwrap_or(("", ""));
-    let old_lines: Vec<_> = old_content.lines().collect();
-    let new_lines: Vec<_> = new_content.lines().collect();
-    let diff = similar::TextDiff::from_lines(old_content, new_content);
     let allow_revert = !render_ctx.read_only;
     let mut list: Vec<Element<'static, Message>> = Vec::new();
     if loading || contents.is_none() {
@@ -45,6 +41,9 @@ pub fn view_file_body(
             .width(Length::Fill)
             .into();
     }
+    let (old_content, new_content) = contents.unwrap_or(("", ""));
+    let old_lines: Vec<_> = old_content.lines().collect();
+    let new_lines: Vec<_> = new_content.lines().collect();
 
     let lang = if matches!(status, FileStatus::Added | FileStatus::Untracked | FileStatus::Deleted)
     {
@@ -101,7 +100,8 @@ pub fn view_file_body(
             .into();
     }
 
-    let groups = diff.grouped_ops(desktop_git::DIFF_CONTEXT);
+    let cached_diff = super::diff_cache::cached_file_diff(file, old_content, new_content);
+    let groups = &cached_diff.grouped_ops;
 
     let has_hunk_manual_expanded = app.expanded_hunks.iter().any(|(f, _)| f.as_str() == file);
 
@@ -223,7 +223,7 @@ pub fn view_file_body(
             continue;
         }
 
-        let hunk_col = hunk_ops::render_hunk_ops(
+        let hunk_col = hunk_ops::render_hunk_ops_virtualized(
             app,
             render_ctx,
             file,
@@ -231,6 +231,7 @@ pub fn view_file_body(
             i,
             &old_lines,
             &new_lines,
+            &cached_diff.word_diffs,
             lang,
             effective_theme,
             bg_default,

@@ -22,13 +22,7 @@ pub struct StreamRenderState {
 }
 
 impl StreamRenderState {
-    pub fn begin(
-        &mut self,
-        session_id: &str,
-        generation: u64,
-        message_idx: usize,
-        content: &str,
-    ) {
+    pub fn begin(&mut self, session_id: &str, generation: u64, message_idx: usize, content: &str) {
         if self.session_id == session_id
             && self.generation == generation
             && self.message_idx == Some(message_idx)
@@ -111,27 +105,36 @@ impl StreamRenderState {
         if self.session_id != session_id || self.generation != generation {
             return false;
         }
-        let _ = crate::message_view::render_cache::build_render_cache_entry(
-            content, content, 0, true,
-        );
         self.work.canonical_parses = self.work.canonical_parses.saturating_add(1);
         self.mutable_tail.clear();
         self.stable_prefix_bytes = content.len();
         true
     }
 
-    #[cfg(test)]
     pub fn mutable_tail(&self) -> &str {
         &self.mutable_tail
     }
-    #[cfg(test)]
+
     pub fn stable_prefix_bytes(&self) -> usize {
         self.stable_prefix_bytes
     }
-    #[cfg(test)]
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
+
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn message_idx(&self) -> Option<usize> {
+        self.message_idx
+    }
+
     pub fn work(&self) -> StreamRenderWork {
         self.work
     }
@@ -189,15 +192,25 @@ fn stable_boundary(text: &str) -> usize {
 }
 
 pub fn has_active_explore_summary_animation(
-    states: &std::collections::HashMap<u128, desktop_chat_tools::tools::explore_input::ExploreSummaryAnimationState>,
+    states: &std::collections::HashMap<
+        u128,
+        desktop_chat_tools::tools::explore_input::ExploreSummaryAnimationState,
+    >,
     now_ms: u64,
     duration_ms: u64,
 ) -> bool {
-    states.values().any(|state| state.changed_at_ms.is_some_and(|changed_at_ms| now_ms.saturating_sub(changed_at_ms) < duration_ms))
+    states.values().any(|state| {
+        state
+            .changed_at_ms
+            .is_some_and(|changed_at_ms| now_ms.saturating_sub(changed_at_ms) < duration_ms)
+    })
 }
 
 pub fn advance_explore_summary_animation(
-    states: &mut std::collections::HashMap<u128, desktop_chat_tools::tools::explore_input::ExploreSummaryAnimationState>,
+    states: &mut std::collections::HashMap<
+        u128,
+        desktop_chat_tools::tools::explore_input::ExploreSummaryAnimationState,
+    >,
     now_ms: u64,
     duration_ms: u64,
 ) {
@@ -213,8 +226,12 @@ pub fn advance_explore_summary_animation(
 
 pub fn advance_status_animation_frame(
     frame: &mut usize,
-    states: &mut std::collections::HashMap<u128, desktop_chat_tools::tools::explore_input::ExploreSummaryAnimationState>,
-    now_ms: u64, duration_ms: u64,
+    states: &mut std::collections::HashMap<
+        u128,
+        desktop_chat_tools::tools::explore_input::ExploreSummaryAnimationState,
+    >,
+    now_ms: u64,
+    duration_ms: u64,
 ) {
     *frame = frame.wrapping_add(1);
     advance_explore_summary_animation(states, now_ms, duration_ms);

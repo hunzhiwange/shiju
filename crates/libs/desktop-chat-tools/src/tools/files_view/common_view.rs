@@ -1,21 +1,25 @@
+use std::sync::Arc;
+
 use iced::widget::{Space, button, container, mouse_area, scrollable, text, text_input};
 use iced::{Background, Border, Color, Element, Length, Padding, Theme};
 
-use desktop_assets::assets::Icon;
+use crate::card_input::{Message, open_tool_detail_from_arc};
 use crate::card_style::{
     chat_context_target_key, chat_scroll_direction, eye_icon_button_style, eye_icon_svg_style,
     icon_svg, simplified_block_style, simplified_code_block_style, truncate_chars,
     truncate_lines_middle,
 };
+use desktop_assets::assets::Icon;
 use desktop_ui_controls::right_click_area::RightClickArea;
-use crate::card_input::Message;
 
-use super::super::tool_meta::{tool_activity_header, tool_visual_state};
-use super::super::tool_permission::{ToolPermissionState, tool_permission_error_text, tool_permission_state};
 use super::super::tool_meta::tool_header_label;
+use super::super::tool_meta::{tool_activity_header, tool_visual_state};
 use super::super::tool_parse::{tool_status, tool_summary_text};
-use crate::tool_text_support::{ToolTextTarget, tool_text_editor};
+use super::super::tool_permission::{
+    ToolPermissionState, tool_permission_error_text, tool_permission_state,
+};
 use super::{FileListState, FilesViewContext};
+use crate::tool_text_support::{ToolTextTarget, tool_text_editor};
 
 pub(super) fn common_tool_meta_text(
     i18n: desktop_i18n::I18n,
@@ -117,16 +121,11 @@ pub(super) fn common_tool_context_menu_message<Host: Clone>(
     point: iced::Point,
     text: String,
 ) -> Message<Host> {
-    Message::OpenMessageContextMenu {
-        target,
-        x: point.x,
-        y: point.y,
-        text,
-    }
+    Message::OpenMessageContextMenu { target, x: point.x, y: point.y, text }
 }
 
 pub(super) fn build_common_tool_view<'a, Host: Clone + 'static>(
-    view_ctx: &FilesViewContext<'a>,
+    view_ctx: &FilesViewContext<'a, '_>,
     render_state: &FileListState,
     list_column: iced::widget::Column<'a, Message<Host>>,
 ) -> Element<'a, Message<Host>> {
@@ -134,23 +133,24 @@ pub(super) fn build_common_tool_view<'a, Host: Clone + 'static>(
     let selected_context_text =
         crate::tool_text_support::selected_chat_text_for_target(&view_ctx.app.text, context_key);
 
-    let meta = common_tool_meta_text(
-        view_ctx.app.i18n,
-        render_state,
-    );
+    let meta = common_tool_meta_text(view_ctx.app.i18n, render_state);
 
-    let tool_value = view_ctx
-        .visible
-        .split_once('\n')
-        .and_then(|(_, rest)| serde_json::from_str::<serde_json::Value>(rest.trim()).ok());
+    let parsed_fallback = if view_ctx.parsed.is_none() {
+        super::super::tool_renderer::parsed_tool_payload(view_ctx.visible.as_ref())
+    } else {
+        None
+    };
+    let parsed_ref = view_ctx.parsed.as_deref().or(parsed_fallback.as_deref());
+    let tool_value = parsed_ref.and_then(|parsed| parsed.value.as_ref());
     let permission_state =
-        tool_value.as_ref().and_then(|value| tool_permission_state(&view_ctx.tool_name, value));
+        tool_value.and_then(|value| tool_permission_state(&view_ctx.tool_name, value));
     let visual = tool_value
-        .as_ref()
         .map(|value| tool_visual_state(tool_status(value)))
         .unwrap_or_else(|| tool_visual_state(""));
-    let mut summary =
-        tool_value.as_ref().and_then(tool_summary_text).unwrap_or_default();
+    let mut summary = parsed_ref
+        .and_then(|parsed| parsed.summary_text.as_deref().map(str::to_owned))
+        .or_else(|| tool_value.and_then(tool_summary_text))
+        .unwrap_or_default();
     if summary.is_empty() {
         summary = crate::tools::localized_tool_inline_summary(
             view_ctx.app.i18n,
@@ -168,23 +168,21 @@ pub(super) fn build_common_tool_view<'a, Host: Clone + 'static>(
         view_ctx.is_error,
     );
 
-    let detail_btn = button(
-        icon_svg(Icon::ChevronRight)
-            .width(Length::Fixed(10.0))
-            .height(Length::Fixed(10.0))
-            .style(eye_icon_svg_style),
-    )
-    .padding([2, 4])
-    .style(|theme: &Theme, status| eye_icon_button_style(theme, status))
-    .on_press(Message::OpenToolDetail(
-        view_ctx.msg_idx,
-        view_ctx.tool_idx,
-        view_ctx.visible.to_string(),
-    ));
-
     let key = ((view_ctx.msg_idx as u64) << 32) | view_ctx.tool_idx as u64;
     let detail_slot: Element<'a, Message<Host>> = if view_ctx.app.hovered == Some(key) {
-        detail_btn.into()
+        let raw_arc = parsed_ref
+            .map(|parsed| Arc::clone(&parsed.raw))
+            .unwrap_or_else(|| Arc::<str>::from(view_ctx.visible.as_ref()));
+        button(
+            icon_svg(Icon::ChevronRight)
+                .width(Length::Fixed(10.0))
+                .height(Length::Fixed(10.0))
+                .style(eye_icon_svg_style),
+        )
+        .padding([2, 4])
+        .style(|theme: &Theme, status| eye_icon_button_style(theme, status))
+        .on_press_with(open_tool_detail_from_arc(view_ctx.msg_idx, view_ctx.tool_idx, raw_arc))
+        .into()
     } else {
         Space::new().width(Length::Fixed(22.0)).into()
     };
@@ -194,30 +192,27 @@ pub(super) fn build_common_tool_view<'a, Host: Clone + 'static>(
         tool_activity_header(&view_ctx.tool_name, title, header_summary, visual, detail_slot);
 
     let filter_row: Element<'a, Message<Host>> = if render_state.is_search {
-        let filter_input = text_input(
-            view_ctx.app.i18n.__("筛选文件..."),
-            view_ctx.app.filter,
-        )
-        .on_input(|value| Message::ToolFilesFilterChanged(value))
-        .size(12)
-        .padding([6, 10])
-        .style(|theme: &Theme, status| {
-            let ext = theme.extended_palette();
-            let background = match status {
-                iced::widget::text_input::Status::Focused { .. } => {
-                    ext.background.weak.color.scale_alpha(0.5)
+        let filter_input = text_input(view_ctx.app.i18n.__("筛选文件..."), view_ctx.app.filter)
+            .on_input(|value| Message::ToolFilesFilterChanged(value))
+            .size(12)
+            .padding([6, 10])
+            .style(|theme: &Theme, status| {
+                let ext = theme.extended_palette();
+                let background = match status {
+                    iced::widget::text_input::Status::Focused { .. } => {
+                        ext.background.weak.color.scale_alpha(0.5)
+                    }
+                    _ => ext.background.weak.color.scale_alpha(0.3),
+                };
+                iced::widget::text_input::Style {
+                    background: Background::Color(background),
+                    border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 10.0.into() },
+                    icon: Color::TRANSPARENT,
+                    placeholder: ext.secondary.base.text.scale_alpha(0.7),
+                    value: theme.palette().text,
+                    selection: theme.palette().primary.scale_alpha(0.25),
                 }
-                _ => ext.background.weak.color.scale_alpha(0.3),
-            };
-            iced::widget::text_input::Style {
-                background: Background::Color(background),
-                border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 10.0.into() },
-                icon: Color::TRANSPARENT,
-                placeholder: ext.secondary.base.text.scale_alpha(0.7),
-                value: theme.palette().text,
-                selection: theme.palette().primary.scale_alpha(0.25),
-            }
-        });
+            });
         container(filter_input).width(Length::Fill).padding([0, 2]).into()
     } else {
         Space::new().into()
@@ -226,13 +221,10 @@ pub(super) fn build_common_tool_view<'a, Host: Clone + 'static>(
     let list_view: Element<'a, Message<Host>> = if view_ctx.is_running {
         container(
             text(
-                view_ctx.app.i18n
-                    .format(
-                        "%s中…",
-                        &[view_ctx.app.i18n
-                            .__(view_ctx.verb)
-                            .into()],
-                    )
+                view_ctx
+                    .app
+                    .i18n
+                    .format("%s中…", &[view_ctx.app.i18n.__(view_ctx.verb).into()])
                     .expect("valid file progress template"),
             )
             .size(14)
@@ -295,9 +287,7 @@ pub(super) fn build_common_tool_view<'a, Host: Clone + 'static>(
         view_ctx.is_error,
         render_state.total_items,
         &view_ctx.output,
-        tool_value
-            .as_ref()
-            .and_then(|value| tool_permission_error_text(&view_ctx.tool_name, value)),
+        tool_value.and_then(|value| tool_permission_error_text(&view_ctx.tool_name, value)),
         view_ctx.error_text.as_deref(),
     );
 

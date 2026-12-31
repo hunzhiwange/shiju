@@ -1,8 +1,10 @@
+use std::ops::Range;
+
 use iced::widget::{MouseArea, container, row, text};
 use iced::{Color, Element, Length};
 
 use crate::DiffTheme;
-use crate::git_panel::diff_view::{DiffViewState, DiffMessage as Message};
+use crate::git_panel::diff_view::{DiffMessage as Message, DiffViewState};
 
 use super::super::super::super::utils::{Lang, get_word_diff_ranges, render_line_content};
 use super::super::super::markers::{
@@ -15,6 +17,7 @@ use super::super::super::{
     diff_split_divider, diff_split_pane, diff_split_pane_with_background, diff_split_row,
     merged_line, split_line_number_area,
 };
+use super::super::diff_cache::WordDiffMap;
 use super::super::diff_line_select_button;
 use crate::git_panel::diff_view::DiffRenderCtx;
 
@@ -34,6 +37,7 @@ pub fn should_compute_word_diff(
         && new_line.len() <= WORD_DIFF_MAX_LINE_LEN
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_replace_ops(
     app: &DiffViewState<'_>,
     render_ctx: &DiffRenderCtx<'_>,
@@ -50,6 +54,57 @@ pub fn render_replace_ops(
     add_word_bg: Color,
     del_line_bg: Color,
     del_word_bg: Color,
+    hover_color: Color,
+    hover_mix: f32,
+    hover_tint: Color,
+    has_selection: bool,
+    is_modified: bool,
+) -> Vec<Element<'static, Message>> {
+    render_replace_ops_cached(
+        app,
+        render_ctx,
+        file,
+        old_index,
+        old_len,
+        new_index,
+        new_len,
+        old_lines,
+        new_lines,
+        None,
+        None,
+        lang,
+        effective_theme,
+        add_line_bg,
+        add_word_bg,
+        del_line_bg,
+        del_word_bg,
+        hover_color,
+        hover_mix,
+        hover_tint,
+        has_selection,
+        is_modified,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_replace_ops_cached(
+    app: &DiffViewState<'_>,
+    render_ctx: &DiffRenderCtx<'_>,
+    file: &str,
+    old_index: usize,
+    old_len: usize,
+    new_index: usize,
+    new_len: usize,
+    old_lines: &[&str],
+    new_lines: &[&str],
+    word_diffs: Option<&WordDiffMap>,
+    row_slice: Option<Range<usize>>,
+    lang: Lang,
+    effective_theme: DiffTheme,
+    add_line_bg: Color,
+    add_word_bg: Color,
+    del_line_bg: Color,
+    del_word_bg: Color,
     _hover_color: Color,
     _hover_mix: f32,
     _hover_tint: Color,
@@ -57,24 +112,58 @@ pub fn render_replace_ops(
     _is_modified: bool,
 ) -> Vec<Element<'static, Message>> {
     let mut elems = Vec::new();
-    let mut old_highlights = vec![vec![]; old_len];
-    let mut new_highlights = vec![vec![]; new_len];
+    let highlight_enabled = diff_highlight_enabled(app);
+    let can_word_diff = old_len == new_len && highlight_enabled;
 
-    if old_len == new_len && diff_highlight_enabled(app) {
+    let mut fallback_old_highlights: Vec<Vec<Range<usize>>> = Vec::new();
+    let mut fallback_new_highlights: Vec<Vec<Range<usize>>> = Vec::new();
+    if can_word_diff && word_diffs.is_none() {
+        fallback_old_highlights = vec![vec![]; old_len];
+        fallback_new_highlights = vec![vec![]; new_len];
         for k in 0..old_len {
             let old_line = old_lines.get(old_index + k).copied().unwrap_or("");
             let new_line = new_lines.get(new_index + k).copied().unwrap_or("");
 
             if should_compute_word_diff(app, old_len, new_len, old_line, new_line) {
                 let (o, n) = get_word_diff_ranges(old_line, new_line);
-                old_highlights[k] = o;
-                new_highlights[k] = n;
+                fallback_old_highlights[k] = o;
+                fallback_new_highlights[k] = n;
             }
         }
     }
 
+    fn lookup_word_ranges<'a>(
+        can_word_diff: bool,
+        word_diffs: Option<&'a WordDiffMap>,
+        fallback: &'a [Vec<Range<usize>>],
+        old_idx: usize,
+        new_idx: usize,
+        k: usize,
+        is_old: bool,
+    ) -> &'a [Range<usize>] {
+        if !can_word_diff {
+            return &[];
+        }
+        if let Some(cached) = word_diffs {
+            cached
+                .get(&(old_idx, new_idx))
+                .map(
+                    |(old_ranges, new_ranges)| {
+                        if is_old { old_ranges.as_slice() } else { new_ranges.as_slice() }
+                    },
+                )
+                .unwrap_or(&[])
+        } else {
+            fallback.get(k).map(Vec::as_slice).unwrap_or(&[])
+        }
+    }
+
     if app.merge_view {
-        for k in 0..old_len {
+        let total = old_len + new_len;
+        let slice = row_slice.unwrap_or(0..total);
+        let old_start = slice.start.min(old_len);
+        let old_end = slice.end.min(old_len);
+        for k in old_start..old_end {
             let old_idx = old_index + k;
             let content = old_lines.get(old_idx).unwrap_or(&"");
             let old_num = (old_idx + 1).to_string();
@@ -89,19 +178,23 @@ pub fn render_replace_ops(
                         true,
                         (*content).to_string(),
                     ))
-                    .on_enter(Message::DiffDragSelectHover(
-                        file.to_string(),
-                        old_idx,
-                        true,
-                    ))
+                    .on_enter(Message::DiffDragSelectHover(file.to_string(), old_idx, true))
                     .into();
             let old_num_area = diff_line_number_with_background(old_num_area, del_line_bg);
             let content_row = render_line_content(
                 content,
                 lang,
                 effective_theme,
-                diff_highlight_enabled(app),
-                &old_highlights[k],
+                highlight_enabled,
+                lookup_word_ranges(
+                    can_word_diff,
+                    word_diffs,
+                    &fallback_old_highlights,
+                    old_idx,
+                    new_index + k,
+                    k,
+                    true,
+                ),
                 Color::TRANSPARENT,
                 del_word_bg,
             );
@@ -113,11 +206,7 @@ pub fn render_replace_ops(
                         true,
                         (*content).to_string(),
                     ))
-                    .on_enter(Message::DiffDragSelectHover(
-                        file.to_string(),
-                        old_idx,
-                        true,
-                    ))
+                    .on_enter(Message::DiffDragSelectHover(file.to_string(), old_idx, true))
                     .into();
 
             let old_line_checked = render_ctx.is_old_line_staged(file, old_idx);
@@ -136,16 +225,8 @@ pub fn render_replace_ops(
                 del_line_bg,
             );
             let wrapped = MouseArea::new(r)
-                .on_enter(Message::DiffHoverEnter(
-                    file.to_string(),
-                    old_idx,
-                    true,
-                ))
-                .on_exit(Message::DiffHoverExit(
-                    file.to_string(),
-                    old_idx,
-                    true,
-                ));
+                .on_enter(Message::DiffHoverEnter(file.to_string(), old_idx, true))
+                .on_exit(Message::DiffHoverExit(file.to_string(), old_idx, true));
             elems.push(wrap_diff_row_with_context_menu(
                 app,
                 file,
@@ -155,7 +236,9 @@ pub fn render_replace_ops(
                 wrapped.into(),
             ));
         }
-        for k in 0..new_len {
+        let new_start = slice.start.saturating_sub(old_len).min(new_len);
+        let new_end = slice.end.saturating_sub(old_len).min(new_len);
+        for k in new_start..new_end {
             let new_idx = new_index + k;
             let content = new_lines.get(new_idx).unwrap_or(&"");
             let new_num = (new_idx + 1).to_string();
@@ -170,19 +253,23 @@ pub fn render_replace_ops(
                         false,
                         (*content).to_string(),
                     ))
-                    .on_enter(Message::DiffDragSelectHover(
-                        file.to_string(),
-                        new_idx,
-                        false,
-                    ))
+                    .on_enter(Message::DiffDragSelectHover(file.to_string(), new_idx, false))
                     .into();
             let new_num_area = diff_line_number_with_background(new_num_area, add_line_bg);
             let content_row = render_line_content(
                 content,
                 lang,
                 effective_theme,
-                diff_highlight_enabled(app),
-                &new_highlights[k],
+                highlight_enabled,
+                lookup_word_ranges(
+                    can_word_diff,
+                    word_diffs,
+                    &fallback_new_highlights,
+                    old_index + k,
+                    new_idx,
+                    k,
+                    false,
+                ),
                 Color::TRANSPARENT,
                 add_word_bg,
             );
@@ -194,11 +281,7 @@ pub fn render_replace_ops(
                         false,
                         (*content).to_string(),
                     ))
-                    .on_enter(Message::DiffDragSelectHover(
-                        file.to_string(),
-                        new_idx,
-                        false,
-                    ))
+                    .on_enter(Message::DiffDragSelectHover(file.to_string(), new_idx, false))
                     .into();
 
             let line_checked = render_ctx.is_new_line_staged(file, new_idx);
@@ -217,16 +300,8 @@ pub fn render_replace_ops(
                 add_line_bg,
             );
             let wrapped = MouseArea::new(r)
-                .on_enter(Message::DiffHoverEnter(
-                    file.to_string(),
-                    new_idx,
-                    false,
-                ))
-                .on_exit(Message::DiffHoverExit(
-                    file.to_string(),
-                    new_idx,
-                    false,
-                ));
+                .on_enter(Message::DiffHoverEnter(file.to_string(), new_idx, false))
+                .on_exit(Message::DiffHoverExit(file.to_string(), new_idx, false));
             elems.push(wrap_diff_row_with_context_menu(
                 app,
                 file,
@@ -238,7 +313,10 @@ pub fn render_replace_ops(
         }
     } else {
         let count = std::cmp::max(old_len, new_len);
-        for k in 0..count {
+        let slice = row_slice.unwrap_or(0..count);
+        let k_start = slice.start.min(count);
+        let k_end = slice.end.min(count);
+        for k in k_start..k_end {
             let has_old = k < old_len;
             let has_new = k < new_len;
             let old_idx = old_index + k;
@@ -254,15 +332,31 @@ pub fn render_replace_ops(
             let old_content = if has_old { old_lines.get(old_idx).unwrap_or(&"") } else { &"" };
             let new_content = if has_new { new_lines.get(new_idx).unwrap_or(&"") } else { &"" };
 
-            let old_ranges = if has_old && k < old_highlights.len() {
-                &old_highlights[k]
+            let old_ranges = if has_old {
+                lookup_word_ranges(
+                    can_word_diff,
+                    word_diffs,
+                    &fallback_old_highlights,
+                    old_idx,
+                    new_idx,
+                    k,
+                    true,
+                )
             } else {
-                &[] as &[std::ops::Range<usize>]
+                &[]
             };
-            let new_ranges = if has_new && k < new_highlights.len() {
-                &new_highlights[k]
+            let new_ranges = if has_new {
+                lookup_word_ranges(
+                    can_word_diff,
+                    word_diffs,
+                    &fallback_new_highlights,
+                    old_idx,
+                    new_idx,
+                    k,
+                    false,
+                )
             } else {
-                &[] as &[std::ops::Range<usize>]
+                &[]
             };
             let left_num_area = split_line_number_area(
                 file,
@@ -313,11 +407,7 @@ pub fn render_replace_ops(
                             true,
                             old_content.to_string(),
                         ))
-                        .on_enter(Message::DiffDragSelectHover(
-                            file.to_string(),
-                            old_idx,
-                            true,
-                        ))
+                        .on_enter(Message::DiffDragSelectHover(file.to_string(), old_idx, true))
                         .into();
                 diff_split_pane_with_background(
                     container(
@@ -375,11 +465,7 @@ pub fn render_replace_ops(
                             false,
                             new_content.to_string(),
                         ))
-                        .on_enter(Message::DiffDragSelectHover(
-                            file.to_string(),
-                            new_idx,
-                            false,
-                        ))
+                        .on_enter(Message::DiffDragSelectHover(file.to_string(), new_idx, false))
                         .into();
                 diff_split_pane_with_background(
                     container(
@@ -414,16 +500,8 @@ pub fn render_replace_ops(
             let r = container(diff_split_row([old_part, diff_split_divider(), new_part]))
                 .width(Length::Fill);
             let wrapped = MouseArea::new(r)
-                .on_enter(Message::DiffHoverEnter(
-                    file.to_string(),
-                    hover_line,
-                    hover_is_old,
-                ))
-                .on_exit(Message::DiffHoverExit(
-                    file.to_string(),
-                    hover_line,
-                    hover_is_old,
-                ));
+                .on_enter(Message::DiffHoverEnter(file.to_string(), hover_line, hover_is_old))
+                .on_exit(Message::DiffHoverExit(file.to_string(), hover_line, hover_is_old));
             elems.push(wrap_diff_row_with_context_menu(
                 app,
                 file,

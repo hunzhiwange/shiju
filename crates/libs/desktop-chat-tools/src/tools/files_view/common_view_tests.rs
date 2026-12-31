@@ -1,13 +1,15 @@
+use std::borrow::Cow;
+
 use super::super::tool_permission::ToolPermissionState;
+use super::super::view_fixture::TestApp as App;
 use super::common_view::{
     build_common_tool_view, common_tool_context_menu_message, common_tool_fallback_text,
     common_tool_meta_text, common_tool_scroll_height, common_tool_show_list_view,
     common_tool_title,
 };
 use super::{FileListState, FilesViewContext};
-use crate::tool_text_support::tool_text_key;
 use crate::card_style::chat_context_target_key;
-use super::super::view_fixture::TestApp as App;
+use crate::tool_text_support::tool_text_key;
 type Message = crate::card_input::Message<()>;
 use iced::widget::text_editor;
 use iced::{Length, Point};
@@ -31,19 +33,27 @@ fn state(total_items: usize, is_search: bool) -> FileListState {
     }
 }
 
-fn ctx<'a>(app: &'a App, tool_name: &str, status: &str, output: &str) -> FilesViewContext<'a> {
+fn ctx<'a>(
+    app: &'a App,
+    tool_name: &str,
+    status: &str,
+    output: &str,
+) -> FilesViewContext<'a, 'static> {
+    let visible = format!(
+        r#"tool {tool_name}
+{{"status":"{status}","output":"{output}"}}"#
+    );
+    let parsed = super::super::tool_renderer::parsed_tool_payload(&visible);
     FilesViewContext {
         app: app.files(),
         msg_idx: 0,
         tool_idx: 1,
-        visible: format!(
-            r#"tool {tool_name}
-{{"status":"{status}","output":"{output}"}}"#
-        ),
-        tool_name: tool_name.to_string(),
-        error_text: (status == "error").then(|| output.to_string()),
-        input: "{}".to_string(),
-        output: output.to_string(),
+        visible: Cow::Owned(visible),
+        tool_name: Cow::Owned(tool_name.to_string()),
+        error_text: (status == "error").then(|| Cow::Owned(output.to_string())),
+        input: Cow::Borrowed("{}"),
+        output: Cow::Owned(output.to_string()),
+        parsed,
         verb: "读取",
         is_error: status == "error",
         is_running: status == "running",
@@ -208,8 +218,11 @@ fn common_tool_show_list_view_keeps_running_items_or_missing_fallback_visible() 
 
 #[test]
 fn common_tool_context_menu_message_preserves_target_point_and_text() {
-    let result =
-        common_tool_context_menu_message::<()>(42, Point::new(12.5, 26.25), "plain output".to_string());
+    let result = common_tool_context_menu_message::<()>(
+        42,
+        Point::new(12.5, 26.25),
+        "plain output".to_string(),
+    );
 
     match result {
         Message::OpenMessageContextMenu { target, x, y, text } => {
@@ -284,11 +297,12 @@ fn build_common_tool_view_handles_permission_state() {
         app: app.files(),
         msg_idx: 0,
         tool_idx: 1,
-        visible: visible.to_string(),
-        tool_name: "read".to_string(),
-        error_text: Some("permission denied".to_string()),
-        input: "{}".to_string(),
-        output: "".to_string(),
+        visible: Cow::Borrowed(visible),
+        tool_name: Cow::Borrowed("read"),
+        error_text: Some(Cow::Borrowed("permission denied")),
+        input: Cow::Borrowed("{}"),
+        output: Cow::Borrowed(""),
+        parsed: super::super::tool_renderer::parsed_tool_payload(visible),
         verb: "读取",
         is_error: true,
         is_running: false,
@@ -309,11 +323,12 @@ fn build_common_tool_view_handles_summary_from_json() {
         app: app.files(),
         msg_idx: 0,
         tool_idx: 1,
-        visible: visible.to_string(),
-        tool_name: "bash".to_string(),
+        visible: Cow::Borrowed(visible),
+        tool_name: Cow::Borrowed("bash"),
         error_text: None,
-        input: "{}".to_string(),
-        output: "result".to_string(),
+        input: Cow::Borrowed("{}"),
+        output: Cow::Borrowed("result"),
+        parsed: super::super::tool_renderer::parsed_tool_payload(visible),
         verb: "执行",
         is_error: false,
         is_running: false,
@@ -363,10 +378,18 @@ fn build_common_tool_view_uses_error_and_output_text_editors() {
         .insert(tool_text_key(0, 1, 0), text_editor::Content::with_text("cached body"));
 
     let error_ctx = ctx(&app, "read", "error", "permission denied");
-    keep_element(build_common_tool_view::<()>(&error_ctx, &state(0, false), iced::widget::column![]));
+    keep_element(build_common_tool_view::<()>(
+        &error_ctx,
+        &state(0, false),
+        iced::widget::column![],
+    ));
 
     let output_ctx = ctx(&app, "bash", "completed", "plain output");
-    keep_element(build_common_tool_view::<()>(&output_ctx, &state(0, false), iced::widget::column![]));
+    keep_element(build_common_tool_view::<()>(
+        &output_ctx,
+        &state(0, false),
+        iced::widget::column![],
+    ));
 }
 
 #[test]
@@ -376,5 +399,9 @@ fn build_common_tool_view_wraps_open_context_menu() {
     app.chat_context_menu.position = Some((24.0, 36.0));
     let view_ctx = ctx(&app, "read", "completed", "result");
 
-    keep_element(build_common_tool_view::<()>(&view_ctx, &state(1, false), iced::widget::column![]));
+    keep_element(build_common_tool_view::<()>(
+        &view_ctx,
+        &state(1, false),
+        iced::widget::column![],
+    ));
 }

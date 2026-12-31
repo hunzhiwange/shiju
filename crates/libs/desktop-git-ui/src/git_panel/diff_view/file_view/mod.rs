@@ -1,16 +1,17 @@
 use std::collections::HashSet;
 
-use iced::widget::{Space, button, column, container, row, text};
-use iced::{Background, Border, Color, Element, Length};
 use super::DiffRenderCtx;
 use crate::git_panel::utils::{FileStatus, Lang, lang_for_file};
+use iced::widget::{Space, button, column, container, row, text};
+use iced::{Background, Border, Color, Element, Length};
 pub mod added_deleted;
 pub mod body;
+pub(crate) mod diff_cache;
+pub(crate) mod file_header;
 pub mod gaps;
 pub mod hunk_ops;
 pub mod standard;
 pub mod start_end;
-pub(crate) mod file_header;
 const DIFF_LINE_SELECT_WIDTH: f32 = 18.0;
 
 pub fn diff_line_select_button<Message: Clone + 'static>(
@@ -41,7 +42,6 @@ pub fn diff_line_select_spacer<Message: 'static>() -> Element<'static, Message> 
         .into()
 }
 
-
 #[cfg(test)]
 mod added_deleted_tests;
 
@@ -54,13 +54,13 @@ mod standard_tests;
 #[cfg(test)]
 mod start_end_tests;
 
-use desktop_assets::assets::Icon;
-use desktop_ui_controls::system_settings_common::settings_muted_text_style;
-use crate::DiffTheme;
 use super::DiffMessage as Message;
+use crate::DiffTheme;
 use crate::git_panel::ui::{
     secondary_action_button_style, small_plain_icon_button, small_plain_icon_button_maybe,
 };
+use desktop_assets::assets::Icon;
+use desktop_ui_controls::system_settings_common::settings_muted_text_style;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileLineSelectionState {
@@ -69,9 +69,7 @@ pub(crate) enum FileLineSelectionState {
     All,
 }
 
-fn changed_diff_line_sets(
-    groups: &[Vec<similar::DiffOp>],
-) -> (HashSet<usize>, HashSet<usize>) {
+fn changed_diff_line_sets(groups: &[Vec<similar::DiffOp>]) -> (HashSet<usize>, HashSet<usize>) {
     let mut old_lines = HashSet::new();
     let mut new_lines = HashSet::new();
 
@@ -115,19 +113,19 @@ pub(crate) fn changed_file_line_sets(
         }
         FileStatus::Deleted => ((0..old_content.lines().count()).collect(), HashSet::new()),
         FileStatus::Modified | FileStatus::Renamed => {
-            let diff = similar::TextDiff::from_lines(old_content, new_content);
-            changed_diff_line_sets(&diff.grouped_ops(desktop_git::DIFF_CONTEXT))
+            let cached = diff_cache::cached_file_diff("", old_content, new_content);
+            (cached.changed_old_lines.clone(), cached.changed_new_lines.clone())
         }
         FileStatus::Unknown => (HashSet::new(), HashSet::new()),
     }
 }
 
-fn file_line_selection_state(
+fn file_line_selection_state_refs(
     render_ctx: &DiffRenderCtx<'_>,
     file: &str,
-    changed_line_sets: &(HashSet<usize>, HashSet<usize>),
+    old_changed: &HashSet<usize>,
+    new_changed: &HashSet<usize>,
 ) -> FileLineSelectionState {
-    let (old_changed, new_changed) = changed_line_sets;
     let total_changed = old_changed.len() + new_changed.len();
 
     if total_changed == 0 {
@@ -153,6 +151,15 @@ fn file_line_selection_state(
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
+fn file_line_selection_state(
+    render_ctx: &DiffRenderCtx<'_>,
+    file: &str,
+    changed_line_sets: &(HashSet<usize>, HashSet<usize>),
+) -> FileLineSelectionState {
+    file_line_selection_state_refs(render_ctx, file, &changed_line_sets.0, &changed_line_sets.1)
+}
+
 pub(crate) fn file_line_selection_for_diff(
     render_ctx: &DiffRenderCtx<'_>,
     file: &str,
@@ -162,12 +169,27 @@ pub(crate) fn file_line_selection_for_diff(
     deletions: usize,
 ) -> FileLineSelectionState {
     if let Some((old_content, new_content)) = contents {
-        let changed = changed_file_line_sets(status, old_content, new_content);
-        return file_line_selection_state(render_ctx, file, &changed);
+        return match status {
+            FileStatus::Modified | FileStatus::Renamed => {
+                let cached = diff_cache::cached_file_diff(file, old_content, new_content);
+                file_line_selection_state_refs(
+                    render_ctx,
+                    file,
+                    &cached.changed_old_lines,
+                    &cached.changed_new_lines,
+                )
+            }
+            _ => {
+                let changed = changed_file_line_sets(status, old_content, new_content);
+                file_line_selection_state(render_ctx, file, &changed)
+            }
+        };
     }
 
-    let selected_new = render_ctx.selected_new_lines.iter().filter(|(path, _)| *path == file).count();
-    let selected_old = render_ctx.selected_old_lines.iter().filter(|(path, _)| *path == file).count();
+    let selected_new =
+        render_ctx.selected_new_lines.iter().filter(|(path, _)| *path == file).count();
+    let selected_old =
+        render_ctx.selected_old_lines.iter().filter(|(path, _)| *path == file).count();
     if selected_new == 0 && selected_old == 0 {
         FileLineSelectionState::None
     } else if selected_new == insertions && selected_old == deletions {
@@ -306,11 +328,9 @@ pub fn view_file(
         } else if !render_ctx.read_only {
             let (icon, tip, action) = if show_text_diff && !file_staged {
                 match line_selection_state {
-                    FileLineSelectionState::None => (
-                        Icon::Square,
-                        "选中所有行",
-                        Message::SelectAllFileLines(file.to_owned()),
-                    ),
+                    FileLineSelectionState::None => {
+                        (Icon::Square, "选中所有行", Message::SelectAllFileLines(file.to_owned()))
+                    }
                     FileLineSelectionState::Partial => (
                         Icon::SquareHalf,
                         "部分选中，点击选中所有行",
@@ -333,19 +353,15 @@ pub fn view_file(
             let tip = i18n.__(tip).to_owned();
             content = content.push(small_plain_icon_button(Some(icon), tip, action));
         }
-        file_header::with_actions(
-            i18n,
-            Message::OpenDiffFileMenu(file.to_owned()),
-            |more| {
-                let content = content
-                    .push(expand_toggle)
-                    .push(more)
-                    .spacing(8)
-                    .width(Length::Fill)
-                    .align_y(iced::Alignment::Center);
-                file_header::view(content.into(), status, expanded && show_text_diff)
-            },
-        )
+        file_header::with_actions(i18n, Message::OpenDiffFileMenu(file.to_owned()), |more| {
+            let content = content
+                .push(expand_toggle)
+                .push(more)
+                .spacing(8)
+                .width(Length::Fill)
+                .align_y(iced::Alignment::Center);
+            file_header::view(content.into(), status, expanded && show_text_diff)
+        })
     };
 
     if expanded && show_text_diff {

@@ -1,11 +1,11 @@
-use vw_api_project::ProjectStatus;
 use crate::routes::*;
 use agent_project as project;
+use base64::Engine;
+use std::path::Path as FsPath;
+use tempfile::TempDir;
+use vw_api_project::ProjectStatus;
 use vw_api_transport::TimestampMs;
 use vw_api_worktree::WorktreeStatus;
-use base64::Engine;
-use tempfile::TempDir;
-use std::path::Path as FsPath;
 fn project_info(id: &str, worktree: String, sandboxes: Vec<String>) -> project::Info {
     project::Info {
         id: id.to_string(),
@@ -321,4 +321,100 @@ fn project_host() -> crate::ProjectHost {
         session_count: |_| 0,
         instance_bootstrap: |_| panic!("mapping must not bootstrap an instance"),
     }
+}
+
+#[test]
+fn cached_git_summary_caches_single_open_result_within_ttl() {
+    clear_git_summary_cache();
+    let temp = TempDir::new().expect("tempdir");
+    let repo = git2::Repository::init(temp.path()).expect("repo init");
+    write_file(&temp.path().join("README.md"), "clean\n");
+    commit_all(&repo, "initial");
+    let dir = temp.path().to_string_lossy().into_owned();
+
+    let first = cached_git_summary(&dir, true);
+    assert!(first.current_branch.is_some());
+    assert!(!first.has_uncommitted_changes);
+
+    // Mutate worktree; within TTL, cached summary is reused without reopening git.
+    write_file(&temp.path().join("README.md"), "dirty\n");
+    let cached = cached_git_summary(&dir, true);
+    assert_eq!(cached, first);
+
+    clear_git_summary_cache();
+    let refreshed = cached_git_summary(&dir, true);
+    assert_eq!(refreshed.current_branch, first.current_branch);
+    assert!(refreshed.has_uncommitted_changes);
+}
+
+#[tokio::test]
+async fn populate_project_list_details_deduplicates_directories_and_fills_git_concurrently() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static SESSION_COUNT_CALLS: AtomicUsize = AtomicUsize::new(0);
+    fn counting_sessions(_directory: &str) -> u32 {
+        SESSION_COUNT_CALLS.fetch_add(1, Ordering::SeqCst);
+        3
+    }
+
+    clear_git_summary_cache();
+    SESSION_COUNT_CALLS.store(0, Ordering::SeqCst);
+
+    let temp = TempDir::new().expect("tempdir");
+    let clean_dir = temp.path().join("clean");
+    let dirty_dir = temp.path().join("dirty");
+    std::fs::create_dir_all(&clean_dir).expect("clean dir");
+    std::fs::create_dir_all(&dirty_dir).expect("dirty dir");
+
+    let clean_repo = git2::Repository::init(&clean_dir).expect("clean repo");
+    write_file(&clean_dir.join("README.md"), "clean\n");
+    commit_all(&clean_repo, "initial");
+
+    let dirty_repo = git2::Repository::init(&dirty_dir).expect("dirty repo");
+    write_file(&dirty_dir.join("README.md"), "clean\n");
+    commit_all(&dirty_repo, "initial");
+    write_file(&dirty_dir.join("README.md"), "dirty\n");
+
+    let make_dto = |id: &str, dir: &FsPath| vw_api_project::ProjectDto {
+        id: id.into(),
+        name: id.to_string(),
+        directory: dir.to_string_lossy().into_owned(),
+        display_path: dir.to_string_lossy().into_owned(),
+        status: ProjectStatus::Ready,
+        created_at_ms: TimestampMs(10),
+        updated_at_ms: TimestampMs(20),
+        default_branch: None,
+        current_branch: None,
+        git: vw_api_project::ProjectGitStateDto {
+            is_repo: true,
+            has_uncommitted_changes: false,
+            ahead: None,
+            behind: None,
+        },
+        active_worktree_id: None,
+        session_count: None,
+    };
+
+    let items = vec![
+        make_dto("p-clean-1", &clean_dir),
+        make_dto("p-clean-2", &clean_dir),
+        make_dto("p-dirty", &dirty_dir),
+    ];
+    let host = crate::ProjectHost {
+        session_count: counting_sessions,
+        instance_bootstrap: |_| panic!("must not bootstrap"),
+    };
+
+    let populated = populate_project_list_details(items, host).await.expect("populate details");
+
+    assert_eq!(SESSION_COUNT_CALLS.load(Ordering::SeqCst), 2);
+    assert_eq!(populated.len(), 3);
+    assert_eq!(populated[0].session_count, Some(3));
+    assert!(!populated[0].git.has_uncommitted_changes);
+    assert!(populated[0].current_branch.is_some());
+    assert_eq!(populated[1].session_count, Some(3));
+    assert!(!populated[1].git.has_uncommitted_changes);
+    assert_eq!(populated[1].current_branch, populated[0].current_branch);
+    assert_eq!(populated[2].session_count, Some(3));
+    assert!(populated[2].git.has_uncommitted_changes);
+    assert!(populated[2].current_branch.is_some());
 }

@@ -1,7 +1,7 @@
 use agent_bus as bus;
 use base64::Engine;
 use serde_json::{Map, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::pathing::{
     contains_path, image_mime_type, is_binary_by_extension, is_image_by_extension,
@@ -122,6 +122,45 @@ pub fn list(root: impl AsRef<Path>, dir: Option<&str>) -> Result<Vec<Node>, Erro
     });
 
     Ok(nodes)
+}
+
+pub fn list_paths(root: impl AsRef<Path>) -> Result<Vec<String>, Error> {
+    let root = root.as_ref();
+    #[cfg(not(target_arch = "wasm32"))]
+    let git_ignore = git_ignore_for_directory(root);
+
+    let mut paths = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), PathBuf::new())];
+    while let Some((current_dir, rel_dir)) = stack.pop() {
+        if !rel_dir.as_os_str().is_empty() {
+            let meta = std::fs::symlink_metadata(&current_dir)?;
+            if !meta.is_dir() || meta.file_type().is_symlink() {
+                return Err(Error::AccessDenied(current_dir.to_string_lossy().to_string()));
+            }
+        }
+        let entries = std::fs::read_dir(&current_dir)?;
+        for entry in entries.flatten() {
+            let file_name = entry.file_name();
+            let is_dir = entry.file_type().ok().is_some_and(|file_type| file_type.is_dir());
+            let rel_path = if rel_dir.as_os_str().is_empty() {
+                PathBuf::from(&file_name)
+            } else {
+                rel_dir.join(&file_name)
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            if git_ignore.as_ref().is_some_and(|ignore| ignore(rel_path.as_os_str(), is_dir)) {
+                continue;
+            }
+            if is_dir {
+                stack.push((entry.path(), rel_path));
+            } else {
+                paths.push(rel_path.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+
+    paths.sort();
+    Ok(paths)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

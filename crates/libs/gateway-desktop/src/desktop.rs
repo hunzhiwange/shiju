@@ -497,7 +497,7 @@ fn validate_project_path(project_path: &str) -> Result<(), ApiError> {
 #[path = "desktop_tests.rs"]
 mod desktop_tests;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct ExternalAppState {
     id: String,
     available: bool,
@@ -507,6 +507,12 @@ struct ExternalAppState {
 struct ExternalAppsResponse {
     platform: &'static str,
     apps: Vec<ExternalAppState>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ExternalAppsQuery {
+    #[serde(default)]
+    refresh: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -520,8 +526,59 @@ struct ExternalPathRequest {
     path: String,
 }
 
-async fn external_apps_get() -> Result<Json<ExternalAppsResponse>, ApiError> {
-    Ok(Json(ExternalAppsResponse { platform: host_platform(), apps: detect_external_apps() }))
+const EXTERNAL_APPS_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[derive(Clone)]
+struct CachedExternalApps {
+    apps: Vec<ExternalAppState>,
+    fetched_at: std::time::Instant,
+}
+
+static EXTERNAL_APPS_CACHE: std::sync::LazyLock<std::sync::Mutex<Option<CachedExternalApps>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+
+async fn cached_external_apps_with<F>(
+    cache: &std::sync::Mutex<Option<CachedExternalApps>>,
+    ttl: std::time::Duration,
+    force_refresh: bool,
+    detect: F,
+) -> Result<Vec<ExternalAppState>, ApiError>
+where
+    F: FnOnce() -> Vec<ExternalAppState> + Send + 'static,
+{
+    if !force_refresh
+        && let Ok(guard) = cache.lock()
+        && let Some(entry) = guard.as_ref()
+        && entry.fetched_at.elapsed() < ttl
+    {
+        return Ok(entry.apps.clone());
+    }
+
+    let apps = tokio::task::spawn_blocking(detect).await.map_err(|error| {
+        ApiError::internal(format!("detect external apps task failed: {error}"))
+    })?;
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(CachedExternalApps {
+            apps: apps.clone(),
+            fetched_at: std::time::Instant::now(),
+        });
+    }
+    Ok(apps)
+}
+
+async fn external_apps_get(
+    Query(query): Query<ExternalAppsQuery>,
+) -> Result<Json<ExternalAppsResponse>, ApiError> {
+    let force_refresh = query.refresh.unwrap_or(false);
+    let apps = cached_external_apps_with(
+        &EXTERNAL_APPS_CACHE,
+        EXTERNAL_APPS_CACHE_TTL,
+        force_refresh,
+        detect_external_apps,
+    )
+    .await?;
+    Ok(Json(ExternalAppsResponse { platform: host_platform(), apps }))
 }
 
 async fn external_apps_open_post(
@@ -633,11 +690,10 @@ fn detect_external_apps() -> Vec<ExternalAppState> {
 
     #[cfg(windows)]
     {
+        let path_env = std::env::var_os("PATH");
+        let pathext_env = std::env::var_os("PATHEXT");
         let cmd_exists = |cmd: &str| {
-            std::process::Command::new("cmd")
-                .args(["/C", "where", cmd])
-                .status()
-                .is_ok_and(|status| status.success())
+            command_exists_in_windows_path(cmd, path_env.as_deref(), pathext_env.as_deref())
         };
         apps.push(ExternalAppState { id: "trae".to_string(), available: cmd_exists("trae") });
         apps.push(ExternalAppState {
@@ -657,12 +713,8 @@ fn detect_external_apps() -> Vec<ExternalAppState> {
 
     #[cfg(target_os = "linux")]
     {
-        let cmd_exists = |cmd: &str| {
-            std::process::Command::new("sh")
-                .args(["-lc", &format!("command -v {cmd} >/dev/null 2>&1")])
-                .status()
-                .is_ok_and(|status| status.success())
-        };
+        let path_env = std::env::var_os("PATH");
+        let cmd_exists = |cmd: &str| command_exists_in_unix_path(cmd, path_env.as_deref());
         apps.push(ExternalAppState { id: "trae".to_string(), available: cmd_exists("trae") });
         apps.push(ExternalAppState {
             id: "windsurf".to_string(),
@@ -679,6 +731,96 @@ fn detect_external_apps() -> Vec<ExternalAppState> {
     }
 
     apps
+}
+
+#[cfg(all(unix, any(not(target_os = "macos"), test)))]
+fn is_executable_unix_file(path: &FsPath) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .is_ok_and(|metadata| metadata.is_file() && (metadata.permissions().mode() & 0o111) != 0)
+}
+
+#[cfg(all(unix, any(not(target_os = "macos"), test)))]
+fn command_exists_in_unix_path(command: &str, path_env: Option<&std::ffi::OsStr>) -> bool {
+    let command = command.trim();
+    if command.is_empty() {
+        return false;
+    }
+    if command.contains('/') {
+        return is_executable_unix_file(FsPath::new(command));
+    }
+    let Some(path_env) = path_env else {
+        return false;
+    };
+    for dir in std::env::split_paths(path_env) {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        if is_executable_unix_file(&dir.join(command)) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(any(windows, test))]
+fn command_exists_in_windows_path(
+    command: &str,
+    path_env: Option<&std::ffi::OsStr>,
+    pathext_env: Option<&std::ffi::OsStr>,
+) -> bool {
+    let command = command.trim();
+    if command.is_empty() {
+        return false;
+    }
+    let default_pathext = ".COM;.EXE;.BAT;.CMD";
+    let pathext_owned = pathext_env.and_then(|value| value.to_str()).unwrap_or(default_pathext);
+    let extensions: Vec<String> = pathext_owned
+        .split(';')
+        .map(str::trim)
+        .filter(|ext| !ext.is_empty())
+        .map(|ext| if ext.starts_with('.') { ext.to_string() } else { format!(".{ext}") })
+        .collect();
+    let check_in_dir = |dir: &FsPath| {
+        let direct = dir.join(command);
+        if FsPath::new(command).extension().is_some() && direct.is_file() {
+            return true;
+        }
+        for ext in &extensions {
+            if dir.join(format!("{command}{ext}")).is_file() {
+                return true;
+            }
+            let lower = ext.to_ascii_lowercase();
+            if lower != *ext && dir.join(format!("{command}{lower}")).is_file() {
+                return true;
+            }
+        }
+        false
+    };
+    if command.contains('\\') || command.contains('/') {
+        let path = FsPath::new(command);
+        if path.is_file() {
+            return true;
+        }
+        return path.parent().is_some_and(|parent| {
+            let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+                return false;
+            };
+            extensions.iter().any(|ext| parent.join(format!("{name}{ext}")).is_file())
+        });
+    }
+    let Some(path_env) = path_env else {
+        return false;
+    };
+    for dir in std::env::split_paths(path_env) {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        if check_in_dir(&dir) {
+            return true;
+        }
+    }
+    false
 }
 
 fn host_platform() -> &'static str {

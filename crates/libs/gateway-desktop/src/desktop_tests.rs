@@ -540,11 +540,98 @@ fn project_preferences_json_defaults_and_omits_optional_agent() {
 
 #[tokio::test]
 async fn external_apps_get_reports_platform_and_finder() {
-    let Json(response) = external_apps_get().await.expect("external apps should load");
+    let Json(response) = external_apps_get(Query(ExternalAppsQuery::default()))
+        .await
+        .expect("external apps should load");
 
     assert_eq!(response.platform, host_platform());
     assert!(response.apps.iter().any(|app| app.id == "finder" && app.available));
     assert_eq!(detect_external_apps().first().map(|app| app.id.as_str()), Some("finder"));
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_path_probe_detects_only_executable_files_without_subprocesses() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let exec_file = dir.path().join("fake-cursor");
+    let non_exec_file = dir.path().join("plain-file");
+    let subdir = dir.path().join("dir-entry");
+    std::fs::write(&exec_file, "#!/bin/sh\nexit 0\n").expect("write fake executable");
+    let mut perms = std::fs::metadata(&exec_file).expect("meta").permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&exec_file, perms).expect("chmod +x");
+    std::fs::write(&non_exec_file, "not executable").expect("write plain file");
+    let mut plain_perms = std::fs::metadata(&non_exec_file).expect("meta").permissions();
+    plain_perms.set_mode(0o644);
+    std::fs::set_permissions(&non_exec_file, plain_perms).expect("chmod 644");
+    std::fs::create_dir(&subdir).expect("create subdir");
+
+    let path_env = std::env::join_paths([dir.path()]).expect("join PATH");
+    assert!(command_exists_in_unix_path("fake-cursor", Some(path_env.as_os_str())));
+    assert!(!command_exists_in_unix_path("plain-file", Some(path_env.as_os_str())));
+    assert!(!command_exists_in_unix_path("dir-entry", Some(path_env.as_os_str())));
+    assert!(!command_exists_in_unix_path("missing-tool", Some(path_env.as_os_str())));
+}
+
+#[test]
+fn windows_path_probe_respects_pathext_without_subprocesses() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::write(dir.path().join("fake-code.cmd"), "@echo off\r\n").expect("write cmd");
+    std::fs::write(dir.path().join("readme.txt"), "text").expect("write txt");
+
+    let path_env = std::env::join_paths([dir.path()]).expect("join PATH");
+    let pathext = std::ffi::OsStr::new(".EXE;.CMD;.BAT");
+    assert!(command_exists_in_windows_path("fake-code", Some(path_env.as_os_str()), Some(pathext)));
+    assert!(!command_exists_in_windows_path("readme", Some(path_env.as_os_str()), Some(pathext)));
+    assert!(!command_exists_in_windows_path("missing", Some(path_env.as_os_str()), Some(pathext)));
+}
+
+#[tokio::test]
+async fn external_apps_cache_reuses_within_ttl_and_bypasses_on_refresh() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let cache = std::sync::Mutex::new(None);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let ttl = std::time::Duration::from_secs(60);
+
+    let first = {
+        let calls = Arc::clone(&calls);
+        cached_external_apps_with(&cache, ttl, false, move || {
+            let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+            vec![ExternalAppState { id: format!("probe-{n}"), available: true }]
+        })
+        .await
+        .expect("first probe")
+    };
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(first[0].id, "probe-1");
+
+    let second = {
+        let calls = Arc::clone(&calls);
+        cached_external_apps_with(&cache, ttl, false, move || {
+            let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+            vec![ExternalAppState { id: format!("probe-{n}"), available: true }]
+        })
+        .await
+        .expect("cached probe")
+    };
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(second[0].id, "probe-1");
+
+    let refreshed = {
+        let calls = Arc::clone(&calls);
+        cached_external_apps_with(&cache, ttl, true, move || {
+            let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+            vec![ExternalAppState { id: format!("probe-{n}"), available: true }]
+        })
+        .await
+        .expect("refreshed probe")
+    };
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(refreshed[0].id, "probe-2");
 }
 
 #[tokio::test]

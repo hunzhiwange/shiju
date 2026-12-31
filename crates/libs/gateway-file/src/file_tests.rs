@@ -941,15 +941,23 @@ async fn resolve_file_root_uses_project_worktree_and_reports_missing_project() {
         vec![],
     ));
     assert_eq!(
-        resolve_file_root::<crate::file::file_tests::TestHost>(&TenantScope::default(), &worktree_id, None)
-            .await
-            .expect("worktree root"),
+        resolve_file_root::<crate::file::file_tests::TestHost>(
+            &TenantScope::default(),
+            &worktree_id,
+            None
+        )
+        .await
+        .expect("worktree root"),
         worktree.to_string_lossy()
     );
 
-    let missing = resolve_file_root::<crate::file::file_tests::TestHost>(&TenantScope::default(), "missing-project", None)
-        .await
-        .expect_err("missing project should fail");
+    let missing = resolve_file_root::<crate::file::file_tests::TestHost>(
+        &TenantScope::default(),
+        "missing-project",
+        None,
+    )
+    .await
+    .expect_err("missing project should fail");
     assert_eq!(missing.status, axum::http::StatusCode::NOT_FOUND);
 
     remove_file_test_project(&worktree_id);
@@ -1024,8 +1032,7 @@ fn store_file_test_project(info: &agent_project::Info) {
 }
 
 fn remove_file_test_project(project_id: &str) {
-    agent_project::remove_local_test_project(project_id)
-        .expect("project should clean up");
+    agent_project::remove_local_test_project(project_id).expect("project should clean up");
 }
 
 pub(super) struct RegisteredFileProject(pub(super) String);
@@ -1123,9 +1130,13 @@ async fn file_root_accepts_registered_primary_and_git_worktree() {
     let encoded =
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(root.to_str().expect("path"));
     assert_eq!(
-        resolve_file_root::<crate::file::file_tests::TestHost>(&TenantScope::default(), &project.0, Some(&encoded))
-            .await
-            .expect("non git primary"),
+        resolve_file_root::<crate::file::file_tests::TestHost>(
+            &TenantScope::default(),
+            &project.0,
+            Some(&encoded)
+        )
+        .await
+        .expect("non git primary"),
         root.to_string_lossy()
     );
     for args in [
@@ -1169,9 +1180,13 @@ async fn file_root_accepts_registered_primary_and_git_worktree() {
     for directory in [&root, &linked] {
         let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(directory.to_str().expect("path"));
-        let resolved = resolve_file_root::<crate::file::file_tests::TestHost>(&TenantScope::default(), &project.0, Some(&encoded))
-            .await
-            .expect("registered directory");
+        let resolved = resolve_file_root::<crate::file::file_tests::TestHost>(
+            &TenantScope::default(),
+            &project.0,
+            Some(&encoded),
+        )
+        .await
+        .expect("registered directory");
         assert_eq!(
             std::path::Path::new(&resolved).canonicalize().expect("resolved"),
             directory.canonicalize().expect("directory")
@@ -1340,4 +1355,55 @@ impl crate::Host for TestHost {
     fn bootstrap(_worktree: std::path::PathBuf) -> agent_project::BoxFuture<()> {
         Box::pin(async {})
     }
+}
+
+#[tokio::test]
+async fn file_find_file_prunes_dot_git_and_ignored_subtrees() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let root = temp.path().canonicalize().expect("canonical root");
+    std::fs::create_dir_all(root.join(".git/objects/needle-git")).expect("git subdir");
+    std::fs::write(root.join(".git/objects/needle-git/needle.txt"), "git").expect("git file");
+    std::fs::create_dir_all(root.join("target/needle-target")).expect("target subdir");
+    std::fs::write(root.join("target/needle-target/needle.txt"), "target").expect("target file");
+    std::fs::create_dir_all(root.join("node_modules/needle-mod")).expect("node_modules subdir");
+    std::fs::write(root.join("node_modules/needle-mod/needle.txt"), "mod").expect("mod file");
+    std::fs::create_dir_all(root.join("src/needle-dir")).expect("src subdir");
+    std::fs::write(root.join("src/needle-dir/needle.txt"), "src").expect("src file");
+
+    let Json(results) = file_find_file::<TestHost>(
+        Query(FindFileQuery {
+            directory: Some(root.to_string_lossy().to_string()),
+            query: "needle".to_string(),
+            dirs: Some("true".to_string()),
+            r#type: None,
+            limit: Some(50),
+        }),
+        HeaderMap::new(),
+    )
+    .await
+    .expect("find file");
+
+    assert_eq!(results, vec!["src/needle-dir", "src/needle-dir/needle.txt"]);
+}
+
+#[tokio::test]
+async fn file_paths_returns_nested_paths_and_respects_gitignore() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let root = temp.path().canonicalize().expect("canonical root");
+    git2::Repository::init(&root).expect("init repo");
+    std::fs::write(root.join(".gitignore"), "ignored/\n*.tmp\n").expect("gitignore");
+    std::fs::create_dir_all(root.join("src/app")).expect("src/app");
+    std::fs::create_dir_all(root.join("ignored")).expect("ignored");
+    std::fs::write(root.join("src/app/main.rs"), "fn main() {}\n").expect("main.rs");
+    std::fs::write(root.join("ignored/secret.txt"), "secret").expect("secret");
+    std::fs::write(root.join("scratch.tmp"), "tmp").expect("tmp");
+
+    let Json(paths) = file_paths::<TestHost>(
+        Query(InstanceQuery { directory: Some(root.to_string_lossy().to_string()) }),
+        HeaderMap::new(),
+    )
+    .await
+    .expect("file paths");
+
+    assert_eq!(paths, vec![".gitignore", "src/app/main.rs"]);
 }

@@ -206,53 +206,67 @@ async fn file_find_file<H: crate::Host>(
     let result = with_instance::<H, _>(dir, move || {
         Box::pin(async move {
             let root = PathBuf::from(instance::directory());
-            let mut out = Vec::new();
+            tokio::task::spawn_blocking(move || {
+                let mut out = Vec::new();
 
-            let files = file::ripgrep::files(file::ripgrep::FilesInput {
-                cwd: root.clone(),
-                glob: None,
-                hidden: Some(true),
-                follow: Some(false),
-                max_depth: None,
-            })
-            .map_err(|e| ApiError::bad_request(e.to_string()))?;
+                if filter_type.as_deref() != Some("directory") {
+                    let files = file::ripgrep::files(file::ripgrep::FilesInput {
+                        cwd: root.clone(),
+                        glob: None,
+                        hidden: Some(true),
+                        follow: Some(false),
+                        max_depth: None,
+                    })
+                    .map_err(|e| ApiError::bad_request(e.to_string()))?;
 
-            for rel in files {
-                if out.len() >= limit {
-                    break;
+                    for rel in files {
+                        if out.len() >= limit {
+                            break;
+                        }
+                        if !rel.to_ascii_lowercase().contains(&needle) {
+                            continue;
+                        }
+                        out.push(rel);
+                    }
                 }
-                if !rel.to_ascii_lowercase().contains(&needle) {
-                    continue;
-                }
-                out.push(rel);
-            }
 
-            if include_dirs {
-                let mut dirs = Vec::new();
+                if include_dirs && filter_type.as_deref() != Some("file") {
+                    let mut dirs = Vec::new();
+                    let root_ref = root.as_path();
 
-                for entry in walkdir::WalkDir::new(&root)
-                    .follow_links(false)
-                    .into_iter()
-                    .filter_map(|e| e.ok())
-                {
-                    if entry.file_type().is_dir() {
+                    for entry in walkdir::WalkDir::new(root_ref)
+                        .follow_links(false)
+                        .into_iter()
+                        .filter_entry(|entry| {
+                            if entry.depth() == 0 {
+                                return true;
+                            }
+                            if !entry.file_type().is_dir() {
+                                return false;
+                            }
+                            let path = entry.path();
+                            let rel = path.strip_prefix(root_ref).unwrap_or(path);
+                            let rel = rel.to_string_lossy().replace('\\', "/");
+                            if rel.is_empty() || rel == ".git" || rel.starts_with(".git/") {
+                                return false;
+                            }
+                            !file::ignore::matches(
+                                &format!("{}/", rel.trim_end_matches('/')),
+                                None,
+                                None,
+                            )
+                        })
+                        .filter_map(|e| e.ok())
+                    {
+                        if entry.depth() == 0 {
+                            continue;
+                        }
                         let path = entry.path();
-
-                        let rel = path.strip_prefix(&root).unwrap_or(path);
-                        let rel = rel.to_string_lossy().to_string().replace('\\', "/");
-
-                        if rel.is_empty() || rel.starts_with(".git/") {
+                        let rel = path.strip_prefix(root_ref).unwrap_or(path);
+                        let rel = rel.to_string_lossy().replace('\\', "/");
+                        if rel.is_empty() {
                             continue;
                         }
-
-                        if file::ignore::matches(
-                            &format!("{}/", rel.trim_end_matches('/')),
-                            None,
-                            None,
-                        ) {
-                            continue;
-                        }
-
                         if rel.to_ascii_lowercase().contains(&needle) {
                             dirs.push(rel);
                             if dirs.len() >= limit {
@@ -260,25 +274,27 @@ async fn file_find_file<H: crate::Host>(
                             }
                         }
                     }
+
+                    dirs.sort();
+                    dirs.dedup();
+                    out.extend(dirs);
                 }
 
-                dirs.sort();
-                dirs.dedup();
-                out.extend(dirs);
-            }
-
-            if let Some(t) = filter_type.as_deref() {
-                if t == "file" {
-                    out.retain(|p| PathBuf::from(instance::directory()).join(p).is_file());
-                } else if t == "directory" {
-                    out.retain(|p| PathBuf::from(instance::directory()).join(p).is_dir());
+                if let Some(t) = filter_type.as_deref() {
+                    if t == "file" {
+                        out.retain(|p| root.join(p).is_file());
+                    } else if t == "directory" {
+                        out.retain(|p| root.join(p).is_dir());
+                    }
                 }
-            }
 
-            out.sort();
-            out.truncate(limit);
+                out.sort();
+                out.truncate(limit);
 
-            Ok(out)
+                Ok::<_, ApiError>(out)
+            })
+            .await
+            .map_err(|e| ApiError::internal(format!("find file task failed: {e}")))?
         })
     })
     .await?;
@@ -294,23 +310,10 @@ async fn file_paths<H: Host>(
     let paths = with_instance::<H, _>(directory, move || {
         Box::pin(async move {
             let root = PathBuf::from(instance::directory());
-            tokio::task::spawn_blocking(move || {
-                let mut paths = Vec::new();
-                let mut directories = vec![String::new()];
-                while let Some(directory) = directories.pop() {
-                    for entry in file::list(&root, Some(&directory))? {
-                        match entry.r#type {
-                            file::NodeType::Directory => directories.push(entry.absolute),
-                            file::NodeType::File => paths.push(entry.path),
-                        }
-                    }
-                }
-                paths.sort();
-                Ok::<_, file::Error>(paths)
-            })
-            .await
-            .map_err(|error| ApiError::bad_request(error.to_string()))?
-            .map_err(|error| ApiError::bad_request(error.to_string()))
+            tokio::task::spawn_blocking(move || file::list_paths(&root))
+                .await
+                .map_err(|error| ApiError::bad_request(error.to_string()))?
+                .map_err(|error| ApiError::bad_request(error.to_string()))
         })
     })
     .await?;
@@ -336,13 +339,21 @@ async fn file_list<H: crate::Host>(
         Box::pin(async move {
             let root = PathBuf::from(instance::directory());
 
-            let rel = normalize_rel_path(&root, &path);
+            tokio::task::spawn_blocking(move || {
+                let rel = normalize_rel_path(&root, &path);
 
-            file::list(
-                root,
-                if rel.as_deref().is_some_and(|s| s.is_empty()) { None } else { rel.as_deref() },
-            )
-            .map_err(|e| ApiError::bad_request(e.to_string()))
+                file::list(
+                    root,
+                    if rel.as_deref().is_some_and(|s| s.is_empty()) {
+                        None
+                    } else {
+                        rel.as_deref()
+                    },
+                )
+                .map_err(|e| ApiError::bad_request(e.to_string()))
+            })
+            .await
+            .map_err(|e| ApiError::internal(format!("file list task failed: {e}")))?
         })
     })
     .await?;
@@ -369,9 +380,13 @@ async fn file_read<H: crate::Host>(
         Box::pin(async move {
             let root = PathBuf::from(instance::directory());
 
-            let rel = normalize_rel_path(&root, &path).unwrap_or(path);
+            tokio::task::spawn_blocking(move || {
+                let rel = normalize_rel_path(&root, &path).unwrap_or(path);
 
-            file::read(root, &rel).map_err(|e| ApiError::bad_request(e.to_string()))
+                file::read(root, &rel).map_err(|e| ApiError::bad_request(e.to_string()))
+            })
+            .await
+            .map_err(|e| ApiError::internal(format!("file read task failed: {e}")))?
         })
     })
     .await?;
@@ -393,19 +408,23 @@ async fn file_read_v1<H: crate::Host>(
     let content = with_instance::<H, _>(root_directory.clone(), move || {
         Box::pin(async move {
             let root = PathBuf::from(instance::directory());
-            let rel = normalize_rel_path(&root, &path).unwrap_or(path.clone());
-            let full = root.join(&rel);
-            if !contains_path(&root, &full) {
-                return Err(ApiError::bad_request("path escapes workspace root"));
-            }
-            let content = match file::read_text(&root, &rel) {
-                Ok(content) => content,
-                Err(file::Error::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => {
-                    String::new()
+            tokio::task::spawn_blocking(move || {
+                let rel = normalize_rel_path(&root, &path).unwrap_or(path);
+                let full = root.join(&rel);
+                if !contains_path(&root, &full) {
+                    return Err(ApiError::bad_request("path escapes workspace root"));
                 }
-                Err(err) => return Err(ApiError::bad_request(err.to_string())),
-            };
-            Ok((rel, content))
+                let content = match file::read_text(&root, &rel) {
+                    Ok(content) => content,
+                    Err(file::Error::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => {
+                        String::new()
+                    }
+                    Err(err) => return Err(ApiError::bad_request(err.to_string())),
+                };
+                Ok((rel, content))
+            })
+            .await
+            .map_err(|e| ApiError::internal(format!("file read task failed: {e}")))?
         })
     })
     .await?;
@@ -455,37 +474,47 @@ async fn write_file_in_directory<H: crate::Host>(
     let response = with_instance::<H, _>(root_directory.clone(), move || {
         Box::pin(async move {
             let root = PathBuf::from(instance::directory());
-            let rel = normalize_rel_path(&root, &path).unwrap_or(path.clone());
-            let full = root.join(&rel);
-            if !contains_path(&root, &full) {
-                return Err(ApiError::bad_request("path escapes workspace root"));
-            }
+            tokio::task::spawn_blocking(move || {
+                let rel = normalize_rel_path(&root, &path).unwrap_or(path);
+                let full = root.join(&rel);
+                if !contains_path(&root, &full) {
+                    return Err(ApiError::bad_request("path escapes workspace root"));
+                }
 
-            file::time::with_lock_sync(&full.to_string_lossy(), || {
-                if let Some(expected) = expected {
-                    let current = std::fs::read(&full)
-                        .map_err(|err| ApiError::bad_request(err.to_string()))?;
-                    if current != expected.as_bytes() {
-                        return Err(ApiError::bad_request("File content or encoding has changed"));
+                file::time::with_lock_sync(&full.to_string_lossy(), || {
+                    if let Some(expected) = expected {
+                        let current = std::fs::read(&full)
+                            .map_err(|err| ApiError::bad_request(err.to_string()))?;
+                        if current != expected.as_bytes() {
+                            return Err(ApiError::bad_request(
+                                "File content or encoding has changed",
+                            ));
+                        }
+                    } else if let Some(parent) = full.parent() {
+                        std::fs::create_dir_all(parent)
+                            .map_err(|err| ApiError::bad_request(err.to_string()))?;
                     }
-                } else if let Some(parent) = full.parent() {
-                    std::fs::create_dir_all(parent)
+                    if !create_if_missing && !full.exists() {
+                        return Err(ApiError::bad_request(format!("file not found: {}", rel)));
+                    }
+                    use std::io::Write;
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .truncate(true)
+                        .create(create_if_missing)
+                        .open(&full)
+                        .and_then(|mut file| file.write_all(content.as_bytes()))
                         .map_err(|err| ApiError::bad_request(err.to_string()))?;
-                }
-                if !create_if_missing && !full.exists() {
-                    return Err(ApiError::bad_request(format!("file not found: {}", rel)));
-                }
-                use std::io::Write;
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .truncate(true)
-                    .create(create_if_missing)
-                    .open(&full)
-                    .and_then(|mut file| file.write_all(content.as_bytes()))
-                    .map_err(|err| ApiError::bad_request(err.to_string()))?;
 
-                Ok(WriteFileResponse { ok: true, path: rel, bytes_written: content.len() as u64 })
+                    Ok(WriteFileResponse {
+                        ok: true,
+                        path: rel,
+                        bytes_written: content.len() as u64,
+                    })
+                })
             })
+            .await
+            .map_err(|err| ApiError::internal(format!("file write task failed: {err}")))?
         })
     })
     .await?;
@@ -506,7 +535,10 @@ async fn file_status<H: crate::Host>(
 
     let result = with_instance::<H, _>(dir, move || {
         Box::pin(async move {
-            Ok(file::status_git(PathBuf::from(instance::worktree())))
+            let worktree = PathBuf::from(instance::worktree());
+            tokio::task::spawn_blocking(move || file::status_git(worktree))
+                .await
+                .map_err(|err| ApiError::internal(format!("file status task failed: {err}")))
         })
     })
     .await?;
@@ -678,20 +710,24 @@ async fn file_copy_v1<H: crate::Host>(
     with_instance::<H, _>(root_directory, move || {
         Box::pin(async move {
             let root = PathBuf::from(instance::directory());
-            let from_full = resolve_workspace_path(&root, &from_path)?;
-            let to_full = resolve_workspace_path(&root, &to_path)?;
+            tokio::task::spawn_blocking(move || {
+                let from_full = resolve_workspace_path(&root, &from_path)?;
+                let to_full = resolve_workspace_path(&root, &to_path)?;
 
-            if !from_full.exists() {
-                return Err(ApiError::bad_request(format!("file not found: {}", from_path)));
-            }
-            if to_full.exists() && !overwrite {
-                return Err(ApiError::bad_request(format!("path already exists: {}", to_path)));
-            }
-            if to_full.exists() {
-                remove_existing_path(&to_full, true)?;
-            }
-            copy_path_recursive(&from_full, &to_full)?;
-            Ok::<(), ApiError>(())
+                if !from_full.exists() {
+                    return Err(ApiError::bad_request(format!("file not found: {}", from_path)));
+                }
+                if to_full.exists() && !overwrite {
+                    return Err(ApiError::bad_request(format!("path already exists: {}", to_path)));
+                }
+                if to_full.exists() {
+                    remove_existing_path(&to_full, true)?;
+                }
+                copy_path_recursive(&from_full, &to_full)?;
+                Ok::<(), ApiError>(())
+            })
+            .await
+            .map_err(|err| ApiError::internal(format!("file copy task failed: {err}")))?
         })
     })
     .await?;
@@ -715,9 +751,13 @@ async fn file_delete_v1<H: crate::Host>(
     with_instance::<H, _>(root_directory, move || {
         Box::pin(async move {
             let root = PathBuf::from(instance::directory());
-            let full = resolve_workspace_path(&root, &path)?;
-            remove_existing_path(&full, recursive)?;
-            Ok::<(), ApiError>(())
+            tokio::task::spawn_blocking(move || {
+                let full = resolve_workspace_path(&root, &path)?;
+                remove_existing_path(&full, recursive)?;
+                Ok::<(), ApiError>(())
+            })
+            .await
+            .map_err(|err| ApiError::internal(format!("file delete task failed: {err}")))?
         })
     })
     .await?;

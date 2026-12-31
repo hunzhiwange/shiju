@@ -1008,3 +1008,59 @@ async fn worktree_environment_ui_project_command_roundtrip_and_clear() {
     remove_project(&id);
     remove_project(&other_id);
 }
+
+#[tokio::test]
+async fn project_list_populates_git_summary_and_deduplicates_shared_directories() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    fn count_sessions(_directory: &str) -> u32 {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        4
+    }
+
+    let temp = TempDir::new().expect("tempdir");
+    let token = Uuid::new_v4().to_string();
+    let repo_dir = temp.path().join("shared-repo");
+    std::fs::create_dir_all(&repo_dir).expect("repo dir");
+    let repo = git2::Repository::init(&repo_dir).expect("repo init");
+    write_file(&repo_dir.join("README.md"), "clean\n");
+    commit_all(&repo, "initial");
+    write_file(&repo_dir.join("README.md"), "dirty\n");
+
+    let first_id = format!("batch-first-{token}");
+    let second_id = format!("batch-second-{token}");
+    for id in [&first_id, &second_id] {
+        let mut info = project_info(id, repo_dir.to_string_lossy().into_owned(), Vec::new());
+        info.vcs = Some(project::Vcs::Git);
+        info.name = Some(format!("Shared {token}"));
+        store_project(&info);
+    }
+
+    CALLS.store(0, Ordering::SeqCst);
+    let mut host = project_host();
+    host.session_count = count_sessions;
+    let Json(page) = project_list_v1(
+        Extension(host),
+        default_tenant_scope(),
+        Query(ListProjectsRequest {
+            cursor: None,
+            limit: Some(10),
+            query: Some(token),
+            status: None,
+        }),
+    )
+    .await
+    .expect("projects should list");
+
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(CALLS.load(Ordering::SeqCst), 1);
+    for item in &page.items {
+        assert_eq!(item.session_count, Some(4));
+        assert!(item.git.is_repo);
+        assert!(item.git.has_uncommitted_changes);
+        assert!(item.current_branch.is_some());
+    }
+
+    remove_project(&first_id);
+    remove_project(&second_id);
+}

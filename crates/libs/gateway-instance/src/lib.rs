@@ -1,6 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::convert::Infallible;
+use std::future::Future;
 use std::time::Duration;
 
 use axum::Json;
@@ -17,9 +18,9 @@ use tokio_stream::wrappers::ReceiverStream;
 use agent_bus as bus;
 use gateway_types::ApiError;
 pub mod host;
-use host::{InstanceHost, InstanceQuery};
 use agent_paths as global;
 use agent_project::instance;
+use host::{InstanceHost, InstanceQuery};
 
 pub fn router<S, H: InstanceHost>() -> Router<S>
 where
@@ -79,7 +80,8 @@ pub fn branch_for_worktree(worktree: &str) -> String {
     if worktree.trim().is_empty() {
         return String::new();
     }
-    git_discovery::git_repository::current_branch(std::path::Path::new(worktree)).unwrap_or_default()
+    git_discovery::git_repository::current_branch(std::path::Path::new(worktree))
+        .unwrap_or_default()
 }
 
 pub async fn vcs_get<H: InstanceHost>(
@@ -90,11 +92,62 @@ pub async fn vcs_get<H: InstanceHost>(
     let result = H::with_instance(dir, move || {
         Box::pin(async move {
             let worktree = instance::worktree();
-            Ok(VcsInfo { branch: branch_for_worktree(&worktree) })
+            let branch = tokio::task::spawn_blocking(move || branch_for_worktree(&worktree))
+                .await
+                .map_err(|error| ApiError::internal(format!("vcs task failed: {error}")))?;
+            Ok(VcsInfo { branch })
         })
     })
     .await?;
     Ok(Json(result))
+}
+
+async fn wait_tick_or_closed(
+    tx: &mpsc::Sender<Event>,
+    interval: &mut tokio::time::Interval,
+) -> bool {
+    let mut closed = std::pin::pin!(tx.closed());
+    let mut tick = std::pin::pin!(interval.tick());
+    std::future::poll_fn(|cx| {
+        if closed.as_mut().poll(cx).is_ready() {
+            return std::task::Poll::Ready(false);
+        }
+        if tick.as_mut().poll(cx).is_ready() {
+            return std::task::Poll::Ready(true);
+        }
+        std::task::Poll::Pending
+    })
+    .await
+}
+
+fn spawn_instance_sse_pump(
+    tx_task: mpsc::Sender<Event>,
+    unsub: impl FnOnce() + Send + 'static,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let connected = serde_json::json!({ "type": "server.connected", "properties": {} });
+        if tx_task
+            .try_send(Event::default().data(serde_json::to_string(&connected).unwrap()))
+            .is_err()
+            && tx_task.is_closed()
+        {
+            unsub();
+            return;
+        }
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        while wait_tick_or_closed(&tx_task, &mut interval).await {
+            let hb = serde_json::json!({ "type": "server.heartbeat", "properties": {} });
+            if tx_task
+                .send(Event::default().data(serde_json::to_string(&hb).unwrap()))
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+        unsub();
+    })
 }
 
 pub async fn instance_event_sse<H: InstanceHost>(
@@ -116,25 +169,7 @@ pub async fn instance_event_sse<H: InstanceHost>(
                 let _ = tx_sub.try_send(Event::default().data(data));
             });
 
-            let tx_task = tx.clone();
-            tokio::spawn(async move {
-                let connected = serde_json::json!({ "type": "server.connected", "properties": {} });
-                let _ = tx_task
-                    .try_send(Event::default().data(serde_json::to_string(&connected).unwrap()));
-                let mut interval = tokio::time::interval(Duration::from_secs(30));
-                loop {
-                    interval.tick().await;
-                    let hb = serde_json::json!({ "type": "server.heartbeat", "properties": {} });
-                    if tx_task
-                        .send(Event::default().data(serde_json::to_string(&hb).unwrap()))
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-                unsub();
-            });
+            spawn_instance_sse_pump(tx, move || unsub());
 
             Ok(Sse::new(ReceiverStream::new(rx).map(Ok)).keep_alive(KeepAlive::new()))
         })
@@ -159,3 +194,7 @@ pub async fn instance_dispose<H: InstanceHost>(
     .await?;
     Ok(Json(true))
 }
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod lib_tests;

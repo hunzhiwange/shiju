@@ -397,3 +397,38 @@ fn read_decodes_utf16_before_binary_detection() {
     assert!(matches!(content.r#type, ContentType::Text));
     assert_eq!(content.content, "中文 text");
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn list_paths_returns_nested_paths_and_respects_gitignore() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let repo = git2::Repository::init(root).expect("init repo");
+    fs::write(root.join(".gitignore"), "*.log\n/build/\n").expect("write root gitignore");
+    fs::create_dir_all(root.join("src/nested")).expect("create src/nested");
+    fs::create_dir_all(root.join("src/generated")).expect("create src/generated");
+    fs::create_dir_all(root.join("build")).expect("create build");
+    fs::write(root.join("src/.gitignore"), "generated/\n").expect("write nested gitignore");
+    fs::write(root.join("src/lib.rs"), "pub fn a() {}\n").expect("write lib");
+    fs::write(root.join("src/nested/mod.rs"), "pub fn b() {}\n").expect("write mod");
+    fs::write(root.join("src/generated/out.rs"), "// ignored\n").expect("write generated");
+    fs::write(root.join("debug.log"), "ignored\n").expect("write log");
+    fs::write(root.join("build/tracked.txt"), "keep\n").expect("write tracked");
+    fs::write(root.join("build/ignored.txt"), "drop\n").expect("write ignored");
+    let mut index = repo.index().expect("open index");
+    index.add_path(std::path::Path::new("build/tracked.txt")).expect("track file");
+    index.write().expect("write index");
+
+    let paths = super::fs_ops::list_paths(root).expect("list paths");
+
+    assert_eq!(
+        paths,
+        vec![
+            ".gitignore",
+            "build/tracked.txt",
+            "src/.gitignore",
+            "src/lib.rs",
+            "src/nested/mod.rs",
+        ]
+    );
+}

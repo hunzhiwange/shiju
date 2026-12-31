@@ -188,10 +188,93 @@ fn project_summary(info: &project::Info) -> ProjectDto {
     }
 }
 
+const PROJECT_GIT_SUMMARY_TTL: std::time::Duration = std::time::Duration::from_secs(4);
+const PROJECT_GIT_SUMMARY_CACHE_MAX_ENTRIES: usize = 512;
+const PROJECT_LIST_DETAIL_CONCURRENCY: usize = 4;
+
+#[derive(Clone)]
+struct CachedGitSummary {
+    summary: file::GitWorktreeSummary,
+    checked_changes: bool,
+    fetched_at: std::time::Instant,
+}
+
+static PROJECT_GIT_SUMMARY_CACHE: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, CachedGitSummary>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+fn read_cached_git_summary(
+    directory: &str,
+    check_changes: bool,
+) -> Option<file::GitWorktreeSummary> {
+    if directory.trim().is_empty() {
+        return Some(file::GitWorktreeSummary::default());
+    }
+    let cache = PROJECT_GIT_SUMMARY_CACHE.lock().ok()?;
+    let entry = cache.get(directory)?;
+    if entry.fetched_at.elapsed() < PROJECT_GIT_SUMMARY_TTL
+        && (!check_changes || entry.checked_changes)
+    {
+        return Some(entry.summary.clone());
+    }
+    None
+}
+
+fn store_cached_git_summary(
+    directory: &str,
+    check_changes: bool,
+    summary: &file::GitWorktreeSummary,
+) {
+    if directory.trim().is_empty() {
+        return;
+    }
+    if let Ok(mut cache) = PROJECT_GIT_SUMMARY_CACHE.lock() {
+        if cache.len() >= PROJECT_GIT_SUMMARY_CACHE_MAX_ENTRIES {
+            cache.retain(|_, entry| entry.fetched_at.elapsed() < PROJECT_GIT_SUMMARY_TTL);
+            if cache.len() >= PROJECT_GIT_SUMMARY_CACHE_MAX_ENTRIES {
+                cache.clear();
+            }
+        }
+        cache.insert(
+            directory.to_owned(),
+            CachedGitSummary {
+                summary: summary.clone(),
+                checked_changes: check_changes,
+                fetched_at: std::time::Instant::now(),
+            },
+        );
+    }
+}
+
+fn refresh_git_summary(directory: &str, check_changes: bool) -> file::GitWorktreeSummary {
+    if directory.trim().is_empty() {
+        return file::GitWorktreeSummary::default();
+    }
+    let summary = file::git_worktree_summary(directory, check_changes);
+    store_cached_git_summary(directory, check_changes, &summary);
+    summary
+}
+
+#[cfg(test)]
+pub(crate) fn cached_git_summary(directory: &str, check_changes: bool) -> file::GitWorktreeSummary {
+    if let Some(summary) = read_cached_git_summary(directory, check_changes) {
+        return summary;
+    }
+    refresh_git_summary(directory, check_changes)
+}
+
+#[cfg(test)]
+pub(crate) fn clear_git_summary_cache() {
+    if let Ok(mut cache) = PROJECT_GIT_SUMMARY_CACHE.lock() {
+        cache.clear();
+    }
+}
+
 fn fill_project_details(item: &mut ProjectDto, host: ProjectHost) {
-    item.git.has_uncommitted_changes = item.git.is_repo && file::has_git_changes(&item.directory);
+    let summary = refresh_git_summary(&item.directory, item.git.is_repo);
+    item.git.has_uncommitted_changes = item.git.is_repo && summary.has_uncommitted_changes;
     item.session_count = Some((host.session_count)(&item.directory));
-    item.current_branch = current_branch(&item.directory);
+    item.current_branch = summary.current_branch;
 }
 
 pub fn project_display_name(info: &project::Info, directory: &str) -> String {
@@ -324,16 +407,104 @@ pub async fn project_list_v1(
         (items.len() - start_index > limit).then(|| items[start_index + limit - 1].id.0.clone());
     let mut items = items.into_iter().skip(start_index).take(limit).collect::<Vec<_>>();
     if !items.is_empty() {
-        items = agent_database::run_isolated(move || {
-            for item in &mut items {
-                fill_project_details(item, host);
-            }
-            items
-        })
-        .await
-        .map_err(|error| ApiError::internal(error.to_string()))?;
+        items = populate_project_list_details(items, host).await?;
     }
     Ok(Json(PaginatedResponse { items, next_cursor }))
+}
+
+pub(crate) async fn populate_project_list_details(
+    mut items: Vec<ProjectDto>,
+    host: ProjectHost,
+) -> Result<Vec<ProjectDto>, ApiError> {
+    let mut unique_targets = std::collections::HashMap::<String, bool>::new();
+    let mut directories = Vec::new();
+    for item in &items {
+        if let Some(check_changes) = unique_targets.get_mut(&item.directory) {
+            *check_changes |= item.git.is_repo;
+        } else {
+            unique_targets.insert(item.directory.clone(), item.git.is_repo);
+            directories.push(item.directory.clone());
+        }
+    }
+
+    let mut cached_summaries =
+        std::collections::HashMap::<String, file::GitWorktreeSummary>::with_capacity(
+            directories.len(),
+        );
+    let mut git_misses = Vec::new();
+    for directory in &directories {
+        let check_changes = unique_targets.get(directory).copied().unwrap_or(false);
+        if let Some(summary) = read_cached_git_summary(directory, check_changes) {
+            cached_summaries.insert(directory.clone(), summary);
+        } else {
+            git_misses.push((directory.clone(), check_changes));
+        }
+    }
+
+    let count_directories = directories;
+    let session_counts_fut = async move {
+        agent_database::run_isolated(move || {
+            let mut counts =
+                std::collections::HashMap::<String, u32>::with_capacity(count_directories.len());
+            for directory in count_directories {
+                let count = (host.session_count)(&directory);
+                counts.insert(directory, count);
+            }
+            counts
+        })
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))
+    };
+
+    let git_summaries_fut = async move {
+        if git_misses.is_empty() {
+            return Ok::<_, ApiError>(Vec::new());
+        }
+        let worker_count = git_misses.len().min(PROJECT_LIST_DETAIL_CONCURRENCY);
+        let misses = std::sync::Arc::new(git_misses);
+        let next_index = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut join_set = tokio::task::JoinSet::new();
+        for _ in 0..worker_count {
+            let misses = std::sync::Arc::clone(&misses);
+            let next_index = std::sync::Arc::clone(&next_index);
+            join_set.spawn_blocking(move || {
+                let mut local = Vec::new();
+                loop {
+                    let index = next_index.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((directory, check_changes)) = misses.get(index) else {
+                        break;
+                    };
+                    let summary = refresh_git_summary(directory, *check_changes);
+                    local.push((directory.clone(), summary));
+                }
+                local
+            });
+        }
+        let mut computed = Vec::with_capacity(misses.len());
+        while let Some(result) = join_set.join_next().await {
+            let batch = result.map_err(|error| {
+                ApiError::internal(format!("project git summary failed: {error}"))
+            })?;
+            computed.extend(batch);
+        }
+        Ok(computed)
+    };
+
+    let (session_counts, computed_summaries) =
+        tokio::try_join!(session_counts_fut, git_summaries_fut)?;
+    for (directory, summary) in computed_summaries {
+        cached_summaries.insert(directory, summary);
+    }
+
+    for item in &mut items {
+        item.session_count = Some(session_counts.get(&item.directory).copied().unwrap_or(0));
+        if let Some(summary) = cached_summaries.get(&item.directory) {
+            item.git.has_uncommitted_changes = item.git.is_repo && summary.has_uncommitted_changes;
+            item.current_branch = summary.current_branch.clone();
+        }
+    }
+
+    Ok(items)
 }
 
 async fn project_resolve_workspace_v1(

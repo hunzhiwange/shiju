@@ -33,8 +33,8 @@ pub mod watcher;
 #[cfg(test)]
 mod tests;
 
-pub use fs_ops::{init_preload, list, publish_edited, read};
-pub use git_status::{has_git_changes, status_git};
+pub use fs_ops::{init_preload, list, list_paths, publish_edited, read};
+pub use git_status::{GitWorktreeSummary, git_worktree_summary, has_git_changes, status_git};
 pub use search::search;
 pub use text::read_text;
 pub use types::{Content, ContentType, Error, Info, Node, NodeType, SearchInput, Status};

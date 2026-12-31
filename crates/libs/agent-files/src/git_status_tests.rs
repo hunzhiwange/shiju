@@ -237,3 +237,65 @@ fn status_git_counts_unreadable_untracked_path_as_zero_lines() {
     assert_eq!(added_path.added, 0);
     assert_eq!(added_path.removed, 0);
 }
+
+#[test]
+fn status_git_skips_binary_and_oversized_untracked_files_safely() {
+    let temp = TempDir::new().expect("temp dir");
+    let repo = init_repository(temp.path());
+    write(temp.path().join("tracked.txt"), "base\n");
+    commit_all(&repo, "initial");
+
+    std::fs::write(temp.path().join("blob.bin"), b"prefix\0binary\nline2\n")
+        .expect("binary untracked file");
+    let oversized = vec![b'a'; 2 * 1024 * 1024 + 128];
+    std::fs::write(temp.path().join("huge.txt"), oversized).expect("oversized untracked file");
+    write(temp.path().join("small.txt"), "one\ntwo\nthree");
+
+    let changed = status_git(temp.path());
+
+    let binary = changed
+        .iter()
+        .find(|info| info.path == "blob.bin" && info.status == Status::Added)
+        .expect("binary untracked file should be listed");
+    assert_eq!(binary.added, 0);
+    assert_eq!(binary.removed, 0);
+
+    let huge = changed
+        .iter()
+        .find(|info| info.path == "huge.txt" && info.status == Status::Added)
+        .expect("oversized untracked file should be listed");
+    assert_eq!(huge.added, 0);
+    assert_eq!(huge.removed, 0);
+
+    let small = changed
+        .iter()
+        .find(|info| info.path == "small.txt" && info.status == Status::Added)
+        .expect("small untracked text file should be counted");
+    assert_eq!(small.added, 3);
+    assert_eq!(small.removed, 0);
+}
+
+#[test]
+fn git_worktree_summary_reads_branch_and_dirty_state_in_single_open() {
+    let temp = TempDir::new().expect("temp dir");
+    let non_git = super::git_worktree_summary(temp.path(), true);
+    assert_eq!(non_git.current_branch, None);
+    assert!(!non_git.has_uncommitted_changes);
+
+    let repo = init_repository(temp.path());
+    write(temp.path().join("tracked.txt"), "clean\n");
+    commit_all(&repo, "initial");
+
+    let clean = super::git_worktree_summary(temp.path(), true);
+    assert!(clean.current_branch.as_deref().is_some_and(|b| !b.is_empty()));
+    assert!(!clean.has_uncommitted_changes);
+
+    write(temp.path().join("tracked.txt"), "dirty\n");
+    let dirty = super::git_worktree_summary(temp.path(), true);
+    assert_eq!(dirty.current_branch, clean.current_branch);
+    assert!(dirty.has_uncommitted_changes);
+
+    let branch_only = super::git_worktree_summary(temp.path(), false);
+    assert_eq!(branch_only.current_branch, clean.current_branch);
+    assert!(!branch_only.has_uncommitted_changes);
+}

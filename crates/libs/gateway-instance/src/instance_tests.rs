@@ -364,6 +364,31 @@ async fn instance_event_sse_stops_when_receiver_is_dropped() {
 }
 
 #[tokio::test]
+async fn instance_event_sse_unsubscribes_immediately_without_waiting_heartbeat() {
+    const DROP_EVENT: bus::Definition = bus::Definition { r#type: "instance.drop.cleanup.test" };
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let response = instance_event_sse::<Host>(Query(query_for(temp.path())), HeaderMap::new())
+        .await
+        .expect("sse should be created")
+        .into_response();
+    let mut stream = response.into_body().into_data_stream();
+
+    let connected = next_sse_chunk(&mut stream).await;
+    assert!(connected.contains(r#""type":"server.connected""#));
+
+    drop(stream);
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+
+    crate::app::agent::bus::publish(
+        DROP_EVENT,
+        serde_json::json!({"after_drop": true}),
+        Some(temp.path().to_string_lossy().to_string()),
+    )
+    .expect("event should publish after stream drop");
+}
+
+#[tokio::test]
 async fn instance_dispose_returns_true_and_clears_cached_instance() {
     let temp = tempfile::tempdir().expect("tempdir");
 

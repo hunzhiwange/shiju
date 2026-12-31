@@ -806,6 +806,240 @@ async fn run_sync_database_supports_borrowed_data_and_recovers_from_panic_in_tok
     Ok(())
 }
 
+#[test]
+fn perf_guardrails_concurrent_multi_domain_reads_zero_write_lock_and_single_schema_init()
+-> Result<()> {
+    use std::sync::Barrier;
+
+    const SCHEMA_KEYS: [&str; 4] = [
+        "perf_guardrail_agent_config",
+        "perf_guardrail_session_store",
+        "perf_guardrail_agent_knowledge",
+        "perf_guardrail_app_usage",
+    ];
+    const INIT_THREADS: usize = 12;
+    const READER_THREADS: usize = 12;
+    const READ_ROUNDS: usize = 25;
+
+    let temp_dir = tempfile::tempdir()?;
+    let path = temp_dir.path().join("guardrails.sqlite3");
+    let database = GlobalDatabase::new(&path)?;
+
+    let init_counts = Arc::new([
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+    ]);
+    let init_barrier = Arc::new(Barrier::new(INIT_THREADS));
+    let mut init_handles = Vec::with_capacity(INIT_THREADS);
+    for _ in 0..INIT_THREADS {
+        let path = path.clone();
+        let root_db = database.clone();
+        let counts = Arc::clone(&init_counts);
+        let barrier = Arc::clone(&init_barrier);
+        init_handles.push(std::thread::spawn(move || -> Result<()> {
+            let handle = GlobalDatabase::new(&path)?;
+            assert!(
+                root_db.shares_sqlite_pool_with(&handle),
+                "concurrent handles for the same canonical path must share one SQLite pool"
+            );
+            barrier.wait();
+            handle.initialize_sqlite_schema_once(SCHEMA_KEYS[0], |conn| {
+                counts[0].fetch_add(1, Ordering::SeqCst);
+                conn.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS guardrail_agent_config (k TEXT PRIMARY KEY, v TEXT NOT NULL);",
+                )?;
+                Ok(())
+            })?;
+            handle.initialize_sqlite_schema_once(SCHEMA_KEYS[1], |conn| {
+                counts[1].fetch_add(1, Ordering::SeqCst);
+                conn.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS guardrail_session_store (id TEXT PRIMARY KEY, title TEXT NOT NULL);",
+                )?;
+                Ok(())
+            })?;
+            handle.initialize_sqlite_schema_once(SCHEMA_KEYS[2], |conn| {
+                counts[2].fetch_add(1, Ordering::SeqCst);
+                conn.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS guardrail_agent_knowledge (doc_id TEXT PRIMARY KEY, norm REAL NOT NULL);",
+                )?;
+                Ok(())
+            })?;
+            handle.initialize_sqlite_schema_once(SCHEMA_KEYS[3], |conn| {
+                counts[3].fetch_add(1, Ordering::SeqCst);
+                conn.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS guardrail_app_usage (bucket TEXT PRIMARY KEY, total INTEGER NOT NULL);",
+                )?;
+                Ok(())
+            })?;
+            Ok(())
+        }));
+    }
+    for handle in init_handles {
+        handle.join().expect("schema init thread must not panic")?;
+    }
+    for (idx, key) in SCHEMA_KEYS.iter().enumerate() {
+        assert_eq!(
+            init_counts[idx].load(Ordering::SeqCst),
+            1,
+            "schema key {key} must initialize exactly once under concurrent startup"
+        );
+    }
+
+    database.with_sqlite_transaction(TransactionBehavior::Immediate, |tx| {
+        tx.execute(
+            "INSERT INTO guardrail_agent_config (k, v) VALUES (?1, ?2)",
+            ["model", "fast-default"],
+        )?;
+        tx.execute(
+            "INSERT INTO guardrail_session_store (id, title) VALUES (?1, ?2)",
+            ["ses-1", "Guardrail Session"],
+        )?;
+        tx.execute(
+            "INSERT INTO guardrail_agent_knowledge (doc_id, norm) VALUES (?1, ?2)",
+            rusqlite::params!["doc-1", 1.0_f64],
+        )?;
+        tx.execute(
+            "INSERT INTO guardrail_app_usage (bucket, total) VALUES (?1, ?2)",
+            rusqlite::params!["2026-12-31", 42_i64],
+        )?;
+        Ok(())
+    })?;
+
+    // Block the OS schema lock path with a directory and hold an uncommitted SQLite write
+    // transaction on a separate connection. Any read path that tries to acquire the schema lock
+    // or a SQLite write lock will fail immediately or hit SQLITE_BUSY.
+    let lock_path = path.with_extension("lock");
+    remove_if_exists(&lock_path)?;
+    fs::create_dir(&lock_path)?;
+
+    let writer = Connection::open(&path)?;
+    writer.busy_timeout(std::time::Duration::from_secs(5))?;
+    writer.execute_batch(
+        "BEGIN IMMEDIATE;
+         INSERT INTO guardrail_app_usage (bucket, total) VALUES ('2027-01-01', 99);",
+    )?;
+
+    let read_barrier = Arc::new(Barrier::new(READER_THREADS));
+    let mut reader_handles = Vec::with_capacity(READER_THREADS);
+    for _ in 0..READER_THREADS {
+        let path = path.clone();
+        let root_db = database.clone();
+        let counts = Arc::clone(&init_counts);
+        let barrier = Arc::clone(&read_barrier);
+        reader_handles.push(std::thread::spawn(move || -> Result<()> {
+            let handle = GlobalDatabase::new(&path)?;
+            assert!(root_db.shares_sqlite_pool_with(&handle));
+            barrier.wait();
+            for _ in 0..READ_ROUNDS {
+                for (idx, &key) in SCHEMA_KEYS.iter().enumerate() {
+                    handle.initialize_sqlite_schema_once(key, |_| {
+                        counts[idx].fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    })?;
+                }
+                handle.with_sqlite_connection(|conn| {
+                    let mut cfg =
+                        conn.prepare_cached("SELECT v FROM guardrail_agent_config WHERE k = ?1")?;
+                    let model: String = cfg.query_row(["model"], |row| row.get(0))?;
+                    assert_eq!(model, "fast-default");
+
+                    let mut sess = conn.prepare_cached(
+                        "SELECT title FROM guardrail_session_store WHERE id = ?1",
+                    )?;
+                    let title: String = sess.query_row(["ses-1"], |row| row.get(0))?;
+                    assert_eq!(title, "Guardrail Session");
+
+                    let mut knowledge = conn.prepare_cached(
+                        "SELECT norm FROM guardrail_agent_knowledge WHERE doc_id = ?1",
+                    )?;
+                    let norm: f64 = knowledge.query_row(["doc-1"], |row| row.get(0))?;
+                    assert!((norm - 1.0).abs() < f64::EPSILON);
+
+                    let mut usage =
+                        conn.prepare_cached("SELECT SUM(total) FROM guardrail_app_usage")?;
+                    let total: i64 = usage.query_row([], |row| row.get(0))?;
+                    assert_eq!(total, 42);
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        }));
+    }
+
+    for handle in reader_handles {
+        handle.join().expect("reader thread must not panic")?;
+    }
+    for (idx, key) in SCHEMA_KEYS.iter().enumerate() {
+        assert_eq!(
+            init_counts[idx].load(Ordering::SeqCst),
+            1,
+            "schema key {key} must not re-run on warm concurrent reads"
+        );
+    }
+
+    writer.execute_batch("COMMIT;")?;
+    drop(writer);
+    fs::remove_dir(&lock_path)?;
+
+    let committed_total = database.with_sqlite_connection(|conn| {
+        Ok(conn.query_row("SELECT SUM(total) FROM guardrail_app_usage", [], |row| {
+            row.get::<_, i64>(0)
+        })?)
+    })?;
+    assert_eq!(committed_total, 141);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn perf_guardrails_isolated_reads_succeed_concurrently_without_busy_errors() -> Result<()> {
+    let temp_dir = tempfile::tempdir()?;
+    let path = temp_dir.path().join("isolated-reads.sqlite3");
+    let database = GlobalDatabase::new(&path)?;
+    database.initialize_sqlite_schema_once("perf_guardrail_isolated", |conn| {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS isolated_kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL);",
+        )?;
+        Ok(())
+    })?;
+    database.with_sqlite_transaction(TransactionBehavior::Immediate, |tx| {
+        tx.execute(
+            "INSERT INTO isolated_kv (k, v) VALUES (?1, ?2)",
+            rusqlite::params!["n", 7_i64],
+        )?;
+        Ok(())
+    })?;
+
+    let mut tasks = Vec::with_capacity(24);
+    for _ in 0..24 {
+        let db = database.clone();
+        tasks.push(tokio::spawn(async move {
+            let outcome = run_isolated(move || -> Result<(i64, Option<String>, bool)> {
+                let value = db.with_sqlite_connection(|conn| {
+                    let mut stmt = conn.prepare_cached("SELECT v FROM isolated_kv WHERE k = ?1")?;
+                    Ok(stmt.query_row(["n"], |row| row.get::<_, i64>(0))?)
+                })?;
+                Ok((
+                    value,
+                    std::thread::current().name().map(str::to_owned),
+                    tokio::runtime::Handle::try_current().is_ok(),
+                ))
+            })
+            .await??;
+            Ok::<_, anyhow::Error>(outcome)
+        }));
+    }
+
+    for task in tasks {
+        let (value, thread_name, has_tokio) = task.await??;
+        assert_eq!(value, 7);
+        assert_eq!(thread_name.as_deref(), Some("vibewindow-database"));
+        assert!(!has_tokio);
+    }
+    Ok(())
+}
+
 fn legacy_database_path(home: &Path) -> PathBuf {
     config_runtime_paths::home_config_dir(home).join("agent_scheduler").join("_index.sqlite3")
 }

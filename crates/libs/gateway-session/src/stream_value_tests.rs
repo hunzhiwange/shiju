@@ -138,9 +138,9 @@ fn acp_native_05_private_options_never_reach_dispatch() {
 
 #[test]
 fn acp_native_05_bound_source_and_lock_gate_dispatch() {
+    use serde_json::json;
     use vw_api_acp_model::acp_model_source::AcpModelSource::{CliLocal, SessionModel};
     use vw_api_chat::chat::GatewayChatStreamRequest;
-    use serde_json::json;
     let mut body = GatewayChatStreamRequest {
         acp_model_source: CliLocal,
         options: Some(json!({"acp_native_selection":{"backend":"local",
@@ -162,11 +162,26 @@ fn acp_native_05_bound_source_and_lock_gate_dispatch() {
         body.model = model.map(str::to_owned);
         let result = validate_session_model_source(source, locked)
             .and_then(|_| validate_native_binding(&body, backend, forced))
-            .map(|_| calls.push(merge_gateway_request_options(
-                body.options.clone(), None, None, None, None, backend.map(str::to_owned), None, None,
-            )));
-        assert_eq!(result.is_ok(), backend == Some("local") && !forced && source == CliLocal
-            && source == locked && model.is_none());
+            .map(|_| {
+                calls.push(merge_gateway_request_options(
+                    body.options.clone(),
+                    None,
+                    None,
+                    None,
+                    None,
+                    backend.map(str::to_owned),
+                    None,
+                    None,
+                ))
+            });
+        assert_eq!(
+            result.is_ok(),
+            backend == Some("local")
+                && !forced
+                && source == CliLocal
+                && source == locked
+                && model.is_none()
+        );
     }
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0]["acp_native_selection"]["values"][0]["value"], "组织/模型 A");
@@ -174,8 +189,8 @@ fn acp_native_05_bound_source_and_lock_gate_dispatch() {
 
 #[test]
 fn acp_native_05_background_source_cannot_override_selection() {
-    use vw_api_chat::chat::{GatewayChatStreamRequest, SCHEDULER_HANDOFF_OPTION};
     use serde_json::json;
+    use vw_api_chat::chat::{GatewayChatStreamRequest, SCHEDULER_HANDOFF_OPTION};
     let mut body = GatewayChatStreamRequest {
         acp_model_source: vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal,
         options: Some(json!({"acp_native_selection":null,
@@ -222,4 +237,52 @@ fn acp_native_05_effort_is_preserved_only_for_ordinary_requests() {
     merge_acp_model_source(&mut body).unwrap();
     assert!(body.reasoning_effort.is_none());
     assert!(body.options.unwrap().get("reasoning_effort").is_none());
+}
+
+#[test]
+fn serialize_chat_delta_json_matches_dom_payload_without_value_roundtrip() {
+    let delta = "Hello \"quoted\"\nline 2 — 中文";
+    let serialized = serialize_chat_delta_json(delta);
+    let parsed: serde_json::Value = serde_json::from_str(&serialized).expect("valid delta json");
+    assert_eq!(parsed, serde_json::json!({ "type": "chat.delta", "delta": delta }));
+}
+
+#[test]
+fn streaming_request_signature_matches_buffered_sha256_exactly() {
+    let payload = serde_json::json!({
+        "project": "proj-1",
+        "messages": [{"role": "user", "content": "a".repeat(4096)}],
+    });
+    let principal = [42_u8; 32];
+    let mut buffered = serde_json::to_vec(&payload).expect("to_vec");
+    buffered.extend_from_slice(&principal);
+
+    let expected = gateway_resumable_stream::request_signature(&buffered);
+    let actual =
+        streaming_request_signature(&payload, Some(&principal)).expect("streaming signature");
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn lazy_stream_patch_recorder_skips_snapshots_for_read_only_tools() {
+    assert!(is_read_only_snapshot_tool("file_read"));
+    assert!(is_read_only_snapshot_tool("Grep"));
+    assert!(is_read_only_snapshot_tool("glob"));
+    assert!(is_read_only_snapshot_tool("web_fetch"));
+    assert!(!is_read_only_snapshot_tool("edit"));
+    assert!(!is_read_only_snapshot_tool("write"));
+    assert!(!is_read_only_snapshot_tool("bash"));
+    assert!(!is_read_only_snapshot_tool("mcp__custom__mutate"));
+
+    let mut recorder = LazyStreamPatchRecorder::default();
+    recorder.begin_step_deferred(0);
+    recorder.note_tool_start("ses-1", "msg-1", "/nonexistent", "file_read");
+    recorder.note_tool_start("ses-1", "msg-1", "/nonexistent", "grep");
+    assert!(recorder.inner.active_step.is_none());
+    recorder.finish_tool_round("ses-1", "msg-1", "/nonexistent", 0);
+    assert!(recorder.take_parts().is_empty());
+
+    recorder.begin_step_deferred(1);
+    recorder.note_tool_start("ses-1", "msg-1", "/nonexistent", "edit");
+    assert_eq!(recorder.inner.active_step.as_ref().map(|step| step.step_index), Some(1));
 }

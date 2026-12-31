@@ -154,29 +154,23 @@ pub async fn session_ui_messages<H: UiHost>(
     let load_tenant = tenant.clone();
     let load_scope = scope.clone();
     let load_id = session_id.clone();
-    let page = agent_database::run_isolated(move || {
-        H::load_session_message_page_scoped_for_tenant(
+    let (page, meta) = agent_database::run_isolated(move || {
+        let page = H::load_session_message_page_scoped_for_tenant(
             &load_tenant,
             &load_id,
             Some(&load_scope),
             before_seq_no,
             limit,
-        )
+        )?;
+        let meta = H::load_session_ui_meta_scoped_for_tenant(&load_tenant, &load_id, &load_scope)?;
+        Ok::<_, anyhow::Error>((page, meta))
     })
     .await
     .map_err(|error| ApiError::internal(error.to_string()))?
     .map_err(|error| ApiError::internal(error.to_string()))?;
-    let meta_tenant = tenant.clone();
-    let meta_scope = scope.clone();
-    let meta_id = session_id.clone();
-    let total_count = agent_database::run_isolated(move || {
-        H::load_session_ui_meta_scoped_for_tenant(&meta_tenant, &meta_id, &meta_scope)
-    })
-    .await
-    .map_err(|error| ApiError::internal(error.to_string()))?
-    .map_err(|error| ApiError::internal(error.to_string()))?
-    .ok_or_else(|| ApiError::not_found(format!("session not found: {session_id}")))?
-    .message_count;
+    let total_count = meta
+        .ok_or_else(|| ApiError::not_found(format!("session not found: {session_id}")))?
+        .message_count;
     let next_cursor = if page.has_more {
         page.records
             .first()
@@ -270,8 +264,33 @@ pub async fn session_ui_get<H: UiHost>(
             )?
             .into_iter()
             .collect();
+            let mut batch_raw = if session.steps.is_empty() {
+                None
+            } else {
+                H::load_llm_raw_all_turn_steps_scoped_for_tenant(
+                    &tenant,
+                    &session_id,
+                    scope.as_deref(),
+                )
+                .transpose()?
+            };
             for step in session.steps {
-                let llm_raw = if let Some(turn_id) = step.turn_id.as_deref() {
+                let llm_raw = if let Some(ref mut raw_map) = batch_raw {
+                    if let Some(turn_id) = step.turn_id.as_deref() {
+                        raw_map.remove(&(turn_id.to_owned(), step.index))
+                    } else {
+                        let legacy_turn_id = format!("legacy-step-{}", step.index);
+                        match raw_map.remove(&(legacy_turn_id, step.index)) {
+                            Some(raw) => Some(raw),
+                            None => H::load_llm_raw_step_scoped_for_tenant(
+                                &tenant,
+                                &session_id,
+                                step.index,
+                                scope.as_deref(),
+                            )?,
+                        }
+                    }
+                } else if let Some(turn_id) = step.turn_id.as_deref() {
                     H::load_llm_raw_turn_step_scoped_for_tenant(
                         &tenant,
                         &session_id,
@@ -559,8 +578,8 @@ pub async fn session_scope_get<H: UiHost>() -> Result<Json<Option<String>>, ApiE
     let scope = agent_database::run_isolated(move || {
         session_store::ui_store::with_tenant_scope_sync(tenant, H::current_session_scope)
     })
-        .await
-        .map_err(|e| ApiError::internal(e.to_string()))?;
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))?;
     Ok(Json(scope))
 }
 
@@ -569,10 +588,12 @@ pub async fn session_scope_put<H: UiHost>(
 ) -> Result<Json<bool>, ApiError> {
     let tenant = H::current_tenant_scope();
     agent_database::run_isolated(move || {
-        session_store::ui_store::with_tenant_scope_sync(tenant, || H::set_session_scope(body.scope.as_deref()))
+        session_store::ui_store::with_tenant_scope_sync(tenant, || {
+            H::set_session_scope(body.scope.as_deref())
+        })
     })
-        .await
-        .map_err(|e| ApiError::internal(e.to_string()))?;
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))?;
     Ok(Json(true))
 }
 

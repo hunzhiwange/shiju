@@ -3,7 +3,7 @@ use std::{collections::HashMap, path::Path as FsPath, sync::LazyLock, time::Dura
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query},
-    http::StatusCode,
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
     middleware::from_fn,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -47,6 +47,8 @@ pub(crate) use recovery_acp::{
 mod drafts;
 mod employee;
 use employee::{AcpSession, EmployeeRequest};
+#[cfg(not(target_arch = "wasm32"))]
+mod native_options;
 #[cfg(target_os = "macos")]
 mod recovery;
 #[cfg(target_os = "macos")]
@@ -56,8 +58,6 @@ mod recovery_store;
 #[cfg(unix)]
 mod ssh;
 mod terminal;
-#[cfg(not(target_arch = "wasm32"))]
-mod native_options;
 pub(crate) use terminal::LocalWorkbenchGateway;
 
 const SESSIONS: &str = "/projects/{project}/cli-workbench/sessions";
@@ -70,7 +70,21 @@ const TURN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
 const SUBSCRIPTION_WAIT: Duration = Duration::from_secs(20);
 
+const MAX_LEGACY_SUBMODULE_CACHE: usize = 512;
+const MAX_PROJECTS_ETAG_CACHE: usize = 256;
+
 static WORKBENCH: LazyLock<Mutex<Workbench>> = LazyLock::new(|| Mutex::new(Workbench::default()));
+static LEGACY_SUBMODULE_CACHE: LazyLock<Mutex<HashMap<(String, Vec<String>), Option<String>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+#[derive(Default)]
+struct ProjectsEtagCache {
+    revision: u64,
+    entries: HashMap<(TenantScope, Option<String>, bool, Option<String>), ([u8; 32], u64)>,
+}
+
+static PROJECTS_ETAG_CACHE: LazyLock<Mutex<ProjectsEtagCache>> =
+    LazyLock::new(|| Mutex::new(ProjectsEtagCache::default()));
 
 #[derive(Default)]
 struct Workbench {
@@ -269,21 +283,12 @@ async fn projects(
     Extension(tenant): Extension<TenantScope>,
     terminal: terminal::Authority,
     employee: EmployeeRequest,
+    headers: HeaderMap,
     Query(query): Query<ProjectsQuery>,
-) -> Result<Json<CliWorkbenchProjects>, WorkbenchError> {
+) -> Result<Response, WorkbenchError> {
     let records =
         gateway_project::list_project_catalog(&tenant).await.map_err(|_| unavailable())?;
-    let records = tokio::task::spawn_blocking(move || {
-        let mut records = records;
-        for record in &mut records {
-            if let Some(worktree) = legacy_submodule_checkout(record) {
-                record.worktree = worktree;
-            }
-        }
-        records
-    })
-    .await
-    .map_err(|_| unavailable())?;
+    let records = resolve_legacy_submodule_checkouts(records).await?;
     let mut preferred_project = query
         .directory
         .as_deref()
@@ -309,7 +314,7 @@ async fn projects(
             }
         })
         .collect();
-    if !query.catalog_only {
+    let account = if !query.catalog_only {
         let account = employee.active_scope(&tenant);
         #[cfg(unix)]
         let mut prefetched = prefetch_hosted_statuses(
@@ -327,12 +332,128 @@ async fn projects(
         );
         #[cfg(not(unix))]
         attach_project_sessions(&mut WORKBENCH.lock(), &tenant, &mut projects, account.as_deref());
-    }
-    Ok(Json(CliWorkbenchProjects {
+        account
+    } else {
+        None
+    };
+    let payload = CliWorkbenchProjects {
         projects,
         preferred_project,
         terminal_available: terminal.available(),
-    }))
+    };
+    let body = serde_json::to_vec(&payload).map_err(|_| unavailable())?;
+    let digest: [u8; 32] = Sha256::digest(&body).into();
+    let cache_key = (tenant, query.directory, query.catalog_only, account);
+    let revision = {
+        let mut cache = PROJECTS_ETAG_CACHE.lock();
+        if let Some((existing_digest, rev)) = cache.entries.get(&cache_key)
+            && *existing_digest == digest
+        {
+            *rev
+        } else {
+            if cache.entries.len() >= MAX_PROJECTS_ETAG_CACHE {
+                cache.entries.clear();
+            }
+            cache.revision = cache.revision.saturating_add(1).max(1);
+            let rev = cache.revision;
+            cache.entries.insert(cache_key, (digest, rev));
+            rev
+        }
+    };
+    let short_hash = u64::from_be_bytes(digest[..8].try_into().expect("sha256 has >= 8 bytes"));
+    let etag = format!("\"v{revision}-{short_hash:016x}\"");
+    let etag_header = HeaderValue::from_str(&etag).map_err(|_| unavailable())?;
+    let rev_header = HeaderValue::from_str(&revision.to_string()).map_err(|_| unavailable())?;
+    let rev_name = HeaderName::from_static("x-vw-projects-revision");
+
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|candidate| etag_matches(candidate, &etag))
+    {
+        return Ok((
+            StatusCode::NOT_MODIFIED,
+            [(header::ETAG, etag_header), (rev_name, rev_header)],
+        )
+            .into_response());
+    }
+
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
+            (header::ETAG, etag_header),
+            (rev_name, rev_header),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+fn etag_matches(if_none_match: &str, current_etag: &str) -> bool {
+    let current_norm = current_etag.trim().strip_prefix("W/").unwrap_or(current_etag.trim());
+    if_none_match.split(',').map(str::trim).any(|tag| {
+        if tag == "*" {
+            return true;
+        }
+        let candidate = tag.strip_prefix("W/").unwrap_or(tag);
+        candidate == current_norm
+    })
+}
+
+async fn resolve_legacy_submodule_checkouts(
+    mut records: Vec<agent_project::Info>,
+) -> Result<Vec<agent_project::Info>, WorkbenchError> {
+    let mut missing_indices = Vec::new();
+    {
+        let cache = LEGACY_SUBMODULE_CACHE.lock();
+        for (index, record) in records.iter_mut().enumerate() {
+            let needs_check = record.vcs == Some(agent_project::Vcs::Git)
+                && FsPath::new(&record.worktree)
+                    .components()
+                    .any(|part| part.as_os_str() == ".git");
+            if !needs_check {
+                continue;
+            }
+            let key = (record.worktree.clone(), record.sandboxes.clone());
+            if let Some(cached) = cache.get(&key) {
+                if let Some(worktree) = cached {
+                    record.worktree.clone_from(worktree);
+                }
+            } else {
+                missing_indices.push(index);
+            }
+        }
+    }
+    if missing_indices.is_empty() {
+        return Ok(records);
+    }
+    let resolved = tokio::task::spawn_blocking(move || {
+        let mut computed = Vec::with_capacity(missing_indices.len());
+        for index in missing_indices {
+            let record = &mut records[index];
+            let key = (record.worktree.clone(), record.sandboxes.clone());
+            let checkout = legacy_submodule_checkout(record);
+            if let Some(worktree) = &checkout {
+                record.worktree.clone_from(worktree);
+            }
+            computed.push((key, checkout));
+        }
+        (records, computed)
+    })
+    .await
+    .map_err(|_| unavailable())?;
+    let (records, computed) = resolved;
+    {
+        let mut cache = LEGACY_SUBMODULE_CACHE.lock();
+        if cache.len().saturating_add(computed.len()) > MAX_LEGACY_SUBMODULE_CACHE {
+            cache.clear();
+        }
+        for (key, value) in computed {
+            cache.insert(key, value);
+        }
+    }
+    Ok(records)
 }
 
 fn registered_project_at(records: &[agent_project::Info], directory: &FsPath) -> Option<String> {

@@ -1890,19 +1890,34 @@ pub(super) async fn output(
             output
         }
         PtyProcess::Hosted(hosted) => {
-            let hosted = Arc::clone(hosted);
+            const HOSTED_READ_SLICE: Duration = Duration::from_millis(250);
+            let deadline = tokio::time::Instant::now() + wait;
             let cursor = query.cursor;
-            let read_task = tokio::task::spawn_blocking(move || hosted.read(cursor, wait));
-            let result = match authority.cancelled() {
-                Some(cancel) => tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => return Err(unavailable()),
-                    res = read_task => res,
-                },
-                None => read_task.await,
-            };
-            authority.require_local_pty()?;
-            result.map_err(|_| unavailable())?.map_err(io_error)?
+            loop {
+                authority.require_local_pty()?;
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                let slice =
+                    if wait.is_zero() { Duration::ZERO } else { remaining.min(HOSTED_READ_SLICE) };
+                let hosted = Arc::clone(hosted);
+                let read_task = tokio::task::spawn_blocking(move || hosted.read(cursor, slice));
+                let result = match authority.cancelled() {
+                    Some(cancel) => tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => return Err(unavailable()),
+                        res = read_task => res,
+                    },
+                    None => read_task.await,
+                };
+                authority.require_local_pty()?;
+                let output = result.map_err(|_| unavailable())?.map_err(io_error)?;
+                if !output.bytes.is_empty()
+                    || output.truncated
+                    || output.finished
+                    || tokio::time::Instant::now() >= deadline
+                {
+                    break output;
+                }
+            }
         }
     };
     Ok(Json(CliWorkbenchTerminalOutput {

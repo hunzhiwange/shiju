@@ -1,4 +1,4 @@
-use super::{Error, FileDiff, Patch};
+use super::{Error, FileDiff, Patch, SnapshotDiffSummary};
 use std::path::Path;
 
 pub fn init(_worktree: impl AsRef<Path>) {}
@@ -8,6 +8,13 @@ pub fn cleanup(_worktree: impl AsRef<Path>) -> Result<(), Error> {
 }
 
 pub fn track(_worktree: impl AsRef<Path>) -> Result<Option<String>, Error> {
+    Ok(None)
+}
+
+pub fn track_and_diff(
+    _worktree: impl AsRef<Path>,
+    _previous_tree: &str,
+) -> Result<Option<SnapshotDiffSummary>, Error> {
     Ok(None)
 }
 

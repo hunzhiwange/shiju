@@ -233,3 +233,46 @@ fn failed_attempt_pruning_removes_only_stale_clients() {
     assert!(!attempts.contains_key("stale"));
     assert!(attempts.contains_key("fresh"));
 }
+
+#[test]
+fn arc_swap_pairing_guard_verifies_concurrent_readers_and_live_skey_rotation() {
+    let guard = PairingGuard::new(true, &["initial-token".to_string()]);
+    assert!(guard.is_authenticated("initial-token"));
+    assert!(guard.is_authenticated("  initial-token  "));
+    assert!(!guard.is_authenticated("wrong-token"));
+    assert_eq!(guard.tokens(), vec![hash_token("initial-token")]);
+
+    // Concurrent lock-free reads while rotating skeys via ArcSwap.
+    let handles: Vec<_> = (0..4)
+        .map(|_| {
+            let g = guard.clone();
+            std::thread::spawn(move || {
+                for _ in 0..200 {
+                    let _ = g.is_authenticated("initial-token");
+                    let _ = g.is_authenticated("rotated-token");
+                }
+            })
+        })
+        .collect();
+
+    guard.update_from_skeys(
+        true,
+        &[GatewaySkey {
+            enabled: true,
+            skey: None,
+            skey_hash: hash_token("rotated-token").to_ascii_uppercase(),
+            masked_skey: String::new(),
+            name: "rotated".to_string(),
+            expires_at: None,
+            user_id: None,
+        }],
+    );
+
+    for handle in handles {
+        handle.join().expect("reader thread should succeed");
+    }
+
+    assert!(!guard.is_authenticated("initial-token"));
+    assert!(guard.is_authenticated("rotated-token"));
+    assert_eq!(guard.active_skey_count(), 1);
+}

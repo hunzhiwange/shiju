@@ -46,10 +46,20 @@ pub struct GlobalEvent {
 }
 
 type GlobalCallback = Arc<dyn Fn(GlobalEvent) + Send + Sync + 'static>;
+type SharedGlobalCallback = Arc<dyn Fn(Arc<GlobalEvent>) + Send + Sync + 'static>;
+type SerializedGlobalCallback = Arc<dyn Fn(Arc<str>) + Send + Sync + 'static>;
 
 #[derive(Default)]
 struct GlobalState {
     subscriptions: Vec<(u64, GlobalCallback)>,
+    shared_subscriptions: Vec<(u64, SharedGlobalCallback)>,
+    serialized_subscriptions: Vec<(u64, SerializedGlobalCallback)>,
+}
+
+#[derive(Serialize)]
+struct WireGlobalEvent<'a> {
+    directory: &'a str,
+    payload: &'a Value,
 }
 
 static GLOBAL_STATE: LazyLock<Mutex<GlobalState>> =
@@ -199,13 +209,105 @@ pub fn global_subscribe(callback: impl Fn(GlobalEvent) + Send + Sync + 'static) 
     })
 }
 
+pub fn global_subscribe_shared(
+    callback: impl Fn(Arc<GlobalEvent>) + Send + Sync + 'static,
+) -> Unsubscribe {
+    let id = SUB_ID.fetch_add(1, Ordering::Relaxed);
+    let cb: SharedGlobalCallback = Arc::new(callback);
+
+    {
+        let mut lock = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        lock.shared_subscriptions.push((id, cb));
+    }
+
+    Arc::new(move || {
+        let mut lock = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        lock.shared_subscriptions.retain(|(sub_id, _)| *sub_id != id);
+    })
+}
+
+pub fn global_subscribe_serialized(
+    callback: impl Fn(Arc<str>) + Send + Sync + 'static,
+) -> Unsubscribe {
+    let id = SUB_ID.fetch_add(1, Ordering::Relaxed);
+    let cb: SerializedGlobalCallback = Arc::new(callback);
+
+    {
+        let mut lock = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        lock.serialized_subscriptions.push((id, cb));
+    }
+
+    Arc::new(move || {
+        let mut lock = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        lock.serialized_subscriptions.retain(|(sub_id, _)| *sub_id != id);
+    })
+}
+
 fn emit_global(event: GlobalEvent) {
-    let subs = {
+    let (legacy_subs, shared_subs, serialized_subs) = {
         let lock = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner());
-        lock.subscriptions.iter().map(|(_, f)| f.clone()).collect::<Vec<_>>()
+        if lock.subscriptions.is_empty()
+            && lock.shared_subscriptions.is_empty()
+            && lock.serialized_subscriptions.is_empty()
+        {
+            return;
+        }
+        (
+            lock.subscriptions.iter().map(|(_, f)| f.clone()).collect::<Vec<_>>(),
+            lock.shared_subscriptions.iter().map(|(_, f)| f.clone()).collect::<Vec<_>>(),
+            lock.serialized_subscriptions.iter().map(|(_, f)| f.clone()).collect::<Vec<_>>(),
+        )
     };
 
-    for f in subs {
-        f(event.clone());
+    if !serialized_subs.is_empty() {
+        let wire = WireGlobalEvent {
+            directory: event.directory.as_deref().unwrap_or("global"),
+            payload: &event.payload,
+        };
+        if let Ok(json) = serde_json::to_string(&wire) {
+            let shared_json: Arc<str> = Arc::from(json);
+            for f in serialized_subs {
+                f(Arc::clone(&shared_json));
+            }
+        }
+    }
+
+    if !shared_subs.is_empty() {
+        let shared_event = if legacy_subs.is_empty() {
+            Arc::new(event)
+        } else {
+            let cloned = Arc::new(event.clone());
+            let mut iter = legacy_subs.into_iter().peekable();
+            let mut event = Some(event);
+            while let Some(f) = iter.next() {
+                if iter.peek().is_none() {
+                    if let Some(ev) = event.take() {
+                        f(ev);
+                    }
+                } else if let Some(ev) = event.as_ref() {
+                    f(ev.clone());
+                }
+            }
+            for f in shared_subs {
+                f(Arc::clone(&cloned));
+            }
+            return;
+        };
+        for f in shared_subs {
+            f(Arc::clone(&shared_event));
+        }
+        return;
+    }
+
+    let mut iter = legacy_subs.into_iter().peekable();
+    let mut event = Some(event);
+    while let Some(f) = iter.next() {
+        if iter.peek().is_none() {
+            if let Some(ev) = event.take() {
+                f(ev);
+            }
+        } else if let Some(ev) = event.as_ref() {
+            f(ev.clone());
+        }
     }
 }

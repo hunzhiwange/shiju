@@ -7,8 +7,8 @@ mod cases {
     use agent_config::schema::{
         FeishuConfig, FeishuInstanceConfig, LarkReceiveMode, WebhookConfig,
     };
-    use tempfile::TempDir;
     use config_channel_services::{WeChatConfig, WeComConfig};
+    use tempfile::TempDir;
 
     fn test_config(tmp: &TempDir) -> Config {
         let config = Config {
@@ -97,9 +97,8 @@ mod cases {
 
     #[tokio::test]
     async fn supervisor_marks_error_and_restart_on_failure() {
-        let handle = spawn_component_supervisor("daemon-test-fail", || async {
-            anyhow::bail!("boom")
-        });
+        let handle =
+            spawn_component_supervisor("daemon-test-fail", || async { anyhow::bail!("boom") });
 
         tokio::time::sleep(Duration::from_millis(50)).await;
         handle.abort();
@@ -233,10 +232,7 @@ mod cases {
 
     #[test]
     fn state_file_path_uses_current_directory_when_config_has_no_parent() {
-        let config = Config {
-            config_path: PathBuf::new(),
-            ..Config::default()
-        };
+        let config = Config { config_path: PathBuf::new(), ..Config::default() };
 
         assert_eq!(state_file_path(&config), PathBuf::from(".").join("daemon_state.json"));
     }
@@ -334,4 +330,23 @@ mod cases {
         assert_eq!(json["components"]["daemon-test-state-writer"]["status"], "ok");
     }
 
+    #[test]
+    fn state_writer_tracker_skips_unchanged_snapshots_until_heartbeat_or_change() {
+        let mut tracker = StateWriterTracker::new(Duration::from_secs(STATUS_HEARTBEAT_SECONDS));
+        let t0 = std::time::Instant::now();
+        let snap_a = serde_json::json!({"components": {"gateway": {"status": "ok"}}});
+        let snap_b = serde_json::json!({"components": {"gateway": {"status": "error"}}});
+
+        assert!(tracker.should_write(&snap_a, t0));
+        tracker.record_written(snap_a.clone(), t0);
+
+        assert!(!tracker.should_write(&snap_a, t0 + Duration::from_secs(5)));
+        assert!(!tracker.should_write(&snap_a, t0 + Duration::from_secs(59)));
+        assert!(tracker.should_write(&snap_a, t0 + Duration::from_secs(60)));
+
+        // Content change must trigger immediate write even before heartbeat interval elapses.
+        assert!(tracker.should_write(&snap_b, t0 + Duration::from_secs(5)));
+        tracker.record_written(snap_b.clone(), t0 + Duration::from_secs(5));
+        assert!(!tracker.should_write(&snap_b, t0 + Duration::from_secs(10)));
+    }
 }

@@ -17,10 +17,10 @@ use vw_api_transport::id::TenantScope;
 
 use agent_bus as bus;
 use agent_config::runtime as config;
-use gateway_types::{ApiError, AppState};
 use agent_health as health;
 use agent_installation as installation;
 use agent_project as project;
+use gateway_types::{ApiError, AppState};
 
 async fn merged_global_acp_config() -> HashMap<String, config::AcpAgentConfig> {
     let global_cfg = config::get_global().await;
@@ -34,7 +34,9 @@ fn merge_acp_config(global_cfg: &config::Config) -> HashMap<String, config::AcpA
         .collect()
 }
 
-fn acp_overrides(global_cfg: &config::Config) -> HashMap<String, acp_agent_registry::AgentCommandSpec> {
+fn acp_overrides(
+    global_cfg: &config::Config,
+) -> HashMap<String, acp_agent_registry::AgentCommandSpec> {
     global_cfg
         .acp_saved
         .iter()
@@ -79,7 +81,9 @@ where
         .route("/global/dispose", post(global_dispose))
 }
 
-pub fn stateful_router<E, C, H, F>(prepare_hooks: fn(&H, &config::Config) -> Result<F, config::Error>) -> Router<AppState<E, C, H>>
+pub fn stateful_router<E, C, H, F>(
+    prepare_hooks: fn(&H, &config::Config) -> Result<F, config::Error>,
+) -> Router<AppState<E, C, H>>
 where
     E: Clone + Send + Sync + 'static,
     C: Clone + Send + Sync + 'static,
@@ -89,7 +93,12 @@ where
     Router::new()
         .route("/global/health", get(global_health))
         .route("/global/event", get(global_event_sse))
-        .route("/global/config", get(global_config_get).patch(move |tenant, state, patch| global_config_patch_stateful(tenant, state, patch, prepare_hooks)))
+        .route(
+            "/global/config",
+            get(global_config_get).patch(move |tenant, state, patch| {
+                global_config_patch_stateful(tenant, state, patch, prepare_hooks)
+            }),
+        )
         .route("/global/config/audit-log-path", get(audit_log_path))
         .route("/global/config/acp", get(global_config_acp_get))
         .route("/global/config/acp/defaults", get(global_config_acp_defaults_get))
@@ -107,36 +116,35 @@ pub async fn global_health() -> Json<Value> {
     }))
 }
 
-pub async fn global_event_sse() -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
+const SERVER_CONNECTED_EVENT: &str =
+    r#"{"directory":"global","payload":{"type":"server.connected","properties":{}}}"#;
+const SERVER_HEARTBEAT_EVENT: &str =
+    r#"{"directory":"global","payload":{"type":"server.heartbeat","properties":{}}}"#;
+
+pub async fn global_event_sse() -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>>
+{
     let (tx, rx) = mpsc::channel::<Event>(256);
     let tx_sub = tx.clone();
-    let unsub = bus::global_subscribe(move |evt| {
-        let directory = evt.directory.unwrap_or_else(|| "global".to_string());
-        let payload = serde_json::json!({ "directory": directory, "payload": evt.payload });
-        let data = payload.to_string();
-        let _ = tx_sub.try_send(Event::default().data(data));
+    let unsub = bus::global_subscribe_serialized(move |data| {
+        let _ = tx_sub.try_send(Event::default().data(data.as_ref()));
     });
 
     let tx_task = tx.clone();
     tokio::spawn(async move {
-        let connected = serde_json::json!({
-            "directory": "global",
-            "payload": { "type": "server.connected", "properties": {} }
-        });
-        let _ = tx_task.try_send(Event::default().data(serde_json::to_string(&connected).unwrap()));
+        let _ = tx_task.try_send(Event::default().data(SERVER_CONNECTED_EVENT));
 
         let mut interval = tokio::time::interval(Duration::from_secs(30));
-        let mut stream_open = true;
-        while stream_open {
-            interval.tick().await;
-            let hb = serde_json::json!({
-                "directory": "global",
-                "payload": { "type": "server.heartbeat", "properties": {} }
-            });
-            stream_open = tx_task
-                .send(Event::default().data(serde_json::to_string(&hb).unwrap()))
-                .await
-                .is_ok();
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                biased;
+                () = tx_task.closed() => break,
+                _ = interval.tick() => {
+                    if tx_task.send(Event::default().data(SERVER_HEARTBEAT_EVENT)).await.is_err() {
+                        break;
+                    }
+                }
+            }
         }
         unsub();
     });
@@ -157,8 +165,11 @@ async fn audit_log_path(
     axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<String>, ApiError> {
-    if !peer.ip().is_loopback() || headers.contains_key(axum::http::header::ORIGIN)
-        || headers.keys().any(|key| key.as_str() == "forwarded" || key.as_str().starts_with("x-forwarded-"))
+    if !peer.ip().is_loopback()
+        || headers.contains_key(axum::http::header::ORIGIN)
+        || headers
+            .keys()
+            .any(|key| key.as_str() == "forwarded" || key.as_str().starts_with("x-forwarded-"))
     {
         return Err(ApiError {
             status: axum::http::StatusCode::FORBIDDEN,
@@ -168,13 +179,17 @@ async fn audit_log_path(
     let config = config::get_global_for_tenant(&tenant)
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let directory = config.config_path.parent()
+    let directory = config
+        .config_path
+        .parent()
         .ok_or_else(|| ApiError::internal("missing configuration directory"))?;
     let path = config.security.audit.log_path.trim();
     let path = directory.join(if path.is_empty() { "audit.log" } else { path });
     std::path::absolute(path)
         .map_err(|error| ApiError::internal(error.to_string()))?
-        .into_os_string().into_string().map(Json)
+        .into_os_string()
+        .into_string()
+        .map(Json)
         .map_err(|_| ApiError::internal("invalid UTF-8 audit log path"))
 }
 
@@ -188,7 +203,10 @@ pub async fn global_config_get(
 }
 
 async fn global_config_acp_defaults_get() -> Json<Value> {
-    Json(serde_json::to_value(acp_agent_registry::built_in_agent_specs()).expect("serializable ACP defaults"))
+    Json(
+        serde_json::to_value(acp_agent_registry::built_in_agent_specs())
+            .expect("serializable ACP defaults"),
+    )
 }
 
 pub async fn global_config_acp_get() -> Json<Value> {
@@ -201,7 +219,8 @@ async fn global_acp_catalog_get(
     let global_cfg = config::get_global_for_tenant(&tenant)
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let employee_enabled = global_cfg.agents
+    let employee_enabled = global_cfg
+        .agents
         .get(acp_agent_registry::EMPLOYEE_ACP_PROFILE)
         .is_none_or(|profile| profile.enabled);
     Ok(Json(serde_json::json!({
@@ -236,9 +255,15 @@ pub async fn global_config_patch_stateful<E, C, H, F: FnOnce()>(
     // config updates can continue to use the store's concurrent patch retries.
     let hook_guard = if changes_hooks { Some(REFRESH_LOCK.lock().await) } else { None };
     let publish = config::update_global_for_tenant_with_candidate(&tenant, patch, |next| {
-        state.hook_runtime.as_ref().filter(|_| changes_hooks)
-            .map(|runtime| prepare_hooks(runtime, next)).transpose()
-    }).await.map_err(|error| ApiError::bad_request(error.to_string()))?;
+        state
+            .hook_runtime
+            .as_ref()
+            .filter(|_| changes_hooks)
+            .map(|runtime| prepare_hooks(runtime, next))
+            .transpose()
+    })
+    .await
+    .map_err(|error| ApiError::bad_request(error.to_string()))?;
     let _refresh = match hook_guard {
         Some(guard) => guard,
         None => REFRESH_LOCK.lock().await,

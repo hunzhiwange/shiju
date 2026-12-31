@@ -121,6 +121,58 @@ impl StreamTranscript {
         session.message_ids[assistant_index] = Some(ids.assistant_id.clone());
         Ok(true)
     }
+
+    pub(super) fn build_appended_records(
+        &self,
+        start_seq_no: u64,
+        ids: &StreamTurnMessageIds,
+        query: &str,
+        assistant: ChatMessage,
+    ) -> Result<Vec<session_ui_types::SessionMessageRecord>> {
+        ensure!(ids.user_id != ids.assistant_id, "stream turn message IDs must be distinct");
+        ensure!(ids.append_user, "incremental delta append requires a new user message");
+        let mut messages = Vec::new();
+        let mut message_ids: Vec<Option<String>> = Vec::new();
+        messages.push(transcript_message(ChatRole::User, query.to_owned()));
+        message_ids.push(Some(ids.user_id.clone()));
+
+        let mut assistant_index = messages.len();
+        let mut text_start = 0;
+        for &(offset, notice) in &self.notices {
+            if offset > text_start || messages.len() == assistant_index {
+                assistant_index = messages.len();
+                messages
+                    .push(assistant_fragment(&assistant, &assistant.content[text_start..offset]));
+            }
+            messages.push(transcript_message(ChatRole::System, notice.into()));
+            text_start = offset;
+        }
+        if text_start < assistant.content.len() || self.notices.is_empty() {
+            assistant_index = messages.len();
+            messages.push(assistant_fragment(&assistant, &assistant.content[text_start..]));
+        }
+
+        let final_assistant = &mut messages[assistant_index];
+        final_assistant.processing_timing = assistant.processing_timing;
+        if let Some(error) = &self.failure {
+            if final_assistant.content.trim().is_empty() {
+                final_assistant.content.clone_from(error);
+            } else if final_assistant.content != *error {
+                messages.push(transcript_message(ChatRole::System, error.clone()));
+            }
+        }
+        message_ids.resize(messages.len(), None);
+        message_ids[assistant_index] = Some(ids.assistant_id.clone());
+
+        let mut records = Vec::with_capacity(messages.len());
+        for (offset, (message, message_id)) in messages.into_iter().zip(message_ids).enumerate() {
+            let seq_no = start_seq_no
+                .checked_add(u64::try_from(offset)?)
+                .ok_or_else(|| anyhow::anyhow!("session message seq_no overflow"))?;
+            records.push(session_ui_types::SessionMessageRecord { seq_no, message_id, message });
+        }
+        Ok(records)
+    }
 }
 
 fn transcript_error(error: &str) -> String {

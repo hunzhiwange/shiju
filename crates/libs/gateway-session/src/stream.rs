@@ -28,7 +28,7 @@ use agent_snapshot as snapshot;
 use gateway_instance::host::InstanceQuery;
 use gateway_resumable_stream::{
     STREAM_REQUEST_ID_HEADER, StreamKind, StreamOpenError, global_stream_store, last_event_id,
-    request_signature, sse_response, sse_response_until, stream_request_id,
+    sse_response, sse_response_until, stream_request_id,
 };
 use gateway_types::ApiError;
 use ordered_id as id;
@@ -289,6 +289,173 @@ pub(crate) fn event_step_index(steps: &[ui_models::ChatSessionStep]) -> u32 {
     steps.last().map(|step| step.index).unwrap_or_default()
 }
 
+#[derive(serde::Serialize)]
+struct ChatDeltaEvent<'a> {
+    r#type: &'static str,
+    delta: &'a str,
+}
+
+pub(crate) fn serialize_chat_delta_json(delta: &str) -> Arc<str> {
+    let json = serde_json::to_string(&ChatDeltaEvent { r#type: "chat.delta", delta })
+        .expect("ChatDeltaEvent serialization is infallible");
+    Arc::from(json)
+}
+
+enum StreamOutbound {
+    Delta { delta: String, json: Arc<str> },
+    Value(Value),
+}
+
+impl StreamOutbound {
+    fn into_value(self) -> Value {
+        match self {
+            Self::Delta { delta, .. } => serde_json::json!({ "type": "chat.delta", "delta": delta }),
+            Self::Value(value) => value,
+        }
+    }
+
+    fn to_shared_json(&self) -> Arc<str> {
+        match self {
+            Self::Delta { json, .. } => Arc::clone(json),
+            Self::Value(value) => Arc::from(value.to_string()),
+        }
+    }
+}
+
+struct Sha256Writer {
+    hasher: sha2::Sha256,
+}
+
+impl Sha256Writer {
+    fn new() -> Self {
+        Self { hasher: <sha2::Sha256 as sha2::Digest>::new() }
+    }
+
+    fn update(&mut self, bytes: &[u8]) {
+        sha2::Digest::update(&mut self.hasher, bytes);
+    }
+
+    fn finalize_hex(self) -> String {
+        hex::encode(sha2::Digest::finalize(self.hasher))
+    }
+}
+
+impl std::io::Write for Sha256Writer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.update(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(crate) fn streaming_request_signature<T: serde::Serialize>(
+    value: &T,
+    extra: Option<&[u8]>,
+) -> Result<String, serde_json::Error> {
+    let mut writer = Sha256Writer::new();
+    serde_json::to_writer(&mut writer, value)?;
+    if let Some(extra) = extra {
+        writer.update(extra);
+    }
+    Ok(writer.finalize_hex())
+}
+
+pub fn is_read_only_snapshot_tool(tool_name: &str) -> bool {
+    matches!(
+        tool_name.trim().to_ascii_lowercase().as_str(),
+        "read"
+            | "file_read"
+            | "read_file"
+            | "grep"
+            | "glob"
+            | "list"
+            | "ls"
+            | "list_files"
+            | "code_search"
+            | "search"
+            | "web_fetch"
+            | "webfetch"
+            | "web_search"
+            | "websearch"
+            | "todo_read"
+            | "todoread"
+            | "load_skill"
+            | "load_skill_resource"
+            | "rustcodegraph_query"
+            | "rustcodegraph_callers"
+            | "rustcodegraph_node"
+            | "knowledge_search"
+            | "knowledge_read"
+    )
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct LazyStreamPatchRecorder {
+    pub(crate) inner: StreamPatchRecorder,
+    pending_step_index: Option<u32>,
+}
+
+impl LazyStreamPatchRecorder {
+    pub(crate) fn begin_step_eager(
+        &mut self,
+        session_id: &str,
+        assistant_id: &str,
+        root: &str,
+        step_index: u32,
+    ) {
+        self.pending_step_index = None;
+        self.inner.begin_step(session_id, assistant_id, root, step_index);
+    }
+
+    pub(crate) fn begin_step_deferred(&mut self, step_index: u32) {
+        self.pending_step_index = Some(step_index);
+        self.inner.active_step = None;
+    }
+
+    pub(crate) fn note_tool_start(
+        &mut self,
+        session_id: &str,
+        assistant_id: &str,
+        root: &str,
+        tool_name: &str,
+    ) {
+        if is_read_only_snapshot_tool(tool_name) {
+            return;
+        }
+        if self.inner.active_step.is_none()
+            && let Some(step_index) = self.pending_step_index.take()
+        {
+            self.inner.begin_step(session_id, assistant_id, root, step_index);
+        }
+    }
+
+    pub(crate) fn finish_tool_round(
+        &mut self,
+        session_id: &str,
+        assistant_id: &str,
+        root: &str,
+        step_index: u32,
+    ) {
+        if self.pending_step_index == Some(step_index) {
+            self.pending_step_index = None;
+        }
+        self.inner.finish_tool_round(session_id, assistant_id, root, step_index);
+    }
+
+    pub(crate) fn finish_active_step(&mut self, session_id: &str, assistant_id: &str, root: &str) {
+        self.pending_step_index = None;
+        self.inner.finish_active_step(session_id, assistant_id, root);
+    }
+
+    pub(crate) fn take_parts(&mut self) -> Vec<message::Part> {
+        self.pending_step_index = None;
+        self.inner.take_parts()
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct StreamPatchRecorder {
     pub active_step: Option<StreamStepSnapshot>,
@@ -328,30 +495,24 @@ impl StreamPatchRecorder {
         let Some(start_snapshot) = active_step.snapshot else {
             return;
         };
-        let Ok(patch) = snapshot::patch(root, &start_snapshot) else {
+        let Ok(Some(summary)) = snapshot::track_and_diff(root, &start_snapshot) else {
             return;
         };
-        if patch.files.is_empty() {
+        if summary.files.is_empty() {
             return;
         }
 
-        let line_stats = if let Ok(Some(snapshot_after)) = snapshot::track(root) {
-            let line_stats = snapshot::diff_full(root, &start_snapshot, &snapshot_after)
-                .ok()
-                .map(|diffs| patch_line_stats(&diffs));
-            if let Some(part) =
-                new_stream_step_finish_part(session_id, assistant_id, snapshot_after)
-            {
-                self.parts.push(part);
-            }
-            line_stats
-        } else {
-            None
-        };
+        if let Some(part) = new_stream_step_finish_part(session_id, assistant_id, summary.hash) {
+            self.parts.push(part);
+        }
 
-        let Some(part) =
-            new_stream_patch_part(session_id, assistant_id, patch.hash, patch.files, line_stats)
-        else {
+        let Some(part) = new_stream_patch_part(
+            session_id,
+            assistant_id,
+            start_snapshot,
+            summary.files,
+            Some((summary.additions, summary.deletions)),
+        ) else {
             return;
         };
         self.parts.push(part);
@@ -1140,7 +1301,7 @@ pub async fn start_employee_chat_stream<H: StreamHost>(
     start_chat_producer::<H>(
         tenant, dir, body, None, Some(abort), None, Some(authorization),
         H::tool_context(), false,
-        move |payload, _terminal| !revoked.is_cancelled() && tx.send(payload).is_ok(),
+        move |payload, _terminal| !revoked.is_cancelled() && tx.send(payload.into_value()).is_ok(),
     ).await?;
     Ok(rx)
 }
@@ -1731,12 +1892,21 @@ pub async fn start_gateway_chat_producer<H: StreamHost>(
     background_full_access: Option<bool>,
     abort_token: Option<tokio_util::sync::CancellationToken>,
     prompt_cancel: Option<SharedPromptCancel>,
-    send: impl FnMut(Value, bool) -> bool + Send + 'static,
+    mut send: impl FnMut(Value, bool) -> bool + Send + 'static,
 ) -> Result<(), ApiError> {
     start_chat_producer::<H>(
-        tenant, dir, body, background_full_access, abort_token, prompt_cancel, None,
-        H::tool_context(), false, send,
-    ).await
+        tenant,
+        dir,
+        body,
+        background_full_access,
+        abort_token,
+        prompt_cancel,
+        None,
+        H::tool_context(),
+        false,
+        move |payload, terminal| send(payload.into_value(), terminal),
+    )
+    .await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1750,7 +1920,7 @@ async fn start_chat_producer<H: StreamHost>(
     employee: Option<EmployeeAuthorization>,
     delegated_context: H::ToolContext,
     publish_cron_session: bool,
-    send: impl FnMut(Value, bool) -> bool + Send + 'static,
+    send: impl FnMut(StreamOutbound, bool) -> bool + Send + 'static,
 ) -> Result<(), ApiError> {
     let fork = match body.session_id.as_ref().map(|id| id.0.trim()).filter(|id| !id.is_empty()) {
         Some(id) => {
@@ -1974,31 +2144,54 @@ async fn start_chat_producer<H: StreamHost>(
             "model": model,
             "started_ms": H::now_ms(),
         });
+        let started_json = Arc::<str>::from(started.to_string());
         if let Some(delivery) = &subagent_delivery {
-            delivery.publish(started.to_string(), false);
+            delivery.publish_shared(Arc::clone(&started_json), false);
         }
         if let Some(delivery) = &scheduler_delivery {
-            delivery.publish(started.to_string(), false);
+            delivery.publish_shared(Arc::clone(&started_json), false);
         }
         if scheduler_session {
-            send(started, false);
+            send(StreamOutbound::Value(started), false);
         }
     }
-    let send = move |payload: Value, terminal| {
-        if let Some(delivery) = &subagent_delivery {
-            delivery.publish(payload.to_string(), terminal);
+    let send = move |payload: StreamOutbound, terminal| match payload {
+        StreamOutbound::Delta { delta, json } => {
+            if let Some(delivery) = &subagent_delivery {
+                delivery.publish_shared(Arc::clone(&json), terminal);
+            }
+            if let Some(delivery) = &scheduler_delivery {
+                delivery.publish_shared(Arc::clone(&json), terminal);
+            }
+            send(StreamOutbound::Delta { delta, json }, terminal)
         }
-        if let Some(delivery) = &scheduler_delivery {
-            let data = if let Some(error) = payload.get("error").and_then(Value::as_str) {
-                let mut payload = payload.clone();
-                payload["error"] = Value::String(agent_util::credentials::scrub_credentials(error));
-                payload.to_string()
+        StreamOutbound::Value(payload) => {
+            let shared_json = if subagent_delivery.is_some() || scheduler_delivery.is_some() {
+                Some(Arc::<str>::from(payload.to_string()))
             } else {
-                payload.to_string()
+                None
             };
-            delivery.publish(data, terminal);
+            if let Some(delivery) = &subagent_delivery {
+                delivery.publish_shared(
+                    Arc::clone(shared_json.as_ref().expect("shared json constructed")),
+                    terminal,
+                );
+            }
+            if let Some(delivery) = &scheduler_delivery {
+                if let Some(error) = payload.get("error").and_then(Value::as_str) {
+                    let mut scrubbed = payload.clone();
+                    scrubbed["error"] =
+                        Value::String(agent_util::credentials::scrub_credentials(error));
+                    delivery.publish(scrubbed.to_string(), terminal);
+                } else {
+                    delivery.publish_shared(
+                        Arc::clone(shared_json.as_ref().expect("shared json constructed")),
+                        terminal,
+                    );
+                }
+            }
+            send(StreamOutbound::Value(payload), terminal)
         }
-        send(payload, terminal)
     };
     let runtime_handle = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
@@ -2017,7 +2210,15 @@ async fn start_chat_producer<H: StreamHost>(
             let mut assistant_text = String::new();
             let mut assistant_finish_reason: Option<String> = None;
             let mut assistant_model = if direct_file_media { None } else { model.clone() };
-            let patch_recorder = Arc::new(Mutex::new(StreamPatchRecorder::default()));
+            let patch_recorder = Arc::new(Mutex::new(LazyStreamPatchRecorder::default()));
+            let _raw_commit_guard = stream_message_ids.as_ref().map(|ids| {
+                raw_commit::PendingTurnGuard::new(
+                    tenant.clone(),
+                    app_session_scope.clone(),
+                    stream_session_id.clone(),
+                    ids.assistant_id.clone(),
+                )
+            });
             let mut current_step_index = None;
             let mut stream_message_ids = stream_message_ids;
             let mut trajectory_recorder = StreamTrajectoryRecorder::new(
@@ -2075,12 +2276,28 @@ async fn start_chat_producer<H: StreamHost>(
                         let mut recorder =
                             recorder.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                         match event {
-                            PromptEvent::StepStart { step_index, .. } => recorder.begin_step(
-                                &event_session,
-                                assistant_id,
-                                &event_root,
-                                *step_index,
-                            ),
+                            PromptEvent::StepStart { step_index, .. } => {
+                                if preserve_structured_prompt {
+                                    recorder.begin_step_eager(
+                                        &event_session,
+                                        assistant_id,
+                                        &event_root,
+                                        *step_index,
+                                    );
+                                } else {
+                                    recorder.begin_step_deferred(*step_index);
+                                }
+                            }
+                            PromptEvent::Tool(tool)
+                                if tool.kind == session_port::ToolEventKind::Start =>
+                            {
+                                recorder.note_tool_start(
+                                    &event_session,
+                                    assistant_id,
+                                    &event_root,
+                                    &tool.name,
+                                );
+                            }
                             PromptEvent::PostToolRound { step_index } => recorder
                                 .finish_tool_round(
                                     &event_session,
@@ -2108,6 +2325,67 @@ async fn start_chat_producer<H: StreamHost>(
                 *handle.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                     Some(cancel.clone());
             }
+            let diff_refresh_notify = Arc::new(tokio::sync::Notify::new());
+            let diff_refresh_stop = tokio_util::sync::CancellationToken::new();
+            let _diff_refresh_stop_guard = diff_refresh_stop.clone().drop_guard();
+            let _diff_refresh_task = change_binding.as_ref().map(|_| {
+                let notify = Arc::clone(&diff_refresh_notify);
+                let stop = diff_refresh_stop.clone();
+                let sink_for_diff = Arc::clone(&sink_for_run);
+                let tenant_for_diff = tenant.clone();
+                let context_for_diff = project_context.clone();
+                let session_for_diff = stream_session_id.clone();
+                runtime_handle.spawn(async move {
+                    const DIFF_REFRESH_DEBOUNCE: std::time::Duration =
+                        std::time::Duration::from_millis(80);
+                    loop {
+                        tokio::select! {
+                            biased;
+                            () = stop.cancelled() => break,
+                            () = notify.notified() => {}
+                        }
+                        tokio::select! {
+                            biased;
+                            () = stop.cancelled() => break,
+                            () = tokio::time::sleep(DIFF_REFRESH_DEBOUNCE) => {}
+                        }
+                        let refreshed = tokio::select! {
+                            biased;
+                            () = stop.cancelled() => break,
+                            res = H::with_tenant_scope(
+                                tenant_for_diff.clone(),
+                                instance::provide_context(
+                                    context_for_diff.clone(),
+                                    H::refresh_stream_diff_summary(&session_for_diff),
+                                ),
+                            ) => res,
+                        };
+                        match refreshed {
+                            Ok(Some(summary)) => {
+                                let mut sink = sink_for_diff
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                if !sink.sent_terminal {
+                                    let _ = (sink.send)(
+                                        StreamOutbound::Value(serde_json::json!({
+                                            "type": "chat.session_updated",
+                                            "session_id": session_for_diff,
+                                            "session": { "id": session_for_diff, "summary": summary },
+                                        })),
+                                        false,
+                                    );
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(error) => tracing::warn!(
+                                session_id = %session_for_diff,
+                                %error,
+                                "failed to update running session diff summary"
+                            ),
+                        }
+                    }
+                })
+            });
             while let Ok(prompt_event) = turn.events.recv() {
                 if employee_revoked.as_ref().is_some_and(|token| token.is_cancelled()) {
                     cancel.interrupt();
@@ -2179,19 +2457,10 @@ async fn start_chat_producer<H: StreamHost>(
                     || (preserve_structured_prompt
                         && matches!(ev, session_engine::processor_events::StreamEvent::StepFinish { .. }));
                 if refresh_changes && change_binding.is_some() {
-                    match runtime_handle.block_on(H::with_tenant_scope(
-                        tenant.clone(),
-                        instance::provide_context(
-                            project_context.clone(),
-                            H::refresh_stream_diff_summary(&stream_session_id),
-                        ),
-                    )) {
-                        Ok(summary) => summary_update = summary,
-                        Err(error) => tracing::warn!(
-                            session_id = %stream_session_id, %error,
-                            "failed to update running session diff summary"
-                        ),
-                    }
+                    diff_refresh_notify.notify_one();
+                }
+                if terminal {
+                    diff_refresh_stop.cancel();
                 }
                 let history_model = if direct_file_media {
                     model.as_deref()
@@ -2199,6 +2468,11 @@ async fn start_chat_producer<H: StreamHost>(
                     assistant_model.as_deref()
                 };
                 let mut payload = match ev {
+                    session_engine::processor_events::StreamEvent::Delta(delta) => {
+                        assistant_text.push_str(&delta);
+                        let json = serialize_chat_delta_json(&delta);
+                        StreamOutbound::Delta { delta, json }
+                    }
                     session_engine::processor_events::StreamEvent::Done(usage) => {
                         let processing_completed_ms = H::now_ms();
                         let employee_cancelled = employee && assistant_finish_reason.as_deref() == Some("cancelled");
@@ -2214,7 +2488,9 @@ async fn start_chat_producer<H: StreamHost>(
                                     .lock()
                                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                                 sink.sent_terminal = (sink.send)(
-                                    serde_json::json!({"type": "chat.error", "error": error.to_string()}),
+                                    StreamOutbound::Value(
+                                        serde_json::json!({"type": "chat.error", "error": error.to_string()}),
+                                    ),
                                     true,
                                 );
                                 break;
@@ -2342,11 +2618,11 @@ async fn start_chat_producer<H: StreamHost>(
                                 if employee {
                                     done["finish_reason"] = serde_json::json!(assistant_finish_reason);
                                 }
-                                done
+                                StreamOutbound::Value(done)
                             }
-                            Err(error) => {
-                                serde_json::json!({ "type": "chat.error", "session_id": stream_session_id, "error": error })
-                            }
+                            Err(error) => StreamOutbound::Value(
+                                serde_json::json!({ "type": "chat.error", "session_id": stream_session_id, "error": error }),
+                            ),
                         }
                     }
                     session_engine::processor_events::StreamEvent::Error(error) => {
@@ -2428,7 +2704,9 @@ async fn start_chat_producer<H: StreamHost>(
                                     "failed to persist failed chat turn");
                             }
                         }
-                        serde_json::json!({ "type": "chat.error", "session_id": stream_session_id, "error": error })
+                        StreamOutbound::Value(
+                            serde_json::json!({ "type": "chat.error", "session_id": stream_session_id, "error": error }),
+                        )
                     }
                     other => match stream_payload_for_non_done_event(
                         other,
@@ -2438,15 +2716,17 @@ async fn start_chat_producer<H: StreamHost>(
                         &mut current_step_index,
                         &stream_session_id,
                     ) {
-                        Some(payload) => payload,
+                        Some(payload) => StreamOutbound::Value(payload),
                         None => continue,
                     },
                 };
-                if terminal && count_scheduler_llm_time
+                if terminal
+                    && count_scheduler_llm_time
                     && let Some(start) = llm_started_at_ms.and_then(|ms| i64::try_from(ms).ok())
+                    && let StreamOutbound::Value(ref mut payload_value) = payload
                 {
                     use session_port::chat_stream::{SCHEDULER_LLM_TIMING_FIELD, SchedulerLlmTiming};
-                    payload[SCHEDULER_LLM_TIMING_FIELD] = serde_json::json!(SchedulerLlmTiming {
+                    payload_value[SCHEDULER_LLM_TIMING_FIELD] = serde_json::json!(SchedulerLlmTiming {
                         agent: message_agent.clone(),
                         started_at_ms: vw_api_transport::TimestampMs(start),
                         elapsed_ms: llm_timer.elapsed_ms_at(timer_now),
@@ -2467,26 +2747,26 @@ async fn start_chat_producer<H: StreamHost>(
                     };
                     let mut event = serde_json::json!(update);
                     event["type"] = serde_json::json!("chat.session_change_updated");
-                    let _ = (sink.send)(event, false);
+                    let _ = (sink.send)(StreamOutbound::Value(event), false);
                 }
                 if let Some(summary) = summary_update {
                     let _ = (sink.send)(
-                        serde_json::json!({
+                        StreamOutbound::Value(serde_json::json!({
                             "type": "chat.session_updated",
                             "session_id": stream_session_id,
                             "session": { "id": stream_session_id, "summary": summary },
-                        }),
+                        })),
                         false,
                     );
                 }
                 if let Some((event_type, ids)) = failed_turn_ids {
                     let _ = (sink.send)(
-                        serde_json::json!({
+                        StreamOutbound::Value(serde_json::json!({
                             "type": event_type,
                             "session_id": stream_session_id,
                             "message_id": ids.assistant_id,
                             "parent_message_id": ids.user_id,
-                        }),
+                        })),
                         false,
                     );
                 }
@@ -2526,7 +2806,10 @@ async fn start_chat_producer<H: StreamHost>(
             Err(_) => Some("execution shutdown unconfirmed: gateway producer panicked".to_string()),
         };
         if let Some(error) = shutdown_error {
-            let _ = (sink.send)(serde_json::json!({"type": "chat.error", "error": error}), true);
+            let _ = (sink.send)(
+                StreamOutbound::Value(serde_json::json!({"type": "chat.error", "error": error})),
+                true,
+            );
             sink.sent_terminal = true;
         }
         if !sink.sent_terminal {
@@ -2537,7 +2820,10 @@ async fn start_chat_producer<H: StreamHost>(
                     panic_payload_message(panic.as_ref())
                 ),
             };
-            let _ = (sink.send)(serde_json::json!({ "type": "chat.error", "error": error }), true);
+            let _ = (sink.send)(
+                StreamOutbound::Value(serde_json::json!({ "type": "chat.error", "error": error })),
+                true,
+            );
         }
     });
 
@@ -2680,7 +2966,7 @@ pub(crate) async fn collect_gateway_chat_stream_for_turn<H: StreamHost>(
                 None,
                 H::tool_context(),
                 publish_cron_session,
-                move |payload, _terminal| tx.send(payload).is_ok(),
+                move |payload, _terminal| tx.send(payload.into_value()).is_ok(),
             )
             .await?;
             Ok(rx)
@@ -2791,7 +3077,8 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
         Box::pin(async move {
             let project = instance::project()
                 .ok_or_else(|| ApiError::internal("chat stream is missing project context"))?;
-            let mut serialized = serde_json::to_vec(&(&project.id, &dir, &body))
+            let mut signature_writer = Sha256Writer::new();
+            serde_json::to_writer(&mut signature_writer, &(&project.id, &dir, &body))
                 .map_err(|error| ApiError::internal(format!("chat stream 请求签名失败: {error}")))?;
             let session_id = body.session_id.as_ref().map(|id| id.0.trim())
                 .filter(|id| !id.is_empty()).map(str::to_owned);
@@ -2870,9 +3157,9 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
                 tool_context
             };
             if let Some(principal) = tool_principal {
-                serialized.extend_from_slice(&principal);
+                signature_writer.update(&principal);
             }
-            let mut signature = request_signature(&serialized);
+            let mut signature = signature_writer.finalize_hex();
             if let Some(auth) = &authorization {
                 signature.push_str(&format!(":{}", auth.generation));
             }
@@ -2929,10 +3216,15 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
                     false,
                     move |payload, terminal| {
                         if delivery.as_ref().is_some_and(|token| token.is_cancelled()) {
-                            producer.publish(r#"{"type":"chat.error","error":"Employee account authorization changed"}"#, true);
+                            producer.publish_shared(
+                                Arc::from(
+                                    r#"{"type":"chat.error","error":"Employee account authorization changed"}"#,
+                                ),
+                                true,
+                            );
                             return false;
                         }
-                        producer.publish(payload.to_string(), terminal)
+                        producer.publish_shared(payload.to_shared_json(), terminal)
                     },
                 )
                 .await?;
@@ -3291,40 +3583,21 @@ pub fn commit_stream_session_trajectory(
     completed_ms: u64,
     first_response_preview: Option<&str>,
 ) -> anyhow::Result<Option<String>> {
-    let mut session = session_store::ui_store::load_session_scoped_for_tenant_fallible(tenant, session_id, scope)?
-        .unwrap_or_else(|| ui_models::ChatSession {
-            id: session_id.to_string(),
-            title: String::new(),
-            messages: Vec::new(),
-            message_ids: Vec::new(),
-            calls: Vec::new(),
-            steps: Vec::new(),
-            created_ms,
-            updated_ms: completed_ms,
-        });
+    let assistant_message = ui_models::ChatMessage {
+        role: ui_models::ChatRole::Assistant,
+        content: assistant_text.to_string(),
+        model: model.map(str::to_string),
+        think_timing: Vec::new(),
+        processing_timing: recorder.processing_timing.clone().or_else(|| {
+            (!recorder.collected_terminal).then_some(ui_models::ProcessingTiming {
+                started_ms: created_ms,
+                completed_ms: Some(completed_ms),
+                processing_elapsed_ms: Some(completed_ms.saturating_sub(created_ms)),
+                llm_elapsed_ms: None,
+            })
+        }),
+    };
 
-    let appended = recorder.transcript.append_turn(
-        &mut session,
-        ids,
-        query,
-        ui_models::ChatMessage {
-            role: ui_models::ChatRole::Assistant,
-            content: assistant_text.to_string(),
-            model: model.map(str::to_string),
-            think_timing: Vec::new(),
-            processing_timing: recorder.processing_timing.clone().or_else(|| {
-                (!recorder.collected_terminal).then_some(ui_models::ProcessingTiming {
-                    started_ms: created_ms,
-                    completed_ms: Some(completed_ms),
-                    processing_elapsed_ms: Some(completed_ms.saturating_sub(created_ms)),
-                    llm_elapsed_ms: None,
-                })
-            }),
-        },
-    )?;
-    if !appended {
-        return Ok(None);
-    }
     let finished_steps = recorder
         .steps
         .iter()
@@ -3335,6 +3608,92 @@ pub fn commit_stream_session_trajectory(
         })
         .map(|step| (recorder.turn_id.clone(), step.index))
         .collect::<Vec<_>>();
+
+    let project_id =
+        scope.ok_or_else(|| anyhow::anyhow!("stream session is missing project scope"))?;
+
+    // Fast incremental delta path for existing non-pending sessions without step/raw mutations:
+    // avoids loading and rewriting the entire historical transcript.
+    if finished_steps.is_empty()
+        && recorder.steps.is_empty()
+        && ids.append_user
+        && let Some(mut info) =
+            session_store::ui_store::load_agent_session_scoped_for_tenant(tenant, session_id, scope)
+        && !info.is_first_response_pending()
+        && let Some(meta) = session_store::ui_store::load_session_ui_meta_scoped_for_tenant(
+            tenant, session_id, project_id,
+        )?
+        && meta.message_count > 0
+    {
+        let tail = session_store::ui_store::load_session_message_page_scoped_for_tenant(
+            tenant,
+            session_id,
+            Some(project_id),
+            None,
+            4,
+        )?;
+        let already_present = tail.records.iter().any(|record| {
+            record.message_id.as_deref() == Some(ids.user_id.as_str())
+                || record.message_id.as_deref() == Some(ids.assistant_id.as_str())
+        });
+        if !already_present {
+            let next_updated_ms = meta.updated_ms.max(completed_ms);
+            let upserts = recorder.transcript.build_appended_records(
+                u64::try_from(meta.message_count)?,
+                ids,
+                query,
+                assistant_message.clone(),
+            )?;
+            let delta = ui_models::SessionMessageDelta {
+                session_id: session_id.to_string(),
+                expected_updated_ms: meta.updated_ms,
+                updated_ms: next_updated_ms,
+                upserts,
+                truncate_after: None,
+            };
+            match session_store::ui_store::apply_session_message_delta_scoped_for_tenant(
+                tenant,
+                &delta,
+                Some(project_id),
+            ) {
+                Ok(_) => {
+                    info.time.updated = info.time.updated.max(next_updated_ms);
+                    session_store::ui_store::update_agent_session(tenant, info, false)?
+                        .ok_or_else(|| anyhow::anyhow!("failed to update stream session metadata"))?;
+                    return Ok(None);
+                }
+                Err(error)
+                    if error.downcast_ref::<session_store::SessionMessageDeltaError>().is_some_and(
+                        |delta_error| {
+                            matches!(
+                                delta_error,
+                                session_store::SessionMessageDeltaError::Conflict(_)
+                                    | session_store::SessionMessageDeltaError::NotFound
+                            )
+                        },
+                    ) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    let mut session =
+        session_store::ui_store::load_session_scoped_for_tenant_fallible(tenant, session_id, scope)?
+            .unwrap_or_else(|| ui_models::ChatSession {
+                id: session_id.to_string(),
+                title: String::new(),
+                messages: Vec::new(),
+                message_ids: Vec::new(),
+                calls: Vec::new(),
+                steps: Vec::new(),
+                created_ms,
+                updated_ms: completed_ms,
+            });
+
+    let appended = recorder.transcript.append_turn(&mut session, ids, query, assistant_message)?;
+    if !appended {
+        return Ok(None);
+    }
     let claims = raw_commit::claim(tenant, scope, session_id, &finished_steps)?;
     if claims.expected_steps().len() != finished_steps.len() {
         anyhow::bail!(
@@ -3359,10 +3718,10 @@ pub fn commit_stream_session_trajectory(
     }
     session.updated_ms = session.updated_ms.max(completed_ms);
 
-    let project_id =
-        scope.ok_or_else(|| anyhow::anyhow!("stream session is missing project scope"))?;
-    let mut info = session_store::ui_store::load_agent_session_scoped_for_tenant(tenant, session_id, scope)
-        .ok_or_else(|| anyhow::anyhow!("stream session reservation is missing"))?;
+    let mut info =
+        session_store::ui_store::load_agent_session_scoped_for_tenant(tenant, session_id, scope)
+            .ok_or_else(|| anyhow::anyhow!("stream session reservation is missing"))?;
+
     if info.is_first_response_pending()
         && let Some(preview) = first_response_preview
         && (!info.is_agent_tool() || !session_engine::child_agent::run::child_agent_handoff_from_output(assistant_text).is_empty())

@@ -10,15 +10,48 @@ use tokio::task::JoinHandle;
 use tokio::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-
 #[async_trait::async_trait]
 pub trait DaemonHost: Send + Sync {
-    async fn run_gateway(&self, host: &str, port: u16, config: Config, shutdown: CancellationToken) -> Result<()>;
+    async fn run_gateway(
+        &self,
+        host: &str,
+        port: u16,
+        config: Config,
+        shutdown: CancellationToken,
+    ) -> Result<()>;
     async fn start_channels(&self, config: Config) -> Result<()>;
     async fn run_scheduler(&self, config: Config) -> Result<()>;
 }
 
 const STATUS_FLUSH_SECONDS: u64 = 5;
+const STATUS_HEARTBEAT_SECONDS: u64 = 60;
+
+#[derive(Debug)]
+struct StateWriterTracker {
+    last_snapshot: Option<serde_json::Value>,
+    last_written_at: Option<std::time::Instant>,
+    heartbeat_interval: Duration,
+}
+
+impl StateWriterTracker {
+    fn new(heartbeat_interval: Duration) -> Self {
+        Self { last_snapshot: None, last_written_at: None, heartbeat_interval }
+    }
+
+    fn should_write(&self, snapshot: &serde_json::Value, now: std::time::Instant) -> bool {
+        if self.last_snapshot.as_ref() != Some(snapshot) {
+            return true;
+        }
+        self.last_written_at.is_none_or(|written_at| {
+            now.saturating_duration_since(written_at) >= self.heartbeat_interval
+        })
+    }
+
+    fn record_written(&mut self, snapshot: serde_json::Value, now: std::time::Instant) {
+        self.last_snapshot = Some(snapshot);
+        self.last_written_at = Some(now);
+    }
+}
 
 const GATEWAY_PROBE_TIMEOUT_MILLIS: u64 = 500;
 
@@ -76,7 +109,12 @@ pub async fn wait_for_shutdown_signal() -> Result<ShutdownSignal> {
     }
 }
 
-pub async fn run(config: Config, host: String, port: u16, services: std::sync::Arc<dyn DaemonHost>) -> Result<()> {
+pub async fn run(
+    config: Config,
+    host: String,
+    port: u16,
+    services: std::sync::Arc<dyn DaemonHost>,
+) -> Result<()> {
     agent_health::mark_component_ok("daemon");
 
     let mut handles: Vec<JoinHandle<()>> = vec![spawn_state_writer(config.clone())];
@@ -116,10 +154,7 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
                 let services = gateway_services.clone();
                 let host = gateway_host.clone();
                 let shutdown = shutdown.clone();
-                async move {
-                    services.run_gateway(&host, port, cfg, shutdown)
-                    .await
-                }
+                async move { services.run_gateway(&host, port, cfg, shutdown).await }
             },
         )))
     };
@@ -136,14 +171,11 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
     if config.cron.enabled {
         let scheduler_cfg = config.clone();
         let scheduler_services = services.clone();
-        handles.push(spawn_component_supervisor(
-            "scheduler",
-            move || {
-                let cfg = scheduler_cfg.clone();
-                let services = scheduler_services.clone();
-                async move { services.run_scheduler(cfg).await }
-            },
-        ));
+        handles.push(spawn_component_supervisor("scheduler", move || {
+            let cfg = scheduler_cfg.clone();
+            let services = scheduler_services.clone();
+            async move { services.run_scheduler(cfg).await }
+        }));
     } else {
         agent_health::mark_component_ok("scheduler");
         tracing::info!("Cron disabled; scheduler supervisor not started");
@@ -265,37 +297,39 @@ fn spawn_state_writer(config: Config) -> JoinHandle<()> {
             let _ = tokio::fs::create_dir_all(parent).await;
         }
 
+        let mut tracker = StateWriterTracker::new(Duration::from_secs(STATUS_HEARTBEAT_SECONDS));
         let mut interval = tokio::time::interval(Duration::from_secs(STATUS_FLUSH_SECONDS));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
 
-            let mut json = agent_health::snapshot_json();
+            let raw_snapshot = agent_health::snapshot_json();
+            let now = std::time::Instant::now();
+            if !tracker.should_write(&raw_snapshot, now) {
+                continue;
+            }
+
+            let mut json = raw_snapshot.clone();
             if let Some(obj) = json.as_object_mut() {
                 obj.insert("written_at".into(), serde_json::json!(Utc::now().to_rfc3339()));
             }
 
             let data = serde_json::to_vec_pretty(&json).unwrap_or_else(|_| b"{}".to_vec());
-            let _ = tokio::fs::write(&path, data).await;
+            if tokio::fs::write(&path, data).await.is_ok() {
+                tracker.record_written(raw_snapshot, now);
+            }
         }
     })
 }
 
-fn spawn_component_supervisor<F, Fut>(
-    name: impl Into<String>,
-    run_component: F,
-) -> JoinHandle<()>
+fn spawn_component_supervisor<F, Fut>(name: impl Into<String>, run_component: F) -> JoinHandle<()>
 where
     F: FnMut() -> Fut + Send + 'static,
     Fut: Future<Output = Result<()>> + Send + 'static,
 {
     let name = name.into();
     tokio::spawn(async move {
-        let _ = supervise_component(
-            name,
-            CancellationToken::new(),
-            run_component,
-        )
-        .await;
+        let _ = supervise_component(name, CancellationToken::new(), run_component).await;
     })
 }
 
@@ -317,10 +351,7 @@ where
         match run_component().await {
             result if shutdown.is_cancelled() => return result,
             Ok(()) => {
-                agent_health::mark_component_error(
-                    &name,
-                    "component exited unexpectedly",
-                );
+                agent_health::mark_component_error(&name, "component exited unexpectedly");
                 tracing::warn!("Daemon component '{name}' exited unexpectedly");
                 backoff = INITIAL_BACKOFF;
             }

@@ -1,16 +1,20 @@
 use super::*;
 use std::collections::BTreeSet;
-use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseProgress};
-use task_scheduler::store::tasks::{TaskBoardCreateInputError, TaskTreeCreateConflict, TaskTreeCreateNode};
-use vw_api_agent_scheduler::{
-    AgentSchedulerTaskCreationTreeRequest, AgentSchedulerTaskCreationTreeResponse,
-    AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse, AgentSchedulerUpdateWorkflowHandoffRequest,
-    AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse, AgentSchedulerSubtaskChange,
-    AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskBoardCreateDetailsDto,
-    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto, AgentSchedulerTaskExecutionDto, AgentSchedulerWorkLogsQuery,
-    AgentSchedulerWorkLogsResponse, MAX_TASK_ATTACHMENT_BYTES,
-    MAX_TASK_ATTACHMENTS, TASK_BOARD_CREATE_DETAILS_METADATA_KEY, valid_task_attachment_name,
+use task_scheduler::store::tasks::{
+    TaskBoardCreateInputError, TaskTreeCreateConflict, TaskTreeCreateNode,
 };
+use vw_api_agent_scheduler::{
+    AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse,
+    AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse,
+    AgentSchedulerSubtaskChange, AgentSchedulerTaskAttachmentDto,
+    AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskCreationTreeRequest,
+    AgentSchedulerTaskCreationTreeResponse, AgentSchedulerTaskDetailChange,
+    AgentSchedulerTaskDetailDto, AgentSchedulerTaskExecutionDto,
+    AgentSchedulerUpdateWorkflowHandoffRequest, AgentSchedulerWorkLogsQuery,
+    AgentSchedulerWorkLogsResponse, MAX_TASK_ATTACHMENT_BYTES, MAX_TASK_ATTACHMENTS,
+    TASK_BOARD_CREATE_DETAILS_METADATA_KEY, valid_task_attachment_name,
+};
+use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseProgress};
 fn map_task_tree_error(error: anyhow::Error) -> ApiError {
     if error.is::<TaskTreeCreateConflict>() {
         ApiError::conflict(error.to_string())
@@ -49,7 +53,9 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let _dispatch_guard = dispatch_lock.lock().await;
         let generate_task_id = request.generate_task_id;
         let mut task = new_task_from_request(request)?;
-        let details = task.metadata.as_object_mut()
+        let details = task
+            .metadata
+            .as_object_mut()
             .and_then(|metadata| metadata.remove(TASK_BOARD_CREATE_DETAILS_METADATA_KEY))
             .map(|mut value| {
                 if let Some(details) = value.as_object_mut() {
@@ -58,11 +64,15 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 serde_json::from_value::<AgentSchedulerTaskBoardCreateDetailsDto>(value)
             })
             .transpose()
-            .map_err(|error| ApiError::bad_request(format!("invalid task board create details: {error}")))?;
+            .map_err(|error| {
+                ApiError::bad_request(format!("invalid task board create details: {error}"))
+            })?;
         let task_id = task.id.clone();
-        let existed =
-            self.store.load_task_for_creation(&context, &task_id, generate_task_id)
-                .map_err(map_scheduler_error)?.is_some();
+        let existed = self
+            .store
+            .load_task_for_creation(&context, &task_id, generate_task_id)
+            .map_err(map_scheduler_error)?
+            .is_some();
         if !existed {
             if task.metadata.is_null() {
                 task.metadata = json!({});
@@ -77,14 +87,23 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             }
         }
         if !existed && task.kind == AgentTaskKind::Finite {
-            let workflow = load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
-            let key = string_field(&task.metadata, "task_board.status_key").unwrap_or_else(|| workflow.initial_status_key.clone());
+            let workflow =
+                load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
+            let key = string_field(&task.metadata, "task_board.status_key")
+                .unwrap_or_else(|| workflow.initial_status_key.clone());
             self.validate_step_handoff(&context, &key, &workflow).await?;
-            let metadata = task.metadata.as_object_mut().ok_or_else(|| ApiError::bad_request("task metadata must be an object"))?;
-            task.status = task_scheduler::task_board::apply_workflow_status(&workflow, &key, metadata).map_err(map_bad_request)?;
+            let metadata = task
+                .metadata
+                .as_object_mut()
+                .ok_or_else(|| ApiError::bad_request("task metadata must be an object"))?;
+            task.status =
+                task_scheduler::task_board::apply_workflow_status(&workflow, &key, metadata)
+                    .map_err(map_bad_request)?;
             task_scheduler::scheduler::one_shot::validate_new(&task).map_err(map_bad_request)?;
         }
-        let (stored, created) = self.store.create_task_with_numbering(&context, task, details, generate_task_id)
+        let (stored, created) = self
+            .store
+            .create_task_with_numbering(&context, task, details, generate_task_id)
             .map_err(|error| {
                 if error.is::<TaskBoardCreateInputError>() {
                     map_bad_request(error)
@@ -96,6 +115,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             append_task_created_event(&self.store, &context, &stored)?;
             if stored.status == AgentTaskStatus::Queued && !task_is_archived(&stored) {
                 self.wake_after_handoff(&context)?;
+            } else {
+                self.note_scheduled_due_timestamp(stored.next_scheduled_at.as_deref());
             }
         }
 
@@ -261,13 +282,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             .map_err(map_scheduler_error)?
         {
             Some(task) if self.automatic_dispatch_enabled(&context).await? => {
-                self.run_local_task(
-                    context,
-                    task.id,
-                    request.now_ms,
-                    max_concurrent,
-                )
-                .await?
+                self.run_local_task(context, task.id, request.now_ms, max_concurrent).await?
             }
             _ => None,
         };
@@ -448,16 +463,16 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let dispatch_lock = self.project_dispatch_lock(&context);
         let _dispatch_guard = dispatch_lock.lock().await;
         self.store.initialize_project(&context).map_err(map_scheduler_error)?;
-        let workflow = self.store.select_task_board_workflow(
-            &context,
-            request.workflow_id,
-            request.expected_workflow,
-        ).await.map_err(|error| match error {
-            WorkflowSelectionError::Invalid(message) => ApiError::bad_request(message),
-            WorkflowSelectionError::NotFound(message) => ApiError::not_found(message),
-            WorkflowSelectionError::Conflict(message) => ApiError::conflict(message),
-            WorkflowSelectionError::Storage(error) => map_scheduler_error(error),
-        })?;
+        let workflow = self
+            .store
+            .select_task_board_workflow(&context, request.workflow_id, request.expected_workflow)
+            .await
+            .map_err(|error| match error {
+                WorkflowSelectionError::Invalid(message) => ApiError::bad_request(message),
+                WorkflowSelectionError::NotFound(message) => ApiError::not_found(message),
+                WorkflowSelectionError::Conflict(message) => ApiError::conflict(message),
+                WorkflowSelectionError::Storage(error) => map_scheduler_error(error),
+            })?;
         Ok(AgentSchedulerTaskBoardWorkflowResponse {
             project_id: project_id.into(),
             workflow: Some(workflow),
@@ -473,17 +488,26 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let dispatch_lock = self.project_dispatch_lock(&context);
         let _dispatch_guard = dispatch_lock.lock().await;
         self.store.initialize_project(&context).map_err(map_scheduler_error)?;
-        let mut workflow = request.expected_workflow.clone().unwrap_or_else(
-            task_scheduler::lifecycle_bridge::builtin_task_workflow_snapshot,
-        );
-        let step = workflow.steps.iter_mut().find(|step| step.status_key == request.status_key)
+        let mut workflow = request
+            .expected_workflow
+            .clone()
+            .unwrap_or_else(task_scheduler::lifecycle_bridge::builtin_task_workflow_snapshot);
+        let step = workflow
+            .steps
+            .iter_mut()
+            .find(|step| step.status_key == request.status_key)
             .ok_or_else(|| ApiError::not_found("project workflow step not found"))?;
         step.handoff = request.handoff;
         workflow.validate_for_schedule().map_err(ApiError::bad_request)?;
         self.validate_step_handoff(&context, &request.status_key, &workflow).await?;
-        let conflict = self.store.replace_task_board_workflow_handoff(
-            &context, request.expected_workflow.as_ref(), &workflow,
-        ).map_err(map_scheduler_error)?;
+        let conflict = self
+            .store
+            .replace_task_board_workflow_handoff(
+                &context,
+                request.expected_workflow.as_ref(),
+                &workflow,
+            )
+            .map_err(map_scheduler_error)?;
         if let Some(message) = conflict {
             return Err(ApiError::conflict(message));
         }
@@ -547,7 +571,10 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let _dispatch_guard = dispatch_lock.lock().await;
         self.store.initialize_project(&context).map_err(map_scheduler_error)?;
         let releases = self.store.load_task_releases(&context).map_err(map_scheduler_error)?;
-        let tasks = self.store.list_tasks(&context, AgentTaskFilter::default()).map_err(map_scheduler_error)?;
+        let tasks = self
+            .store
+            .list_tasks(&context, AgentTaskFilter::default())
+            .map_err(map_scheduler_error)?;
         Ok(release_catalog(&context, releases, &tasks))
     }
 
@@ -559,8 +586,12 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let dispatch_lock = self.project_dispatch_lock(&context);
         let _dispatch_guard = dispatch_lock.lock().await;
         self.store.initialize_project(&context).map_err(map_scheduler_error)?;
-        let tasks = self.store.list_tasks(&context, AgentTaskFilter::default()).map_err(map_scheduler_error)?;
-        let releases = self.store
+        let tasks = self
+            .store
+            .list_tasks(&context, AgentTaskFilter::default())
+            .map_err(map_scheduler_error)?;
+        let releases = self
+            .store
             .edit_task_releases(&context, |releases| {
                 mutate_release_directory(releases, request).map_err(anyhow::Error::new)
             })
@@ -609,7 +640,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         limit: usize,
     ) -> Result<vw_api_agent_scheduler::AgentSchedulerProjectActivityPage, ApiError> {
         let limit = limit.clamp(1, 100);
-        let mut entries = self.store
+        let mut entries = self
+            .store
             .list_project_activity(&context, before.as_ref(), (limit + 1) as i64)
             .map_err(map_scheduler_error)?;
         let next_cursor = if entries.len() > limit {
@@ -629,10 +661,12 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let dispatch_lock = self.project_dispatch_lock(&project_path);
         let _dispatch_guard = dispatch_lock.lock().await;
         self.store.initialize_project(&project_path).map_err(map_scheduler_error)?;
-        let workflow = load_dispatch_workflow(&self.store, &project_path).map_err(map_scheduler_error)?;
+        let workflow =
+            load_dispatch_workflow(&self.store, &project_path).map_err(map_scheduler_error)?;
         let readiness = DispatchReadinessSnapshot::load(&self.store, &project_path)
             .map_err(map_scheduler_error)?;
-        let (archived, active): (Vec<_>, Vec<_>) = self.store
+        let (archived, active): (Vec<_>, Vec<_>) = self
+            .store
             .list_task_board_tasks(&project_path, AgentTaskFilter::default())
             .map_err(map_scheduler_error)?
             .into_iter()
@@ -641,20 +675,30 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             .into_iter()
             .map(|task| {
                 let status_key = task_scheduler::task_board::task_board_status_key(&task);
-                let run = self.store.load_latest_run_for_task(&project_path, &task.id)
+                let run = self
+                    .store
+                    .load_latest_run_for_task(&project_path, &task.id)
                     .map_err(map_scheduler_error)?;
                 let blocker = if task.kind == AgentTaskKind::Finite
-                    && matches!(task.status, AgentTaskStatus::Draft | AgentTaskStatus::Queued | AgentTaskStatus::Blocked)
-                {
+                    && matches!(
+                        task.status,
+                        AgentTaskStatus::Draft | AgentTaskStatus::Queued | AgentTaskStatus::Blocked
+                    ) {
                     readiness.blocker_for(&task).map_err(map_scheduler_error)?
                 } else {
                     None
                 };
                 let mut dto = task_board_task_to_dto(
-                    &self.store, &project_id, &project_path, task, run.as_ref(),
+                    &self.store,
+                    &project_id,
+                    &project_path,
+                    task,
+                    run.as_ref(),
                 )?;
                 dto.read_model.dispatch_blocker = blocker.map(dispatch_blocker_to_dto);
-                if let Some(status) = workflow.statuses.iter().find(|status| status.key == status_key) {
+                if let Some(status) =
+                    workflow.statuses.iter().find(|status| status.key == status_key)
+                {
                     if dto.read_model.stage_id.as_deref() == Some(dto.status_key.as_str()) {
                         dto.read_model.stage_id = Some(status_key.clone());
                     }
@@ -667,15 +711,23 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             })
             .collect::<Result<Vec<_>, ApiError>>()?;
         let has_cancelled_tasks = tasks.is_empty()
-            && self.store.list_tasks(
-                &project_path,
-                AgentTaskFilter {
-                    status: Some(AgentTaskStatus::Cancelled),
-                    ..Default::default()
-                },
-            ).map_err(map_scheduler_error)?.iter()
-                .any(|task| !task_is_archived(task) && bool_field(&task.metadata, "task_board.deleted") != Some(true));
-        let archived_tasks = archived.into_iter()
+            && self
+                .store
+                .list_tasks(
+                    &project_path,
+                    AgentTaskFilter {
+                        status: Some(AgentTaskStatus::Cancelled),
+                        ..Default::default()
+                    },
+                )
+                .map_err(map_scheduler_error)?
+                .iter()
+                .any(|task| {
+                    !task_is_archived(task)
+                        && bool_field(&task.metadata, "task_board.deleted") != Some(true)
+                });
+        let archived_tasks = archived
+            .into_iter()
             .map(|task| task_board_task_to_dto(&self.store, &project_id, &project_path, task, None))
             .collect::<Result<Vec<_>, ApiError>>()?;
         Ok(AgentSchedulerTaskBoardStatusResponse {
@@ -686,9 +738,18 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 archived_tasks,
                 workflow: Some(workflow),
                 labels: self.store.load_task_labels(&project_path).map_err(map_scheduler_error)?,
-                releases: self.store.load_task_releases(&project_path).map_err(map_scheduler_error)?,
-                modules: self.store.load_task_modules(&project_path).map_err(map_scheduler_error)?,
-                properties: self.store.load_task_properties(&project_path).map_err(map_scheduler_error)?,
+                releases: self
+                    .store
+                    .load_task_releases(&project_path)
+                    .map_err(map_scheduler_error)?,
+                modules: self
+                    .store
+                    .load_task_modules(&project_path)
+                    .map_err(map_scheduler_error)?,
+                properties: self
+                    .store
+                    .load_task_properties(&project_path)
+                    .map_err(map_scheduler_error)?,
             },
             tasks,
         })
@@ -725,8 +786,6 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         self.task_graph_snapshot(project_id, &project_path)
     }
 
-
-
     async fn update_task_metadata(
         &self,
         project_id: String,
@@ -739,7 +798,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         self.store.initialize_project(&project_path).map_err(map_scheduler_error)?;
         let task_id = TaskId::new(task_id).map_err(map_bad_request)?;
         if let Some(key) = request.patch.status_key.as_deref() {
-            let workflow = load_dispatch_workflow(&self.store, &project_path).map_err(map_scheduler_error)?;
+            let workflow =
+                load_dispatch_workflow(&self.store, &project_path).map_err(map_scheduler_error)?;
             self.validate_task_step_entry(&project_path, &task_id, key, &workflow, None).await?;
         }
         let outcome = AgentTaskBoardService::new(&self.store)
@@ -788,7 +848,12 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
 
         let logs = self
             .store
-            .list_work_logs(&context, query.summary_start_ms, query.summary_end_ms, query.include_ai)
+            .list_work_logs(
+                &context,
+                query.summary_start_ms,
+                query.summary_end_ms,
+                query.include_ai,
+            )
             .map_err(map_scheduler_error)?;
         let mut response = AgentSchedulerWorkLogsResponse::default();
         for mut entry in logs {
@@ -806,8 +871,11 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             }
         }
         response.entries.sort_unstable_by(|a, b| {
-            (a.log.started_at_ms, &a.task_id, &a.log.id)
-                .cmp(&(b.log.started_at_ms, &b.task_id, &b.log.id))
+            (a.log.started_at_ms, &a.task_id, &a.log.id).cmp(&(
+                b.log.started_at_ms,
+                &b.task_id,
+                &b.log.id,
+            ))
         });
         Ok(response)
     }
@@ -854,7 +922,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             }));
         }
         let prefix = format!("{SCHEDULER_EXECUTION_SESSION_PREFIX}{}-", task_id.as_str());
-        let Some(run_id) = session_id.strip_prefix(&prefix).filter(|id| id.starts_with("local-run-"))
+        let Some(run_id) =
+            session_id.strip_prefix(&prefix).filter(|id| id.starts_with("local-run-"))
         else {
             return Ok(false);
         };
@@ -886,9 +955,13 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let _guard = lock.lock().await;
         let phase_changed = match &change {
             AgentSchedulerTaskDetailChange::SetSubtaskPhase { .. } => true,
-            AgentSchedulerTaskDetailChange::SetParent { .. } => self.store
-                .load_task(&context, &id).map_err(map_scheduler_error)?
-                .is_some_and(|task| task_scheduler::task_board::detail::subtask_phase(&task.metadata).is_some()),
+            AgentSchedulerTaskDetailChange::SetParent { .. } => {
+                self.store.load_task(&context, &id).map_err(map_scheduler_error)?.is_some_and(
+                    |task| {
+                        task_scheduler::task_board::detail::subtask_phase(&task.metadata).is_some()
+                    },
+                )
+            }
             _ => false,
         };
         let detail = self.save_detail_change(context.clone(), id, change).await?;
@@ -909,9 +982,11 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             .map_err(|_| ApiError::bad_request("invalid task copy request id"))?;
         let lock = self.project_dispatch_lock(&context);
         let _guard = lock.lock().await;
-        let workflow = load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
+        let workflow =
+            load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
         self.validate_step_handoff(&context, &workflow.initial_status_key, &workflow).await?;
-        let (tasks, created) = self.store
+        let (tasks, created) = self
+            .store
             .copy_task_tree(&context, &id, request_id, &workflow, current_timestamp_ms())
             .map_err(|error| {
                 if error.is::<TaskBoardCreateInputError>() {
@@ -924,7 +999,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let task_id = tasks[0].id.as_str().to_owned();
         let wake = created && tasks.iter().any(|task| task.status == AgentTaskStatus::Queued);
         let project_id = context.scope().project_scope().project_id().as_ref();
-        let tasks = tasks.into_iter()
+        let tasks = tasks
+            .into_iter()
             .map(|task| task_board_task_to_dto(&self.store, project_id, &context, task, None))
             .collect::<Result<Vec<_>, _>>()?;
         if wake {
@@ -942,7 +1018,9 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         use AgentSchedulerSubtaskChange as Change;
 
         let parent_id = TaskId::new(parent_id).map_err(map_bad_request)?;
-        let mut ids = request.task_ids.into_iter()
+        let mut ids = request
+            .task_ids
+            .into_iter()
             .map(TaskId::new)
             .collect::<Result<Vec<_>, _>>()
             .map_err(map_bad_request)?;
@@ -956,19 +1034,22 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         }
         let lock = self.project_dispatch_lock(&context);
         let _guard = lock.lock().await;
-        let Some(parent) = self.store.load_task(&context, &parent_id).map_err(map_scheduler_error)?
+        let Some(parent) =
+            self.store.load_task(&context, &parent_id).map_err(map_scheduler_error)?
         else {
             return Err(ApiError::not_found("parent task not found"));
         };
         if parent.status == AgentTaskStatus::Archived
-            || ["task_board.deleted", "task_board.archived"].into_iter()
-                .any(|key| parent.metadata.get(key).and_then(serde_json::Value::as_bool) == Some(true))
+            || ["task_board.deleted", "task_board.archived"].into_iter().any(|key| {
+                parent.metadata.get(key).and_then(serde_json::Value::as_bool) == Some(true)
+            })
         {
             return Err(ApiError::bad_request("parent task is no longer editable"));
         }
         let service = AgentTaskBoardService::new(&self.store);
         let status_entry = if let Change::Status { status_key } = &request.change {
-            let workflow = load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
+            let workflow =
+                load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
             let key = status_key.trim();
             let bridge = task_scheduler::lifecycle_bridge::LifecycleBridge::new(&workflow);
             bridge.status(key).map_err(map_bad_request)?;
@@ -982,7 +1063,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         } else {
             None
         };
-        let mut result = AgentSchedulerSubtaskBatchResponse { updated: Vec::new(), failed: Default::default() };
+        let mut result =
+            AgentSchedulerSubtaskBatchResponse { updated: Vec::new(), failed: Default::default() };
         let mut wake = false;
         for id in ids {
             if let Some((status_key, workflow)) = &status_entry
@@ -997,31 +1079,41 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             let outcome = (|| -> Result<(), ApiError> {
                 let outcome = match &request.change {
                     Change::Status { status_key } => service.move_task_checked(
-                        &context, &id,
+                        &context,
+                        &id,
                         vw_api_agent_scheduler::AgentSchedulerMoveTaskPayloadDto {
                             from_status_key: None,
                             to_status_key: status_key.clone(),
                             to_status: None,
                             order_no: None,
                         },
-                        None, now, Some(&parent_id),
+                        None,
+                        now,
+                        Some(&parent_id),
                     ),
-                    Change::Archive => service.archive_task_checked(
-                        &context, &id, None, now, Some(&parent_id),
-                    ),
+                    Change::Archive => {
+                        service.archive_task_checked(&context, &id, None, now, Some(&parent_id))
+                    }
                     Change::Restore => service.restore_task_checked(
-                        &context, &id, None, now, true, Some(&parent_id),
+                        &context,
+                        &id,
+                        None,
+                        now,
+                        true,
+                        Some(&parent_id),
                     ),
-                    Change::Delete => service.soft_delete_task_checked(
-                        &context, &id, None, now, Some(&parent_id),
-                    ),
+                    Change::Delete => {
+                        service.soft_delete_task_checked(&context, &id, None, now, Some(&parent_id))
+                    }
                     change => {
-                        wake |= service.change_subtask(&context, &parent_id, &id, change.clone(), now)
+                        wake |= service
+                            .change_subtask(&context, &parent_id, &id, change.clone(), now)
                             .map_err(map_task_board_error)?;
                         return Ok(());
                     }
-                }.map_err(map_task_board_error)?
-                    .ok_or_else(|| ApiError::not_found("task not found"))?;
+                }
+                .map_err(map_task_board_error)?
+                .ok_or_else(|| ApiError::not_found("task not found"))?;
                 wake |= (matches!(request.change, Change::Status { .. } | Change::Restore)
                     && outcome.task.status == AgentTaskStatus::Queued)
                     || phased_subtask_has_closed_status(&outcome.task);
@@ -1063,7 +1155,11 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             };
             let added = store
                 .write_task_attachment(
-                    &context, &task_id, &attachment, &content, current_timestamp_ms(),
+                    &context,
+                    &task_id,
+                    &attachment,
+                    &content,
+                    current_timestamp_ms(),
                 )
                 .map_err(map_scheduler_error)?;
             if !added {
@@ -1146,10 +1242,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         task_id: String,
     ) -> Result<AgentSchedulerTaskLogsResponse, ApiError> {
         let task_id = TaskId::new(task_id).map_err(map_bad_request)?;
-        let stored_logs = self
-            .store
-            .list_task_logs(&project_path, &task_id)
-            .map_err(map_scheduler_error)?;
+        let stored_logs =
+            self.store.list_task_logs(&project_path, &task_id).map_err(map_scheduler_error)?;
         let mut run_traces = HashMap::<_, ExecutionTrace>::new();
         for log in &stored_logs {
             if let Some(run_id) = &log.run_id
@@ -1160,7 +1254,9 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         }
         let mut directories = std::collections::HashMap::new();
         if !run_traces.is_empty() {
-            for artifact in self.store.list_task_artifacts_by_kind(&project_path, &task_id, Some("execution_workspace"))
+            for artifact in self
+                .store
+                .list_task_artifacts_by_kind(&project_path, &task_id, Some("execution_workspace"))
                 .map_err(map_scheduler_error)?
             {
                 if let (Some(run_id), Some(path)) = (artifact.run_id, artifact.path) {
@@ -1170,7 +1266,9 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         }
         let mut executions = Vec::with_capacity(run_traces.len());
         for (run_id, mut trace) in run_traces {
-            let Some(run) = self.store.load_run(&project_path, &run_id).map_err(map_scheduler_error)? else {
+            let Some(run) =
+                self.store.load_run(&project_path, &run_id).map_err(map_scheduler_error)?
+            else {
                 continue;
             };
             let directory = directories.remove(&run_id);
@@ -1179,14 +1277,17 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 AgentRunStatus::Running if directory.is_none() => "planning",
                 status => run_stage_from_run_status(status).unwrap_or_default(),
             };
-            let started_at_ms = run.started_at_ms.or(run.lease_acquired_at_ms).unwrap_or(TimestampMs(0));
+            let started_at_ms =
+                run.started_at_ms.or(run.lease_acquired_at_ms).unwrap_or(TimestampMs(0));
             let finished_at = match run.status {
                 AgentRunStatus::Succeeded | AgentRunStatus::Failed => trace.finished_at,
                 _ => run.finished_at_ms,
             };
             executions.push(AgentSchedulerTaskExecutionDto {
                 run_id: run_id.as_str().to_owned(),
-                session_id: task_scheduler::runner::gateway_request::gateway_execution_session_id(&task_id, &run_id),
+                session_id: task_scheduler::runner::gateway_request::gateway_execution_session_id(
+                    &task_id, &run_id,
+                ),
                 directory,
                 stage: stage.to_owned(),
                 started_at_ms,
@@ -1210,7 +1311,9 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 ),
             }
         }
-        executions.sort_by(|a, b| b.started_at_ms.0.cmp(&a.started_at_ms.0).then_with(|| b.run_id.cmp(&a.run_id)));
+        executions.sort_by(|a, b| {
+            b.started_at_ms.0.cmp(&a.started_at_ms.0).then_with(|| b.run_id.cmp(&a.run_id))
+        });
         let mut previous_change = None;
         let logs = stored_logs
             .into_iter()
@@ -1225,7 +1328,9 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                                 || log.to_status.map(AgentTaskStatus::as_str) != Some(to))
                     )
             })
-            .filter(|log| !(log.run_id.is_some() && log.message.starts_with("gateway stream output: ")))
+            .filter(|log| {
+                !(log.run_id.is_some() && log.message.starts_with("gateway stream output: "))
+            })
             .filter(|log| {
                 let follows_change = log
                     .seq_no
@@ -1296,9 +1401,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         {
             let dispatch_lock = self.project_dispatch_lock(&project_path);
             let _dispatch_guard = dispatch_lock.lock().await;
-            if let Err(error) = RecoveryEngine::new(&self.store)
-                .reconcile_once(&project_path, request.now_ms)
-                .await
+            if let Err(error) =
+                RecoveryEngine::new(&self.store).reconcile_once(&project_path, request.now_ms).await
             {
                 tracing::warn!(%error, "scheduler periodic recovery failed");
             }
@@ -1308,14 +1412,18 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                     &project_path,
                     request.now_ms,
                     request.auto_promote_pool_tasks,
-                ).await?;
+                )
+                .await?;
             }
         }
-        let runs = self.fill_project_slots(
-            &project_path,
-            request.now_ms,
-            normalize_project_wake_max_concurrent(request.max_concurrent),
-        ).await?;
+        let runs = self
+            .fill_project_slots(
+                &project_path,
+                request.now_ms,
+                normalize_project_wake_max_concurrent(request.max_concurrent),
+            )
+            .await?;
+        self.notify_dispatch();
         Ok(project_wake_response(runs))
     }
 
@@ -1359,7 +1467,9 @@ fn mutate_label_directory(
         Create { name, color, description } => (None, Some(name), Some(color), Some(description)),
         Update { id, name, color, description } => (Some(id), name, color, description),
         Archive { id } => {
-            let label = labels.iter_mut().find(|label| label.id == id)
+            let label = labels
+                .iter_mut()
+                .find(|label| label.id == id)
                 .ok_or_else(|| ApiError::not_found("task label not found"))?;
             label.archived = true;
             return Ok(());
@@ -1371,16 +1481,19 @@ fn mutate_label_directory(
             return Err(ApiError::bad_request("task label name must not be empty"));
         }
         let normalized = name.to_lowercase();
-        if labels.iter().any(|label| {
-            Some(&label.id) != id.as_ref() && label.name.to_lowercase() == normalized
-        }) {
+        if labels
+            .iter()
+            .any(|label| Some(&label.id) != id.as_ref() && label.name.to_lowercase() == normalized)
+        {
             return Err(ApiError::conflict("task label name already exists"));
         }
     }
     let color = color.map(|color| validate_catalog_color(color, "task label")).transpose()?;
     let description = description.map(|text| text.trim().to_owned());
     if let Some(id) = id {
-        let label = labels.iter_mut().find(|label| label.id == id)
+        let label = labels
+            .iter_mut()
+            .find(|label| label.id == id)
             .ok_or_else(|| ApiError::not_found("task label not found"))?;
         if let Some(name) = name {
             label.name = name.to_owned();
@@ -1411,7 +1524,9 @@ fn mutate_module_directory(
 
     let (id, name, color, description, owner) = match request {
         Create { name, color, description, owner } => (None, name, color, description, owner),
-        Update { id, name, color, description, owner } => (Some(id), name, color, description, owner),
+        Update { id, name, color, description, owner } => {
+            (Some(id), name, color, description, owner)
+        }
         Archive { id } => {
             find_module(modules, &id)?.definition.archived = true;
             return Ok(());
@@ -1423,12 +1538,14 @@ fn mutate_module_directory(
     }
     let normalized = name.to_lowercase();
     if modules.iter().any(|module| {
-        Some(&module.definition.id) != id.as_ref() && module.definition.name.to_lowercase() == normalized
+        Some(&module.definition.id) != id.as_ref()
+            && module.definition.name.to_lowercase() == normalized
     }) {
         return Err(ApiError::conflict("task module name already exists"));
     }
     let color = validate_catalog_color(color, "task module")?;
-    let owner = owner.as_deref()
+    let owner = owner
+        .as_deref()
         .map(task_scheduler::task_board::detail::validate_assignee)
         .transpose()
         .map_err(|error| ApiError::bad_request(error.to_string()))?
@@ -1460,7 +1577,9 @@ fn find_module<'a>(
     modules: &'a mut [AgentSchedulerTaskModuleDto],
     id: &str,
 ) -> Result<&'a mut AgentSchedulerTaskModuleDto, ApiError> {
-    modules.iter_mut().find(|module| module.definition.id == id)
+    modules
+        .iter_mut()
+        .find(|module| module.definition.id == id)
         .ok_or_else(|| ApiError::not_found("task module not found"))
 }
 
@@ -1469,36 +1588,46 @@ fn release_catalog(
     releases: Vec<AgentSchedulerTaskReleaseDto>,
     tasks: &[StoredAgentTask],
 ) -> AgentSchedulerTaskReleaseCatalog {
-    use vw_api_task::TaskPoolWorkflowStatusCategoryDto as Category;
     use AgentTaskStatus as Status;
+    use vw_api_task::TaskPoolWorkflowStatusCategoryDto as Category;
 
-    let mut owners = BTreeSet::from([context.scope().project_scope().user_id().as_ref().to_owned()]);
+    let mut owners =
+        BTreeSet::from([context.scope().project_scope().user_id().as_ref().to_owned()]);
     owners.extend(releases.iter().filter_map(|release| release.owner.clone()));
-    let mut progress = releases.iter()
-        .map(|release| (release.definition.id.clone(), AgentSchedulerTaskReleaseProgress::default()))
+    let mut progress = releases
+        .iter()
+        .map(|release| {
+            (release.definition.id.clone(), AgentSchedulerTaskReleaseProgress::default())
+        })
         .collect::<std::collections::BTreeMap<_, _>>();
     for task in tasks {
         if bool_field(&task.metadata, "task_board.deleted") == Some(true) {
             continue;
         }
         for key in ["assignee", task_scheduler::task_board::detail::CREATOR_KEY] {
-            owners.extend(string_field(&task.metadata, key).filter(|owner| !owner.trim().is_empty()));
+            owners
+                .extend(string_field(&task.metadata, key).filter(|owner| !owner.trim().is_empty()));
         }
-        let Some(ids) = task.metadata.get(TASK_RELEASE_IDS_METADATA_KEY).and_then(Value::as_array) else {
+        let Some(ids) = task.metadata.get(TASK_RELEASE_IDS_METADATA_KEY).and_then(Value::as_array)
+        else {
             continue;
         };
         let status = if task.status == Status::Archived {
-            task.metadata.get("task_board.previous_agent_status").and_then(Value::as_str)
-                .and_then(|status| Status::parse(status).ok()).unwrap_or(task.status)
+            task.metadata
+                .get("task_board.previous_agent_status")
+                .and_then(Value::as_str)
+                .and_then(|status| Status::parse(status).ok())
+                .unwrap_or(task.status)
         } else {
             task.status
         };
-        let category = task_board_status_category_from_metadata(&task.metadata).unwrap_or(match status {
-            Status::Completed => Category::Done,
-            Status::Cancelled | Status::Archived => Category::Closed,
-            Status::Draft | Status::Queued => Category::Unstarted,
-            _ => Category::Started,
-        });
+        let category =
+            task_board_status_category_from_metadata(&task.metadata).unwrap_or(match status {
+                Status::Completed => Category::Done,
+                Status::Cancelled | Status::Archived => Category::Closed,
+                Status::Draft | Status::Queued => Category::Unstarted,
+                _ => Category::Started,
+            });
         for id in ids.iter().filter_map(Value::as_str) {
             if let Some(progress) = progress.get_mut(id) {
                 match category {
@@ -1524,7 +1653,9 @@ fn mutate_release_directory(
         Create { fields } => (None, fields),
         Update { id, fields } => (Some(id), fields),
         Archive { id } => {
-            let release = releases.iter_mut().find(|release| release.definition.id == id)
+            let release = releases
+                .iter_mut()
+                .find(|release| release.definition.id == id)
                 .ok_or_else(|| ApiError::not_found("task release not found"))?;
             release.definition.archived = true;
             return Ok(());
@@ -1536,26 +1667,39 @@ fn mutate_release_directory(
     }
     let normalized = name.to_lowercase();
     if releases.iter().any(|release| {
-        id.as_ref() != Some(&release.definition.id) && release.definition.name.to_lowercase() == normalized
+        id.as_ref() != Some(&release.definition.id)
+            && release.definition.name.to_lowercase() == normalized
     }) {
         return Err(ApiError::conflict("task release name already exists"));
     }
     let color = validate_catalog_color(fields.color, "task release")?;
-    let owner = fields.owner.as_deref().map(validate_assignee).transpose().map_err(map_bad_request)?
-        .filter(|owner| !owner.is_empty()).map(str::to_owned);
+    let owner = fields
+        .owner
+        .as_deref()
+        .map(validate_assignee)
+        .transpose()
+        .map_err(map_bad_request)?
+        .filter(|owner| !owner.is_empty())
+        .map(str::to_owned);
     let start_date = validate_date(fields.start_date).map_err(map_bad_request)?;
     let release_date = validate_date(fields.release_date).map_err(map_bad_request)?;
     if matches!((&start_date, &release_date), (Some(start), Some(end)) if start > end) {
         return Err(ApiError::bad_request("task release date must be on or after its start date"));
     }
 
-    let existing = id.map(|id| {
-        releases.iter_mut().find(|release| release.definition.id == id && !release.definition.archived)
-            .ok_or_else(|| ApiError::not_found("task release not found"))
-    }).transpose()?;
+    let existing = id
+        .map(|id| {
+            releases
+                .iter_mut()
+                .find(|release| release.definition.id == id && !release.definition.archived)
+                .ok_or_else(|| ApiError::not_found("task release not found"))
+        })
+        .transpose()?;
     let release = AgentSchedulerTaskReleaseDto {
         definition: AgentSchedulerTaskLabelDto {
-            id: existing.as_ref().map(|release| release.definition.id.clone())
+            id: existing
+                .as_ref()
+                .map(|release| release.definition.id.clone())
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
             name: name.to_owned(),
             color,
@@ -1611,9 +1755,11 @@ fn mutate_property_directory(
             properties.push(property);
         }
         Update { id, name, icon, description, new_options, option_changes } => {
-            let name = name.map(|name| validate_property_name(properties, Some(&id), name))
-                .transpose()?;
-            let property = properties.iter_mut().find(|property| property.id == id)
+            let name =
+                name.map(|name| validate_property_name(properties, Some(&id), name)).transpose()?;
+            let property = properties
+                .iter_mut()
+                .find(|property| property.id == id)
                 .ok_or_else(|| ApiError::not_found("task property not found"))?;
             if property.archived {
                 return Err(ApiError::conflict("task property is archived"));
@@ -1628,7 +1774,10 @@ fn mutate_property_directory(
                 property.description = description.trim().to_owned();
             }
             for (id, change) in option_changes {
-                let option = property.options.iter_mut().find(|option| option.id == id)
+                let option = property
+                    .options
+                    .iter_mut()
+                    .find(|option| option.id == id)
                     .ok_or_else(|| ApiError::not_found("task property option not found"))?;
                 if option.archived && (change.name.is_some() || change.color.is_some()) {
                     return Err(ApiError::conflict("task property option is archived"));
@@ -1644,7 +1793,9 @@ fn mutate_property_directory(
             add_property_options(property, new_options)?;
         }
         Archive { id } => {
-            let property = properties.iter_mut().find(|property| property.id == id)
+            let property = properties
+                .iter_mut()
+                .find(|property| property.id == id)
                 .ok_or_else(|| ApiError::not_found("task property not found"))?;
             property.archived = true;
         }
@@ -1678,7 +1829,9 @@ fn add_property_options(
     for option in new_options {
         let (name, color) = match option {
             Name(name) => (name, None),
-            Colored { name, color } => (name, Some(validate_catalog_color(color, "task property option")?)),
+            Colored { name, color } => {
+                (name, Some(validate_catalog_color(color, "task property option")?))
+            }
         };
         property.options.push(AgentSchedulerTaskPropertyOption {
             id: uuid::Uuid::new_v4().to_string(),

@@ -1947,3 +1947,14 @@ async fn cli_workbench_native_registered_cli_outside_default_path_is_discovered_
         .expect("PATH must be present on workbench command");
     assert_eq!(std::env::split_paths(path_env).next().as_deref(), Some(outside_bin_dir.as_path()));
 }
+
+#[test]
+fn projects_etag_matching_supports_strong_weak_lists_and_wildcard() {
+    let current = "\"v3-0123456789abcdef\"";
+    assert!(etag_matches(current, current));
+    assert!(etag_matches("W/\"v3-0123456789abcdef\"", current));
+    assert!(etag_matches("\"v1-0000\", \"v3-0123456789abcdef\"", current));
+    assert!(etag_matches("*", current));
+    assert!(!etag_matches("\"v2-0123456789abcdef\"", current));
+    assert!(!etag_matches("", current));
+}

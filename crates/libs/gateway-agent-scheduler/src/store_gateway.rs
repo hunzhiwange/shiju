@@ -1,32 +1,23 @@
 use std::collections::HashMap;
 use std::future::Future;
-use std::pin::Pin;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::Result;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex as AsyncMutex;
-use vw_api_agent_scheduler::{
-    AgentSchedulerDispatchBlockerDto, AgentSchedulerDispatchedRunDto,
-    AgentSchedulerSelectWorkflowRequest, AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation,
-    AgentSchedulerTaskReleaseCatalog, AgentSchedulerTaskReleaseMutation,
-    AgentSchedulerTaskModuleDto, AgentSchedulerTaskModuleMutation,
-    AgentSchedulerTaskPropertyDto, AgentSchedulerTaskPropertyMutation,
-    AgentSchedulerTaskPropertyOption,
-    TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
-};
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use vw_api_agent_scheduler::{
-    AgentEventDto, AgentEventKindDto, AgentOutboxMessageDto,
-    AgentOutboxMessageStatusDto, AgentSchedulerBulkCommandRequest,
-    AgentSchedulerBulkCommandResponse, AgentSchedulerCommandKindDto,
+    AgentEventDto, AgentEventKindDto, AgentOutboxMessageDto, AgentOutboxMessageStatusDto,
+    AgentSchedulerBulkCommandRequest, AgentSchedulerBulkCommandResponse,
+    AgentSchedulerCommandKindDto,
     AgentSchedulerCommandRequest as AgentSchedulerProjectCommandRequest,
     AgentSchedulerCommandResponse as AgentSchedulerProjectCommandResponse,
     AgentSchedulerCreateTaskRequest, AgentSchedulerCreateTaskResponse,
-    AgentSchedulerLegacyImportRequest,
-    AgentSchedulerLegacyImportResponse,
+    AgentSchedulerLegacyImportRequest, AgentSchedulerLegacyImportResponse,
     AgentSchedulerOutboxDrainRequest as AgentSchedulerProjectOutboxDrainRequest,
     AgentSchedulerOutboxDrainResponse as AgentSchedulerProjectOutboxDrainResponse,
     AgentSchedulerReplaceTaskGraphRequest, AgentSchedulerTaskArtifactDto,
@@ -45,14 +36,13 @@ use vw_api_agent_scheduler::{
 };
 #[cfg(any(test, target_arch = "wasm32"))]
 use vw_api_agent_scheduler::{
-    AgentEventDto, AgentEventKindDto, AgentOutboxMessageDto,
-    AgentOutboxMessageStatusDto, AgentSchedulerBulkCommandRequest,
-    AgentSchedulerBulkCommandResponse, AgentSchedulerCommandKindDto,
+    AgentEventDto, AgentEventKindDto, AgentOutboxMessageDto, AgentOutboxMessageStatusDto,
+    AgentSchedulerBulkCommandRequest, AgentSchedulerBulkCommandResponse,
+    AgentSchedulerCommandKindDto,
     AgentSchedulerCommandRequest as AgentSchedulerProjectCommandRequest,
     AgentSchedulerCommandResponse as AgentSchedulerProjectCommandResponse,
     AgentSchedulerCreateTaskRequest, AgentSchedulerCreateTaskResponse,
-    AgentSchedulerLegacyImportRequest,
-    AgentSchedulerLegacyImportResponse,
+    AgentSchedulerLegacyImportRequest, AgentSchedulerLegacyImportResponse,
     AgentSchedulerOutboxDrainRequest as AgentSchedulerProjectOutboxDrainRequest,
     AgentSchedulerOutboxDrainResponse as AgentSchedulerProjectOutboxDrainResponse,
     AgentSchedulerReplaceTaskGraphRequest, AgentSchedulerTaskArtifactDto,
@@ -69,17 +59,26 @@ use vw_api_agent_scheduler::{
     AgentSchedulerWorkspaceContextDto, AgentTaskDto, AgentTaskKindDto, AgentTaskStatusDto,
     TaskDependencyNodeDto,
 };
-use vw_api_transport::common::TimestampMs;
+use vw_api_agent_scheduler::{
+    AgentSchedulerDispatchBlockerDto, AgentSchedulerDispatchedRunDto,
+    AgentSchedulerSelectWorkflowRequest, AgentSchedulerTaskLabelDto,
+    AgentSchedulerTaskLabelMutation, AgentSchedulerTaskModuleDto, AgentSchedulerTaskModuleMutation,
+    AgentSchedulerTaskPropertyDto, AgentSchedulerTaskPropertyMutation,
+    AgentSchedulerTaskPropertyOption, AgentSchedulerTaskReleaseCatalog,
+    AgentSchedulerTaskReleaseMutation, TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY,
+    TASK_PROPERTY_VALUES_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY,
+};
 use vw_api_task::TaskPoolWorkflowStatusCategoryDto;
+use vw_api_transport::common::TimestampMs;
 
+use gateway_types::ApiError;
 use task_scheduler::adapters::dispatch::LocalOnlyDispatchAdapter;
 use task_scheduler::domain::{
     AgentRunStatus, AgentSchedulerContext, AssigneeId, RunId, TaskId, TeamId,
 };
 use task_scheduler::engine::dispatch::{
-    DispatchBlocker, DispatchReadinessSnapshot,
-    load_dispatch_workflow,
-    ready_queued_finite_task, task_lifecycle_allows_dispatch,
+    DispatchBlocker, DispatchReadinessSnapshot, load_dispatch_workflow, ready_queued_finite_task,
+    task_lifecycle_allows_dispatch,
 };
 use task_scheduler::engine::recovery::{RecoveryEngine, RecoveryOutcome};
 use task_scheduler::events::AgentEventKind;
@@ -87,7 +86,7 @@ use task_scheduler::outbox_dispatcher::OutboxDispatcher;
 use task_scheduler::policy::{
     AgentSchedulerPolicyConfig, AgentSchedulerPolicyOutcome, AgentSchedulerPolicyService,
 };
-use task_scheduler::runner::gateway_executor::{GatewayLocalAgentExecutor, GatewayExecutorHost};
+use task_scheduler::runner::gateway_executor::{GatewayExecutorHost, GatewayLocalAgentExecutor};
 use task_scheduler::runner::local::{
     LocalAgentExecutor, LocalAgentRunner, LocalAgentRunnerOutcome, LocalAgentRunnerRequest,
 };
@@ -102,18 +101,22 @@ use task_scheduler::store::runs::StoredAgentRun;
 use task_scheduler::store::tasks::{
     AgentTaskBoardUpdate, AgentTaskDagNode, AgentTaskFilter, NewAgentTask, StoredAgentTask,
 };
-use task_scheduler::store::{AgentSchedulerStorageContext, AgentSchedulerStore, AutomaticTaskCandidate};
+use task_scheduler::store::{
+    AgentSchedulerStorageContext, AgentSchedulerStore, AutomaticTaskCandidate,
+};
 use task_scheduler::task_board::AgentTaskBoardService;
 use task_scheduler::task_graph::{
     AgentTaskDependency, TaskGraph, TaskGraphReadiness, TaskGraphTaskSnapshot,
 };
-use gateway_types::ApiError;
 
 use crate::*;
 const DEFAULT_EVENT_LIMIT: usize = 100;
 const MAX_EVENT_LIMIT: usize = 1_000;
 const DEFAULT_OUTBOX_DRAIN_LIMIT: usize = 50;
 const MAX_OUTBOX_DRAIN_LIMIT: usize = 500;
+const AUTOMATIC_DISPATCH_IDLE_MAX_WAIT: Duration = Duration::from_secs(60);
+const AUTOMATIC_DISPATCH_MIN_WAIT: Duration = Duration::from_millis(100);
+const AUTOMATIC_DISPATCH_RETRY_WAIT: Duration = Duration::from_secs(5);
 
 type ProjectDispatchLock = Arc<AsyncMutex<()>>;
 
@@ -147,6 +150,8 @@ pub struct StoreBackedAgentSchedulerGateway<H: GatewayExecutorHost> {
     dispatch_locks: ProjectDispatchLocks,
     reply_queues: task_replies::ReplyQueues,
     background_runtime: Option<tokio::runtime::Handle>,
+    dispatch_notify: Arc<tokio::sync::Notify>,
+    next_due_hint_ms: Arc<Mutex<Option<i64>>>,
 }
 
 impl<H: GatewayExecutorHost> Default for StoreBackedAgentSchedulerGateway<H> {
@@ -158,6 +163,8 @@ impl<H: GatewayExecutorHost> Default for StoreBackedAgentSchedulerGateway<H> {
             dispatch_locks: ProjectDispatchLocks::default(),
             reply_queues: Default::default(),
             background_runtime: None,
+            dispatch_notify: Arc::new(tokio::sync::Notify::new()),
+            next_due_hint_ms: Arc::new(Mutex::new(None)),
             store,
         }
     }
@@ -185,11 +192,36 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             dispatch_locks: ProjectDispatchLocks::default(),
             reply_queues: Default::default(),
             background_runtime: None,
+            dispatch_notify: Arc::new(tokio::sync::Notify::new()),
+            next_due_hint_ms: Arc::new(Mutex::new(None)),
         }
     }
 
+    pub fn notify_dispatch(&self) {
+        self.dispatch_notify.notify_one();
+    }
+
+    pub(crate) fn note_scheduled_due_timestamp(&self, timestamp: Option<&str>) {
+        let Some(due_ms) = timestamp.and_then(parse_rfc3339_utc_ms) else {
+            return;
+        };
+        let mut guard = self.next_due_hint_ms.lock().unwrap_or_else(|poison| poison.into_inner());
+        let replace = guard.is_none_or(|existing| due_ms < existing);
+        if replace {
+            *guard = Some(due_ms);
+        }
+        drop(guard);
+        self.notify_dispatch();
+    }
+
+    pub(crate) fn next_automatic_dispatch_wait(&self, now_ms: i64, had_error: bool) -> Duration {
+        compute_automatic_dispatch_wait(&self.next_due_hint_ms, now_ms, had_error)
+    }
+
     async fn validate_step_handoff(
-        &self, context: &(impl AgentSchedulerStorageContext + ?Sized), key: &str,
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        key: &str,
         workflow: &vw_api_task::TaskPoolWorkflowSnapshotDto,
     ) -> Result<(), ApiError> {
         use vw_api_task::TaskPoolWorkflowStepHandoffDto;
@@ -202,15 +234,18 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             TaskPoolWorkflowStepHandoffDto::KeepAssignee => Ok(()),
             TaskPoolWorkflowStepHandoffDto::Member { member_id } => {
                 if member_id != scope.project_scope().user_id().as_ref() {
-                    return Err(ApiError::bad_request("member handoff must target the current ShiJu login user"));
+                    return Err(ApiError::bad_request(
+                        "member handoff must target the current ShiJu login user",
+                    ));
                 }
                 Ok(())
-            },
+            }
             TaskPoolWorkflowStepHandoffDto::Agent { agent_id, execution, .. } => {
                 if let Some(options) = execution {
                     options.validate().map_err(ApiError::bad_request)?;
                     if let Some(selection) = &options.acp_native_selection
-                        && !H::execution_agent_matches(tenant, agent_id, Some(&selection.backend)).await
+                        && !H::execution_agent_matches(tenant, agent_id, Some(&selection.backend))
+                            .await
                     {
                         return Err(ApiError::bad_request("workflow ACP backend has changed"));
                     }
@@ -219,7 +254,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                     return Err(ApiError::bad_request(format!("unknown agent: {agent_id}")));
                 }
                 Ok(())
-            },
+            }
         }
     }
 
@@ -231,12 +266,14 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         workflow: &vw_api_task::TaskPoolWorkflowSnapshotDto,
         expected_parent: Option<&TaskId>,
     ) -> Result<(), ApiError> {
-        let task = self.store
+        let task = self
+            .store
             .load_task(context, task_id)
             .map_err(map_scheduler_error)?
             .ok_or_else(|| ApiError::not_found("task not found"))?;
         if let Some(parent) = expected_parent
-            && task_scheduler::task_board::detail::parent_task_id(&task.metadata) != Some(parent.as_str())
+            && task_scheduler::task_board::detail::parent_task_id(&task.metadata)
+                != Some(parent.as_str())
         {
             return Err(ApiError::bad_request(
                 "task is no longer an editable child of this parent",
@@ -249,11 +286,22 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         self.validate_step_handoff(context, key, workflow).await
     }
 
-    fn wake_after_handoff(&self, context: &(impl AgentSchedulerStorageContext + ?Sized)) -> Result<(), ApiError> {
+    fn wake_after_handoff(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+    ) -> Result<(), ApiError> {
+        self.notify_dispatch();
         let context = owned_scheduler_context(context)?;
         let gateway = self.clone();
         self.background_runtime().spawn(H::scope_execution(async move {
-            if let Err(error) = gateway.fill_project_slots(&context, current_timestamp_ms(), DEFAULT_PROJECT_WAKE_MAX_CONCURRENT).await {
+            if let Err(error) = gateway
+                .fill_project_slots(
+                    &context,
+                    current_timestamp_ms(),
+                    DEFAULT_PROJECT_WAKE_MAX_CONCURRENT,
+                )
+                .await
+            {
                 tracing::warn!(%error, "scheduler step handoff wake failed");
             }
         }));
@@ -270,30 +318,44 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
 
 impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
     pub async fn run_automatic_dispatch(&self) {
-        let mut clock = tokio::time::interval(std::time::Duration::from_secs(5));
-        clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
-            clock.tick().await;
-            if let Err(error) = self.dispatch_waiting_tasks().await {
-                tracing::warn!(%error, "could not poll waiting tasks");
+            let had_error = match self.dispatch_waiting_tasks().await {
+                Ok(()) => false,
+                Err(error) => {
+                    tracing::warn!(%error, "could not poll waiting tasks");
+                    true
+                }
+            };
+            let wait = self.next_automatic_dispatch_wait(current_timestamp_ms().0, had_error);
+            let deadline = tokio::time::Instant::now() + wait;
+            tokio::select! {
+                () = self.dispatch_notify.notified() => {}
+                () = tokio::time::sleep_until(deadline) => {}
             }
         }
     }
 
     async fn dispatch_waiting_tasks(&self) -> Result<()> {
         let store = self.store.clone();
-        let candidates = tokio::task::spawn_blocking(move || store.automatic_task_candidates()).await??;
+        let candidates =
+            tokio::task::spawn_blocking(move || store.automatic_task_candidates()).await??;
         let mut enabled_tenants = HashMap::new();
         for task in candidates {
-            let tenant = task.context.scope().project_scope().tenant_scope()
-                .clone().with_user_id(Default::default());
+            let tenant = task
+                .context
+                .scope()
+                .project_scope()
+                .tenant_scope()
+                .clone()
+                .with_user_id(Default::default());
             let enabled = match enabled_tenants.entry(tenant) {
                 std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
-                    let enabled = H::automatic_dispatch_enabled(entry.key()).await.unwrap_or_else(|error| {
-                        tracing::warn!(%error, "could not read automatic dispatch setting");
-                        false
-                    });
+                    let enabled =
+                        H::automatic_dispatch_enabled(entry.key()).await.unwrap_or_else(|error| {
+                            tracing::warn!(%error, "could not read automatic dispatch setting");
+                            false
+                        });
                     *entry.insert(enabled)
                 }
             };
@@ -309,9 +371,9 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
 
     async fn dispatch_waiting_task(&self, task: &AutomaticTaskCandidate) -> Result<()> {
         let scope = task.context.scope().project_scope();
-        if !agent_project::visible_project(scope).await?
-            .is_some_and(|project| task.context.project_path() == std::path::Path::new(&project.worktree))
-        {
+        if !agent_project::visible_project(scope).await?.is_some_and(|project| {
+            task.context.project_path() == std::path::Path::new(&project.worktree)
+        }) {
             return Ok(());
         }
         let lock = self.project_dispatch_lock(&task.context);
@@ -324,17 +386,25 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             let task = task.clone();
             tokio::task::spawn_blocking(move || {
                 store.release_due_one_shot_task(&task.context, &task.task_id)
-            }).await??;
+            })
+            .await??;
         } else {
             self.run_local_task(
-                task.context.clone(), task.task_id.clone(), current_timestamp_ms(),
+                task.context.clone(),
+                task.task_id.clone(),
+                current_timestamp_ms(),
                 DEFAULT_PROJECT_WAKE_MAX_CONCURRENT,
-            ).await.map_err(|error| anyhow::anyhow!(error.to_string()))?;
+            )
+            .await
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
         }
         Ok(())
     }
 
-    async fn automatic_dispatch_enabled(&self, context: &AgentSchedulerContext) -> Result<bool, ApiError> {
+    async fn automatic_dispatch_enabled(
+        &self,
+        context: &AgentSchedulerContext,
+    ) -> Result<bool, ApiError> {
         H::automatic_dispatch_enabled(context.scope().project_scope().tenant_scope())
             .await
             .map_err(map_scheduler_error)
@@ -363,12 +433,12 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
     }
 }
 
+#[path = "project_progress.rs"]
+mod project_progress;
 #[path = "store_routes.rs"]
 mod routes;
 #[path = "task_replies.rs"]
 mod task_replies;
-#[path = "project_progress.rs"]
-mod project_progress;
 
 impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
     async fn apply_policy_tick(
@@ -419,13 +489,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                     let _guard = lock.lock().await;
                     self.queue_task_for_command(project_path, task, "success", now_ms)?;
                 }
-                self.run_project_task(
-                    project_path,
-                    &task.id,
-                    now_ms,
-                    max_concurrent,
-                )
-                .await
+                self.run_project_task(project_path, &task.id, now_ms, max_concurrent).await
             }
             AgentSchedulerCommandKindDto::Retry => {
                 if task.status != AgentTaskStatus::Failed {
@@ -436,13 +500,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                     let _guard = lock.lock().await;
                     self.queue_task_for_command(project_path, task, "retry", now_ms)?;
                 }
-                self.run_project_task(
-                    project_path,
-                    &task.id,
-                    now_ms,
-                    max_concurrent,
-                )
-                .await
+                self.run_project_task(project_path, &task.id, now_ms, max_concurrent).await
             }
             AgentSchedulerCommandKindDto::Pause => {
                 self.transition_for_command(
@@ -504,8 +562,16 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 let payload = request.payload.move_task.ok_or_else(|| {
                     ApiError::bad_request("move command requires move_task payload")
                 })?;
-                let workflow = load_dispatch_workflow(&self.store, project_path).map_err(map_scheduler_error)?;
-                self.validate_task_step_entry(project_path, task_id, &payload.to_status_key, &workflow, None).await?;
+                let workflow = load_dispatch_workflow(&self.store, project_path)
+                    .map_err(map_scheduler_error)?;
+                self.validate_task_step_entry(
+                    project_path,
+                    task_id,
+                    &payload.to_status_key,
+                    &workflow,
+                    None,
+                )
+                .await?;
                 service
                     .move_task(project_path, task_id, payload, request.reason.as_deref(), now_ms)
                     .map_err(map_task_board_error)?
@@ -517,8 +583,10 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                     )
                 })?;
                 if let Some(key) = patch.status_key.as_deref() {
-                    let workflow = load_dispatch_workflow(&self.store, project_path).map_err(map_scheduler_error)?;
-                    self.validate_task_step_entry(project_path, task_id, key, &workflow, None).await?;
+                    let workflow = load_dispatch_workflow(&self.store, project_path)
+                        .map_err(map_scheduler_error)?;
+                    self.validate_task_step_entry(project_path, task_id, key, &workflow, None)
+                        .await?;
                 }
                 service
                     .update_metadata(
@@ -530,7 +598,8 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                     )
                     .map_err(map_task_board_error)?
             }
-            AgentSchedulerCommandKindDto::SetAssignee | AgentSchedulerCommandKindDto::UpdateDetails => {
+            AgentSchedulerCommandKindDto::SetAssignee
+            | AgentSchedulerCommandKindDto::UpdateDetails => {
                 use task_scheduler::task_board::TaskBoardDetailUpdate;
 
                 let change = if command == AgentSchedulerCommandKindDto::SetAssignee {
@@ -540,12 +609,20 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                     TaskBoardDetailUpdate::Assignee(assignee)
                 } else {
                     let update = request.payload.detail_update.ok_or_else(|| {
-                        ApiError::bad_request("update_details command requires detail_update payload")
+                        ApiError::bad_request(
+                            "update_details command requires detail_update payload",
+                        )
                     })?;
                     TaskBoardDetailUpdate::Details(update)
                 };
                 service
-                    .update_task_detail_field(project_path, task_id, change, request.reason.as_deref(), now_ms)
+                    .update_task_detail_field(
+                        project_path,
+                        task_id,
+                        change,
+                        request.reason.as_deref(),
+                        now_ms,
+                    )
                     .map_err(map_task_board_error)?
                     .map(|(outcome, wake)| {
                         detail_wake = Some(wake);
@@ -560,8 +637,12 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 .map_err(map_task_board_error)?,
             AgentSchedulerCommandKindDto::Restore => service
                 .restore_task_checked(
-                    project_path, task_id, request.reason.as_deref(), now_ms,
-                    request.payload.restore_archive_only, None,
+                    project_path,
+                    task_id,
+                    request.reason.as_deref(),
+                    now_ms,
+                    request.payload.restore_archive_only,
+                    None,
                 )
                 .map_err(map_task_board_error)?,
             AgentSchedulerCommandKindDto::ImportLegacyTask => {
@@ -611,6 +692,8 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 || phased_subtask_has_closed_status(&outcome.task)
         }) {
             self.wake_after_handoff(project_path)?;
+        } else {
+            self.note_scheduled_due_timestamp(outcome.task.next_scheduled_at.as_deref());
         }
         let task = task_board_task_to_dto_with_latest_run(
             &self.store,
@@ -736,13 +819,16 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 }
                 Err(error) => return Err(error),
             }
-            let run = self.run_local_task(context.clone(), task.id, now_ms, max_concurrent)
+            let run = self
+                .run_local_task(context.clone(), task.id, now_ms, max_concurrent)
                 .await
-                .map(|outcome| outcome.map(|outcome| AgentSchedulerDispatchedRunDto {
-                    task_id: outcome.task_id.as_str().to_owned(),
-                    run_id: outcome.run.id.as_str().to_owned(),
-                    outbox_message_id: None,
-                }));
+                .map(|outcome| {
+                    outcome.map(|outcome| AgentSchedulerDispatchedRunDto {
+                        task_id: outcome.task_id.as_str().to_owned(),
+                        run_id: outcome.run.id.as_str().to_owned(),
+                        outbox_message_id: None,
+                    })
+                });
             match run {
                 Ok(Some(run)) => {
                     runs.push(run);
@@ -767,31 +853,45 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         outcome: &str,
         now_ms: TimestampMs,
     ) -> Result<(), ApiError> {
-        let current = self.store.load_task(project_path, &task.id)
+        let current = self
+            .store
+            .load_task(project_path, &task.id)
             .map_err(map_scheduler_error)?
             .ok_or_else(|| ApiError::not_found("task not found"))?;
         if current.status == AgentTaskStatus::Queued {
             return Ok(());
         }
-        let expected = if outcome == "retry" { AgentTaskStatus::Failed } else { AgentTaskStatus::Draft };
+        let expected =
+            if outcome == "retry" { AgentTaskStatus::Failed } else { AgentTaskStatus::Draft };
         if current.status != expected {
             return Err(ApiError::bad_request(format!(
-                "command requires {} task, got {}", expected.as_str(), current.status.as_str()
+                "command requires {} task, got {}",
+                expected.as_str(),
+                current.status.as_str()
             )));
         }
-        let workflow = load_dispatch_workflow(&self.store, project_path).map_err(map_scheduler_error)?;
+        let workflow =
+            load_dispatch_workflow(&self.store, project_path).map_err(map_scheduler_error)?;
         let source = task_scheduler::task_board::task_board_status_key(&current);
         let bridge = task_scheduler::lifecycle_bridge::LifecycleBridge::new(&workflow);
         let target = bridge.resolve_status(&source).map_err(map_bad_request)?;
-        let entry = task_scheduler::task_board::workflow_step_execution(&current).map_err(map_bad_request)?;
+        let entry = task_scheduler::task_board::workflow_step_execution(&current)
+            .map_err(map_bad_request)?;
         if entry.is_none() && target.runtime_status != AgentTaskStatus::Queued {
             return Err(ApiError::bad_request("current step does not hand off to an agent"));
         }
         let metadata = current.metadata.clone();
-        self.store.transition_task_status_with_metadata(
-            project_path, &task.id, AgentTaskStatus::Queued, metadata, now_ms,
-        ).map_err(map_scheduler_command_error)?
+        self.store
+            .transition_task_status_with_metadata(
+                project_path,
+                &task.id,
+                AgentTaskStatus::Queued,
+                metadata,
+                now_ms,
+            )
+            .map_err(map_scheduler_command_error)?
             .ok_or_else(|| ApiError::not_found("task not found"))?;
+        self.notify_dispatch();
         Ok(())
     }
 
@@ -868,7 +968,9 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 }
             }));
             runtime.spawn(H::scope_execution(self.refill_after_local_run(
-                project_path, max_concurrent, finish,
+                project_path,
+                max_concurrent,
+                finish,
             )));
         } else {
             tracing::info!(
@@ -892,11 +994,9 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             if let Err(error) = finish.await {
                 tracing::warn!(%error, "scheduler local finish could not be joined");
             }
-            if let Err(error) = gateway.fill_project_slots(
-                &context,
-                current_timestamp_ms(),
-                max_concurrent,
-            ).await {
+            if let Err(error) =
+                gateway.fill_project_slots(&context, current_timestamp_ms(), max_concurrent).await
+            {
                 tracing::warn!(%error, "scheduler local completion refill failed");
             }
         })
@@ -906,4 +1006,116 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
 #[path = "store_projection.rs"]
 mod projection;
 use projection::*;
-pub use projection::{start_command_is_idempotent_for_status, normalize_project_wake_max_concurrent, execution_slot_status, task_board_write_command, owned_scheduler_context, add_ms_or_saturate, command_event_kind, task_board_status_category_from_metadata, task_board_status_key, legacy_task_board_status_key, valid_merge_branch, workspace_context_from_value, event_error_message, command_kind_key, string_field, string_array_field, bool_field, u32_field, i64_field, non_empty_str, optional_text, parse_project_path, map_bad_request, map_scheduler_command_error, map_task_board_error};
+pub use projection::{
+    add_ms_or_saturate, bool_field, command_event_kind, command_kind_key, event_error_message,
+    execution_slot_status, i64_field, legacy_task_board_status_key, map_bad_request,
+    map_scheduler_command_error, map_task_board_error, non_empty_str,
+    normalize_project_wake_max_concurrent, optional_text, owned_scheduler_context,
+    parse_project_path, start_command_is_idempotent_for_status, string_array_field, string_field,
+    task_board_status_category_from_metadata, task_board_status_key, task_board_write_command,
+    u32_field, valid_merge_branch, workspace_context_from_value,
+};
+
+pub(crate) fn compute_automatic_dispatch_wait(
+    next_due_hint_ms: &Mutex<Option<i64>>,
+    now_ms: i64,
+    had_error: bool,
+) -> Duration {
+    if had_error {
+        return AUTOMATIC_DISPATCH_RETRY_WAIT;
+    }
+    let mut guard = next_due_hint_ms.lock().unwrap_or_else(|poison| poison.into_inner());
+    match *guard {
+        Some(due_ms) if due_ms <= now_ms => {
+            *guard = None;
+            AUTOMATIC_DISPATCH_IDLE_MAX_WAIT
+        }
+        Some(due_ms) => {
+            let delta_ms = u64::try_from(due_ms.saturating_sub(now_ms)).unwrap_or(u64::MAX);
+            Duration::from_millis(delta_ms)
+                .clamp(AUTOMATIC_DISPATCH_MIN_WAIT, AUTOMATIC_DISPATCH_IDLE_MAX_WAIT)
+        }
+        None => AUTOMATIC_DISPATCH_IDLE_MAX_WAIT,
+    }
+}
+
+pub(crate) fn parse_rfc3339_utc_ms(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    let bytes = s.as_bytes();
+    if bytes.len() < 20 {
+        return None;
+    }
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !matches!(bytes[10], b'T' | b't' | b' ')
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return None;
+    }
+    let year: i64 = s[0..4].parse().ok()?;
+    let month: u32 = s[5..7].parse().ok()?;
+    let day: u32 = s[8..10].parse().ok()?;
+    let hour: i64 = s[11..13].parse().ok()?;
+    let minute: i64 = s[14..16].parse().ok()?;
+    let second: i64 = s[17..19].parse().ok()?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=60).contains(&second)
+    {
+        return None;
+    }
+
+    let mut rest = &s[19..];
+    let mut millis: i64 = 0;
+    if let Some(after_dot) = rest.strip_prefix('.') {
+        let digits_len = after_dot.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if digits_len == 0 {
+            return None;
+        }
+        let frac = &after_dot[..digits_len];
+        let mut scale = 100_i64;
+        for byte in frac.bytes().take(3) {
+            millis += i64::from(byte - b'0') * scale;
+            scale /= 10;
+        }
+        rest = &after_dot[digits_len..];
+    }
+
+    let offset_secs: i64 = if rest.eq_ignore_ascii_case("Z") {
+        0
+    } else if rest.len() == 6
+        && matches!(rest.as_bytes()[0], b'+' | b'-')
+        && rest.as_bytes()[3] == b':'
+    {
+        let sign: i64 = if rest.as_bytes()[0] == b'-' { -1 } else { 1 };
+        let oh: i64 = rest[1..3].parse().ok()?;
+        let om: i64 = rest[4..6].parse().ok()?;
+        if !(0..=23).contains(&oh) || !(0..=59).contains(&om) {
+            return None;
+        }
+        sign * (oh * 3600 + om * 60)
+    } else {
+        return None;
+    };
+
+    let days = days_from_civil(year, month, day);
+    let secs = days
+        .checked_mul(86_400)?
+        .checked_add(hour * 3600 + minute * 60 + second)?
+        .checked_sub(offset_secs)?;
+    secs.checked_mul(1000)?.checked_add(millis)
+}
+
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = (y - era * 400) as u64;
+    let m = u64::from(month);
+    let d = u64::from(day);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe as i64 - 719_468
+}

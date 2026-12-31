@@ -1,9 +1,9 @@
-use super::common::{Error, LOGGER, PRUNE, Patch, extra, extra_from_output};
+use super::common::{Error, LOGGER, PRUNE, Patch, SnapshotDiffSummary, extra, extra_from_output};
 use super::{DiffStatus, FileDiff};
 use agent_paths as global;
-use shell_command::git_std_command;
 use git2::Repository;
 use serde_json::Value;
+use shell_command::git_std_command;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -64,6 +64,97 @@ pub fn track(worktree: impl AsRef<Path>) -> Result<Option<String>, Error> {
     );
 
     Ok(Some(hash))
+}
+
+pub fn track_and_diff(
+    worktree: impl AsRef<Path>,
+    previous_tree: &str,
+) -> Result<Option<SnapshotDiffSummary>, Error> {
+    let worktree = worktree.as_ref();
+
+    let Some(project_id) = project_id(worktree) else {
+        return Ok(None);
+    };
+
+    let git = gitdir(&project_id);
+    let created = ensure_gitdir(&git)?;
+    if created {
+        init_repo(worktree, &git)?;
+    }
+
+    let _ = run_git(worktree, &git, ["add", "."], None::<&[(&str, &str)]>)?;
+    let out = run_git(worktree, &git, ["write-tree"], None::<&[(&str, &str)]>)?;
+    if !out.status.success() {
+        return Ok(None);
+    }
+
+    let next_tree = String::from_utf8(out.stdout)?.trim().to_string();
+    if next_tree == previous_tree {
+        return Ok(Some(SnapshotDiffSummary {
+            hash: next_tree,
+            files: Vec::new(),
+            additions: 0,
+            deletions: 0,
+        }));
+    }
+
+    let diff_out = run_git(
+        worktree,
+        &git,
+        [
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.quotepath=false",
+            "diff-tree",
+            "--no-commit-id",
+            "--no-ext-diff",
+            "--no-renames",
+            "-r",
+            "--numstat",
+            previous_tree,
+            &next_tree,
+            "--",
+            ".",
+        ],
+        None::<&[(&str, &str)]>,
+    )?;
+    if !diff_out.status.success() {
+        LOGGER.warn(
+            "failed to get track_and_diff",
+            Some(extra([
+                ("previous_tree", Value::String(previous_tree.to_string())),
+                ("next_tree", Value::String(next_tree.clone())),
+                ("exit_code", Value::Number(diff_out.status.code().unwrap_or(-1).into())),
+            ])),
+        );
+        return Ok(Some(SnapshotDiffSummary {
+            hash: next_tree,
+            files: Vec::new(),
+            additions: 0,
+            deletions: 0,
+        }));
+    }
+
+    let numstat = String::from_utf8(diff_out.stdout)?;
+    let mut files = Vec::new();
+    let mut additions = 0_i64;
+    let mut deletions = 0_i64;
+    for line in numstat.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let mut parts = line.splitn(3, '\t');
+        let (Some(add_raw), Some(del_raw), Some(rel)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        let is_binary = add_raw == "-" && del_raw == "-";
+        if !is_binary {
+            additions = additions.saturating_add(add_raw.parse::<i64>().unwrap_or(0));
+            deletions = deletions.saturating_add(del_raw.parse::<i64>().unwrap_or(0));
+        }
+        files.push(worktree.join(rel).to_string_lossy().to_string());
+    }
+
+    Ok(Some(SnapshotDiffSummary { hash: next_tree, files, additions, deletions }))
 }
 
 pub fn patch(worktree: impl AsRef<Path>, hash: &str) -> Result<Patch, Error> {

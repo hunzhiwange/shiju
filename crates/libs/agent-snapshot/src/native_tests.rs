@@ -262,3 +262,32 @@ fn invalid_snapshot_hashes_return_empty_outputs_without_error() {
 
     cleanup(worktree).unwrap();
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn track_and_diff_reports_unchanged_and_modified_line_stats_in_single_pass() {
+    let _git_guard = git_test_guard();
+    let dir = temp_git_worktree();
+    let worktree = dir.path();
+    let baseline = track(worktree).unwrap().expect("baseline snapshot");
+
+    let unchanged = track_and_diff(worktree, &baseline).unwrap().expect("unchanged summary");
+    assert_eq!(unchanged.hash, baseline);
+    assert!(unchanged.files.is_empty());
+    assert_eq!(unchanged.additions, 0);
+    assert_eq!(unchanged.deletions, 0);
+
+    fs::write(worktree.join("file.txt"), "one\ntwo\nthree\n").unwrap();
+    fs::write(worktree.join("extra.txt"), "alpha\n").unwrap();
+    let changed = track_and_diff(worktree, &baseline).unwrap().expect("changed summary");
+    assert_ne!(changed.hash, baseline);
+    assert!(changed.files.iter().any(|path| path.ends_with("file.txt")));
+    assert!(changed.files.iter().any(|path| path.ends_with("extra.txt")));
+    assert_eq!(changed.additions, 3);
+    assert_eq!(changed.deletions, 0);
+
+    let outside = tempfile::tempdir().unwrap();
+    assert_eq!(track_and_diff(outside.path(), &baseline).unwrap(), None);
+
+    cleanup(worktree).unwrap();
+}

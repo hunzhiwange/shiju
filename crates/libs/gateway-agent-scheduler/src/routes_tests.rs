@@ -1,16 +1,19 @@
 use super::*;
 use agent_project as project;
-use axum::{Json, extract::{Extension, Path as AxumPath}};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use axum::{
+    Json,
+    extract::{Extension, Path as AxumPath},
+};
 use gateway_types::ApiError;
+use serde_json::json;
 use std::sync::Arc;
 use tower::ServiceExt;
-use serde_json::json;
 use vw_api_agent_scheduler::{
     AgentSchedulerCreateTaskRequest, AgentSchedulerCreateTaskResponse,
-    AgentSchedulerOutboxDrainRequest as AgentSchedulerProjectOutboxDrainRequest,
-    AgentTaskDto, AgentTaskKindDto, AgentTaskStatusDto,
+    AgentSchedulerOutboxDrainRequest as AgentSchedulerProjectOutboxDrainRequest, AgentTaskDto,
+    AgentTaskKindDto, AgentTaskStatusDto,
 };
 use vw_api_transport::common::TimestampMs;
 
@@ -83,7 +86,8 @@ async fn task_reply_turn_options_route_hides_restricted_project() {
         "expected": access,
         "visibility": "members",
         "members": ["acl-member"],
-    })).unwrap();
+    }))
+    .unwrap();
     assert!(matches!(
         store.update_project_access(&scope, request).unwrap(),
         project::store::AccessUpdate::Saved(_)
@@ -96,21 +100,27 @@ async fn task_reply_turn_options_route_hides_restricted_project() {
         format!("/agent-scheduler/projects/{project_id}/tasks/task-a/reply-target"),
         format!("/agent-scheduler/projects/{project_id}/tasks/task-a/attachments/attachment-a"),
     ] {
-        let response = outsider.clone().oneshot(
-            Request::builder().uri(path).body(Body::empty()).unwrap(),
-        ).await.unwrap();
+        let response = outsider
+            .clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     let member = tenant.with_user_id(UserId::new("acl-member").unwrap());
     for (app, visible) in [(outsider, false), (router.layer(Extension(member)), true)] {
-        let response = app.oneshot(
-            Request::builder().uri("/agent-scheduler/tasks").body(Body::empty()).unwrap(),
-        ).await.unwrap();
+        let response = app
+            .oneshot(Request::builder().uri("/agent-scheduler/tasks").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let payload = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
         let projects: serde_json::Value = serde_json::from_slice(&payload).unwrap();
-        assert_eq!(projects.as_array().unwrap().iter().any(|item| item["project_id"] == project_id), visible);
+        assert_eq!(
+            projects.as_array().unwrap().iter().any(|item| item["project_id"] == project_id),
+            visible
+        );
     }
 }
 
@@ -129,7 +139,8 @@ impl AgentSchedulerGateway for MinimalGateway {
         assert_eq!(task_id, "task-a");
         assert_eq!(agent.as_deref(), Some("profile:main"));
         Ok(vw_api_agent_scheduler::AgentSchedulerTaskReplyTarget {
-            agent, session: vw_api_agent_scheduler::AgentSchedulerTaskReplySession::Idle,
+            agent,
+            session: vw_api_agent_scheduler::AgentSchedulerTaskReplySession::Idle,
             active_turn_id: None,
         })
     }
@@ -238,7 +249,47 @@ async fn task_reply_turn_options_route_resolves_project_before_dispatch() {
         .body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
-    assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(), json!({
-        "agent": "profile:main", "session": "idle",
-    }));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+        json!({
+            "agent": "profile:main", "session": "idle",
+        })
+    );
+}
+
+#[test]
+fn parse_rfc3339_utc_ms_handles_z_millis_and_offsets() {
+    use crate::store_gateway::parse_rfc3339_utc_ms;
+
+    assert_eq!(parse_rfc3339_utc_ms("1970-01-01T00:00:00Z"), Some(0));
+    assert_eq!(parse_rfc3339_utc_ms("1970-01-01T00:00:01.250Z"), Some(1_250));
+    assert_eq!(parse_rfc3339_utc_ms("1970-01-01T08:00:00+08:00"), Some(0));
+    assert_eq!(parse_rfc3339_utc_ms("1970-01-01T00:00:00-01:00"), Some(3_600_000));
+    assert_eq!(parse_rfc3339_utc_ms("not-a-timestamp"), None);
+}
+
+#[test]
+fn automatic_dispatch_wait_backs_off_when_idle_and_sleeps_precisely_until_due() {
+    use crate::store_gateway::compute_automatic_dispatch_wait;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    let hint = Mutex::new(None);
+    assert_eq!(compute_automatic_dispatch_wait(&hint, 10_000, false), Duration::from_secs(60));
+    assert_eq!(compute_automatic_dispatch_wait(&hint, 10_000, true), Duration::from_secs(5));
+
+    *hint.lock().unwrap() = Some(17_500);
+    assert_eq!(compute_automatic_dispatch_wait(&hint, 10_000, false), Duration::from_millis(7_500));
+
+    // Past due clears the stale hint and returns idle cap.
+    assert_eq!(compute_automatic_dispatch_wait(&hint, 20_000, false), Duration::from_secs(60));
+    assert_eq!(*hint.lock().unwrap(), None);
+
+    // Very near due timestamp clamps to 100ms minimum to prevent busy-spin.
+    *hint.lock().unwrap() = Some(20_010);
+    assert_eq!(compute_automatic_dispatch_wait(&hint, 20_000, false), Duration::from_millis(100));
+
+    // Far future due timestamp caps at 60s.
+    *hint.lock().unwrap() = Some(500_000);
+    assert_eq!(compute_automatic_dispatch_wait(&hint, 20_000, false), Duration::from_secs(60));
 }

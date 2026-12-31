@@ -1,4 +1,6 @@
+use arc_swap::ArcSwap;
 use chrono::{DateTime, Utc};
+use config_gateway::GatewaySkey;
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -7,7 +9,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Instant;
-use config_gateway::GatewaySkey;
 
 const MAX_PAIR_ATTEMPTS: u32 = 5;
 
@@ -29,7 +30,7 @@ struct FailedAttemptState {
 #[derive(Debug, Clone)]
 struct SkeyEntry {
     enabled: bool,
-    hash: String,
+    hash_bytes: [u8; 32],
     expires_at: Option<DateTime<Utc>>,
 }
 
@@ -39,28 +40,31 @@ pub struct PairingGuard {
 
     pairing_code: Arc<Mutex<Option<String>>>,
 
-    skeys: Arc<Mutex<Vec<SkeyEntry>>>,
+    skeys: Arc<ArcSwap<Vec<SkeyEntry>>>,
+
+    skeys_write_lock: Arc<Mutex<()>>,
 
     failed_attempts: Arc<Mutex<(HashMap<String, FailedAttemptState>, Instant)>>,
 }
 
 impl PairingGuard {
     pub fn new(require_pairing: bool, existing_tokens: &[String]) -> Self {
-        let tokens: HashSet<String> = existing_tokens
-            .iter()
-            .map(|t| if is_token_hash(t) { t.clone() } else { hash_token(t) })
-            .collect();
-        let skeys = tokens
-            .iter()
-            .map(|hash| SkeyEntry { enabled: true, hash: hash.clone(), expires_at: None })
-            .collect::<Vec<_>>();
+        let mut seen = HashSet::new();
+        let mut skeys = Vec::new();
+        for token in existing_tokens {
+            let hash_bytes = decode_hash_hex(token).unwrap_or_else(|| hash_token_bytes(token));
+            if seen.insert(hash_bytes) {
+                skeys.push(SkeyEntry { enabled: true, hash_bytes, expires_at: None });
+            }
+        }
 
-        let code = if require_pairing && tokens.is_empty() { Some(generate_code()) } else { None };
+        let code = if require_pairing && skeys.is_empty() { Some(generate_code()) } else { None };
 
         Self {
             require_pairing: Arc::new(AtomicBool::new(require_pairing)),
             pairing_code: Arc::new(Mutex::new(code)),
-            skeys: Arc::new(Mutex::new(skeys)),
+            skeys: Arc::new(ArcSwap::from_pointee(skeys)),
+            skeys_write_lock: Arc::new(Mutex::new(())),
             failed_attempts: Arc::new(Mutex::new((HashMap::new(), Instant::now()))),
         }
     }
@@ -71,14 +75,16 @@ impl PairingGuard {
         Self {
             require_pairing: Arc::new(AtomicBool::new(auth_enabled)),
             pairing_code: Arc::new(Mutex::new(None)),
-            skeys: Arc::new(Mutex::new(skeys)),
+            skeys: Arc::new(ArcSwap::from_pointee(skeys)),
+            skeys_write_lock: Arc::new(Mutex::new(())),
             failed_attempts: Arc::new(Mutex::new((HashMap::new(), Instant::now()))),
         }
     }
 
     pub fn update_from_skeys(&self, auth_enabled: bool, configured_skeys: &[GatewaySkey]) {
         let skeys = configured_skeys.iter().filter_map(skey_entry_from_config).collect::<Vec<_>>();
-        *self.skeys.lock() = skeys;
+        let _write_guard = self.skeys_write_lock.lock();
+        self.skeys.store(Arc::new(skeys));
         self.require_pairing.store(auth_enabled, Ordering::Relaxed);
     }
 
@@ -138,10 +144,15 @@ impl PairingGuard {
                     }
 
                     let token = generate_token();
-                    let mut skeys = self.skeys.lock();
-                    let hash = hash_token(&token);
-                    if !skeys.iter().any(|entry| entry.hash == hash) {
-                        skeys.push(SkeyEntry { enabled: true, hash, expires_at: None });
+                    let hash_bytes = hash_token_bytes(&token);
+                    {
+                        let _write_guard = self.skeys_write_lock.lock();
+                        let current = self.skeys.load();
+                        if !current.iter().any(|entry| entry.hash_bytes == hash_bytes) {
+                            let mut next = (**current).clone();
+                            next.push(SkeyEntry { enabled: true, hash_bytes, expires_at: None });
+                            self.skeys.store(Arc::new(next));
+                        }
                     }
 
                     *pairing_code = None;
@@ -216,13 +227,20 @@ impl PairingGuard {
         if trimmed.is_empty() {
             return false;
         }
-        let hashed = hash_token(trimmed);
-        let now = Utc::now();
-        let skeys = self.skeys.lock();
+        let digest = hash_token_bytes(trimmed);
+        let skeys = self.skeys.load();
+        let mut now: Option<DateTime<Utc>> = None;
         skeys.iter().any(|entry| {
-            entry.enabled
-                && !entry.expires_at.as_ref().is_some_and(|expires_at| now >= *expires_at)
-                && constant_time_eq(&entry.hash, &hashed)
+            if !entry.enabled {
+                return false;
+            }
+            if let Some(expires_at) = entry.expires_at {
+                let current = *now.get_or_insert_with(Utc::now);
+                if current >= expires_at {
+                    return false;
+                }
+            }
+            constant_time_eq_bytes(&entry.hash_bytes, &digest)
         })
     }
 
@@ -231,32 +249,37 @@ impl PairingGuard {
     }
 
     pub fn active_skey_count(&self) -> usize {
-        let now = Utc::now();
-        let skeys = self.skeys.lock();
+        let skeys = self.skeys.load();
+        let mut now: Option<DateTime<Utc>> = None;
         skeys
             .iter()
             .filter(|entry| {
-                entry.enabled
-                    && !entry.expires_at.as_ref().is_some_and(|expires_at| now >= *expires_at)
+                if !entry.enabled {
+                    return false;
+                }
+                if let Some(expires_at) = entry.expires_at {
+                    let current = *now.get_or_insert_with(Utc::now);
+                    if current >= expires_at {
+                        return false;
+                    }
+                }
+                true
             })
             .count()
     }
 
     pub fn tokens(&self) -> Vec<String> {
-        let skeys = self.skeys.lock();
-        skeys.iter().map(|entry| entry.hash.clone()).collect()
+        let skeys = self.skeys.load();
+        skeys.iter().map(|entry| hex::encode(entry.hash_bytes)).collect()
     }
 }
 
 fn skey_entry_from_config(config: &GatewaySkey) -> Option<SkeyEntry> {
     let raw_skey = config.skey.as_deref().map(str::trim).filter(|value| !value.is_empty());
-    let hash = match raw_skey {
-        Some(skey) => hash_token(skey),
-        None => config.skey_hash.trim().to_ascii_lowercase(),
+    let hash_bytes = match raw_skey {
+        Some(skey) => hash_token_bytes(skey),
+        None => decode_hash_hex(config.skey_hash.trim())?,
     };
-    if !is_token_hash(&hash) {
-        return None;
-    }
 
     let expires_at = match config.expires_at.as_deref().map(str::trim) {
         Some(value) if !value.is_empty() => match DateTime::parse_from_rfc3339(value) {
@@ -266,7 +289,31 @@ fn skey_entry_from_config(config: &GatewaySkey) -> Option<SkeyEntry> {
         _ => None,
     };
 
-    Some(SkeyEntry { enabled: config.enabled, hash, expires_at })
+    Some(SkeyEntry { enabled: config.enabled, hash_bytes, expires_at })
+}
+
+fn hash_token_bytes(token: &str) -> [u8; 32] {
+    let digest = Sha256::digest(token.as_bytes());
+    let mut out = [0_u8; 32];
+    out.copy_from_slice(digest.as_ref());
+    out
+}
+
+fn decode_hash_hex(value: &str) -> Option<[u8; 32]> {
+    if !is_token_hash(value) {
+        return None;
+    }
+    let mut out = [0_u8; 32];
+    hex::decode_to_slice(value, &mut out).ok()?;
+    Some(out)
+}
+
+fn constant_time_eq_bytes(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0_u8;
+    for i in 0..32 {
+        diff |= a[i] ^ b[i];
+    }
+    diff == 0
 }
 
 fn normalize_client_key(key: &str) -> String {

@@ -1,8 +1,23 @@
 pub struct NativeUiHost<H>(std::marker::PhantomData<H>);
 impl<H: crate::message_host::MessageHost> crate::message_host::MessageHost for NativeUiHost<H> {
-    fn current_tenant_scope() -> vw_api_transport::TenantScope { H::current_tenant_scope() }
-    fn resolve_directory(query: &gateway_instance::host::InstanceQuery, headers: &axum::http::HeaderMap) -> String { H::resolve_directory(query, headers) }
-    fn with_tenant_instance<T: Send + 'static>(tenant: vw_api_transport::TenantScope, directory: String, action: impl FnOnce() -> gateway_instance::host::HostFuture<Result<T, gateway_types::ApiError>> + Send + 'static) -> gateway_instance::host::HostFuture<Result<T, gateway_types::ApiError>> { H::with_tenant_instance(tenant, directory, action) }
+    fn current_tenant_scope() -> vw_api_transport::TenantScope {
+        H::current_tenant_scope()
+    }
+    fn resolve_directory(
+        query: &gateway_instance::host::InstanceQuery,
+        headers: &axum::http::HeaderMap,
+    ) -> String {
+        H::resolve_directory(query, headers)
+    }
+    fn with_tenant_instance<T: Send + 'static>(
+        tenant: vw_api_transport::TenantScope,
+        directory: String,
+        action: impl FnOnce() -> gateway_instance::host::HostFuture<Result<T, gateway_types::ApiError>>
+        + Send
+        + 'static,
+    ) -> gateway_instance::host::HostFuture<Result<T, gateway_types::ApiError>> {
+        H::with_tenant_instance(tenant, directory, action)
+    }
 }
 use session_store::SessionMessageDeltaResult;
 use session_ui_types::*;
@@ -17,9 +32,7 @@ impl<H: crate::message_host::MessageHost> crate::ui_host::UiHost for NativeUiHos
         delta: &SessionMessageDelta,
         scope: Option<&str>,
     ) -> anyhow::Result<SessionMessageDeltaResult> {
-        session_store::ui_store::apply_session_message_delta_scoped_for_tenant(
-            tenant, delta, scope,
-        )
+        session_store::ui_store::apply_session_message_delta_scoped_for_tenant(tenant, delta, scope)
     }
     fn load_archived_session_ids_scoped_for_tenant(
         tenant: &TenantScope,
@@ -57,15 +70,31 @@ impl<H: crate::message_host::MessageHost> crate::ui_host::UiHost for NativeUiHos
             tenant, session_id, turn_id, step_index, scope,
         )
     }
+    fn load_llm_raw_all_turn_steps_scoped_for_tenant(
+        tenant: &TenantScope,
+        session_id: &str,
+        scope: Option<&str>,
+    ) -> Option<std::io::Result<std::collections::HashMap<(String, u32), serde_json::Value>>> {
+        Some(session_store::ui_store::load_llm_raw_all_turn_steps_scoped_for_tenant(
+            tenant, session_id, scope,
+        ))
+    }
     fn load_session_agent_identity_scoped_for_tenant(
         tenant: &TenantScope,
         session: &str,
         project: Option<&str>,
     ) -> std::io::Result<Option<vw_api_chat_identity::SessionAgentIdentity>> {
-        let Some(project) = project else { return Ok(None); };
+        let Some(project) = project else {
+            return Ok(None);
+        };
         session_engine::prompt::block_on(session_engine::binding_store::load_scoped(
-            agent_paths::paths().home.clone(), tenant.clone(), project, session,
-        )).map(|binding| binding.map(|binding| binding.identity())).map_err(std::io::Error::other)
+            agent_paths::paths().home.clone(),
+            tenant.clone(),
+            project,
+            session,
+        ))
+        .map(|binding| binding.map(|binding| binding.identity()))
+        .map_err(std::io::Error::other)
     }
     fn load_session_any_for_tenant(tenant: &TenantScope, id: &str) -> Option<ChatSession> {
         session_store::ui_store::load_session_any_for_tenant(tenant, id)
@@ -147,8 +176,12 @@ impl<H: crate::message_host::MessageHost> crate::ui_host::UiHost for NativeUiHos
         session: &str,
     ) -> anyhow::Result<session_engine::binding_store::SessionSettings> {
         session_engine::binding_store::SessionSettings::load(
-            agent_paths::paths().home.clone(), session_store::ui_store::current_tenant_scope(), project, session,
-        ).await
+            agent_paths::paths().home.clone(),
+            session_store::ui_store::current_tenant_scope(),
+            project,
+            session,
+        )
+        .await
     }
     fn reserve(
         tenant: &TenantScope,

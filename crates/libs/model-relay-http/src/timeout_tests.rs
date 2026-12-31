@@ -74,3 +74,25 @@ async fn cancellation_interrupts_an_idle_stream_immediately() {
     assert_eq!(error.to_string(), "relay cancelled");
     assert_eq!(start.elapsed(), Duration::ZERO);
 }
+
+#[test]
+fn sse_event_scanner_handles_split_utf8_bom_bare_cr_and_limit_without_allocating() {
+    use super::SseEventScanner;
+
+    let mut scanner = SseEventScanner::default();
+    // UTF-8 BOM + multibyte UTF-8 split across chunks
+    assert!(!scanner.push(b"\xEF\xBB\xBFdata: \xE4", 1024).unwrap());
+    assert!(!scanner.push(b"\xB8\xAD\r\n", 1024).unwrap());
+    assert!(scanner.push(b"\r\n", 1024).unwrap());
+
+    // Exact bare "data" line followed by empty line completes event
+    assert!(scanner.push(b"data\n\n", 1024).unwrap());
+
+    // Bare CR not followed by LF is rejected
+    let mut bad_cr = SseEventScanner::default();
+    assert!(bad_cr.push(b"data: bad\rx\n\n", 1024).is_err());
+
+    // Line exceeding limit is rejected
+    let mut too_long = SseEventScanner::default();
+    assert!(too_long.push(b"data: 1234567890\n", 8).is_err());
+}

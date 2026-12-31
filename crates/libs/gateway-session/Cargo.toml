@@ -5,7 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [features]
-test-support = ["dep:acp-agent-registry", "tokio/process", "tokio/rt-multi-thread", "tokio/net", "tokio/time", "dep:url", "dep:rusqlite", "dep:reqwest", "dep:parking_lot", "dep:llm-runtime", "dep:tower", "dep:futures-util", "dep:hex", "dep:sha2", "dep:uuid", "dep:agent-storage", "dep:tempfile", "dep:vw-api-todo", "dep:agent-env", "dep:agent-config", "dep:model-types", "dep:async-trait"]
+test-support = ["dep:acp-agent-registry", "tokio/process", "tokio/rt-multi-thread", "tokio/net", "dep:url", "dep:rusqlite", "dep:reqwest", "dep:parking_lot", "dep:llm-runtime", "dep:tower", "dep:futures-util", "dep:uuid", "dep:agent-storage", "dep:tempfile", "dep:vw-api-todo", "dep:agent-env", "dep:agent-config", "dep:model-types", "dep:async-trait"]
 
 [lib]
 doctest = false
@@ -31,8 +31,8 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "que
 parking_lot = { version = "0.12", optional = true }
 llm-runtime = { path = "../llm-runtime", optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
-sha2 = { version = "0.10", optional = true }
-hex = { version = "0.4", optional = true }
+sha2 = "0.10"
+hex = "0.4"
 futures-util = { version = "0.3", optional = true }
 tower = { version = "0.5", features = ["util"], optional = true }
 agent-storage = { path = "../agent-storage", optional = true }
@@ -65,7 +65,7 @@ snapshot-types = { path = "../snapshot-types" }
 permission-types = { path = "../permission-types" }
 storage-types = { path = "../storage-types" }
 worktree-core = { path = "../worktree-core" }
-tokio = { version = "1", features = ["rt", "sync", "fs"] }
+tokio = { version = "1", features = ["rt", "sync", "fs", "time"] }
 tracing = "0.1"
 config-agent = { path = "../config-agent" }
 gateway-types = { path = "../gateway-types" }

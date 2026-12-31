@@ -60,34 +60,37 @@ pub async fn ui_session_list<H: SessionHost>(
     let term = search.map(|s| s.to_ascii_lowercase());
     let limit = limit.unwrap_or(usize::MAX);
 
-    let mut sessions = if let Some(project_id) = project_id {
+    let scoped_project_id = if let Some(project_id) = project_id {
         if project_id.as_ref().trim().is_empty() {
             return Err(ApiError::bad_request("projectID cannot be blank"));
         }
-        H::with_tenant_scope(tenant, H::list_for_project(project_id.0))
-            .await
+        Some(project_id.0)
+    } else {
+        directory
+            .as_deref()
+            .and_then(|dir| H::resolve_scope(&tenant, Some(dir), None))
+    };
+
+    if limit == 0 {
+        return Ok(Json(Vec::new()));
+    }
+
+    let raw_sessions = if let Some(project_id) = scoped_project_id {
+        H::with_tenant_scope(tenant, H::list_for_project(project_id)).await
     } else {
         H::with_tenant_scope(tenant, H::list_all()).await
     }
     .map_err(|e| ApiError::bad_request(e.to_string()))?;
 
-    if let Some(directory) = directory.as_deref() {
-        sessions.retain(|s| s.directory == directory);
-    }
+    let mut sessions = raw_sessions
+        .into_iter()
+        .filter(|s| directory.as_deref().is_none_or(|dir| s.directory == dir))
+        .filter(|s| roots != Some(true) || s.parent_id.is_none())
+        .filter(|s| start.is_none_or(|min_updated| s.time.updated >= min_updated))
+        .filter(|s| term.as_deref().is_none_or(|needle| s.title.to_ascii_lowercase().contains(needle)))
+        .take(limit)
+        .collect::<Vec<_>>();
 
-    if roots == Some(true) {
-        sessions.retain(|s| s.parent_id.is_none());
-    }
-
-    if let Some(start) = start {
-        sessions.retain(|s| s.time.updated >= start);
-    }
-
-    if let Some(term) = term.as_deref() {
-        sessions.retain(|s| s.title.to_ascii_lowercase().contains(term));
-    }
-
-    sessions.truncate(limit);
     refresh_task_session_summaries(&mut sessions, async |id| H::refresh_summary(id).await).await;
     Ok(Json(sessions))
 }
@@ -99,17 +102,13 @@ pub async fn ui_session_status<H: SessionHost>(
     let tenant = H::current_tenant_scope();
     let directory = query.directory.filter(|d| !d.trim().is_empty());
 
-    let mut sessions = H::with_tenant_scope(tenant, H::list_all())
+    let session_ids = H::list_status_session_ids(tenant, directory)
         .await
         .map_err(|e| ApiError::bad_request(e.to_string()))?;
 
-    if let Some(directory) = directory.as_deref() {
-        sessions.retain(|s| s.directory == directory);
-    }
-
     let mut map = H::status_list();
-    for session in sessions {
-        map.entry(session.id).or_insert(session_port::SessionStatus::Idle);
+    for session_id in session_ids {
+        map.entry(session_id).or_insert(session_port::SessionStatus::Idle);
     }
 
     Ok(Json(map))

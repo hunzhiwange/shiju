@@ -53,6 +53,14 @@ pub struct Patch {
     pub files: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnapshotDiffSummary {
+    pub hash: String,
+    pub files: Vec<String>,
+    pub additions: i64,
+    pub deletions: i64,
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn extra<const N: usize>(pairs: [(&'static str, Value); N]) -> Map<String, Value> {
     let mut map = Map::new();

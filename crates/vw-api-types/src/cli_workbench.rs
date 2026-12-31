@@ -350,8 +350,170 @@ pub struct CliWorkbenchTerminalSize {
     pub cols: u16,
 }
 
+mod compact_bytes {
+    use serde::{Deserializer, Serializer, de};
+    use std::fmt;
+
+    const B64_ENCODE: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    pub(super) fn encode_base64(input: &[u8]) -> String {
+        if input.is_empty() {
+            return String::new();
+        }
+        let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+        let mut chunks = input.chunks_exact(3);
+        for chunk in &mut chunks {
+            let n = ((chunk[0] as u32) << 16) | ((chunk[1] as u32) << 8) | (chunk[2] as u32);
+            out.push(B64_ENCODE[((n >> 18) & 0x3f) as usize] as char);
+            out.push(B64_ENCODE[((n >> 12) & 0x3f) as usize] as char);
+            out.push(B64_ENCODE[((n >> 6) & 0x3f) as usize] as char);
+            out.push(B64_ENCODE[(n & 0x3f) as usize] as char);
+        }
+        match chunks.remainder() {
+            [a] => {
+                let a = *a as u32;
+                out.push(B64_ENCODE[(a >> 2) as usize] as char);
+                out.push(B64_ENCODE[((a & 0x03) << 4) as usize] as char);
+                out.push('=');
+                out.push('=');
+            }
+            [a, b] => {
+                let (a, b) = (*a as u32, *b as u32);
+                out.push(B64_ENCODE[(a >> 2) as usize] as char);
+                out.push(B64_ENCODE[(((a & 0x03) << 4) | (b >> 4)) as usize] as char);
+                out.push(B64_ENCODE[((b & 0x0f) << 2) as usize] as char);
+                out.push('=');
+            }
+            _ => {}
+        }
+        out
+    }
+
+    fn decode_val(byte: u8) -> Option<u8> {
+        match byte {
+            b'A'..=b'Z' => Some(byte - b'A'),
+            b'a'..=b'z' => Some(byte - b'a' + 26),
+            b'0'..=b'9' => Some(byte - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+
+    pub(super) fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
+        let bytes = input.as_bytes();
+        if bytes.is_empty() {
+            return Ok(Vec::new());
+        }
+        if bytes.len() % 4 == 1 {
+            return Err("invalid base64 length");
+        }
+        let mut trimmed = bytes;
+        if let Some(rest) = trimmed.strip_suffix(b"==") {
+            if bytes.len() % 4 != 0 {
+                return Err("invalid base64 padding");
+            }
+            trimmed = rest;
+        } else if let Some(rest) = trimmed.strip_suffix(b"=") {
+            if bytes.len() % 4 != 0 {
+                return Err("invalid base64 padding");
+            }
+            trimmed = rest;
+        }
+        if trimmed.len() % 4 == 1 {
+            return Err("invalid base64 padding");
+        }
+        let mut out = Vec::with_capacity((trimmed.len() / 4) * 3 + 2);
+        let mut chunks = trimmed.chunks_exact(4);
+        for chunk in &mut chunks {
+            let v0 = decode_val(chunk[0]).ok_or("invalid base64 character")?;
+            let v1 = decode_val(chunk[1]).ok_or("invalid base64 character")?;
+            let v2 = decode_val(chunk[2]).ok_or("invalid base64 character")?;
+            let v3 = decode_val(chunk[3]).ok_or("invalid base64 character")?;
+            out.push((v0 << 2) | (v1 >> 4));
+            out.push((v1 << 4) | (v2 >> 2));
+            out.push((v2 << 6) | v3);
+        }
+        match chunks.remainder() {
+            [] => {}
+            [a, b] => {
+                let v0 = decode_val(*a).ok_or("invalid base64 character")?;
+                let v1 = decode_val(*b).ok_or("invalid base64 character")?;
+                out.push((v0 << 2) | (v1 >> 4));
+            }
+            [a, b, c] => {
+                let v0 = decode_val(*a).ok_or("invalid base64 character")?;
+                let v1 = decode_val(*b).ok_or("invalid base64 character")?;
+                let v2 = decode_val(*c).ok_or("invalid base64 character")?;
+                out.push((v0 << 2) | (v1 >> 4));
+                out.push((v1 << 4) | (v2 >> 2));
+            }
+            _ => return Err("invalid base64 length"),
+        }
+        Ok(out)
+    }
+
+    pub fn serialize<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&encode_base64(bytes))
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct BytesOrBase64Visitor;
+
+        impl<'de> de::Visitor<'de> for BytesOrBase64Visitor {
+            type Value = Vec<u8>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a base64 string or a byte array")
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                decode_base64(value).map_err(E::custom)
+            }
+
+            fn visit_bytes<E>(self, value: &[u8]) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(value.to_vec())
+            }
+
+            fn visit_byte_buf<E>(self, value: Vec<u8>) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(value)
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: de::SeqAccess<'de>,
+            {
+                let mut bytes = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(byte) = seq.next_element::<u8>()? {
+                    bytes.push(byte);
+                }
+                Ok(bytes)
+            }
+        }
+
+        deserializer.deserialize_any(BytesOrBase64Visitor)
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct CliWorkbenchTerminalOutput {
+    #[serde(with = "compact_bytes")]
     pub bytes: Vec<u8>,
     pub start: u64,
     pub next: u64,
@@ -362,6 +524,7 @@ pub struct CliWorkbenchTerminalOutput {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CliWorkbenchTerminalInput {
+    #[serde(with = "compact_bytes")]
     pub bytes: Vec<u8>,
     pub size: Option<CliWorkbenchTerminalSize>,
 }

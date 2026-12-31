@@ -102,26 +102,49 @@ impl GatewayRateLimiter {
     }
 }
 
+pub const IDEMPOTENCY_SWEEP_INTERVAL_SECS: u64 = 60;
+
 #[derive(Debug)]
 pub struct IdempotencyStore {
     ttl: Duration,
     max_keys: usize,
+    sweep_interval: Duration,
+    last_sweep: Mutex<Instant>,
     pub(crate) keys: Mutex<HashMap<String, Instant>>,
 }
 
 impl IdempotencyStore {
     pub fn new(ttl: Duration, max_keys: usize) -> Self {
-        Self { ttl, max_keys: max_keys.max(1), keys: Mutex::new(HashMap::new()) }
+        let sweep_interval =
+            ttl.clamp(Duration::from_secs(1), Duration::from_secs(IDEMPOTENCY_SWEEP_INTERVAL_SECS));
+        Self {
+            ttl,
+            max_keys: max_keys.max(1),
+            sweep_interval,
+            last_sweep: Mutex::new(Instant::now()),
+            keys: Mutex::new(HashMap::new()),
+        }
     }
 
     pub fn record_if_new(&self, key: &str) -> bool {
         let now = Instant::now();
         let mut keys = self.keys.lock();
 
-        keys.retain(|_, seen_at| now.duration_since(*seen_at) < self.ttl);
+        if let Some(seen_at) = keys.get_mut(key) {
+            if now.duration_since(*seen_at) < self.ttl {
+                return false;
+            }
+            *seen_at = now;
+            return true;
+        }
 
-        if keys.contains_key(key) {
-            return false;
+        let due_for_sweep = {
+            let last_sweep = self.last_sweep.lock();
+            now.saturating_duration_since(*last_sweep) >= self.sweep_interval
+        };
+        if due_for_sweep || keys.len() >= self.max_keys {
+            keys.retain(|_, seen_at| now.duration_since(*seen_at) < self.ttl);
+            *self.last_sweep.lock() = now;
         }
 
         if keys.len() >= self.max_keys {

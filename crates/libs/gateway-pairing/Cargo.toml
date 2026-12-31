@@ -8,6 +8,7 @@ license = "MIT"
 doctest = false
 
 [dependencies]
+arc-swap = "1"
 config-gateway = { path = "../config-gateway" }
 chrono = { version = "0.4", features = ["serde"] }
 hex = "0.4"

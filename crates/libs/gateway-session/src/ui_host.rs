@@ -32,6 +32,13 @@ pub trait UiHost: crate::message_host::MessageHost {
         step_index: u32,
         scope: Option<&str>,
     ) -> std::io::Result<Option<serde_json::Value>>;
+    fn load_llm_raw_all_turn_steps_scoped_for_tenant(
+        _tenant: &TenantScope,
+        _session_id: &str,
+        _scope: Option<&str>,
+    ) -> Option<std::io::Result<std::collections::HashMap<(String, u32), serde_json::Value>>> {
+        None
+    }
     fn load_session_agent_identity_scoped_for_tenant(
         tenant: &TenantScope,
         session: &str,

@@ -90,3 +90,22 @@ fn idempotency_store_concurrent_access_safe() {
     let keys = store.keys.lock();
     assert!(keys.len() <= 1000, "should respect max_keys");
 }
+
+#[test]
+fn idempotency_store_sweeps_expired_entries_at_capacity_without_evicting_fresh_keys() {
+    let store = IdempotencyStore::new(Duration::from_millis(20), 2);
+    assert!(store.record_if_new("expired-1"));
+    assert!(store.record_if_new("expired-2"));
+    std::thread::sleep(Duration::from_millis(30));
+
+    // Capacity reached: batched sweep purges both expired entries instead of evicting fresh keys.
+    assert!(store.record_if_new("fresh-1"));
+    assert!(store.record_if_new("fresh-2"));
+    assert!(!store.record_if_new("fresh-1"));
+    assert!(!store.record_if_new("fresh-2"));
+
+    let keys = store.keys.lock();
+    assert_eq!(keys.len(), 2);
+    assert!(keys.contains_key("fresh-1"));
+    assert!(keys.contains_key("fresh-2"));
+}

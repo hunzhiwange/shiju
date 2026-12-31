@@ -1,6 +1,3 @@
-use model_protocol::responses::{UpstreamBadRequest, UpstreamConnectionFailed};
-use model_protocols::ModelProtocol as GenerationProtocol;
-use model_transport::{RelayBinding, RelayIdentity, upstream::REQUEST_TIMEOUT};
 use axum::{
     Router,
     body::{Body, Bytes, to_bytes},
@@ -9,6 +6,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use model_protocol::responses::{UpstreamBadRequest, UpstreamConnectionFailed};
+use model_protocols::ModelProtocol as GenerationProtocol;
+use model_transport::{RelayBinding, RelayIdentity, upstream::REQUEST_TIMEOUT};
 use std::{
     net::{Ipv4Addr, SocketAddr},
     sync::Arc,
@@ -42,11 +42,22 @@ pub trait RelayBackend: Send + Sync + 'static {
 
 #[async_trait::async_trait]
 pub trait RelayHost: Send + Sync + 'static {
-    fn accepts_messages_key(&self, _: &RelayIdentity) -> bool { false }
+    fn accepts_messages_key(&self, _: &RelayIdentity) -> bool {
+        false
+    }
 
-    fn usage(&self, identity: &RelayIdentity, protocol: GenerationProtocol) -> anyhow::Result<agent_usage::relay::RequestUsage>;
+    fn usage(
+        &self,
+        identity: &RelayIdentity,
+        protocol: GenerationProtocol,
+    ) -> anyhow::Result<agent_usage::relay::RequestUsage>;
     fn error(&self, protocol: GenerationProtocol, status: StatusCode) -> Response;
-    async fn control(&self, identity: &RelayIdentity, target: &str, body: &serde_json::Value) -> Result<Response, StatusCode>;
+    async fn control(
+        &self,
+        identity: &RelayIdentity,
+        target: &str,
+        body: &serde_json::Value,
+    ) -> Result<Response, StatusCode>;
 }
 
 struct ServerState {
@@ -88,7 +99,14 @@ impl RelayServer {
         host: Arc<dyn RelayHost>,
         private_routes: Router,
     ) -> anyhow::Result<Self> {
-        Self::start_with_routes_and_vtcode_catalog(binding, backend, host, private_routes, Vec::new()).await
+        Self::start_with_routes_and_vtcode_catalog(
+            binding,
+            backend,
+            host,
+            private_routes,
+            Vec::new(),
+        )
+        .await
     }
 
     pub async fn start_with_routes_and_vtcode_catalog(
@@ -100,7 +118,16 @@ impl RelayServer {
     ) -> anyhow::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let address = listener.local_addr()?;
-        Self::start_listener(binding, backend, host, private_routes, vtcode_catalog, listener, address, None)
+        Self::start_listener(
+            binding,
+            backend,
+            host,
+            private_routes,
+            vtcode_catalog,
+            listener,
+            address,
+            None,
+        )
     }
 
     #[cfg(unix)]
@@ -111,21 +138,43 @@ impl RelayServer {
         private_routes: Router,
         vtcode_catalog: Vec<String>,
     ) -> anyhow::Result<Self> {
-        anyhow::ensure!(binding.identity().session.ends_with(":vtcode"),
-            "Unix model relay requires a VT Code session");
-        Self::start_private_unix(binding, backend, host, private_routes, vtcode_catalog, "shiju-vt-")
+        anyhow::ensure!(
+            binding.identity().session.ends_with(":vtcode"),
+            "Unix model relay requires a VT Code session"
+        );
+        Self::start_private_unix(
+            binding,
+            backend,
+            host,
+            private_routes,
+            vtcode_catalog,
+            "shiju-vt-",
+        )
     }
 
-    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     pub fn start_auggie_unix(
         binding: Arc<RelayBinding>,
         backend: Arc<dyn RelayBackend>,
         host: Arc<dyn RelayHost>,
         private_routes: Router,
     ) -> anyhow::Result<Self> {
-        anyhow::ensure!(binding.identity().session.ends_with(":auggie"),
-            "Unix model relay requires an Auggie session");
-        Self::start_private_unix(binding, backend, host, private_routes, Vec::new(), "shiju-auggie-")
+        anyhow::ensure!(
+            binding.identity().session.ends_with(":auggie"),
+            "Unix model relay requires an Auggie session"
+        );
+        Self::start_private_unix(
+            binding,
+            backend,
+            host,
+            private_routes,
+            Vec::new(),
+            "shiju-auggie-",
+        )
     }
 
     #[cfg(unix)]
@@ -139,8 +188,14 @@ impl RelayServer {
     ) -> anyhow::Result<Self> {
         let (directory, socket, listener) = private_unix_listener(prefix, "relay.sock")?;
         let mut server = Self::start_listener(
-            binding, backend, host, private_routes, vtcode_catalog, listener,
-            SocketAddr::from((Ipv4Addr::LOCALHOST, 1)), Some(directory),
+            binding,
+            backend,
+            host,
+            private_routes,
+            vtcode_catalog,
+            listener,
+            SocketAddr::from((Ipv4Addr::LOCALHOST, 1)),
+            Some(directory),
         )?;
         server.unix_socket = Some(socket);
         Ok(server)
@@ -187,8 +242,10 @@ impl RelayServer {
         #[cfg(unix)] socket_directory: Option<tempfile::TempDir>,
         #[cfg(not(unix))] _socket_directory: Option<()>,
     ) -> anyhow::Result<Self> {
-        anyhow::ensure!(vtcode_catalog.is_empty() || binding.identity().session.ends_with(":vtcode"),
-            "VT Code MCP catalog requires a VT Code relay");
+        anyhow::ensure!(
+            vtcode_catalog.is_empty() || binding.identity().session.ends_with(":vtcode"),
+            "VT Code MCP catalog requires a VT Code relay"
+        );
         anyhow::ensure!(
             binding.accepts(binding.bearer_token(), binding.identity()),
             "inactive relay capability"
@@ -255,7 +312,11 @@ impl RelayServer {
                 .await
         });
         Ok(Self {
-            address, binding, task: Some(task), aionrs_mcp, responses_effort,
+            address,
+            binding,
+            task: Some(task),
+            aionrs_mcp,
+            responses_effort,
             #[cfg(unix)]
             unix_socket: None,
             #[cfg(target_os = "linux")]
@@ -275,16 +336,25 @@ impl RelayServer {
     }
 
     pub fn bind_aionrs_mcp(&self, path: std::path::PathBuf, token: String) -> anyhow::Result<()> {
-        anyhow::ensure!(self.binding.identity().session.ends_with(":aionrs"), "aionrs relay binding required");
+        anyhow::ensure!(
+            self.binding.identity().session.ends_with(":aionrs"),
+            "aionrs relay binding required"
+        );
         self.bind_aionrs_mcp_reviewed(path, token, None)
     }
 
     pub fn bind_aionrs_mcp_reviewed(
-        &self, path: std::path::PathBuf, token: String,
+        &self,
+        path: std::path::PathBuf,
+        token: String,
         current: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
     ) -> anyhow::Result<()> {
-        anyhow::ensure!(self.binding.identity().session.ends_with(":aionrs"), "aionrs relay binding required");
-        self.aionrs_mcp.set(crate::aionrs_mcp::Socket { path, token, current })
+        anyhow::ensure!(
+            self.binding.identity().session.ends_with(":aionrs"),
+            "aionrs relay binding required"
+        );
+        self.aionrs_mcp
+            .set(crate::aionrs_mcp::Socket { path, token, current })
             .map_err(|_| anyhow::anyhow!("aionrs MCP socket already bound"))
     }
 
@@ -347,7 +417,11 @@ impl Drop for RequestGuard {
 
 async fn handle_gemini(state: State<Arc<ServerState>>, request: Request) -> Response {
     let response = handle(state.clone(), request).await;
-    if response.status().is_success() { response } else { state.host.error(GenerationProtocol::Gemini, response.status()) }
+    if response.status().is_success() {
+        response
+    } else {
+        state.host.error(GenerationProtocol::Gemini, response.status())
+    }
 }
 
 async fn handle_responses(state: State<Arc<ServerState>>, request: Request) -> Response {
@@ -440,7 +514,8 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         return axum::Json(serde_json::json!({
             "provider": "onerouter",
             "models": [{"id": model, "internal_id": model, "display_name": model}],
-        })).into_response();
+        }))
+        .into_response();
     }
     let kiro = state.binding.identity().session.ends_with(":kiro");
     let kiro_control = kiro && request.uri().path() == "/";
@@ -458,9 +533,11 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
             None => (None, None),
         };
         let antigravity = state.binding.identity().session.ends_with(":antigravity");
-        if name.is_some_and(|n| n != state.binding.identity().model
-            && !(antigravity && matches!(n, "gemini-3.1-pro-preview" | "gemini-3.1-flash-lite-preview")))
-        {
+        if name.is_some_and(|n| {
+            n != state.binding.identity().model
+                && !(antigravity
+                    && matches!(n, "gemini-3.1-pro-preview" | "gemini-3.1-flash-lite-preview"))
+        }) {
             return StatusCode::FORBIDDEN.into_response();
         }
         match (metadata, action, name) {
@@ -508,22 +585,32 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         rate.1 += 1;
     }
     let cancel = state.binding.cancelled().child_token();
-    let usage = if metadata || kiro_control { None } else {
+    let usage = if metadata || kiro_control {
+        None
+    } else {
         let protocol = match path {
             "/v1/messages" => GenerationProtocol::Messages,
             "/v1/responses" => GenerationProtocol::Responses,
-            "/v1beta/generateContent" | "/v1beta/streamGenerateContent" => GenerationProtocol::Gemini,
+            "/v1beta/generateContent" | "/v1beta/streamGenerateContent" => {
+                GenerationProtocol::Gemini
+            }
             _ => GenerationProtocol::Chat,
         };
-        let result = state.host.usage(state.binding.identity(), protocol);
-        match result { Ok(usage) => Some(usage), Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response() }
+        let host = Arc::clone(&state.host);
+        let binding = Arc::clone(&state.binding);
+        let result =
+            tokio::task::spawn_blocking(move || host.usage(binding.identity(), protocol)).await;
+        match result {
+            Ok(Ok(usage)) => Some(usage),
+            _ => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        }
     };
     let mut guard = RequestGuard { cancel: cancel.clone(), _permit: permit, usage };
     let expires = state.binding.expires().map(tokio::time::Instant::from_std);
     let deadline = capped_deadline(REQUEST_TIMEOUT, expires);
     let mut streaming = false;
-    let aionrs = path == "/v1/chat/completions"
-        && state.binding.identity().session.ends_with(":aionrs");
+    let aionrs =
+        path == "/v1/chat/completions" && state.binding.identity().session.ends_with(":aionrs");
     let response = async {
         let body = tokio::time::timeout_at(deadline, to_bytes(request.into_body(), BODY_LIMIT))
             .await
@@ -563,8 +650,8 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
                 object.insert("stream".into(), (path == "/v1beta/streamGenerateContent").into());
             }
         }
-        let vtcode = path == "/v1/chat/completions"
-            && state.binding.identity().session.ends_with(":vtcode");
+        let vtcode =
+            path == "/v1/chat/completions" && state.binding.identity().session.ends_with(":vtcode");
         if vtcode {
             retain_vtcode_tools(&mut json, &state.vtcode_catalog, state.vtcode_isolated_workspace);
         }
@@ -578,7 +665,13 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         let codex_effort = path == "/v1/responses"
             && state.binding.identity().session.ends_with(":codex")
             && apply_codex_effort(&mut json, state.responses_effort.lock().as_deref())?;
-        let body = if codex_effort || corust || aionrs || vtcode || gemini || (kiro && path == "/v1/responses") {
+        let body = if codex_effort
+            || corust
+            || aionrs
+            || vtcode
+            || gemini
+            || (kiro && path == "/v1/responses")
+        {
             Bytes::from(serde_json::to_vec(&json).map_err(|_| StatusCode::BAD_REQUEST)?)
         } else {
             body
@@ -608,17 +701,19 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         {
             use model_transport::relay_diagnostics::{self, Phase, Rejection};
             relay_diagnostics::reject(
-                state.binding.identity(), Phase::Request, Rejection::RequestModel, StatusCode::FORBIDDEN,
+                state.binding.identity(),
+                Phase::Request,
+                Rejection::RequestModel,
+                StatusCode::FORBIDDEN,
             );
             return Err(StatusCode::FORBIDDEN);
         }
-        let claude_responses_effort = if path == "/v1/messages"
-            && state.binding.identity().session.ends_with(":claude")
-        {
-            state.responses_effort.lock().clone()
-        } else {
-            None
-        };
+        let claude_responses_effort =
+            if path == "/v1/messages" && state.binding.identity().session.ends_with(":claude") {
+                state.responses_effort.lock().clone()
+            } else {
+                None
+            };
         streaming = object.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
         let request = RelayRequest { path, body, claude_responses_effort };
         let execute = state.backend.execute(state.binding.identity(), request, cancel.clone());
@@ -640,7 +735,7 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
                 usage.fail(status);
             }
             return status.into_response();
-        },
+        }
     };
     if !response.status().is_success() {
         if let Some(usage) = &mut guard.usage {
@@ -658,8 +753,11 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
     let usage = guard.usage.take();
     let (mut parts, body) = response.into_parts();
     let content_type = parts.headers.get(axum::http::header::CONTENT_TYPE).cloned();
-    let body = if aionrs && content_type.as_ref().and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.starts_with("text/event-stream"))
+    let body = if aionrs
+        && content_type
+            .as_ref()
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("text/event-stream"))
     {
         crate::aionrs_stream::separate_inline_reasoning(body)
     } else {
@@ -669,11 +767,18 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
     if let Some(value) = content_type {
         parts.headers.insert(axum::http::header::CONTENT_TYPE, value);
     }
-    let response = Response::from_parts(parts, relay_body(body, guard, streaming, deadline, expires));
-    match usage { Some(usage) => usage.response(response), None => response }
+    let response =
+        Response::from_parts(parts, relay_body(body, guard, streaming, deadline, expires));
+    match usage {
+        Some(usage) => usage.response(response),
+        None => response,
+    }
 }
 
-fn apply_codex_effort(body: &mut serde_json::Value, effort: Option<&str>) -> Result<bool, StatusCode> {
+fn apply_codex_effort(
+    body: &mut serde_json::Value,
+    effort: Option<&str>,
+) -> Result<bool, StatusCode> {
     let Some(effort) = effort else { return Ok(false) };
     let object = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
     let reasoning = object.entry("reasoning").or_insert(serde_json::Value::Null);
@@ -695,6 +800,155 @@ fn capped_deadline(
     expires.map_or(deadline, |expiry| expiry.min(deadline))
 }
 
+#[derive(Default)]
+struct SseEventScanner {
+    started: bool,
+    bom_pos: u8,
+    line_len: usize,
+    content_len: usize,
+    pending_cr: bool,
+    /// Prefix match count against `b"data:"` (0..=5), or `u8::MAX` on mismatch.
+    data_match: u8,
+    has_data: bool,
+    utf8_carry: [u8; 4],
+    utf8_carry_len: u8,
+}
+
+impl SseEventScanner {
+    fn validate_utf8_chunk(&mut self, bytes: &[u8]) -> Result<(), ()> {
+        if self.utf8_carry_len == 0 && bytes.is_ascii() {
+            return Ok(());
+        }
+        let mut slice = bytes;
+        if self.utf8_carry_len > 0 {
+            let carry_len = usize::from(self.utf8_carry_len);
+            let take = (4 - carry_len).min(slice.len());
+            self.utf8_carry[carry_len..carry_len + take].copy_from_slice(&slice[..take]);
+            let combined = &self.utf8_carry[..carry_len + take];
+            match std::str::from_utf8(combined) {
+                Ok(_) => {
+                    self.utf8_carry_len = 0;
+                    slice = &slice[take..];
+                }
+                Err(err) => {
+                    let valid = err.valid_up_to();
+                    if valid > 0 {
+                        let consumed_from_slice = valid.saturating_sub(carry_len);
+                        self.utf8_carry_len = 0;
+                        slice = &slice[consumed_from_slice..];
+                    } else if err.error_len().is_none() {
+                        self.utf8_carry_len = (carry_len + take) as u8;
+                        return Ok(());
+                    } else {
+                        return Err(());
+                    }
+                }
+            }
+        }
+        if slice.is_empty() || slice.is_ascii() {
+            return Ok(());
+        }
+        match std::str::from_utf8(slice) {
+            Ok(_) => Ok(()),
+            Err(err) => {
+                if err.error_len().is_some() {
+                    return Err(());
+                }
+                let rem = &slice[err.valid_up_to()..];
+                if rem.len() > 3 {
+                    return Err(());
+                }
+                self.utf8_carry[..rem.len()].copy_from_slice(rem);
+                self.utf8_carry_len = rem.len() as u8;
+                Ok(())
+            }
+        }
+    }
+
+    fn finish_line(&mut self) -> bool {
+        let mut event_completed = false;
+        if self.content_len == 0 {
+            if self.has_data {
+                event_completed = true;
+                self.has_data = false;
+            }
+        } else if self.data_match == 5 || (self.data_match == 4 && self.content_len == 4) {
+            self.has_data = true;
+        }
+        self.started = true;
+        self.bom_pos = 0;
+        self.line_len = 0;
+        self.content_len = 0;
+        self.data_match = 0;
+        event_completed
+    }
+
+    fn push(&mut self, bytes: &[u8], limit: usize) -> Result<bool, ()> {
+        self.validate_utf8_chunk(bytes)?;
+        let mut event_completed = false;
+        for &byte in bytes {
+            self.line_len = self.line_len.checked_add(1).ok_or(())?;
+            if self.line_len > limit {
+                return Err(());
+            }
+            if self.pending_cr {
+                if byte == b'\n' {
+                    self.pending_cr = false;
+                    if self.finish_line() {
+                        event_completed = true;
+                    }
+                    continue;
+                }
+                return Err(());
+            }
+            if byte == b'\r' {
+                self.pending_cr = true;
+                continue;
+            }
+            if byte == b'\n' {
+                if self.finish_line() {
+                    event_completed = true;
+                }
+                continue;
+            }
+
+            if !self.started {
+                if self.line_len == 1 && byte == 0xEF {
+                    self.bom_pos = 1;
+                    continue;
+                }
+                if self.bom_pos == 1 {
+                    if byte == 0xBB {
+                        self.bom_pos = 2;
+                        continue;
+                    }
+                    self.bom_pos = 0;
+                    self.content_len = self.content_len.saturating_add(1);
+                    self.data_match = u8::MAX;
+                } else if self.bom_pos == 2 {
+                    if byte == 0xBF {
+                        self.bom_pos = 3;
+                        continue;
+                    }
+                    self.bom_pos = 0;
+                    self.content_len = self.content_len.saturating_add(2);
+                    self.data_match = u8::MAX;
+                }
+            }
+
+            self.content_len = self.content_len.saturating_add(1);
+            if self.data_match < 5 {
+                if byte == b"data:"[usize::from(self.data_match)] {
+                    self.data_match += 1;
+                } else {
+                    self.data_match = u8::MAX;
+                }
+            }
+        }
+        Ok(event_completed)
+    }
+}
+
 fn relay_body(
     body: Body,
     guard: RequestGuard,
@@ -707,34 +961,27 @@ fn relay_body(
 
     let deadline =
         if streaming { capped_deadline(STREAM_IDLE_TIMEOUT, expires) } else { request_deadline };
-    let lines = model_protocol::sse_framing::Lines::default();
+    let sleep = Box::pin(tokio::time::sleep_until(deadline));
+    let scanner = SseEventScanner::default();
     Body::from_stream(futures_util::stream::try_unfold(
-        (body.into_data_stream(), guard, deadline, lines, false),
-        move |(mut stream, guard, mut deadline, mut lines, mut has_data)| async move {
+        (body.into_data_stream(), guard, sleep, scanner),
+        move |(mut stream, guard, mut sleep, mut scanner)| async move {
             let next = tokio::select! {
                 biased;
                 () = guard.cancel.cancelled() => return Err(Error::new(ErrorKind::Interrupted, "relay cancelled")),
-                () = tokio::time::sleep_until(deadline) => return Err(Error::new(ErrorKind::TimedOut, "relay timed out")),
+                () = sleep.as_mut() => return Err(Error::new(ErrorKind::TimedOut, "relay timed out")),
                 next = stream.next() => next,
             };
             let Some(chunk) = next else { return Ok(None) };
             let bytes = chunk.map_err(|_| Error::other("relay stream failed"))?;
-            if streaming {
-                for line in lines
+            if streaming
+                && scanner
                     .push(&bytes, BODY_LIMIT)
-                    .map_err(|_| Error::other("invalid relay SSE framing"))?
-                {
-                    if line.is_empty() {
-                        if has_data {
-                            deadline = capped_deadline(STREAM_IDLE_TIMEOUT, expires);
-                            has_data = false;
-                        }
-                    } else if line == "data" || line.starts_with("data:") {
-                        has_data = true;
-                    }
-                }
+                    .map_err(|()| Error::other("invalid relay SSE framing"))?
+            {
+                sleep.as_mut().reset(capped_deadline(STREAM_IDLE_TIMEOUT, expires));
             }
-            Ok(Some((bytes, (stream, guard, deadline, lines, has_data))))
+            Ok(Some((bytes, (stream, guard, sleep, scanner))))
         },
     ))
 }
@@ -760,21 +1007,37 @@ fn retain_corust_tools(request: &mut serde_json::Value) {
             matches!(
                 tool.pointer("/function/name").and_then(serde_json::Value::as_str),
                 Some(
-                    "read_file" | "write_file" | "glob" | "grep"
-                        | "rustcodegraph_query" | "rustcodegraph_callers" | "rustcodegraph_node"
+                    "read_file"
+                        | "write_file"
+                        | "glob"
+                        | "grep"
+                        | "rustcodegraph_query"
+                        | "rustcodegraph_callers"
+                        | "rustcodegraph_node"
                 )
             )
         });
     }
 }
 
-fn retain_vtcode_tools(request: &mut serde_json::Value, catalog: &[String], isolated_workspace: bool) {
+fn retain_vtcode_tools(
+    request: &mut serde_json::Value,
+    catalog: &[String],
+    isolated_workspace: bool,
+) {
     if let Some(tools) = request.get_mut("tools").and_then(serde_json::Value::as_array_mut) {
         tools.retain(|tool| {
             tool.pointer("/function/name").and_then(serde_json::Value::as_str).is_some_and(|name| {
                 name == "list_files"
                     || (!isolated_workspace
-                        && matches!(name, "read_file" | "code_search" | "apply_patch" | "load_skill" | "load_skill_resource"))
+                        && matches!(
+                            name,
+                            "read_file"
+                                | "code_search"
+                                | "apply_patch"
+                                | "load_skill"
+                                | "load_skill_resource"
+                        ))
                     || catalog.iter().any(|tool| tool == name)
             })
         });

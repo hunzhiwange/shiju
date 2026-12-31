@@ -1,17 +1,21 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use cli_gateway_transport::gateway::{GatewaySessionSeed, GatewayUiRuntime};
 use cli_interaction_state::TuiState;
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use vw_gateway_client::{GatewayClient, GatewayEndpoint};
 use vw_tui::V3Action;
 
-use crate::app::{ActiveRunner, V3GatewayApp, apply_ready_terminal_events};
+use crate::app::{
+    ActiveRunner, FRAME_INTERVAL, IDLE_POLL_INTERVAL, RenderScheduler, SPINNER_FRAME_INTERVAL,
+    V3GatewayApp, apply_ready_terminal_events,
+};
 
 fn app() -> V3GatewayApp {
     let client = GatewayClient::new(GatewayEndpoint::new("127.0.0.1", 9)).unwrap();
-    let runtime = GatewayUiRuntime::new(client, GatewaySessionSeed::new(PathBuf::from("/workspace")));
+    let runtime =
+        GatewayUiRuntime::new(client, GatewaySessionSeed::new(PathBuf::from("/workspace")));
     V3GatewayApp::new(runtime, TuiState::default())
 }
 
@@ -42,14 +46,24 @@ fn terminal_req_02_idle_single_key_flushes_without_more_events() {
 fn terminal_req_02_multiline_burst_does_not_start_request() {
     let mut app = app();
     let mut runner = ActiveRunner::new();
-    batch(&mut app, &mut runner, vec![key(KeyCode::Char('a')), key(KeyCode::Char('b')),
-        key(KeyCode::Enter), key(KeyCode::Char('c'))]);
+    batch(
+        &mut app,
+        &mut runner,
+        vec![
+            key(KeyCode::Char('a')),
+            key(KeyCode::Char('b')),
+            key(KeyCode::Enter),
+            key(KeyCode::Char('c')),
+        ],
+    );
     flush(&mut app);
     assert_eq!(app.widget().draft(), "ab\nc");
     assert!(!runner.has_active_stream());
     app.widget_mut().handle_key_event(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
-    assert!(matches!(app.widget_mut().handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-        V3Action::Submit { text, .. } if text == "ab\nc"));
+    assert!(
+        matches!(app.widget_mut().handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        V3Action::Submit { text, .. } if text == "ab\nc")
+    );
 }
 
 #[test]
@@ -98,8 +112,13 @@ fn terminal_req_02_overlay_suspends_background_flush() {
 #[test]
 fn terminal_req_02_read_error_preserves_pending_input() {
     let mut app = app();
-    let error = apply_ready_terminal_events(&mut app, &mut ActiveRunner::new(), key(KeyCode::Char('a')),
-        || Err(std::io::Error::other("read failed"))).unwrap_err();
+    let error = apply_ready_terminal_events(
+        &mut app,
+        &mut ActiveRunner::new(),
+        key(KeyCode::Char('a')),
+        || Err(std::io::Error::other("read failed")),
+    )
+    .unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::Other);
     flush(&mut app);
     assert_eq!(app.widget().draft(), "a");
@@ -154,4 +173,82 @@ fn collab_37_approval_keeps_focus_and_disconnect_is_not_cancellation() {
     assert!(text.contains("Disconnected"));
     assert!(!text.contains("Cancelled"));
     assert!(!text.contains("Esc stop"));
+}
+
+#[test]
+fn render_scheduler_skips_idle_draws_and_throttles_streaming_bursts() {
+    let start = Instant::now();
+    let mut scheduler = RenderScheduler::new((120, 40));
+
+    // Initial frame always renders immediately.
+    assert!(scheduler.should_draw(start, false));
+    scheduler.record_draw(start);
+
+    // Idle timeouts never trigger redraws.
+    for step_ms in [50u64, 100, 500, 5_000] {
+        let now = start + Duration::from_millis(step_ms);
+        assert_eq!(scheduler.poll_timeout(now, false, false, None), IDLE_POLL_INTERVAL);
+        assert!(!scheduler.should_draw(now, false), "idle timeout at {step_ms}ms must not redraw");
+    }
+
+    // Streaming bursts within FRAME_INTERVAL coalesce into one frame.
+    let burst_start = start + Duration::from_secs(6);
+    scheduler.mark_dirty();
+    assert!(scheduler.should_draw(burst_start, true));
+    scheduler.record_draw(burst_start);
+
+    let mid_frame = burst_start + Duration::from_millis(5);
+    scheduler.mark_dirty();
+    assert!(
+        !scheduler.should_draw(mid_frame, true),
+        "dirty frame inside FRAME_INTERVAL should wait"
+    );
+    assert_eq!(
+        scheduler.poll_timeout(mid_frame, false, true, None),
+        FRAME_INTERVAL - Duration::from_millis(5)
+    );
+    assert_eq!(scheduler.poll_timeout(mid_frame, true, true, None), Duration::ZERO);
+
+    let next_frame = burst_start + FRAME_INTERVAL;
+    assert!(scheduler.should_draw(next_frame, true));
+    scheduler.record_draw(next_frame);
+
+    // Active spinner animates on SPINNER_FRAME_INTERVAL even without new deltas.
+    assert!(!scheduler.should_draw(next_frame + Duration::from_millis(45), true));
+    assert!(scheduler.should_draw(next_frame + SPINNER_FRAME_INTERVAL, true));
+    scheduler.record_draw(next_frame + SPINNER_FRAME_INTERVAL);
+
+    // Resize updates cached terminal dimensions and forces an immediate draw.
+    let resize_at = next_frame + SPINNER_FRAME_INTERVAL + Duration::from_millis(1);
+    scheduler.note_resize(160, 48);
+    assert_eq!(scheduler.terminal_size(), (160, 48));
+    assert!(scheduler.should_draw(resize_at, false));
+}
+
+#[test]
+fn terminal_batch_tracks_resize_and_ignores_mouse_move() {
+    let mut app = app();
+    let mut runner = ActiveRunner::new();
+
+    let hover = apply_ready_terminal_events(
+        &mut app,
+        &mut runner,
+        Event::Mouse(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Moved,
+            column: 4,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        }),
+        || Ok(None),
+    )
+    .unwrap();
+    assert_eq!(hover.processed, 1);
+    assert!(!hover.mutated);
+    assert_eq!(hover.resized_to, None);
+
+    let resized =
+        apply_ready_terminal_events(&mut app, &mut runner, Event::Resize(132, 42), || Ok(None))
+            .unwrap();
+    assert!(resized.mutated);
+    assert_eq!(resized.resized_to, Some((132, 42)));
 }

@@ -6,6 +6,7 @@ use super::syntax_set;
 use super::syntax_theme_revision;
 use super::theme_lock;
 use ratatui::text::Line;
+use std::sync::Arc;
 use syntect::easy::HighlightLines;
 use syntect::highlighting::HighlightState;
 use syntect::parsing::ParseState;
@@ -24,13 +25,16 @@ struct HighlightedCode {
 
 impl StreamingCodeHighlighter {
     pub fn new(code: &str, lang: &str, theme_revision: u64) -> Option<Self> {
-        let theme = match theme_lock().read() {
-            Ok(theme) => theme,
-            Err(poisoned) => poisoned.into_inner(),
+        let theme = {
+            let guard = match theme_lock().read() {
+                Ok(theme) => theme,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            if theme_revision != syntax_theme_revision() {
+                return None;
+            }
+            Arc::clone(&guard)
         };
-        if theme_revision != syntax_theme_revision() {
-            return None;
-        }
         let lines = code.lines().count();
         let syntax = find_syntax(lang).filter(|_| {
             !exceeds_highlight_limits(code.len(), lines)
@@ -68,13 +72,16 @@ impl StreamingCodeHighlighter {
         {
             return None;
         }
-        let theme = match theme_lock().read() {
-            Ok(theme) => theme,
-            Err(poisoned) => poisoned.into_inner(),
+        let theme = {
+            let guard = match theme_lock().read() {
+                Ok(theme) => theme,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            if state.theme_revision != syntax_theme_revision() {
+                return None;
+            }
+            Arc::clone(&guard)
         };
-        if state.theme_revision != syntax_theme_revision() {
-            return None;
-        }
         let (highlight_state, parse_state) = state.syntax;
         let mut highlighter = HighlightLines::from_state(&theme, highlight_state, parse_state);
         let mut rendered = Vec::with_capacity(lines - state.lines);

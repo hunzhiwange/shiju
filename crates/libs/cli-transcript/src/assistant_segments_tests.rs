@@ -315,3 +315,29 @@ fn global_think_expansion_overrides_closed_default_state() {
     assert_eq!(meta.len(), lines.len());
     assert!(meta.iter().all(Option::is_some));
 }
+
+#[test]
+fn parses_nested_tool_json_with_escaped_quotes_backslashes_and_braces_in_strings() {
+    let payload = "{\n  \"command\": \"echo \\\"hello } ]\\\"\",\n  \"win_path\": \"C:\\\\\",\n  \"nested\": {\n    \"items\": [{\"brace\": \"}\"}, {\"quote\": \"\\\\\\\"}\"}]\n  }\n}";
+    let content = format!("tool bash\n{payload}\nafter tool");
+    let segments = parse_assistant_segments(&content);
+
+    assert_eq!(segments.len(), 2);
+    let AssistantSegment::Tool { name, input_raw, .. } = &segments[0] else {
+        panic!("expected nested JSON with escaped quotes and braces to parse as a tool segment");
+    };
+    assert_eq!(name, "bash");
+    assert_eq!(input_raw, payload);
+
+    let AssistantSegment::Text(tail) = &segments[1] else {
+        panic!("expected trailing text after tool block");
+    };
+    assert_eq!(tail, "after tool");
+}
+
+#[test]
+fn rejects_tool_json_with_trailing_garbage_on_closing_line() {
+    let segments = parse_assistant_segments("tool bash\n{\n  \"a\": 1\n} extra\ntail");
+    assert_eq!(segments.len(), 5);
+    assert!(segments.iter().all(|segment| matches!(segment, AssistantSegment::Text(_))));
+}

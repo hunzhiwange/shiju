@@ -2,45 +2,115 @@ use std::time::Instant;
 
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use super::{
-    ActiveRunner,
-    CrosstermBackend,
-    Duration,
-    Event,
-    KeyEventKind,
-    Rect,
-    RunnerControl,
-    TERMINAL_EVENT_BUDGET,
-    TerminalMode,
-    TranscriptPager,
-    V3Action,
-    V3GatewayApp,
-    V3Terminal,
-    event,
-    io,
+    ActiveRunner, CrosstermBackend, Duration, Event, KeyEventKind, Rect, RunnerControl,
+    TERMINAL_EVENT_BUDGET, TerminalMode, TranscriptPager, V3Action, V3GatewayApp, V3Terminal,
+    event, io,
 };
 #[cfg(any(test, target_arch = "wasm32"))]
 use super::{
-    ActiveRunner,
-    CrosstermBackend,
-    Duration,
-    Event,
-    KeyEventKind,
-    Rect,
-    RunnerControl,
-    TERMINAL_EVENT_BUDGET,
-    TerminalMode,
-    TranscriptPager,
-    V3Action,
-    V3GatewayApp,
-    V3Terminal,
-    event,
-    io,
+    ActiveRunner, CrosstermBackend, Duration, Event, KeyEventKind, Rect, RunnerControl,
+    TERMINAL_EVENT_BUDGET, TerminalMode, TranscriptPager, V3Action, V3GatewayApp, V3Terminal,
+    event, io,
 };
+
+pub(crate) const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+pub(crate) const SPINNER_FRAME_INTERVAL: Duration = Duration::from_millis(90);
+pub(crate) const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+#[derive(Debug)]
+pub(crate) struct RenderScheduler {
+    dirty: bool,
+    force_immediate: bool,
+    last_draw_at: Option<Instant>,
+    terminal_size: (u16, u16),
+}
+
+impl RenderScheduler {
+    pub(crate) fn new(terminal_size: (u16, u16)) -> Self {
+        Self { dirty: true, force_immediate: true, last_draw_at: None, terminal_size }
+    }
+
+    pub(crate) fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    pub(crate) fn mark_immediate(&mut self) {
+        self.dirty = true;
+        self.force_immediate = true;
+    }
+
+    pub(crate) fn note_resize(&mut self, width: u16, height: u16) {
+        self.terminal_size = (width, height);
+        self.mark_immediate();
+    }
+
+    pub(crate) fn terminal_size(&self) -> (u16, u16) {
+        self.terminal_size
+    }
+
+    pub(crate) fn poll_timeout(
+        &self,
+        now: Instant,
+        background_work_remaining: bool,
+        animating: bool,
+        paste_deadline: Option<Instant>,
+    ) -> Duration {
+        if background_work_remaining {
+            return Duration::ZERO;
+        }
+        let mut wait = IDLE_POLL_INTERVAL;
+        if self.dirty {
+            let remaining = if self.force_immediate {
+                Duration::ZERO
+            } else {
+                self.last_draw_at.map_or(Duration::ZERO, |last| {
+                    FRAME_INTERVAL.saturating_sub(now.saturating_duration_since(last))
+                })
+            };
+            wait = wait.min(remaining);
+        } else if animating {
+            let remaining = self.last_draw_at.map_or(Duration::ZERO, |last| {
+                SPINNER_FRAME_INTERVAL.saturating_sub(now.saturating_duration_since(last))
+            });
+            wait = wait.min(remaining);
+        }
+        if let Some(deadline) = paste_deadline {
+            wait = wait.min(deadline.saturating_duration_since(now));
+        }
+        wait
+    }
+
+    pub(crate) fn should_draw(&mut self, now: Instant, animating: bool) -> bool {
+        if !self.dirty
+            && animating
+            && self
+                .last_draw_at
+                .is_none_or(|last| now.saturating_duration_since(last) >= SPINNER_FRAME_INTERVAL)
+        {
+            self.dirty = true;
+        }
+        if !self.dirty {
+            return false;
+        }
+        if self.force_immediate {
+            return true;
+        }
+        self.last_draw_at.is_none_or(|last| now.saturating_duration_since(last) >= FRAME_INTERVAL)
+    }
+
+    pub(crate) fn record_draw(&mut self, now: Instant) {
+        self.dirty = false;
+        self.force_immediate = false;
+        self.last_draw_at = Some(now);
+    }
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct TerminalBatchOutcome {
     pub(crate) processed: usize,
+    pub(crate) mutated: bool,
     pub(crate) quit: bool,
+    pub(crate) resized_to: Option<(u16, u16)>,
     pub(crate) editor_terminal_suspended: Option<vw_tui::ExternalEditorSuspension>,
 }
 
@@ -61,8 +131,13 @@ pub(crate) fn apply_ready_terminal_events(
                     if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
                 {
                     runner.handle_pager_key(key);
+                    outcome.mutated = true;
                 }
-                Event::Resize(width, _) => runner.refresh_pager(app, width),
+                Event::Resize(width, height) => {
+                    outcome.resized_to = Some((width, height));
+                    outcome.mutated = true;
+                    runner.refresh_pager(app, width);
+                }
                 _ => {}
             }
         } else {
@@ -70,6 +145,7 @@ pub(crate) fn apply_ready_terminal_events(
                 Event::Key(key)
                     if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
                 {
+                    outcome.mutated = true;
                     if key.code == crossterm::event::KeyCode::F(6) {
                         app.select_collaboration(runner.stoppable_collaboration(app));
                         V3Action::None
@@ -77,9 +153,21 @@ pub(crate) fn apply_ready_terminal_events(
                         app.widget_mut().handle_key_event(key)
                     }
                 }
-                Event::Paste(text) => app.widget_mut().handle_paste(text),
-                Event::Mouse(mouse) => app.widget_mut().handle_mouse_event(mouse),
-                Event::Resize(width, _) => {
+                Event::Paste(text) => {
+                    outcome.mutated = true;
+                    app.widget_mut().handle_paste(text)
+                }
+                Event::Mouse(mouse) => {
+                    if !matches!(mouse.kind, crossterm::event::MouseEventKind::Moved) {
+                        outcome.mutated = true;
+                        app.widget_mut().handle_mouse_event(mouse)
+                    } else {
+                        V3Action::None
+                    }
+                }
+                Event::Resize(width, height) => {
+                    outcome.resized_to = Some((width, height));
+                    outcome.mutated = true;
                     let _ = app.resize_reflow_lines(width);
                     V3Action::None
                 }
@@ -124,43 +212,58 @@ pub(super) fn run_event_loop(mut app: V3GatewayApp) -> io::Result<()> {
     let mut runner = ActiveRunner::new();
     runner.request_session_bootstrap(&mut app);
     let mut editor_terminal_suspended: Option<vw_tui::ExternalEditorSuspension> = None;
+    let mut scheduler = RenderScheduler::new(crossterm::terminal::size()?);
 
     loop {
-        let background_work_remaining = runner.drain(&mut app);
+        let drain = runner.drain_with_activity(&mut app);
+        if drain.changed {
+            scheduler.mark_dirty();
+        }
         if !runner.session_bootstrap_in_flight {
+            let rev_before = app.widget().transcript_revision();
             app.poll_collaboration_history();
+            if app.widget().transcript_revision() != rev_before {
+                scheduler.mark_dirty();
+            }
         }
         if runner.has_transcript_pager()
             && (app.widget().has_overlay() || app.state.overlays.active().is_some())
         {
             runner.transcript_pager = None;
             runner.collaboration_detail = None;
+            scheduler.mark_dirty();
         }
         if !runner.editor_in_flight()
             && let Some(suspension) = editor_terminal_suspended.take()
         {
             suspension.resume()?;
             terminal.clear()?;
+            let (width, height) = crossterm::terminal::size()?;
+            scheduler.note_resize(width, height);
         }
         if runner.editor_in_flight() {
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(IDLE_POLL_INTERVAL);
             continue;
         }
 
-        let wait =
-            if background_work_remaining { Duration::ZERO } else { Duration::from_millis(50) };
-        let wait = if runner.has_transcript_pager() {
-            wait
+        let animating = !runner.has_transcript_pager() && app.widget().is_status_animating();
+        let paste_deadline = if runner.has_transcript_pager() {
+            None
         } else {
-            app.widget().next_paste_flush_deadline().map_or(wait, |deadline| {
-                wait.min(deadline.saturating_duration_since(Instant::now()))
-            })
+            app.widget().next_paste_flush_deadline()
         };
+        let wait =
+            scheduler.poll_timeout(Instant::now(), drain.work_remaining, animating, paste_deadline);
         if event::poll(wait)? {
             let first_event = event::read()?;
             let outcome = apply_ready_terminal_events(&mut app, &mut runner, first_event, || {
                 if event::poll(Duration::ZERO)? { event::read().map(Some) } else { Ok(None) }
             })?;
+            if let Some((width, height)) = outcome.resized_to {
+                scheduler.note_resize(width, height);
+            } else if outcome.mutated {
+                scheduler.mark_dirty();
+            }
             if outcome.editor_terminal_suspended.is_some() {
                 editor_terminal_suspended = outcome.editor_terminal_suspended;
             }
@@ -178,14 +281,25 @@ pub(super) fn run_event_loop(mut app: V3GatewayApp) -> io::Result<()> {
             runner.native_copy_requested = false;
             result?;
             terminal.clear()?;
+            let (width, height) = crossterm::terminal::size()?;
+            scheduler.note_resize(width, height);
         }
 
-        if !runner.has_transcript_pager() && !runner.editor_in_flight() {
-            app.widget_mut().flush_paste_burst_if_due(Instant::now());
+        if !runner.has_transcript_pager()
+            && !runner.editor_in_flight()
+            && app.widget_mut().flush_paste_burst_if_due(Instant::now())
+        {
+            scheduler.mark_dirty();
         }
-        let width = crossterm::terminal::size()?.0;
-        runner.refresh_pager(&app, width);
-        draw(&app, runner.transcript_pager.as_mut(), &mut terminal)?;
+        if runner.refresh_pager(&app, scheduler.terminal_size().0) {
+            scheduler.mark_dirty();
+        }
+        let animating = !runner.has_transcript_pager() && app.widget().is_status_animating();
+        let now = Instant::now();
+        if scheduler.should_draw(now, animating) {
+            draw(&app, runner.transcript_pager.as_mut(), &mut terminal, scheduler.terminal_size())?;
+            scheduler.record_draw(Instant::now());
+        }
     }
 }
 
@@ -193,8 +307,8 @@ pub(super) fn draw(
     app: &V3GatewayApp,
     pager: Option<&mut TranscriptPager>,
     terminal: &mut V3Terminal,
+    (width, height): (u16, u16),
 ) -> io::Result<()> {
-    let (width, height) = crossterm::terminal::size()?;
     let y = match app.terminal_mode() {
         TerminalMode::Inline => terminal.viewport_area.y.min(height.saturating_sub(1)),
         TerminalMode::Alternate => 0,

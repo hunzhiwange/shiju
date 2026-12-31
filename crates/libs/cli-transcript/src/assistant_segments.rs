@@ -1,11 +1,11 @@
-use cli_terminal::theme::{
-    ACCENT_CYAN, PENDING_BADGE_BG, PENDING_BADGE_FG, TEXT_MUTED, TEXT_SUBTLE, WARNING,
-};
 use super::todocards::{
     TodoCardData, parse_todoread_card_data, parse_todowrite_card_data, todo_status_symbol,
 };
 use super::{
     ThinkBlockMeta, render_tool_card, think_block_expanded, tool_summary_cli, truncate_chars_cli,
+};
+use cli_terminal::theme::{
+    ACCENT_CYAN, PENDING_BADGE_BG, PENDING_BADGE_FG, TEXT_MUTED, TEXT_SUBTLE, WARNING,
 };
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -16,6 +16,109 @@ pub(crate) enum AssistantSegment {
     Text(String),
     Think { content: String, open: bool },
     Tool { name: String, summary: String, input_raw: String },
+}
+
+const MAX_TOOL_JSON_LINES: usize = 64;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ToolJsonScan {
+    CandidateEnd(usize),
+    DefiniteReject,
+    Unclosed,
+}
+
+fn scan_tool_json_end_line(lines: &[&str], max_lines: usize) -> ToolJsonScan {
+    let limit = lines.len().min(max_lines);
+    let mut start_line = None;
+    let mut first_byte = 0u8;
+    for (offset, line) in lines.iter().take(limit).enumerate() {
+        let trimmed = line.trim_start();
+        if let Some(&byte) = trimmed.as_bytes().first() {
+            start_line = Some(offset);
+            first_byte = byte;
+            break;
+        }
+    }
+    let Some(start) = start_line else {
+        return ToolJsonScan::DefiniteReject;
+    };
+
+    if first_byte != b'{' && first_byte != b'[' {
+        return if matches!(first_byte, b'"' | b'-' | b'0'..=b'9' | b't' | b'f' | b'n') {
+            ToolJsonScan::CandidateEnd(start)
+        } else {
+            ToolJsonScan::DefiniteReject
+        };
+    }
+
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (offset, line) in lines.iter().enumerate().take(limit).skip(start) {
+        let bytes = line.as_bytes();
+        for (col, &byte) in bytes.iter().enumerate() {
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if byte == b'\\' {
+                    escaped = true;
+                } else if byte == b'"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            match byte {
+                b'"' => in_string = true,
+                b'{' | b'[' => depth += 1,
+                b'}' | b']' => {
+                    if depth == 0 {
+                        return ToolJsonScan::DefiniteReject;
+                    }
+                    depth -= 1;
+                    if depth == 0 {
+                        return if line[col + 1..].trim().is_empty() {
+                            ToolJsonScan::CandidateEnd(offset)
+                        } else {
+                            ToolJsonScan::DefiniteReject
+                        };
+                    }
+                }
+                _ => {}
+            }
+        }
+        if in_string {
+            return ToolJsonScan::Unclosed;
+        }
+    }
+    ToolJsonScan::Unclosed
+}
+
+fn parse_tool_json_block(lines: &[&str]) -> Option<(String, usize)> {
+    match scan_tool_json_end_line(lines, MAX_TOOL_JSON_LINES) {
+        ToolJsonScan::CandidateEnd(end_offset) => {
+            let candidate = lines[..=end_offset].join("\n");
+            if serde_json::from_str::<serde_json::Value>(candidate.trim()).is_ok() {
+                Some((candidate, end_offset + 1))
+            } else {
+                None
+            }
+        }
+        ToolJsonScan::DefiniteReject => None,
+        ToolJsonScan::Unclosed => {
+            let limit = lines.len().min(MAX_TOOL_JSON_LINES);
+            let mut buf = String::new();
+            for (offset, line) in lines.iter().take(limit).enumerate() {
+                if !buf.is_empty() {
+                    buf.push('\n');
+                }
+                buf.push_str(line);
+                if serde_json::from_str::<serde_json::Value>(buf.trim()).is_ok() {
+                    return Some((buf, offset + 1));
+                }
+            }
+            None
+        }
+    }
 }
 
 pub(crate) fn parse_assistant_segments(content: &str) -> Vec<AssistantSegment> {
@@ -40,34 +143,16 @@ pub(crate) fn parse_assistant_segments(content: &str) -> Vec<AssistantSegment> {
         }
 
         if let Some(tool_name) = line.strip_prefix("tool ").map(str::trim).filter(|s| !s.is_empty())
+            && let Some((buf, payload_lines)) = parse_tool_json_block(&lines[i + 1..])
         {
-            let mut buf = String::new();
-            let mut consumed = 1usize;
-            let mut j = i + 1;
-            let mut parsed_ok = false;
-            while j < lines.len() && consumed <= 64 {
-                if !buf.is_empty() {
-                    buf.push('\n');
-                }
-                buf.push_str(lines[j]);
-                consumed = j.saturating_sub(i).saturating_add(1);
-                if serde_json::from_str::<serde_json::Value>(buf.trim()).is_ok() {
-                    parsed_ok = true;
-                    break;
-                }
-                j = j.saturating_add(1);
-            }
-
-            if parsed_ok {
-                let summary = tool_summary_cli(tool_name, &buf);
-                out.push(AssistantSegment::Tool {
-                    name: tool_name.to_string(),
-                    summary,
-                    input_raw: buf,
-                });
-                i = i.saturating_add(consumed);
-                continue;
-            }
+            let summary = tool_summary_cli(tool_name, &buf);
+            out.push(AssistantSegment::Tool {
+                name: tool_name.to_string(),
+                summary,
+                input_raw: buf,
+            });
+            i = i.saturating_add(payload_lines).saturating_add(1);
+            continue;
         }
 
         out.push(AssistantSegment::Text(line.to_string()));

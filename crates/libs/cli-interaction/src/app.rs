@@ -113,7 +113,10 @@ enum StreamMessage {
     CollaborationProgress(Box<vw_api_session::CollaborationSnapshot>),
     CollaborationFinished(Box<cli_gateway_transport::collaboration::CollaborationResult>),
     ChatEvent(GatewayChatStreamEvent),
-    ChatPublished { preview: ChatSessionMeta, recovered: Option<Box<ChatSession>> },
+    ChatPublished {
+        preview: ChatSessionMeta,
+        recovered: Option<Box<ChatSession>>,
+    },
     WorkflowEvent(GatewayWorkflowStreamEvent),
     RuntimeEvent(UiRuntimeEvent),
     Finished(Result<GatewayStreamAttemptResult, String>),
@@ -366,9 +369,12 @@ pub(crate) use startup::initial_tui_state;
 use startup::new_draft_id;
 pub(crate) use startup::restore_or_create_session_state;
 pub use startup::run_tui;
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use terminal::apply_ready_terminal_events;
 use terminal::run_event_loop;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) use terminal::{
+    FRAME_INTERVAL, IDLE_POLL_INTERVAL, RenderScheduler, SPINNER_FRAME_INTERVAL,
+    apply_ready_terminal_events,
+};
 use view::build_session_widget;
 use view::display_event_from_message;
 use view::effort_id;

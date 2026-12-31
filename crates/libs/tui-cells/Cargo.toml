@@ -9,6 +9,7 @@ doctest = false
 
 [dependencies]
 tui-contracts = { path = "../tui-contracts" }
+tui-highlight = { path = "../tui-highlight" }
 tui-markdown = { path = "../tui-markdown" }
 tui-text = { path = "../tui-text" }
 tui-render = { path = "../tui-render" }

@@ -250,3 +250,82 @@ fn collab_37_live_progress_survives_answer_and_commits_once() {
     assert!(!text.contains("Running"));
     println!("history lines {}", lines.len());
 }
+
+#[test]
+fn desired_height_and_render_reuse_cached_active_cell_without_recomputing() {
+    let display_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut widget = sample_widget();
+    widget
+        .transcript
+        .set_active_cell(Box::new(CountingHistoryCell { display_count: display_count.clone() }));
+
+    let _height = widget.desired_height(72);
+    let _frame = render_frame(&widget, 72, 16);
+    let _cursor_style = widget.cursor_style(Rect::new(0, 0, 72, 16));
+    let _cursor_pos = widget.cursor_pos(Rect::new(0, 0, 72, 16));
+
+    assert_eq!(
+        display_count.load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "desired_height, render, cursor_style, and cursor_pos at the same revision/width must share one cached layout"
+    );
+}
+
+#[test]
+fn incremental_streaming_chunks_match_canonical_committed_markdown() {
+    use tui_contracts::event::V3Event;
+
+    let chunks = [
+        "# 增量",
+        "渲染\n\n第一段含 **加粗** 文本。\n\n```ru",
+        "st\nfn main() {\n",
+        "    let x = ",
+        "42;\n    println!(\"{x}\");\n",
+        "}\n```\n\n结尾段落",
+        "完成。",
+    ];
+    let full_markdown: String = chunks.concat();
+
+    let mut streamed = sample_widget();
+    streamed.handle_v3_event(V3Event::TurnStarted { turn_id: "turn-stream".into() });
+    for chunk in chunks {
+        streamed.handle_v3_event(V3Event::TextDelta {
+            turn_id: "turn-stream".into(),
+            delta: chunk.into(),
+        });
+        let mid = render_frame(&streamed, 72, 24);
+        assert!(!mid.trim().is_empty());
+    }
+    let live_lines_before_commit = streamed
+        .transcript_lines(71, true)
+        .into_iter()
+        .map(|line| line.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(live_lines_before_commit.contains("增量渲染"), "got:\n{live_lines_before_commit}");
+    assert!(
+        live_lines_before_commit.contains("第一段含 加粗 文本。"),
+        "got:\n{live_lines_before_commit}"
+    );
+    assert!(live_lines_before_commit.contains("fn main() {"), "got:\n{live_lines_before_commit}");
+    assert!(live_lines_before_commit.contains("let x = 42;"), "got:\n{live_lines_before_commit}");
+    assert!(
+        live_lines_before_commit.contains("结尾段落完成。"),
+        "got:\n{live_lines_before_commit}"
+    );
+
+    streamed.handle_v3_event(V3Event::TurnCompleted { turn_id: "turn-stream".into() });
+
+    let mut canonical = sample_widget();
+    canonical.push_history(V3DisplayEvent::Assistant { markdown: full_markdown });
+
+    assert_eq!(streamed.history_len(), 1);
+    assert_eq!(render_frame(&streamed, 72, 24), render_frame(&canonical, 72, 24));
+    let committed_lines = streamed
+        .transcript_lines(71, false)
+        .into_iter()
+        .map(|line| line.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(live_lines_before_commit, committed_lines);
+}

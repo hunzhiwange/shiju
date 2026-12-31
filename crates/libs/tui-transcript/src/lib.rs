@@ -1,14 +1,16 @@
 use std::cell::{Cell, RefCell};
+use std::sync::Arc;
 
-use tui_cells::history_cell::{HistoryCell, history_cell_for};
-use tui_contracts::event::V3DisplayEvent;
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
+use tui_cells::history_cell::{HistoryCell, history_cell_for};
+use tui_contracts::event::V3DisplayEvent;
 
 const COMMITTED_HISTORY_LAYOUT_CACHE_CAPACITY: usize = 4;
+const DYNAMIC_LINES_CACHE_CAPACITY: usize = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct ActiveCellLayoutCacheKey {
@@ -22,6 +24,20 @@ struct ActiveCellLayoutCacheKey {
 struct ActiveCellLayoutCache {
     key: ActiveCellLayoutCacheKey,
     desired_height: u16,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct DynamicLinesCacheKey {
+    dynamic_revision: u64,
+    width: u16,
+    has_committed: bool,
+    syntax_theme_revision: u64,
+}
+
+#[derive(Debug)]
+struct DynamicLinesCache {
+    key: DynamicLinesCacheKey,
+    lines: Arc<Vec<Line<'static>>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -45,8 +61,10 @@ pub struct TranscriptState {
     collaboration: Option<Box<dyn HistoryCell>>,
     live_tail: Option<Box<dyn HistoryCell>>,
     active_cell_revision: u64,
+    dynamic_revision: u64,
     content_revision: u64,
     active_cell_layout: Cell<Option<ActiveCellLayoutCache>>,
+    dynamic_lines_cache: RefCell<Vec<DynamicLinesCache>>,
     committed_history_layout: RefCell<Vec<CommittedHistoryLayoutCache>>,
     scroll_top: Cell<usize>,
     follow_bottom: Cell<bool>,
@@ -76,8 +94,10 @@ impl Default for TranscriptState {
             collaboration: None,
             live_tail: None,
             active_cell_revision: 0,
+            dynamic_revision: 0,
             content_revision: 0,
             active_cell_layout: Cell::new(None),
+            dynamic_lines_cache: RefCell::new(Vec::new()),
             committed_history_layout: RefCell::new(Vec::new()),
             scroll_top: Cell::new(0),
             follow_bottom: Cell::new(true),
@@ -125,17 +145,22 @@ impl TranscriptState {
     pub fn set_collaboration(&mut self, event: V3DisplayEvent, commit: bool) {
         if commit {
             self.collaboration = None;
+            self.bump_dynamic_revision();
             self.push_history(event);
         } else {
             self.collaboration = Some(history_cell_for(&event));
             self.content_revision = self.content_revision.wrapping_add(1);
+            self.bump_dynamic_revision();
         }
     }
 
     pub fn insert_history(&mut self, index: usize, event: V3DisplayEvent) {
+        let is_tail_append = index == self.committed_history.len();
         self.committed_history.insert(index, history_cell_for(&event));
         self.content_revision = self.content_revision.wrapping_add(1);
-        self.invalidate_committed_history_layout();
+        if !is_tail_append {
+            self.invalidate_committed_history_layout();
+        }
     }
 
     pub fn active_cell(&self) -> Option<&dyn HistoryCell> {
@@ -152,16 +177,19 @@ impl TranscriptState {
         self.bump_active_cell_revision();
     }
 
+    pub fn mark_active_cell_dirty(&mut self) {
+        self.content_revision = self.content_revision.wrapping_add(1);
+        self.bump_active_cell_revision();
+    }
+
     pub fn push_cell(&mut self, cell: Box<dyn HistoryCell>) {
         self.content_revision = self.content_revision.wrapping_add(1);
         self.committed_history.push(cell);
-        self.invalidate_committed_history_layout();
     }
 
     pub fn push_history(&mut self, event: V3DisplayEvent) {
         self.content_revision = self.content_revision.wrapping_add(1);
         self.committed_history.push(history_cell_for(&event));
-        self.invalidate_committed_history_layout();
     }
 
     pub fn set_session_header(&mut self, data: tui_cells::V3SessionDisplayData) {
@@ -188,13 +216,13 @@ impl TranscriptState {
     pub fn set_live_tail_event(&mut self, event: Option<V3DisplayEvent>) {
         self.content_revision = self.content_revision.wrapping_add(1);
         self.live_tail = event.as_ref().map(history_cell_for);
+        self.bump_dynamic_revision();
     }
 
     pub fn commit_active_cell(&mut self) {
         self.content_revision = self.content_revision.wrapping_add(1);
         if let Some(cell) = self.active_cell.take() {
             self.committed_history.push(cell);
-            self.invalidate_committed_history_layout();
             self.bump_active_cell_revision();
         }
     }
@@ -202,6 +230,50 @@ impl TranscriptState {
     fn bump_active_cell_revision(&mut self) {
         self.active_cell_revision = self.active_cell_revision.wrapping_add(1);
         self.active_cell_layout.set(None);
+        self.bump_dynamic_revision();
+    }
+
+    fn bump_dynamic_revision(&mut self) {
+        self.dynamic_revision = self.dynamic_revision.wrapping_add(1);
+        self.dynamic_lines_cache.get_mut().clear();
+    }
+
+    pub fn dynamic_lines(&self, width: u16, has_committed: bool) -> Arc<Vec<Line<'static>>> {
+        let width = width.max(1);
+        let key = DynamicLinesCacheKey {
+            dynamic_revision: self.dynamic_revision,
+            width,
+            has_committed,
+            syntax_theme_revision: tui_highlight::syntax_theme_revision(),
+        };
+        {
+            let cached = self.dynamic_lines_cache.borrow();
+            if let Some(entry) = cached.iter().find(|entry| entry.key == key) {
+                return Arc::clone(&entry.lines);
+            }
+        }
+        let mut lines = Vec::new();
+        let mut has_previous = has_committed;
+        for cell in
+            [self.collaboration(), self.active_cell(), self.live_tail()].into_iter().flatten()
+        {
+            if has_previous {
+                lines.push(Line::default());
+            }
+            lines.extend(cell.display_lines(width));
+            has_previous = true;
+        }
+        let lines = Arc::new(lines);
+        let mut cached = self.dynamic_lines_cache.borrow_mut();
+        cached.retain(|entry| {
+            entry.key.dynamic_revision == key.dynamic_revision
+                && entry.key.syntax_theme_revision == key.syntax_theme_revision
+        });
+        if cached.len() >= DYNAMIC_LINES_CACHE_CAPACITY {
+            cached.remove(0);
+        }
+        cached.push(DynamicLinesCache { key, lines: Arc::clone(&lines) });
+        lines
     }
 
     pub fn content_revision(&self) -> u64 {
@@ -221,37 +293,55 @@ impl TranscriptState {
             width,
             syntax_theme_revision: tui_highlight::syntax_theme_revision(),
         };
-        let needs_refresh =
-            !self.committed_history_layout.borrow().iter().any(|cached| cached.key == key);
-        if needs_refresh {
-            let cells: Vec<Vec<Line<'static>>> =
-                self.committed_history.iter().map(|cell| cell.display_lines(width)).collect();
-            let line_count = cells.iter().map(Vec::len).sum::<usize>();
-            let separated_line_count = line_count + cells.len().saturating_sub(1);
-            let mut next_line = 0usize;
-            let cell_ranges = cells
-                .iter()
-                .enumerate()
-                .map(|(index, cell)| {
-                    let start = next_line;
-                    next_line += cell.len() + usize::from(index > 0);
-                    start..next_line
-                })
-                .collect();
-            let mut cached_layouts = self.committed_history_layout.borrow_mut();
-            cached_layouts
-                .retain(|cached| cached.key.syntax_theme_revision == key.syntax_theme_revision);
-            if cached_layouts.len() >= COMMITTED_HISTORY_LAYOUT_CACHE_CAPACITY {
-                cached_layouts.remove(0);
+        let mut cached_layouts = self.committed_history_layout.borrow_mut();
+        if let Some(layout) = cached_layouts.iter_mut().find(|cached| cached.key == key) {
+            if layout.cells.len() == self.committed_history.len() {
+                return key;
             }
-            cached_layouts.push(CommittedHistoryLayoutCache {
-                key,
-                cells,
-                cell_ranges,
-                line_count,
-                separated_line_count,
-            });
+            if layout.cells.len() < self.committed_history.len() {
+                let start_index = layout.cells.len();
+                for (offset, cell) in self.committed_history[start_index..].iter().enumerate() {
+                    let index = start_index + offset;
+                    let lines = cell.display_lines(width);
+                    let start = layout.separated_line_count;
+                    let separator = usize::from(index > 0);
+                    let end = start + separator + lines.len();
+                    layout.line_count += lines.len();
+                    layout.separated_line_count = end;
+                    layout.cell_ranges.push(start..end);
+                    layout.cells.push(lines);
+                }
+                return key;
+            }
+            cached_layouts.retain(|cached| cached.key != key);
         }
+
+        let cells: Vec<Vec<Line<'static>>> =
+            self.committed_history.iter().map(|cell| cell.display_lines(width)).collect();
+        let line_count = cells.iter().map(Vec::len).sum::<usize>();
+        let separated_line_count = line_count + cells.len().saturating_sub(1);
+        let mut next_line = 0usize;
+        let cell_ranges = cells
+            .iter()
+            .enumerate()
+            .map(|(index, cell)| {
+                let start = next_line;
+                next_line += cell.len() + usize::from(index > 0);
+                start..next_line
+            })
+            .collect();
+        cached_layouts
+            .retain(|cached| cached.key.syntax_theme_revision == key.syntax_theme_revision);
+        if cached_layouts.len() >= COMMITTED_HISTORY_LAYOUT_CACHE_CAPACITY {
+            cached_layouts.remove(0);
+        }
+        cached_layouts.push(CommittedHistoryLayoutCache {
+            key,
+            cells,
+            cell_ranges,
+            line_count,
+            separated_line_count,
+        });
         key
     }
 
@@ -349,11 +439,7 @@ impl TranscriptState {
         self.follow_bottom.set(true);
     }
 
-    pub fn viewport_scroll_top(
-        &self,
-        content_height: usize,
-        viewport_height: usize,
-    ) -> usize {
+    pub fn viewport_scroll_top(&self, content_height: usize, viewport_height: usize) -> usize {
         let viewport_height = viewport_height.max(1);
         let max_top = content_height.saturating_sub(viewport_height);
         let top =

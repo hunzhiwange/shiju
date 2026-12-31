@@ -1,11 +1,11 @@
 use super::status_surfaces::StatusSurface;
 use super::*;
-use tui_render::Insets;
-use tui_render::renderable::{FlexRenderable, Renderable, RenderableExt, RenderableItem};
-use ratatui::text::{Line, Text};
+use ratatui::text::Text;
 use ratatui::widgets::{
     Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, StatefulWidget, Widget, Wrap,
 };
+use tui_render::Insets;
+use tui_render::renderable::{FlexRenderable, Renderable, RenderableExt, RenderableItem};
 
 impl ChatWidget {
     pub(crate) fn as_renderable(&self) -> RenderableItem<'_> {
@@ -14,6 +14,7 @@ impl ChatWidget {
             1,
             RenderableItem::Owned(Box::new(TranscriptAreaRenderable {
                 transcript: &self.transcript,
+                streaming: &self.streaming,
             })),
         );
 
@@ -26,12 +27,7 @@ impl ChatWidget {
             || RenderableItem::Borrowed(&self.bottom_pane as &dyn Renderable),
             |overlay| RenderableItem::Borrowed(overlay as &dyn Renderable),
         );
-        flex.push(
-            0,
-            bottom_surface.inset(Insets::tlbr(
-                1, 0, 0, 0,
-            )),
-        );
+        flex.push(0, bottom_surface.inset(Insets::tlbr(1, 0, 0, 0)));
         RenderableItem::Owned(Box::new(flex))
     }
 
@@ -42,28 +38,7 @@ impl ChatWidget {
 
 struct TranscriptAreaRenderable<'a> {
     transcript: &'a TranscriptState,
-}
-
-impl TranscriptAreaRenderable<'_> {
-    fn dynamic_lines(&self, width: u16, has_committed: bool) -> Vec<Line<'static>> {
-        let mut lines = Vec::new();
-        let mut has_previous = has_committed;
-        for cell in [
-            self.transcript.collaboration(),
-            self.transcript.active_cell(),
-            self.transcript.live_tail(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if has_previous {
-                lines.push(Line::default());
-            }
-            lines.extend(cell.display_lines(width));
-            has_previous = true;
-        }
-        lines
-    }
+    streaming: &'a streaming::StreamingState,
 }
 
 impl Renderable for TranscriptAreaRenderable<'_> {
@@ -73,8 +48,9 @@ impl Renderable for TranscriptAreaRenderable<'_> {
         }
         let content_area = Rect::new(area.x, area.y, area.width.saturating_sub(1), area.height);
         let content_width = content_area.width.max(1);
+        self.streaming.sync_answer_for_width(content_width);
         let committed_height = self.transcript.committed_line_count(content_width, true);
-        let dynamic_lines = self.dynamic_lines(content_width, committed_height > 0);
+        let dynamic_lines = self.transcript.dynamic_lines(content_width, committed_height > 0);
         let rendered_height = committed_height + dynamic_lines.len();
         let viewport_height = usize::from(content_area.height.max(1));
         let scroll_top = self.transcript.viewport_scroll_top(rendered_height, viewport_height);
@@ -107,10 +83,11 @@ impl Renderable for TranscriptAreaRenderable<'_> {
     }
 
     fn desired_height(&self, width: u16) -> u16 {
-        let _ = self.transcript.active_desired_height(width);
-        let width = width.max(1);
-        let committed_height = self.transcript.committed_line_count(width, true);
-        let dynamic_height = self.dynamic_lines(width, committed_height > 0).len();
+        let content_width = width.saturating_sub(1).max(1);
+        self.streaming.sync_answer_for_width(content_width);
+        let committed_height = self.transcript.committed_line_count(content_width, true);
+        let dynamic_height =
+            self.transcript.dynamic_lines(content_width, committed_height > 0).len();
         committed_height.saturating_add(dynamic_height).try_into().unwrap_or(u16::MAX)
     }
 }

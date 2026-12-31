@@ -1,22 +1,22 @@
 use std::cell::Cell;
 
-use tui_approval::ApprovalOverlay;
-use tui_user_input::RequestUserInputOverlay;
-use tui_bottom_pane::BottomPane;
-use tui_widgets::bottom_pane_view::BottomPaneView;
-#[cfg(test)]
-use tui_cells::history_cell::HistoryCell;
-use tui_render::renderable::Renderable;
-use tui_contracts::action::{
-    V3Action, V3ApprovalRequest, V3FileSearchMatch, V3FooterData, V3SelectionItem,
-    V3UserInputRequest,
-};
-use tui_contracts::event::{V3DisplayEvent, V3FileDiff};
 use crossterm::cursor::SetCursorStyle;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
+use tui_approval::ApprovalOverlay;
+use tui_bottom_pane::BottomPane;
+#[cfg(test)]
+use tui_cells::history_cell::HistoryCell;
+use tui_contracts::action::{
+    V3Action, V3ApprovalRequest, V3FileSearchMatch, V3FooterData, V3SelectionItem,
+    V3UserInputRequest,
+};
+use tui_contracts::event::{V3DisplayEvent, V3FileDiff};
+use tui_render::renderable::Renderable;
+use tui_user_input::RequestUserInputOverlay;
+use tui_widgets::bottom_pane_view::BottomPaneView;
 
 mod command_lifecycle;
 mod constructor;
@@ -50,8 +50,8 @@ pub use constructor::ChatWidgetConfig;
 pub use tui_contracts::presentation::V3ChatStatus;
 
 use tui_chat_state::{InputQueueState, StatusState};
-use tui_transcript::{TranscriptMouseAction, TranscriptState};
 use tui_contracts::presentation::UserMessage;
+use tui_transcript::{TranscriptMouseAction, TranscriptState};
 
 enum ChatOverlay {
     Approval(Box<ApprovalOverlay>),
@@ -124,7 +124,8 @@ impl ChatWidget {
     }
 
     pub fn push_session_header(&mut self, data: tui_cells::V3SessionDisplayData) {
-        self.transcript.push_cell(Box::new(tui_cells::history_cell::SessionHistoryCell::header(data)));
+        self.transcript
+            .push_cell(Box::new(tui_cells::history_cell::SessionHistoryCell::header(data)));
     }
 
     pub fn set_session_header(&mut self, data: tui_cells::V3SessionDisplayData) {
@@ -152,6 +153,12 @@ impl ChatWidget {
         let running = status.is_running();
         self.status_state.set(status);
         self.bottom_pane.composer_mut().set_task_running(running);
+    }
+
+    #[must_use]
+    pub fn is_status_animating(&self) -> bool {
+        let status = self.status_state.current();
+        status.is_task_running && status.label.is_some()
     }
 
     pub fn show_approval(&mut self, request: V3ApprovalRequest) {
@@ -340,11 +347,11 @@ impl ChatWidget {
 
     pub fn handle_mouse_event(&mut self, event: MouseEvent) -> V3Action {
         if let TranscriptMouseAction::Copy(text) = self.transcript.handle_mouse_event(event)
-            && let Err(error) = self.copy_text(text.as_str()) {
-                self.transcript.push_history(V3DisplayEvent::Error {
-                    message: format!("复制失败：{error}"),
-                });
-            }
+            && let Err(error) = self.copy_text(text.as_str())
+        {
+            self.transcript
+                .push_history(V3DisplayEvent::Error { message: format!("复制失败：{error}") });
+        }
         V3Action::None
     }
 
@@ -360,9 +367,10 @@ impl ChatWidget {
             return V3Action::None;
         }
         if self.overlay.is_none()
-            && let Some(attachment) = tui_clipboard::clipboard_image::image_path_attachment(&text) {
-                return self.bottom_pane.add_attachment(attachment);
-            }
+            && let Some(attachment) = tui_clipboard::clipboard_image::image_path_attachment(&text)
+        {
+            return self.bottom_pane.add_attachment(attachment);
+        }
         self.bottom_pane.handle_paste(text)
     }
 
@@ -437,7 +445,11 @@ impl ChatWidget {
         self.bottom_pane.replace_draft(text);
     }
 
-    pub fn restore_submission(&mut self, text: &str, attachments: Vec<tui_contracts::event::V3Attachment>) {
+    pub fn restore_submission(
+        &mut self,
+        text: &str,
+        attachments: Vec<tui_contracts::event::V3Attachment>,
+    ) {
         self.bottom_pane.restore_submission(text, attachments);
     }
 
@@ -461,6 +473,9 @@ impl ChatWidget {
 
     #[must_use]
     pub fn transcript_lines(&self, width: u16, include_active: bool) -> Vec<Line<'static>> {
+        if include_active {
+            self.streaming.sync_answer_for_width(width);
+        }
         self.transcript.transcript_lines(width, include_active)
     }
 

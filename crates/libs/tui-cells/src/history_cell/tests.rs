@@ -184,3 +184,15 @@ fn collab_37_columns_preserve_failure_and_strip_controls() {
         println!("{width} columns {lines:?}");
     }
 }
+
+#[test]
+fn agent_message_cell_reuses_cached_lines_for_same_width() {
+    let cell =
+        AgentMessageCell::new("Hello **cached** markdown.\n\n```rust\nfn main() {}\n```".into());
+    let first = cell.rendered_lines(64);
+    let second = cell.rendered_lines(64);
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+
+    let narrower = cell.rendered_lines(24);
+    assert!(!std::sync::Arc::ptr_eq(&first, &narrower));
+}

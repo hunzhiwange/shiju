@@ -1,25 +1,23 @@
+use super::runner_host::DrainOutcome;
 use super::{
-    ActiveRunner,
-    ActiveStreamKind,
-    GatewayStreamAttemptResult,
-    Ordering,
-    STREAM_EVENT_BUDGET,
-    StreamMessage,
-    TryRecvError,
-    UiRuntimeEvent,
-    UiRuntimeTerminalEvent,
-    UiTurnTerminal,
-    V3GatewayApp,
-    push_runner_error,
-    spawn_session_title_read,
-    terminal_from_error_message,
+    ActiveRunner, ActiveStreamKind, GatewayStreamAttemptResult, Ordering, STREAM_EVENT_BUDGET,
+    StreamMessage, TryRecvError, UiRuntimeEvent, UiRuntimeTerminalEvent, UiTurnTerminal,
+    V3GatewayApp, push_runner_error, spawn_session_title_read, terminal_from_error_message,
 };
 
 impl ActiveRunner {
-    pub(super) fn drain_active_stream(&mut self, app: &mut V3GatewayApp) -> bool {
+    pub(super) fn drain_active_stream_with_activity(
+        &mut self,
+        app: &mut V3GatewayApp,
+    ) -> DrainOutcome {
         let Some(stream) = self.active_stream.as_mut() else {
+            let rev_before = app.widget().transcript_revision();
             self.start_next_queued_prompt(app);
-            return false;
+            return DrainOutcome {
+                changed: self.active_stream.is_some()
+                    || app.widget().transcript_revision() != rev_before,
+                work_remaining: false,
+            };
         };
         if stream.kind == ActiveStreamKind::Collaboration
             && !self.collaboration.as_ref().is_some_and(|turn| turn.owns(app))
@@ -27,7 +25,7 @@ impl ActiveRunner {
             self.active_stream = None;
             self.chat_submission = None;
             self.collaboration = None;
-            return false;
+            return DrainOutcome { changed: true, work_remaining: false };
         }
         let mut terminal = None;
         let mut processed = 0;
@@ -55,7 +53,7 @@ impl ActiveRunner {
                             push_runner_error(app, error);
                         }
                     }
-                    return false;
+                    return DrainOutcome { changed: true, work_remaining: false };
                 }
                 Ok(StreamMessage::CollaborationProgress(snapshot)) => {
                     processed += 1;
@@ -150,7 +148,10 @@ impl ActiveRunner {
         }
 
         let Some(result) = terminal else {
-            return processed == STREAM_EVENT_BUDGET;
+            return DrainOutcome {
+                changed: processed > 0,
+                work_remaining: processed == STREAM_EVENT_BUDGET,
+            };
         };
         let kind = stream.kind;
         let needs_plan_terminal = kind == ActiveStreamKind::PlanRun
@@ -240,7 +241,7 @@ impl ActiveRunner {
         }
         self.active_stream = None;
         self.start_next_queued_prompt(app);
-        false
+        DrainOutcome { changed: true, work_remaining: false }
     }
 }
 

@@ -5,6 +5,7 @@ use ratatui::text::Line;
 use ratatui::text::Span;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::RwLock;
 use std::sync::atomic::AtomicU64;
@@ -20,6 +21,7 @@ use syntect::parsing::Scope;
 use syntect::parsing::SyntaxReference;
 use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
+use two_face::theme::EmbeddedLazyThemeSet;
 use two_face::theme::EmbeddedThemeName;
 
 #[path = "highlight_streaming.rs"]
@@ -28,7 +30,8 @@ mod streaming;
 pub use streaming::StreamingCodeHighlighter;
 
 static SYNTAX_SET: OnceLock<SyntaxSet> = OnceLock::new();
-static THEME: OnceLock<RwLock<Theme>> = OnceLock::new();
+static EMBEDDED_THEME_SET: OnceLock<EmbeddedLazyThemeSet> = OnceLock::new();
+static THEME: OnceLock<RwLock<Arc<Theme>>> = OnceLock::new();
 static THEME_REVISION: AtomicU64 = AtomicU64::new(0);
 static THEME_OVERRIDE: OnceLock<Option<String>> = OnceLock::new();
 static CODEX_HOME: OnceLock<Option<PathBuf>> = OnceLock::new();
@@ -41,10 +44,11 @@ fn syntax_set() -> &'static SyntaxSet {
     SYNTAX_SET.get_or_init(two_face::syntax::extra_newlines)
 }
 
-pub fn set_theme_override(
-    name: Option<String>,
-    codex_home: Option<PathBuf>,
-) -> Option<String> {
+fn embedded_theme_set() -> &'static EmbeddedLazyThemeSet {
+    EMBEDDED_THEME_SET.get_or_init(two_face::theme::extra)
+}
+
+pub fn set_theme_override(name: Option<String>, codex_home: Option<PathBuf>) -> Option<String> {
     let warning = validate_theme_name(name.as_deref(), codex_home.as_deref());
     let override_set_ok = THEME_OVERRIDE.set(name.clone()).is_ok();
     let codex_home_set_ok = CODEX_HOME.set(codex_home.clone()).is_ok();
@@ -148,7 +152,7 @@ pub fn adaptive_default_theme_name() -> &'static str {
 }
 
 fn resolve_theme_with_override(name: Option<&str>, codex_home: Option<&Path>) -> Theme {
-    let ts = two_face::theme::extra();
+    let ts = embedded_theme_set();
 
     if let Some(name) = name {
         if let Some(theme_name) = parse_theme_name(name) {
@@ -171,8 +175,8 @@ fn build_default_theme() -> Theme {
     resolve_theme_with_override(name, codex_home)
 }
 
-fn theme_lock() -> &'static RwLock<Theme> {
-    THEME.get_or_init(|| RwLock::new(build_default_theme()))
+fn theme_lock() -> &'static RwLock<Arc<Theme>> {
+    THEME.get_or_init(|| RwLock::new(Arc::new(build_default_theme())))
 }
 
 pub fn set_syntax_theme(theme: Theme) {
@@ -180,7 +184,7 @@ pub fn set_syntax_theme(theme: Theme) {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
     };
-    *guard = theme;
+    *guard = Arc::new(theme);
     THEME_REVISION.fetch_add(1, Ordering::Release);
 }
 
@@ -188,10 +192,10 @@ pub fn syntax_theme_revision() -> u64 {
     THEME_REVISION.load(Ordering::Acquire)
 }
 
-pub fn current_syntax_theme() -> Theme {
+pub fn current_syntax_theme() -> Arc<Theme> {
     match theme_lock().read() {
-        Ok(theme) => theme.clone(),
-        Err(poisoned) => poisoned.into_inner().clone(),
+        Ok(theme) => Arc::clone(&theme),
+        Err(poisoned) => Arc::clone(&poisoned.into_inner()),
     }
 }
 
@@ -250,7 +254,7 @@ pub fn configured_theme_name() -> String {
 }
 
 pub fn resolve_theme_by_name(name: &str, codex_home: Option<&Path>) -> Option<Theme> {
-    let ts = two_face::theme::extra();
+    let ts = embedded_theme_set();
     if let Some(embedded) = parse_theme_name(name) {
         return Some(ts.get(embedded).clone());
     }
@@ -453,11 +457,8 @@ fn highlighted_line_spans(ranges: Vec<(SyntectStyle, &str)>) -> Vec<Span<'static
 }
 
 fn highlight_to_line_spans(code: &str, lang: &str) -> Option<Vec<Vec<Span<'static>>>> {
-    let theme_guard = match theme_lock().read() {
-        Ok(theme_guard) => theme_guard,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    highlight_to_line_spans_with_theme(code, lang, &theme_guard)
+    let theme = current_syntax_theme();
+    highlight_to_line_spans_with_theme(code, lang, &theme)
 }
 
 pub fn highlight_code_to_lines(code: &str, lang: &str) -> Vec<Line<'static>> {
@@ -477,10 +478,7 @@ pub fn highlight_bash_to_lines(script: &str) -> Vec<Line<'static>> {
     highlight_code_to_lines(script, "bash")
 }
 
-pub fn highlight_code_to_styled_spans(
-    code: &str,
-    lang: &str,
-) -> Option<Vec<Vec<Span<'static>>>> {
+pub fn highlight_code_to_styled_spans(code: &str, lang: &str) -> Option<Vec<Vec<Span<'static>>>> {
     highlight_to_line_spans(code, lang)
 }
 

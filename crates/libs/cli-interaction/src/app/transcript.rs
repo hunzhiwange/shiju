@@ -1,24 +1,10 @@
-#[cfg(all(not(test), not(target_arch = "wasm32")))]
-use super::{
-    GatewayV3Bridge,
-    Line,
-    TerminalMode,
-    TranscriptPager,
-    V3GatewayApp,
-};
 #[cfg(any(test, target_arch = "wasm32"))]
 use super::{
-    Backend,
-    CustomTerminal,
-    GatewayV3Bridge,
-    Line,
-    TerminalMode,
-    TranscriptPager,
-    V3GatewayApp,
-    Write,
-    insert_history_lines,
-    io,
+    Backend, CustomTerminal, GatewayV3Bridge, Line, TerminalMode, TranscriptPager, V3GatewayApp,
+    Write, insert_history_lines, io,
 };
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
+use super::{GatewayV3Bridge, Line, TerminalMode, TranscriptPager, V3GatewayApp};
 
 impl V3GatewayApp {
     pub(crate) fn terminal_mode(&self) -> TerminalMode {
@@ -122,8 +108,10 @@ impl super::ActiveRunner {
         }
     }
 
-    pub(super) fn refresh_detail(&mut self, app: &V3GatewayApp, width: u16) {
-        let Some(detail) = &mut self.collaboration_detail else { return };
+    pub(super) fn refresh_detail(&mut self, app: &V3GatewayApp, width: u16) -> bool {
+        let Some(detail) = &mut self.collaboration_detail else {
+            return false;
+        };
         if app.state.session.session_id.as_deref() != Some(detail.parent.as_str())
             || app.runtime.directory() != detail.directory
             || app.widget.has_overlay()
@@ -131,14 +119,16 @@ impl super::ActiveRunner {
         {
             self.transcript_pager = None;
             self.collaboration_detail = None;
-            return;
+            return true;
         }
+        let mut changed = false;
         if let Some(rx) = &detail.report {
             match rx.try_recv() {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 result => {
                     detail.report = None;
                     detail.width = 0;
+                    changed = true;
                     if let Ok(Some(report)) = result {
                         detail.rows.push("Child report".into());
                         detail.rows.extend(report);
@@ -150,6 +140,7 @@ impl super::ActiveRunner {
         }
         if detail.width != width {
             detail.width = width;
+            changed = true;
             let mut rows = detail.rows.clone();
             if detail.report.is_some() {
                 rows.push("Loading child report…".into());
@@ -162,6 +153,7 @@ impl super::ActiveRunner {
                 ));
             }
         }
+        changed
     }
 }
 

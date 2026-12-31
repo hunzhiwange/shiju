@@ -149,3 +149,66 @@ fn transcript_drag_selects_visible_text_for_copy() {
 
     assert!(matches!(result, TranscriptMouseAction::Copy(text) if text == "ello\nworl"));
 }
+
+#[test]
+fn tail_push_and_commit_append_committed_layout_incrementally() {
+    let existing_count = Arc::new(AtomicUsize::new(0));
+    let appended_count = Arc::new(AtomicUsize::new(0));
+    let committed_active_count = Arc::new(AtomicUsize::new(0));
+
+    let mut state = TranscriptState::default();
+    for _ in 0..5 {
+        state.push_cell(Box::new(CountingHistoryCell { display_count: existing_count.clone() }));
+    }
+
+    assert_eq!(state.committed_line_count(80, true), 9);
+    assert_eq!(existing_count.load(Ordering::Relaxed), 5);
+
+    state.push_cell(Box::new(CountingHistoryCell { display_count: appended_count.clone() }));
+    assert_eq!(state.committed_line_count(80, true), 11);
+    assert_eq!(
+        existing_count.load(Ordering::Relaxed),
+        5,
+        "appending a cell must not re-render existing committed cells"
+    );
+    assert_eq!(appended_count.load(Ordering::Relaxed), 1);
+
+    state.set_active_cell(Box::new(CountingHistoryCell {
+        display_count: committed_active_count.clone(),
+    }));
+    state.commit_active_cell();
+    assert_eq!(state.committed_line_count(80, true), 13);
+    assert_eq!(existing_count.load(Ordering::Relaxed), 5);
+    assert_eq!(appended_count.load(Ordering::Relaxed), 1);
+    assert_eq!(committed_active_count.load(Ordering::Relaxed), 1);
+
+    let full = state.committed_lines(80, true);
+    assert_eq!(full.len(), 13);
+    assert_eq!(full[0].to_string(), "width 80");
+    assert_eq!(full[1].to_string(), "");
+    assert_eq!(full[12].to_string(), "width 80");
+
+    // Middle insertion must invalidate and rebuild cleanly.
+    state.insert_history(1, V3DisplayEvent::System { text: "inserted".into() });
+    let after_insert = state.committed_lines(80, true);
+    assert_eq!(after_insert.len(), 15);
+    assert_eq!(after_insert[2].to_string(), "system: inserted");
+    assert_eq!(existing_count.load(Ordering::Relaxed), 10);
+}
+
+#[test]
+fn dynamic_lines_cache_reuses_arc_until_revision_changes() {
+    let display_count = Arc::new(AtomicUsize::new(0));
+    let mut state = TranscriptState::default();
+    state.set_active_cell(Box::new(CountingHistoryCell { display_count: display_count.clone() }));
+
+    let first = state.dynamic_lines(80, true);
+    let second = state.dynamic_lines(80, true);
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(display_count.load(Ordering::Relaxed), 1);
+
+    state.mark_active_cell_dirty();
+    let third = state.dynamic_lines(80, true);
+    assert!(!Arc::ptr_eq(&first, &third));
+    assert_eq!(display_count.load(Ordering::Relaxed), 2);
+}

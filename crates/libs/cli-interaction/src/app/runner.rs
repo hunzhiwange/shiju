@@ -1,31 +1,12 @@
-#[cfg(all(not(test), not(target_arch = "wasm32")))]
-use super::{
-    ActiveRunner,
-    Arc,
-    Editor,
-    EditorAction,
-    RunnerControl,
-    V3Action,
-    V3GatewayApp,
-    mpsc,
-    push_runner_error,
-};
 #[cfg(any(test, target_arch = "wasm32"))]
 use super::{
-    ActiveRunner,
-    ActiveStream,
-    ActiveStreamKind,
-    Arc,
-    AtomicBool,
-    Editor,
-    EditorAction,
-    GatewayChatStreamEvent,
-    RunnerControl,
-    StreamMessage,
-    V3Action,
-    V3GatewayApp,
-    WorkflowRunOwnership,
-    mpsc,
+    ActiveRunner, ActiveStream, ActiveStreamKind, Arc, AtomicBool, Editor, EditorAction,
+    GatewayChatStreamEvent, RunnerControl, StreamMessage, V3Action, V3GatewayApp,
+    WorkflowRunOwnership, mpsc, push_runner_error,
+};
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
+use super::{
+    ActiveRunner, Arc, Editor, EditorAction, RunnerControl, V3Action, V3GatewayApp, mpsc,
     push_runner_error,
 };
 
@@ -196,15 +177,17 @@ impl ActiveRunner {
         let _ = self.execute_action(app, message.into_action(false));
     }
 
-    pub(super) fn refresh_pager(&mut self, app: &V3GatewayApp, width: u16) {
+    pub(super) fn refresh_pager(&mut self, app: &V3GatewayApp, width: u16) -> bool {
         if self.collaboration_detail.is_some() {
-            self.refresh_detail(app, width);
-            return;
+            return self.refresh_detail(app, width);
         }
         if let Some(pager) = self.transcript_pager.as_mut()
-            && pager.needs_source_refresh(app.widget().transcript_revision()) {
-                pager.replace_committed(app.transcript_lines(u16::MAX, true));
-            }
+            && pager.needs_source_refresh(app.widget().transcript_revision())
+        {
+            pager.replace_committed(app.transcript_lines(u16::MAX, true));
+            return true;
+        }
+        false
     }
 
     pub(super) fn handle_pager_key(&mut self, key: crossterm::event::KeyEvent) {
@@ -283,5 +266,4 @@ impl ActiveRunner {
     pub(crate) fn hook_mutation_in_flight(&self) -> bool {
         self.hook_mutation.is_some()
     }
-
 }

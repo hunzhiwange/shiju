@@ -16,8 +16,12 @@ tui-user-input = { path = "../tui-user-input" }
 tui-approval = { path = "../tui-approval" }
 tui-widgets = { path = "../tui-widgets" }
 tui-cells = { path = "../tui-cells" }
+tui-highlight = { path = "../tui-highlight" }
+tui-markdown = { path = "../tui-markdown" }
 tui-render = { path = "../tui-render" }
+tui-stream = { path = "../tui-stream" }
 tui-text = { path = "../tui-text" }
+tui-theme = { path = "../tui-theme" }
 tui-contracts = { path = "../tui-contracts" }
 tui-clipboard = { path = "../tui-clipboard" }
 crossterm = { git = "https://github.com/openai-oss-forks/crossterm", rev = "45fecb9508105988f42fe6ff0441783ed3717f92" }

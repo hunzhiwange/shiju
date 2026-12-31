@@ -1,22 +1,25 @@
 use super::{
-    ActiveRunner,
-    HOOK_CATALOG_SURFACE,
-    HOST_MESSAGE_BUDGET,
-    HostMessage,
-    TryRecvError,
-    V3DisplayEvent,
-    V3GatewayApp,
-    WORKSPACE_FILES_SURFACE,
-    push_runner_error,
-    spawn_interaction_refresh,
-    spawn_session_bootstrap,
+    ActiveRunner, HOOK_CATALOG_SURFACE, HOST_MESSAGE_BUDGET, HostMessage, TryRecvError,
+    V3DisplayEvent, V3GatewayApp, WORKSPACE_FILES_SURFACE, push_runner_error,
+    spawn_interaction_refresh, spawn_session_bootstrap,
 };
 
 mod directory;
 mod workflow;
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct DrainOutcome {
+    pub(crate) changed: bool,
+    pub(crate) work_remaining: bool,
+}
+
 impl ActiveRunner {
     pub(crate) fn drain(&mut self, app: &mut V3GatewayApp) -> bool {
+        self.drain_with_activity(app).work_remaining
+    }
+
+    pub(crate) fn drain_with_activity(&mut self, app: &mut V3GatewayApp) -> DrainOutcome {
+        let rev_before = app.widget().transcript_revision();
         // Paste bursts and history navigation can change the query outside a key action.
         let query = app.widget().search_query();
         if self.file_search_query.as_deref() != query
@@ -42,12 +45,17 @@ impl ActiveRunner {
         if app.take_interaction_refresh_requested() {
             self.request_interaction_refresh(app);
         }
-        let host_work_remaining = self.drain_host_messages(app);
-        let stream_work_remaining = self.drain_active_stream(app);
+        let host = self.drain_host_messages_with_activity(app);
+        let stream = self.drain_active_stream_with_activity(app);
         if app.take_interaction_refresh_requested() {
             self.request_interaction_refresh(app);
         }
-        host_work_remaining || stream_work_remaining
+        DrainOutcome {
+            changed: host.changed
+                || stream.changed
+                || app.widget().transcript_revision() != rev_before,
+            work_remaining: host.work_remaining || stream.work_remaining,
+        }
     }
 
     pub(crate) fn request_session_bootstrap(&mut self, app: &mut V3GatewayApp) {
@@ -86,14 +94,26 @@ impl ActiveRunner {
     }
 
     pub(crate) fn drain_host_messages(&mut self, app: &mut V3GatewayApp) -> bool {
+        self.drain_host_messages_with_activity(app).work_remaining
+    }
+
+    pub(crate) fn drain_host_messages_with_activity(
+        &mut self,
+        app: &mut V3GatewayApp,
+    ) -> DrainOutcome {
+        let mut processed = 0usize;
         for _ in 0..HOST_MESSAGE_BUDGET {
-            match self.host_receiver.try_recv() {
-                Ok(HostMessage::SessionTitleLoaded {
-                    directory,
-                    session_id,
-                    request_id,
-                    title,
-                }) => {
+            let message = match self.host_receiver.try_recv() {
+                Ok(message) => {
+                    processed += 1;
+                    message
+                }
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => {
+                    return DrainOutcome { changed: processed > 0, work_remaining: false };
+                }
+            };
+            match message {
+                HostMessage::SessionTitleLoaded { directory, session_id, request_id, title } => {
                     if self.title_request_id.as_deref() == Some(request_id.as_str())
                         && app.runtime().directory() == directory
                         && app.runtime().session_id() == Some(session_id.as_str())
@@ -102,7 +122,7 @@ impl ActiveRunner {
                         app.set_server_title(title);
                     }
                 }
-                Ok(HostMessage::SessionBootstrapFinished(result)) => {
+                HostMessage::SessionBootstrapFinished(result) => {
                     self.session_bootstrap_in_flight = false;
                     match result {
                         Ok(state) => app.commit_initial_session_state(*state),
@@ -114,17 +134,21 @@ impl ActiveRunner {
                         }
                     }
                 }
-                Ok(HostMessage::DirectorySwitchFinished {
+                HostMessage::DirectorySwitchFinished {
                     generation,
                     source_directory,
                     recovery_draft,
                     result,
-                }) => {
+                } => {
                     self.finish_directory_switch(
-                        app, generation, source_directory, recovery_draft, result,
+                        app,
+                        generation,
+                        source_directory,
+                        recovery_draft,
+                        result,
                     );
                 }
-                Ok(HostMessage::EditorFinished(result)) => {
+                HostMessage::EditorFinished(result) => {
                     self.editor_in_flight = false;
                     match result {
                         Ok(Some(text)) if app.widget().draft() == text => {}
@@ -152,7 +176,7 @@ impl ActiveRunner {
                         }
                     }
                 }
-                Ok(HostMessage::CollaborationStop { request_id, result }) => {
+                HostMessage::CollaborationStop { request_id, result } => {
                     if let Err(error) = result
                         && self.active_stream.as_ref().is_some_and(|s| s.request_id == request_id)
                         && let Some(turn) =
@@ -162,7 +186,7 @@ impl ActiveRunner {
                         push_runner_error(app, format!("Collaboration stop failed: {error}"));
                     }
                 }
-                Ok(HostMessage::StopFinished { request_id, result }) => match result {
+                HostMessage::StopFinished { request_id, result } => match result {
                     Ok(true) => {}
                     Ok(false) => push_runner_error(
                         app,
@@ -173,28 +197,22 @@ impl ActiveRunner {
                         format!("failed to stop active stream {request_id}: {error}"),
                     ),
                 },
-                Ok(HostMessage::PlanRunStopFinished { request_id, task_id, result }) => {
-                    match result {
-                        Ok(true) => {}
-                        Ok(false) => push_runner_error(
-                            app,
-                            format!(
-                                "gateway did not stop owned plan-run request {request_id} task {task_id}"
-                            ),
+                HostMessage::PlanRunStopFinished { request_id, task_id, result } => match result {
+                    Ok(true) => {}
+                    Ok(false) => push_runner_error(
+                        app,
+                        format!(
+                            "gateway did not stop owned plan-run request {request_id} task {task_id}"
                         ),
-                        Err(error) => push_runner_error(
-                            app,
-                            format!(
-                                "failed to stop owned plan-run request {request_id} task {task_id}: {error}"
-                            ),
+                    ),
+                    Err(error) => push_runner_error(
+                        app,
+                        format!(
+                            "failed to stop owned plan-run request {request_id} task {task_id}: {error}"
                         ),
-                    }
-                }
-                Ok(HostMessage::InteractionsRefreshed {
-                    directory,
-                    collaboration_request,
-                    result,
-                }) => {
+                    ),
+                },
+                HostMessage::InteractionsRefreshed { directory, collaboration_request, result } => {
                     self.interaction_in_flight = false;
                     if directory != app.runtime().directory()
                         || collaboration_request.as_deref() != self.collaboration_request_id()
@@ -208,7 +226,7 @@ impl ActiveRunner {
                         )),
                     }
                 }
-                Ok(HostMessage::PermissionReplyFinished { request_id, result }) => {
+                HostMessage::PermissionReplyFinished { request_id, result } => {
                     self.interaction_in_flight = false;
                     match result {
                         Ok(()) => app.complete_permission(request_id.as_str()),
@@ -220,7 +238,7 @@ impl ActiveRunner {
                         }
                     }
                 }
-                Ok(HostMessage::QuestionReplyFinished { request_id, result }) => {
+                HostMessage::QuestionReplyFinished { request_id, result } => {
                     self.interaction_in_flight = false;
                     match result {
                         Ok(()) => app.complete_question(request_id.as_str()),
@@ -232,10 +250,10 @@ impl ActiveRunner {
                         }
                     }
                 }
-                Ok(HostMessage::WorkflowResumeFinished { pause_request_id, result }) => {
+                HostMessage::WorkflowResumeFinished { pause_request_id, result } => {
                     self.finish_workflow_resume(app, pause_request_id, result);
                 }
-                Ok(HostMessage::AgentCatalogFinished { generation, directory, result }) => {
+                HostMessage::AgentCatalogFinished { generation, directory, result } => {
                     if generation != self.file_search_generation
                         || directory != app.runtime().directory()
                         || self.file_search_query.as_deref() != app.widget().search_query()
@@ -265,7 +283,7 @@ impl ActiveRunner {
                         Err(_) => {}
                     }
                 }
-                Ok(HostMessage::FileSearchFinished { generation, query, result }) => {
+                HostMessage::FileSearchFinished { generation, query, result } => {
                     if generation != self.file_search_generation
                         || self.file_search_query.as_deref() != Some(query.as_str())
                     {
@@ -281,7 +299,12 @@ impl ActiveRunner {
                         ),
                     }
                 }
-                Ok(HostMessage::SessionCandidatesFinished { generation, directory, session_id, result }) => {
+                HostMessage::SessionCandidatesFinished {
+                    generation,
+                    directory,
+                    session_id,
+                    result,
+                } => {
                     if self.session_picker_in_flight == Some(generation) {
                         self.session_picker_in_flight = None;
                     }
@@ -289,7 +312,10 @@ impl ActiveRunner {
                         || directory.as_path() != app.runtime().directory()
                         || session_id.as_deref() != app.runtime().session_id()
                         || app.widget().selection_surface()
-                            != Some(super::sessions::session_picker_loading_surface(generation).as_str())
+                            != Some(
+                                super::sessions::session_picker_loading_surface(generation)
+                                    .as_str(),
+                            )
                     {
                         continue;
                     }
@@ -298,14 +324,18 @@ impl ActiveRunner {
                             let empty = candidates.is_empty();
                             app.widget_mut().show_selection_overlay(
                                 super::SESSION_RESUME_SURFACE,
-                                if empty { "恢复会话 · 没有可恢复的会话（Esc 关闭）" } else { "恢复会话 · 输入关键词搜索" },
+                                if empty {
+                                    "恢复会话 · 没有可恢复的会话（Esc 关闭）"
+                                } else {
+                                    "恢复会话 · 输入关键词搜索"
+                                },
                                 super::session_resume_items(&candidates),
                             );
                         }
                         Err(error) => super::sessions::show_session_picker_retry(app, &error),
                     }
                 }
-                Ok(HostMessage::SessionDiffFinished { generation, session_id, result }) => {
+                HostMessage::SessionDiffFinished { generation, session_id, result } => {
                     if generation != self.session_diff_generation
                         || session_id.as_deref() != app.runtime().session_id()
                     {
@@ -325,7 +355,7 @@ impl ActiveRunner {
                         }
                     }
                 }
-                Ok(HostMessage::DoctorFinished { generation, directory, result }) => {
+                HostMessage::DoctorFinished { generation, directory, result } => {
                     if generation != self.doctor_generation
                         || directory.as_path() != app.runtime().directory()
                     {
@@ -343,7 +373,7 @@ impl ActiveRunner {
                         ),
                     }
                 }
-                Ok(HostMessage::CronDetailFinished { generation, directory, job_id, result }) => {
+                HostMessage::CronDetailFinished { generation, directory, job_id, result } => {
                     if generation != self.cron_generation
                         || directory.as_path() != app.runtime().directory()
                     {
@@ -359,7 +389,7 @@ impl ActiveRunner {
                         ),
                     }
                 }
-                Ok(HostMessage::TaskDetailFinished { generation, directory, task_id, result }) => {
+                HostMessage::TaskDetailFinished { generation, directory, task_id, result } => {
                     if generation != self.task_detail_generation
                         || directory.as_path() != app.runtime().directory()
                     {
@@ -375,12 +405,12 @@ impl ActiveRunner {
                         ),
                     }
                 }
-                Ok(HostMessage::WorkspaceFilesFinished {
+                HostMessage::WorkspaceFilesFinished {
                     generation,
                     directory,
                     requested_path,
                     result,
-                }) => {
+                } => {
                     if generation != self.workspace_files_generation
                         || directory.as_path() != app.runtime().directory()
                     {
@@ -404,12 +434,12 @@ impl ActiveRunner {
                         ),
                     }
                 }
-                Ok(HostMessage::WorkspaceFileReadFinished {
+                HostMessage::WorkspaceFileReadFinished {
                     generation,
                     directory,
                     requested_path,
                     result,
-                }) => {
+                } => {
                     if generation != self.workspace_files_generation
                         || directory.as_path() != app.runtime().directory()
                     {
@@ -430,7 +460,7 @@ impl ActiveRunner {
                         ),
                     }
                 }
-                Ok(HostMessage::HookCatalogFinished { generation, directory, result }) => {
+                HostMessage::HookCatalogFinished { generation, directory, result } => {
                     if generation != self.hooks_generation
                         || directory.as_path() != app.runtime().directory()
                     {
@@ -451,7 +481,7 @@ impl ActiveRunner {
                         }
                     }
                 }
-                Ok(HostMessage::HookAuditFinished { generation, directory, result }) => {
+                HostMessage::HookAuditFinished { generation, directory, result } => {
                     if generation != self.hooks_generation
                         || directory.as_path() != app.runtime().directory()
                     {
@@ -466,14 +496,14 @@ impl ActiveRunner {
                         }
                     }
                 }
-                Ok(HostMessage::HookMutationFinished {
+                HostMessage::HookMutationFinished {
                     generation,
                     directory,
                     plugin_id,
                     hook_hash,
                     trusted,
                     result,
-                }) => {
+                } => {
                     if generation != self.hooks_generation {
                         continue;
                     }
@@ -521,10 +551,9 @@ impl ActiveRunner {
                         ),
                     }
                 }
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => return false,
             }
         }
-        true
+        DrainOutcome { changed: true, work_remaining: true }
     }
 }
 

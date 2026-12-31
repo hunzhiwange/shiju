@@ -119,3 +119,30 @@ fn for_each_gateway_settings_store_provider(
     postgres_fixture.cleanup()?;
     Ok(())
 }
+
+#[test]
+fn gateway_settings_store_skips_repeat_ddl_and_reads_existing_with_pooled_connection() -> Result<()>
+{
+    let sqlite_home = tempfile::tempdir()?;
+    let database = GlobalDatabase::for_home(sqlite_home.path())?;
+    let store = GatewaySettingsStore::new(database.clone())?;
+    let tenant = TenantScope::new("platform-a", "company-a")?;
+    store.upsert(&tenant, "preferences", "a", r#"{"v":1}"#)?;
+    store.upsert(&tenant, "preferences", "b", r#"{"v":2}"#)?;
+
+    // Hold a write transaction while constructing another store instance to verify
+    // initialize_sqlite_schema_once does not re-execute BEGIN IMMEDIATE DDL.
+    let mut writer = database.connect_sqlite()?;
+    let tx = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let _reopened = GatewaySettingsStore::new(database.clone())?;
+    assert_eq!(
+        GatewaySettingsStore::read_existing(&database, &tenant, "preferences", "a")?.as_deref(),
+        Some(r#"{"v":1}"#)
+    );
+    let listed = GatewaySettingsStore::list_existing(&database, &tenant, "preferences")?;
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0].config_key, "a");
+    assert_eq!(listed[1].config_key, "b");
+    tx.rollback()?;
+    Ok(())
+}

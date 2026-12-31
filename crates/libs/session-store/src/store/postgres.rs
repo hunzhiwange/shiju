@@ -1,27 +1,26 @@
 mod collaboration;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ::postgres::{GenericClient, Row};
 use anyhow::{Context, Result, bail};
-use {
-    vw_api_transport::id::ProjectId,
-    vw_api_transport::id::ProjectScope,
-    vw_api_transport::id::TenantScope,
-};
 use session_info::Info as AgentSessionInfo;
 use session_ui_types::{
     ChatMessage, ChatSession, ChatSessionMeta, ChatSessionStep, ProcessingTiming,
     SessionMessageDelta, SessionMessagePage, SessionMessageRecord, SessionTodoItem, ThinkTiming,
     TokenUsage, ToolTiming,
 };
+use {
+    vw_api_transport::id::ProjectId, vw_api_transport::id::ProjectScope,
+    vw_api_transport::id::TenantScope,
+};
 
 use super::{
-    FirstResponseCommit, LlmRawArtifact, LlmRawRound, LlmRawTurnContext,
-    SessionMessageDeltaError, SessionMessageDeltaResult, complete_first_response,
-    first_response_preview, from_i64, from_i64_usize, message_processing_values, parse_agent_info,
-    pending_agent_info, protect_agent_snapshot, resulting_message_count, reuse_session,
-    role_from_db, role_to_db, session_last_content, to_i64, update_existing_info, usize_to_i64,
+    FirstResponseCommit, LlmRawArtifact, LlmRawRound, LlmRawTurnContext, SessionMessageDeltaError,
+    SessionMessageDeltaResult, call_stream_id, complete_first_response, first_response_preview,
+    from_i64, from_i64_usize, message_processing_values, parse_agent_info, pending_agent_info,
+    protect_agent_snapshot, resulting_message_count, reuse_session, role_from_db, role_to_db,
+    session_last_content, to_i64, truncate_last_content, update_existing_info, usize_to_i64,
     validate_session_message_delta,
 };
 use agent_database::GlobalDatabase;
@@ -71,6 +70,8 @@ CREATE INDEX IF NOT EXISTS idx_session_index_project_updated
 ON session_index(platform_id, company_id, user_id, project_id, updated_ms DESC, session_id DESC);
 CREATE INDEX IF NOT EXISTS idx_session_index_tenant_updated
 ON session_index(platform_id, company_id, user_id, updated_ms DESC, session_id DESC, project_id);
+CREATE INDEX IF NOT EXISTS idx_session_index_tenant_session
+ON session_index(platform_id, company_id, user_id, session_id, updated_ms DESC, project_id);
 
 CREATE TABLE IF NOT EXISTS session_messages (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
@@ -96,9 +97,8 @@ CREATE TABLE IF NOT EXISTS session_messages (
         ON DELETE CASCADE
 );
 
-
-CREATE INDEX IF NOT EXISTS idx_session_messages_project_seq
-ON session_messages(platform_id, company_id, user_id, project_id, session_id, seq_no);
+CREATE INDEX IF NOT EXISTS idx_session_messages_message_id
+ON session_messages(platform_id, company_id, user_id, project_id, session_id, message_id);
 
 CREATE TABLE IF NOT EXISTS session_calls (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS session_calls (
     session_id TEXT NOT NULL CHECK (trim(session_id) <> ''),
     seq_no BIGINT NOT NULL,
     payload_json TEXT NOT NULL,
+    stream_id BIGINT,
     PRIMARY KEY (platform_id, company_id, user_id, project_id, session_id, seq_no),
     FOREIGN KEY (platform_id, company_id, project_id)
         REFERENCES projects(platform_id, company_id, project_id) ON DELETE RESTRICT,
@@ -115,9 +116,6 @@ CREATE TABLE IF NOT EXISTS session_calls (
         REFERENCES session_index(platform_id, company_id, user_id, project_id, session_id)
         ON DELETE CASCADE
 );
-
-CREATE INDEX IF NOT EXISTS idx_session_calls_project_seq
-ON session_calls(platform_id, company_id, user_id, project_id, session_id, seq_no);
 
 CREATE TABLE IF NOT EXISTS session_steps (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
@@ -144,12 +142,8 @@ CREATE TABLE IF NOT EXISTS session_steps (
         ON DELETE CASCADE
 );
 
-
 CREATE INDEX IF NOT EXISTS idx_session_steps_project_index
 ON session_steps(platform_id, company_id, user_id, project_id, session_id, step_index);
-
-CREATE INDEX IF NOT EXISTS idx_session_steps_project_turn_index
-ON session_steps(platform_id, company_id, user_id, project_id, session_id, turn_id, step_index);
 
 CREATE TABLE IF NOT EXISTS session_todos (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
@@ -190,9 +184,6 @@ CREATE TABLE IF NOT EXISTS session_step_llm_raw (
         ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_session_step_llm_raw_project_step
-ON session_step_llm_raw(platform_id, company_id, user_id, project_id, session_id, step_index);
-
 CREATE TABLE IF NOT EXISTS session_llm_raw_turns (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
     company_id TEXT NOT NULL CHECK (trim(company_id) <> ''),
@@ -213,9 +204,6 @@ CREATE TABLE IF NOT EXISTS session_llm_raw_turns (
         REFERENCES session_index(platform_id, company_id, user_id, project_id, session_id)
         ON DELETE CASCADE
 );
-
-CREATE INDEX IF NOT EXISTS idx_session_llm_raw_turns_project_session
-ON session_llm_raw_turns(platform_id, company_id, user_id, project_id, session_id, turn_id);
 
 CREATE TABLE IF NOT EXISTS session_llm_raw_rounds (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
@@ -240,10 +228,6 @@ CREATE TABLE IF NOT EXISTS session_llm_raw_rounds (
         ON DELETE CASCADE
 );
 
-
-CREATE INDEX IF NOT EXISTS idx_session_llm_raw_rounds_project_turn_step
-ON session_llm_raw_rounds(platform_id, company_id, user_id, project_id, session_id, turn_id, step_index);
-
 CREATE TABLE IF NOT EXISTS session_agent_sessions (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
     company_id TEXT NOT NULL CHECK (trim(company_id) <> ''),
@@ -265,6 +249,10 @@ ON session_agent_sessions(
 CREATE INDEX IF NOT EXISTS idx_session_agent_sessions_tenant_updated
 ON session_agent_sessions(
     platform_id, company_id, user_id, updated_ms DESC, session_id DESC, project_id
+);
+CREATE INDEX IF NOT EXISTS idx_session_agent_sessions_tenant_session
+ON session_agent_sessions(
+    platform_id, company_id, user_id, session_id, updated_ms DESC, project_id
 );
 CREATE INDEX IF NOT EXISTS idx_session_agent_sessions_parent
 ON session_agent_sessions(platform_id, company_id, user_id, project_id, parent_id, session_id);
@@ -375,13 +363,18 @@ impl PostgresSessionStore {
             ],
         )?;
         let json = serde_json::to_string(payload)?;
+        let stored_stream =
+            match (stream != 0).then(|| to_i64(stream, "call stream_id")).transpose()? {
+                Some(stream_id) => Some(stream_id),
+                None => call_stream_id(payload)?,
+            };
         transaction.execute(
-            "INSERT INTO session_calls (platform_id,company_id,user_id,project_id,session_id,seq_no,payload_json)
-             VALUES ($1,$2,$3,$4,$5,$6,$7)
+            "INSERT INTO session_calls (platform_id,company_id,user_id,project_id,session_id,seq_no,payload_json,stream_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
              ON CONFLICT (platform_id,company_id,user_id,project_id,session_id,seq_no)
-             DO UPDATE SET payload_json=excluded.payload_json",
+             DO UPDATE SET payload_json=excluded.payload_json, stream_id=excluded.stream_id",
             &[&scope.platform_id().as_ref(),&scope.company_id().as_ref(),&scope.user_id().as_ref(),
-                &scope.project_id().as_ref(),&session_id,&seq,&json])?;
+                &scope.project_id().as_ref(),&session_id,&seq,&json,&stored_stream])?;
         transaction.execute(
             "UPDATE session_index SET updated_ms=GREATEST(updated_ms,$6),call_count=(
              SELECT COUNT(*) FROM session_calls WHERE platform_id=$1 AND company_id=$2 AND user_id=$3
@@ -552,7 +545,12 @@ impl PostgresSessionStore {
                  WHERE platform_id = $1 AND company_id = $2 AND user_id = $3 AND session_id = $4
                  ORDER BY updated_ms DESC, project_id, session_id DESC
                  LIMIT 1",
-                &[&tenant.platform_id().as_ref(), &tenant.company_id().as_ref(), &tenant.user_id().as_ref(), &session_id],
+                &[
+                    &tenant.platform_id().as_ref(),
+                    &tenant.company_id().as_ref(),
+                    &tenant.user_id().as_ref(),
+                    &session_id,
+                ],
             )
             .context("find tenant PostgreSQL session project")?;
         let Some(row) = row else {
@@ -645,6 +643,7 @@ impl PostgresSessionStore {
             let updated_ms = to_i64(session.updated_ms, "session updated_ms")?;
             let message_count = usize_to_i64(session.message_count, "session message_count")?;
             let call_count = usize_to_i64(session.call_count, "session call_count")?;
+            let last_content = session.last_content.as_deref().map(truncate_last_content);
             transaction
                 .execute(
                     "INSERT INTO session_index (
@@ -662,7 +661,7 @@ impl PostgresSessionStore {
                         &updated_ms,
                         &message_count,
                         &call_count,
-                        &session.last_content,
+                        &last_content,
                     ],
                 )
                 .context("insert scoped PostgreSQL session index row")?;
@@ -842,6 +841,94 @@ impl PostgresSessionStore {
             return Ok(None);
         }
         Ok(Some(LlmRawArtifact { context, rounds }.reconstruct_round(step_index)?))
+    }
+
+    pub(super) fn load_session_all_turn_step_llm_raw(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+    ) -> Result<HashMap<(String, u32), serde_json::Value>> {
+        let mut connection = self.database.connect_postgres()?;
+        let turn_rows = connection.query(
+            "SELECT turn_id, model_json, system_json, tools_json, initial_request_config_json,
+                    initial_provider_messages_json, initial_message_sources_json
+             FROM session_llm_raw_turns
+             WHERE platform_id = $1 AND company_id = $2 AND user_id = $3 AND project_id = $4
+               AND session_id = $5",
+            scoped_id_params!(scope, session_id),
+        )?;
+        let mut contexts = HashMap::with_capacity(turn_rows.len());
+        for row in turn_rows {
+            let turn_id: String = row.try_get(0)?;
+            contexts.insert(
+                turn_id.clone(),
+                LlmRawTurnContext {
+                    turn_id,
+                    session_id: session_id.to_owned(),
+                    model: parse_raw_json(row.try_get(1)?, "turn model")?,
+                    system: parse_raw_json(row.try_get(2)?, "turn system")?,
+                    tools: parse_raw_json(row.try_get(3)?, "turn tools")?,
+                    initial_request_config: parse_raw_json(
+                        row.try_get(4)?,
+                        "turn initial request config",
+                    )?,
+                    initial_provider_messages: parse_raw_json(
+                        row.try_get(5)?,
+                        "turn initial provider messages",
+                    )?,
+                    initial_message_sources: parse_raw_json(
+                        row.try_get(6)?,
+                        "turn initial message sources",
+                    )?,
+                },
+            );
+        }
+        if contexts.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let round_rows = connection.query(
+            "SELECT turn_id, step_index, provider_message_prefix_len, provider_message_suffix_json,
+                    message_source_suffix_json, system_delta_json, tools_delta_json,
+                    request_config_delta_json, output_json
+             FROM session_llm_raw_rounds
+             WHERE platform_id = $1 AND company_id = $2 AND user_id = $3 AND project_id = $4
+               AND session_id = $5
+             ORDER BY turn_id, step_index",
+            scoped_id_params!(scope, session_id),
+        )?;
+        let mut result = HashMap::with_capacity(round_rows.len());
+        let mut current_turn_id: Option<String> = None;
+        let mut current_rounds: Vec<LlmRawRound> = Vec::new();
+        let flush_turn = |turn_id: String,
+                          rounds: Vec<LlmRawRound>,
+                          contexts: &mut HashMap<String, LlmRawTurnContext>,
+                          out: &mut HashMap<(String, u32), serde_json::Value>|
+         -> Result<()> {
+            let Some(context) = contexts.remove(&turn_id) else {
+                return Ok(());
+            };
+            for (step_index, value) in
+                (LlmRawArtifact { context, rounds }).reconstruct_all_rounds()?
+            {
+                out.insert((turn_id.clone(), step_index), value);
+            }
+            Ok(())
+        };
+        for row in &round_rows {
+            let turn_id: String = row.try_get(0)?;
+            if current_turn_id.as_deref() != Some(turn_id.as_str()) {
+                if let Some(previous_turn) = current_turn_id.take() {
+                    let rounds = std::mem::take(&mut current_rounds);
+                    flush_turn(previous_turn, rounds, &mut contexts, &mut result)?;
+                }
+                current_turn_id = Some(turn_id.clone());
+            }
+            current_rounds.push(postgres_raw_round_at(row, &turn_id, 1)?);
+        }
+        if let Some(last_turn) = current_turn_id.take() {
+            flush_turn(last_turn, current_rounds, &mut contexts, &mut result)?;
+        }
+        Ok(result)
     }
 
     pub(super) fn load_session_step_llm_raw(
@@ -1206,11 +1293,18 @@ impl PostgresSessionStore {
 
     pub(super) fn foreign_worktree_directories(&self, tenant: &TenantScope) -> Result<Vec<String>> {
         let mut connection = self.database.connect_postgres()?;
-        let mut directories = connection.query(
-            "SELECT info_json FROM session_agent_sessions
+        let mut directories = connection
+            .query(
+                "SELECT info_json FROM session_agent_sessions
                      WHERE platform_id != $1 OR company_id != $2 OR user_id != $3",
-            &[&tenant.platform_id().as_ref(), &tenant.company_id().as_ref(), &tenant.user_id().as_ref()],
-        )?.into_iter().map(|row| super::foreign_worktree_directory(&row.try_get::<_, String>(0)?))
+                &[
+                    &tenant.platform_id().as_ref(),
+                    &tenant.company_id().as_ref(),
+                    &tenant.user_id().as_ref(),
+                ],
+            )?
+            .into_iter()
+            .map(|row| super::foreign_worktree_directory(&row.try_get::<_, String>(0)?))
             .collect::<Result<Vec<_>>>()?;
         for row in connection.query(
             "SELECT worktree FROM projects WHERE platform_id != $1 OR company_id != $2",
@@ -1256,7 +1350,12 @@ impl PostgresSessionStore {
                  WHERE platform_id = $1 AND company_id = $2 AND user_id = $3 AND session_id = $4
                  ORDER BY updated_ms DESC, project_id
                  LIMIT 1",
-                &[&tenant.platform_id().as_ref(), &tenant.company_id().as_ref(), &tenant.user_id().as_ref(), &session_id],
+                &[
+                    &tenant.platform_id().as_ref(),
+                    &tenant.company_id().as_ref(),
+                    &tenant.user_id().as_ref(),
+                    &session_id,
+                ],
             )
             .context("load tenant PostgreSQL agent session")?;
         row.map(|row| {
@@ -1336,7 +1435,11 @@ fn lock_session_scope(
     client.query_opt(
         "SELECT 1 FROM projects WHERE platform_id = $1 AND company_id = $2 AND project_id = $3
          FOR NO KEY UPDATE",
-        &[&scope.platform_id().as_ref(), &scope.company_id().as_ref(), &scope.project_id().as_ref()],
+        &[
+            &scope.platform_id().as_ref(),
+            &scope.company_id().as_ref(),
+            &scope.project_id().as_ref(),
+        ],
     )?;
     Ok(())
 }
@@ -1623,13 +1726,14 @@ fn apply_session_message_delta_postgres(
     }
     let last_content = client
         .query_opt(
-            "SELECT content FROM session_messages
+            "SELECT LEFT(content, 240) FROM session_messages
              WHERE platform_id = $1 AND company_id = $2 AND user_id = $3 AND project_id = $4 AND session_id = $5
              ORDER BY seq_no DESC LIMIT 1",
             scoped_id_params!(scope, &delta.session_id),
         )?
         .map(|row| row.try_get::<_, String>(0))
-        .transpose()?;
+        .transpose()?
+        .map(|content| truncate_last_content(&content));
     let updated_ms = to_i64(delta.updated_ms, "session updated_ms")?;
     let message_count = to_i64(message_count, "session message_count")?;
     client.execute(
@@ -1839,11 +1943,12 @@ fn replace_session_calls(
     for (seq_no, payload) in session.calls.iter().enumerate() {
         let seq_no = usize_to_i64(seq_no, "call seq_no")?;
         let payload_json = serde_json::to_string(payload).context("serialize session call JSON")?;
+        let stream_id = call_stream_id(payload)?;
         client
             .execute(
                 "INSERT INTO session_calls (
-                     platform_id, company_id, user_id, project_id, session_id, seq_no, payload_json
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                     platform_id, company_id, user_id, project_id, session_id, seq_no, payload_json, stream_id
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
                 &[
                     &scope.platform_id().as_ref(),
                     &scope.company_id().as_ref(),
@@ -1852,6 +1957,7 @@ fn replace_session_calls(
                     &session.id,
                     &seq_no,
                     &payload_json,
+                    &stream_id,
                 ],
             )
             .context("insert scoped PostgreSQL session call")?;
@@ -2202,33 +2308,37 @@ fn map_session_step(row: &Row, session_id: &str) -> Result<ChatSessionStep> {
 }
 
 fn postgres_raw_round(row: &Row, turn_id: &str) -> Result<LlmRawRound> {
+    postgres_raw_round_at(row, turn_id, 0)
+}
+
+fn postgres_raw_round_at(row: &Row, turn_id: &str, offset: usize) -> Result<LlmRawRound> {
     Ok(LlmRawRound {
         turn_id: turn_id.to_owned(),
-        step_index: u32::try_from(row.try_get::<_, i64>(0)?)
+        step_index: u32::try_from(row.try_get::<_, i64>(offset)?)
             .context("read PostgreSQL LLM raw step_index")?,
-        provider_message_prefix_len: usize::try_from(row.try_get::<_, i64>(1)?)
+        provider_message_prefix_len: usize::try_from(row.try_get::<_, i64>(offset + 1)?)
             .context("read PostgreSQL LLM raw provider message prefix length")?,
         provider_message_suffix: parse_raw_json::<Vec<serde_json::Value>>(
-            row.try_get(2)?,
+            row.try_get(offset + 2)?,
             "provider message suffix",
         )?,
         message_source_suffix: parse_raw_json::<Vec<serde_json::Value>>(
-            row.try_get(3)?,
+            row.try_get(offset + 3)?,
             "message source suffix",
         )?,
         system_delta: row
-            .try_get::<_, Option<String>>(4)?
+            .try_get::<_, Option<String>>(offset + 4)?
             .map(|json| parse_raw_json::<serde_json::Value>(json, "system delta"))
             .transpose()?,
         tools_delta: row
-            .try_get::<_, Option<String>>(5)?
+            .try_get::<_, Option<String>>(offset + 5)?
             .map(|json| parse_raw_json::<serde_json::Value>(json, "tools delta"))
             .transpose()?,
         request_config_delta: row
-            .try_get::<_, Option<String>>(6)?
+            .try_get::<_, Option<String>>(offset + 6)?
             .map(|json| parse_raw_json::<serde_json::Value>(json, "request config delta"))
             .transpose()?,
-        output: parse_raw_json::<serde_json::Value>(row.try_get(7)?, "output")?,
+        output: parse_raw_json::<serde_json::Value>(row.try_get(offset + 7)?, "output")?,
     })
 }
 

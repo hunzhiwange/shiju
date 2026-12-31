@@ -375,3 +375,45 @@ fn root_commit_id_selects_lexicographically_first_root_across_refs() {
 
     assert_eq!(root_commit_id(&repo), Some(expected));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn write_and_update_emit_compact_json_and_list_single_layer_fast_path() {
+    let run_id = Uuid::new_v4().to_string();
+    let prefix = ["test-storage-compact", run_id.as_str()];
+    let alpha = ["test-storage-compact", run_id.as_str(), "alpha"];
+    let beta = ["test-storage-compact", run_id.as_str(), "beta"];
+
+    write(&alpha, &json!({"name": "Ada", "count": 1})).await.expect("write alpha");
+    write(&beta, &json!({"name": "Grace", "count": 2})).await.expect("write beta");
+
+    let state_dir = state().await.dir.clone();
+    let alpha_raw =
+        tokio::fs::read_to_string(target_path(&state_dir, &alpha)).await.expect("read alpha raw");
+    assert!(!alpha_raw.contains('\n'), "write must emit compact JSON: {alpha_raw}");
+
+    update(&alpha, |value: &mut serde_json::Value| {
+        value["count"] = json!(3);
+    })
+    .await
+    .expect("update alpha");
+    let alpha_updated_raw =
+        tokio::fs::read_to_string(target_path(&state_dir, &alpha)).await.expect("read updated raw");
+    assert!(
+        !alpha_updated_raw.contains('\n'),
+        "update must emit compact JSON: {alpha_updated_raw}"
+    );
+
+    let keys = list_strict(&prefix).await.expect("list_strict flat directory");
+    assert_eq!(
+        keys,
+        vec![
+            vec!["test-storage-compact".to_string(), run_id.clone(), "alpha".to_string()],
+            vec!["test-storage-compact".to_string(), run_id.clone(), "beta".to_string()],
+        ]
+    );
+
+    tokio::fs::remove_dir_all(state_dir.join("test-storage-compact").join(&run_id))
+        .await
+        .expect("cleanup compact test dir");
+}

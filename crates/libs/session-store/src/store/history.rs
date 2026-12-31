@@ -30,7 +30,7 @@ pub(super) fn validate_sqlite_snapshot(
     scope: &ProjectScope,
     session: &ChatSession,
 ) -> Result<()> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "SELECT seq_no, role, message_id, content FROM session_messages
          WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4 AND session_id = ?5",
     )?;
@@ -98,7 +98,7 @@ pub(super) fn validate_sqlite_delta(
     scope: &ProjectScope,
     delta: &SessionMessageDelta,
 ) -> Result<()> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "SELECT role, message_id, content FROM session_messages
          WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
            AND session_id = ?5 AND seq_no = ?6",

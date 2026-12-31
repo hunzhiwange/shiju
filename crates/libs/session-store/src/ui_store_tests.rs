@@ -2,11 +2,9 @@ use std::fs;
 
 use anyhow::Result;
 use rusqlite::{Connection, params};
+use session_info::{Info as AgentSessionInfo, RevertInfo, ShareInfo, Summary, TimeInfo};
 use tempfile::TempDir;
 use vw_api_transport::id::TenantScope;
-use session_info::{
-    Info as AgentSessionInfo, RevertInfo, ShareInfo, Summary, TimeInfo,
-};
 
 use super::*;
 use agent_database::GlobalDatabase;
@@ -740,5 +738,142 @@ fn authoritative_session_lists_propagate_corruption_instead_of_clearing_lists() 
     )?;
     assert!(load_agent_sessions_strict(&tenant, &fixture.project_id).is_err());
     assert!(load_agent_sessions_all_strict(&tenant).is_err());
+    Ok(())
+}
+
+#[test]
+fn write_scope_project_metadata_skips_unchanged_rewrites_and_rewrites_when_deleted_or_changed()
+-> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let scope = "metadata-cache-scope";
+    let mut info = metadata_project("metadata-cache-project", "/work/metadata-cache");
+
+    let path = write_scope_project_metadata(temp.path(), scope, &info).expect("initial write");
+    let first_mtime = fs::metadata(&path)?.modified()?;
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let cached_path = write_scope_project_metadata(temp.path(), scope, &info).expect("cached hit");
+    assert_eq!(cached_path, path);
+    assert_eq!(fs::metadata(&path)?.modified()?, first_mtime);
+
+    fs::remove_file(&path)?;
+    write_scope_project_metadata(temp.path(), scope, &info).expect("recreate deleted file");
+    assert!(path.is_file());
+
+    info.name = Some("Updated Name".to_owned());
+    write_scope_project_metadata(temp.path(), scope, &info).expect("write updated metadata");
+    let parsed: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    assert_eq!(parsed["name"], "Updated Name");
+    Ok(())
+}
+
+#[test]
+fn visible_task_states_store_per_scope_keys_and_fallback_to_legacy_preferences() -> Result<()> {
+    let _global_state = GlobalStateGuard::new();
+    let home = tempfile::tempdir()?;
+    let _settings_home =
+        crate::ui_config::override_settings_home_for_test(home.path().to_path_buf());
+    let tenant = TenantScope::new("platform-vts", "company-vts")?;
+    let other_user = tenant.clone().with_user_id(vw_api_transport::UserId::new("99")?);
+    let project_id = format!("vts-project-{}", std::process::id());
+
+    let legacy_only = session_port::task_session::TaskSessionSnapshot {
+        parent_session_id: "parent-1".to_owned(),
+        task_session_id: "task-legacy".to_owned(),
+        title: Some("from legacy".to_owned()),
+        state: session_port::task_session::TaskSessionState::Succeeded,
+        error: None,
+        created_ms: 1,
+        updated_ms: 10,
+    };
+    let legacy_overridden = session_port::task_session::TaskSessionSnapshot {
+        parent_session_id: "parent-1".to_owned(),
+        task_session_id: "task-shared".to_owned(),
+        title: Some("stale legacy".to_owned()),
+        state: session_port::task_session::TaskSessionState::Running,
+        error: None,
+        created_ms: 2,
+        updated_ms: 11,
+    };
+    crate::ui_config::set_config_field_result(
+        &tenant,
+        &format!("visible_task_states:{project_id}"),
+        serde_json::json!({
+            "task-legacy": legacy_only,
+            "task-shared": legacy_overridden,
+        }),
+    )?;
+
+    let updated_shared = session_port::task_session::TaskSessionSnapshot {
+        parent_session_id: "parent-1".to_owned(),
+        task_session_id: "task-shared".to_owned(),
+        title: Some("from scoped key".to_owned()),
+        state: session_port::task_session::TaskSessionState::Succeeded,
+        error: None,
+        created_ms: 2,
+        updated_ms: 25,
+    };
+    save_visible_task_state(&tenant, &project_id, &updated_shared)?;
+
+    // Legacy desktop.preferences entry must not have been rewritten with the new value.
+    let prefs = load_app_config_result(&tenant)?;
+    assert_eq!(
+        prefs[format!("visible_task_states:{project_id}")]["task-shared"]["title"],
+        "stale legacy"
+    );
+
+    let loaded = load_visible_task_states(&tenant, &project_id)?;
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(loaded["task-legacy"].title.as_deref(), Some("from legacy"));
+    assert_eq!(loaded["task-shared"].title.as_deref(), Some("from scoped key"));
+    assert!(load_visible_task_states(&other_user, &project_id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn load_llm_raw_all_turn_steps_scoped_for_tenant_returns_committed_rounds() -> Result<()> {
+    let fixture = FacadeFixture::new("ui-batch-raw")?;
+    let tenant = TenantScope::default();
+    let mut session = test_session("ui-batch-raw-session");
+    session.steps = vec![ChatSessionStep {
+        index: 0,
+        turn_id: Some("turn-ui".to_owned()),
+        started_ms: 10,
+        finished_ms: Some(20),
+        start_snapshot_path: None,
+        finish_snapshot_path: None,
+        usage: TokenUsage::default(),
+        cost_usd: None,
+        finish_reason: Some("stop".to_owned()),
+        model: Some("provider/model-a".to_owned()),
+        tool_timings: Vec::new(),
+    }];
+    let raw_round = serde_json::json!({
+        "session_id": "ui-batch-raw-session",
+        "step_index": 0,
+        "model": "provider/model-a",
+        "system": ["sys"],
+        "messages": [{"role": "user", "content": "hi"}],
+        "message_sources": [{"kind": "user"}],
+        "request": {"config": {}, "tools": []},
+        "output": {"text": "hello"}
+    });
+    let artifact = session_port::llm_raw::LlmRawArtifact::from_full_raw_rounds(
+        "turn-ui",
+        std::slice::from_ref(&raw_round),
+    )?;
+    let expected_steps = [crate::store::LlmRawStepKey::new("turn-ui", 0)?];
+
+    commit_session_ui_snapshot_scoped_for_tenant(
+        &tenant,
+        &session,
+        fixture.scope(),
+        &[artifact],
+        &expected_steps,
+    )?;
+
+    let all = load_llm_raw_all_turn_steps_scoped_for_tenant(&tenant, &session.id, fixture.scope())?;
+    assert_eq!(all.len(), 1);
+    assert_eq!(all.get(&("turn-ui".to_owned(), 0)), Some(&raw_round));
     Ok(())
 }

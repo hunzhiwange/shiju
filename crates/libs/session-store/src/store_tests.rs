@@ -1,19 +1,16 @@
 use anyhow::Result;
+use project_types::{Info as ProjectInfo, TimeInfo as ProjectTimeInfo};
 use rusqlite::{Connection, params};
 use serde_json::json;
-use {
-    vw_api_transport::id::ProjectId,
-    vw_api_transport::id::ProjectScope,
-    vw_api_transport::id::TenantScope,
-};
-use project_types::{Info as ProjectInfo, TimeInfo as ProjectTimeInfo};
-use session_info::{
-    Info as AgentSessionInfo, RevertInfo, ShareInfo, Summary, TimeInfo,
-};
+use session_info::{Info as AgentSessionInfo, RevertInfo, ShareInfo, Summary, TimeInfo};
 use session_ui_types::{
     ChatMessage, ChatRole, ChatSession, ChatSessionMeta, ChatSessionStep, ProcessingTiming,
     SessionMessageDelta, SessionMessageRecord, SessionTodoItem, ThinkTiming, TokenUsage,
     ToolTiming,
+};
+use {
+    vw_api_transport::id::ProjectId, vw_api_transport::id::ProjectScope,
+    vw_api_transport::id::TenantScope,
 };
 
 use super::store::{FirstResponseCommit, LlmRawStepKey, SessionStore};
@@ -249,19 +246,17 @@ fn session_store_schema_uses_project_scoped_session_tables() -> Result<()> {
         vec![
             "idx_session_agent_sessions_parent",
             "idx_session_agent_sessions_project_updated",
+            "idx_session_agent_sessions_tenant_session",
             "idx_session_agent_sessions_tenant_updated",
-            "idx_session_calls_project_seq",
+            "idx_session_calls_stream_id",
             "idx_session_collaboration_history",
             "idx_session_collaboration_new_parent",
             "idx_session_collaboration_turn",
             "idx_session_index_project_updated",
+            "idx_session_index_tenant_session",
             "idx_session_index_tenant_updated",
-            "idx_session_llm_raw_rounds_project_turn_step",
-            "idx_session_llm_raw_turns_project_session",
-            "idx_session_messages_project_seq",
-            "idx_session_step_llm_raw_project_step",
+            "idx_session_messages_message_id",
             "idx_session_steps_project_index",
-            "idx_session_steps_project_turn_index",
             "idx_session_todos_project_order",
         ]
     );
@@ -1732,7 +1727,9 @@ fn session_store_isolates_users_sharing_one_project_and_session_id() -> Result<(
         let named_session = sample_session("same-session", "Named user", 200);
 
         fixture.store.save_session(&legacy, &legacy_session)?;
-        assert!(fixture.store.load_session_any(named.tenant_scope(), &legacy_session.id)?.is_none());
+        assert!(
+            fixture.store.load_session_any(named.tenant_scope(), &legacy_session.id)?.is_none()
+        );
         fixture.store.save_session(&named, &named_session)?;
 
         assert_eq!(fixture.store.list_sessions(&legacy)?[0].title, "Legacy");
@@ -1913,3 +1910,363 @@ mod collaboration_write_tests;
 
 #[path = "store/collaboration_backend_tests.rs"]
 mod collaboration_backend_tests;
+
+#[test]
+fn session_store_drops_redundant_indexes_backfills_stream_id_and_uses_composite_indexes()
+-> Result<()> {
+    let temp_dir = tempfile::tempdir()?;
+    let database_path = temp_dir.path().join("database").join("_index.sqlite3");
+    let database = GlobalDatabase::new(&database_path)?;
+    let project_store = ProjectStore::new(database.clone())?;
+    let tenant = TenantScope::new("platform-a", "company-a")?;
+    project_store.create(
+        &tenant,
+        &ProjectInfo {
+            id: "legacy-idx".to_owned(),
+            worktree: "/work/legacy-idx".to_owned(),
+            vcs: None,
+            name: Some("legacy-idx".to_owned()),
+            icon: None,
+            commands: None,
+            time: ProjectTimeInfo { created: 1, updated: 2, initialized: None },
+            sandboxes: Vec::new(),
+        },
+    )?;
+
+    // Seed pre-optimization schema: 6 redundant PK-duplicate indexes and session_calls without stream_id.
+    database.connect_sqlite()?.execute_batch(
+        r#"
+        CREATE TABLE session_index (
+            platform_id TEXT NOT NULL,
+            company_id TEXT NOT NULL,
+            user_id TEXT NOT NULL DEFAULT '0',
+            project_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            created_ms INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            message_count INTEGER NOT NULL,
+            call_count INTEGER NOT NULL,
+            last_content TEXT,
+            PRIMARY KEY (platform_id, company_id, user_id, project_id, session_id)
+        );
+        CREATE TABLE session_calls (
+            platform_id TEXT NOT NULL,
+            company_id TEXT NOT NULL,
+            user_id TEXT NOT NULL DEFAULT '0',
+            project_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            seq_no INTEGER NOT NULL,
+            payload_json TEXT NOT NULL,
+            PRIMARY KEY (platform_id, company_id, user_id, project_id, session_id, seq_no)
+        );
+        CREATE INDEX idx_session_calls_project_seq
+            ON session_calls(platform_id, company_id, user_id, project_id, session_id, seq_no);
+        INSERT INTO session_index VALUES ('platform-a','company-a','0','legacy-idx','s1','T',1,2,0,2,NULL);
+        INSERT INTO session_calls VALUES ('platform-a','company-a','0','legacy-idx','s1',0,'{"stream_id":42,"v":1}');
+        INSERT INTO session_calls VALUES ('platform-a','company-a','0','legacy-idx','s1',1,'{"name":"plain"}');
+        "#,
+    )?;
+
+    let store = SessionStore::new(database.clone())?;
+    let connection = Connection::open(&database_path)?;
+
+    for redundant in [
+        "idx_session_messages_project_seq",
+        "idx_session_calls_project_seq",
+        "idx_session_steps_project_turn_index",
+        "idx_session_step_llm_raw_project_step",
+        "idx_session_llm_raw_turns_project_session",
+        "idx_session_llm_raw_rounds_project_turn_step",
+    ] {
+        assert!(
+            !sqlite_object_exists(&connection, "index", redundant)?,
+            "{redundant} must be dropped"
+        );
+    }
+    for required in [
+        "idx_session_index_tenant_session",
+        "idx_session_agent_sessions_tenant_session",
+        "idx_session_messages_message_id",
+        "idx_session_calls_stream_id",
+    ] {
+        assert!(sqlite_object_exists(&connection, "index", required)?, "{required} must exist");
+    }
+
+    let backfilled: Option<i64> = connection.query_row(
+        "SELECT stream_id FROM session_calls WHERE session_id = 's1' AND seq_no = 0",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(backfilled, Some(42));
+    let plain: Option<i64> = connection.query_row(
+        "SELECT stream_id FROM session_calls WHERE session_id = 's1' AND seq_no = 1",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(plain, None);
+
+    let explain = |sql: &str| -> Result<String> {
+        let mut stmt = connection.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+        let lines = stmt
+            .query_map([], |row| row.get::<_, String>(3))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(lines.join("\n"))
+    };
+    let index_plan = explain(
+        "SELECT project_id FROM session_index
+         WHERE platform_id = 'p' AND company_id = 'c' AND user_id = '0' AND session_id = 's1'
+         ORDER BY updated_ms DESC, project_id, session_id DESC LIMIT 1",
+    )?;
+    assert!(index_plan.contains("idx_session_index_tenant_session"), "{index_plan}");
+    assert!(!index_plan.contains("TEMP B-TREE"), "{index_plan}");
+    let agent_plan = explain(
+        "SELECT project_id, info_json FROM session_agent_sessions
+         WHERE platform_id = 'p' AND company_id = 'c' AND user_id = '0' AND session_id = 's1'
+         ORDER BY updated_ms DESC, project_id LIMIT 1",
+    )?;
+    assert!(agent_plan.contains("idx_session_agent_sessions_tenant_session"), "{agent_plan}");
+    assert!(!agent_plan.contains("TEMP B-TREE"), "{agent_plan}");
+    assert!(
+        explain(
+            "SELECT 1 FROM session_messages
+             WHERE platform_id = 'p' AND company_id = 'c' AND user_id = '0'
+               AND project_id = 'j' AND session_id = 's1' AND message_id = 'm1'"
+        )?
+        .contains("idx_session_messages_message_id")
+    );
+    let calls_plan = explain(
+        "SELECT seq_no FROM session_calls
+         WHERE platform_id = 'p' AND company_id = 'c' AND user_id = '0'
+           AND project_id = 'j' AND session_id = 's1' AND stream_id = 42
+         ORDER BY seq_no DESC LIMIT 1",
+    )?;
+    assert!(calls_plan.contains("idx_session_calls_stream_id"), "{calls_plan}");
+    assert!(!calls_plan.contains("TEMP B-TREE"), "{calls_plan}");
+
+    // Updating stream_id 42 hits the backfilled row in place without incrementing call_count.
+    let scope = project_scope(&tenant, "legacy-idx")?;
+    store.persist_session_call(&scope, "s1", 42, &json!({"stream_id": 42, "v": 2}), 300)?;
+    let loaded = store.load_session(&scope, "s1")?.expect("loaded session");
+    assert_eq!(loaded.calls.len(), 2);
+    assert_eq!(loaded.calls[0]["v"], 2);
+    assert_eq!(store.load_session_meta(&scope, "s1")?.unwrap().call_count, 2);
+    Ok(())
+}
+
+#[test]
+fn persist_session_call_tracks_stream_ids_order_and_call_count() -> Result<()> {
+    let sqlite_home = tempfile::tempdir()?;
+    let database = GlobalDatabase::new(sqlite_home.path().join("database/_index.sqlite3"))?;
+    let fixture = StoreFixture::new(database)?;
+    let scope = fixture.create_project(&fixture.tenant_a, "call-stream-order")?;
+    let mut session = sample_session("call-stream-order", "Stream order", 100);
+    session.calls.clear();
+    fixture.store.save_session(&scope, &session)?;
+
+    fixture.store.persist_session_call(
+        &scope,
+        &session.id,
+        10,
+        &json!({"stream_id": 10, "step": 0}),
+        110,
+    )?;
+    fixture.store.persist_session_call(
+        &scope,
+        &session.id,
+        20,
+        &json!({"stream_id": 20, "step": 0}),
+        120,
+    )?;
+    fixture.store.persist_session_call(
+        &scope,
+        &session.id,
+        10,
+        &json!({"stream_id": 10, "step": 1}),
+        130,
+    )?;
+    fixture.store.persist_session_call(&scope, &session.id, 0, &json!({"kind": "adhoc"}), 140)?;
+    fixture.store.persist_session_call(
+        &scope,
+        &session.id,
+        20,
+        &json!({"stream_id": 20, "step": 1}),
+        150,
+    )?;
+
+    let loaded = fixture.store.load_session(&scope, &session.id)?.expect("session");
+    assert_eq!(
+        loaded.calls,
+        vec![
+            json!({"stream_id": 10, "step": 1}),
+            json!({"stream_id": 20, "step": 1}),
+            json!({"kind": "adhoc"}),
+        ]
+    );
+    let meta = fixture.store.load_session_meta(&scope, &session.id)?.expect("meta");
+    assert_eq!(meta.call_count, 3);
+    assert_eq!(meta.updated_ms, 150);
+    Ok(())
+}
+
+#[test]
+fn load_sqlite_session_all_turn_step_llm_raw_matches_single_step_reads() -> Result<()> {
+    let sqlite_home = tempfile::tempdir()?;
+    let database = GlobalDatabase::new(sqlite_home.path().join("database/_index.sqlite3"))?;
+    let fixture = StoreFixture::new(database)?;
+    let scope = fixture.create_project(&fixture.tenant_a, "batch-raw-read")?;
+    let (mut session, first_turn_rounds) = session_with_raw_rounds("batch-raw-read");
+
+    let second_turn_round_0 = json!({
+        "session_id": "batch-raw-read",
+        "step_index": 0,
+        "model": "provider/model-b",
+        "system": ["sys-2"],
+        "messages": [{"role": "user", "content": "turn 2 start"}],
+        "message_sources": [{"kind": "user"}],
+        "request": {
+            "config": {"temperature": 0.5},
+            "tools": [{"name": "read"}]
+        },
+        "output": {"content": "turn 2 step 0"}
+    });
+    let second_turn_round_1 = json!({
+        "session_id": "batch-raw-read",
+        "step_index": 1,
+        "model": "provider/model-b",
+        "system": ["sys-2-final"],
+        "messages": [
+            {"role": "user", "content": "turn 2 start"},
+            {"role": "assistant", "content": "turn 2 step 0"}
+        ],
+        "message_sources": [{"kind": "user"}, {"kind": "assistant"}],
+        "request": {
+            "config": {"temperature": 0.7},
+            "tools": []
+        },
+        "output": {"content": "turn 2 final"}
+    });
+
+    session.steps.push(ChatSessionStep {
+        index: 0,
+        turn_id: Some("turn-second".to_owned()),
+        ..session.steps[0].clone()
+    });
+    session.steps.push(ChatSessionStep {
+        index: 1,
+        turn_id: Some("turn-second".to_owned()),
+        ..session.steps[0].clone()
+    });
+
+    let first_artifact = LlmRawArtifact::from_full_raw_rounds("turn-raw", &first_turn_rounds)?;
+    let second_artifact = LlmRawArtifact::from_full_raw_rounds(
+        "turn-second",
+        &[second_turn_round_0, second_turn_round_1],
+    )?;
+    let expected_steps = [
+        LlmRawStepKey::new("turn-raw", 0)?,
+        LlmRawStepKey::new("turn-raw", 1)?,
+        LlmRawStepKey::new("turn-second", 0)?,
+        LlmRawStepKey::new("turn-second", 1)?,
+    ];
+    fixture.store.commit_session_ui_snapshot(
+        &scope,
+        &session,
+        &[first_artifact, second_artifact],
+        &expected_steps,
+    )?;
+
+    let batch = fixture.store.load_session_all_turn_step_llm_raw(&scope, &session.id)?;
+    assert_eq!(batch.len(), 4);
+    for key in &expected_steps {
+        let single = fixture
+            .store
+            .load_session_turn_step_llm_raw(&scope, &session.id, key.turn_id(), key.step_index())?
+            .expect("single raw step");
+        assert_eq!(
+            batch.get(&(key.turn_id().to_owned(), key.step_index())),
+            Some(&single),
+            "batch mismatch for {}/{}",
+            key.turn_id(),
+            key.step_index()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn session_last_content_truncates_multibyte_utf8_to_240_chars_without_truncating_messages()
+-> Result<()> {
+    let sqlite_home = tempfile::tempdir()?;
+    let database = GlobalDatabase::new(sqlite_home.path().join("database/_index.sqlite3"))?;
+    let fixture = StoreFixture::new(database)?;
+    let scope = fixture.create_project(&fixture.tenant_a, "truncate-last-content")?;
+
+    let long_message = "汉".repeat(320);
+    let mut session = sample_session("truncate-last-content", "Truncate", 100);
+    session.messages[1].content = long_message.clone();
+    fixture.store.save_session(&scope, &session)?;
+
+    let meta = fixture.store.load_session_meta(&scope, &session.id)?.expect("meta");
+    let expected_preview = "汉".repeat(240);
+    assert_eq!(meta.last_content.as_deref(), Some(expected_preview.as_str()));
+    assert_eq!(meta.last_content.as_deref().unwrap().chars().count(), 240);
+
+    let loaded = fixture.store.load_session(&scope, &session.id)?.expect("loaded");
+    assert_eq!(loaded.messages[1].content, long_message);
+
+    let delta_long = "字".repeat(300);
+    fixture.store.apply_session_message_delta(
+        &scope,
+        &SessionMessageDelta {
+            session_id: session.id.clone(),
+            expected_updated_ms: 100,
+            updated_ms: 105,
+            upserts: vec![SessionMessageRecord {
+                seq_no: 2,
+                message_id: Some("msg-delta-long".to_owned()),
+                message: message(delta_long.clone()),
+            }],
+            truncate_after: None,
+        },
+    )?;
+
+    let meta_after_delta = fixture.store.load_session_meta(&scope, &session.id)?.expect("meta");
+    let expected_delta_preview = "字".repeat(240);
+    assert_eq!(meta_after_delta.last_content.as_deref(), Some(expected_delta_preview.as_str()));
+    let page = fixture.store.load_session_message_page(&scope, &session.id, None, 1)?;
+    assert_eq!(page.records[0].message.content, delta_long);
+    Ok(())
+}
+
+#[test]
+fn incremental_session_replacements_upsert_and_trim_messages_calls_and_steps() -> Result<()> {
+    let sqlite_home = tempfile::tempdir()?;
+    let database = GlobalDatabase::new(sqlite_home.path().join("database/_index.sqlite3"))?;
+    let fixture = StoreFixture::new(database)?;
+    let scope = fixture.create_project(&fixture.tenant_a, "incremental-replace")?;
+
+    let mut session = sample_session("incremental-replace", "Step 1", 100);
+    session.steps.push(ChatSessionStep {
+        index: 8,
+        turn_id: Some("turn-2".to_owned()),
+        ..session.steps[0].clone()
+    });
+    session.calls.push(json!({"stream_id": 5, "v": 1}));
+    fixture.store.save_session(&scope, &session)?;
+
+    // Grow messages, update existing step & call in place, remove one step, trim call tail.
+    session.updated_ms = 200;
+    session.messages[1].content = "answer updated".to_owned();
+    session.messages.push(message("third message"));
+    session.message_ids.push(Some("message-3".to_owned()));
+    session.calls.truncate(1);
+    session.calls[0] = json!({"stream_id": 99, "v": 2});
+    session.steps.remove(0);
+    session.steps[0].finish_reason = Some("tool_calls".to_owned());
+    fixture.store.save_session(&scope, &session)?;
+
+    let loaded = fixture.store.load_session(&scope, &session.id)?.expect("reloaded");
+    assert_json_eq!(loaded, session);
+    Ok(())
+}

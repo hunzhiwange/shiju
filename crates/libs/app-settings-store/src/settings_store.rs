@@ -48,7 +48,7 @@ impl GatewaySettingsStore {
     pub fn new(database: GlobalDatabase) -> Result<Self> {
         let provider = match database.provider() {
             DatabaseProvider::Sqlite => {
-                database.initialize_sqlite_schema(|connection| {
+                database.initialize_sqlite_schema_once("gateway_settings", |connection| {
                     connection
                         .execute_batch(GATEWAY_SETTINGS_SCHEMA)
                         .context("initialize SQLite gateway settings schema")?;
@@ -77,13 +77,25 @@ impl GatewaySettingsStore {
         validate_identifier(namespace, "gateway settings namespace")?;
         validate_identifier(config_key, "gateway settings config key")?;
         match database.provider() {
-            DatabaseProvider::Sqlite => {
-                let connection = rusqlite::Connection::open_with_flags(
-                    database.sqlite_path()?,
-                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            DatabaseProvider::Sqlite => database.with_sqlite_connection(|connection| {
+                let mut statement = connection.prepare_cached(
+                    "SELECT payload_json FROM gateway_settings
+                     WHERE platform_id = ?1 AND company_id = ?2
+                       AND namespace = ?3 AND config_key = ?4",
                 )?;
-                connection.query_row("SELECT payload_json FROM gateway_settings WHERE platform_id=?1 AND company_id=?2 AND namespace=?3 AND config_key=?4",params![tenant.platform_id().as_ref(),tenant.company_id().as_ref(),namespace,config_key],|row|row.get(0)).optional().context("observe existing tenant setting")
-            }
+                statement
+                    .query_row(
+                        params![
+                            tenant.platform_id().as_ref(),
+                            tenant.company_id().as_ref(),
+                            namespace,
+                            config_key,
+                        ],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .context("observe existing tenant setting")
+            }),
             DatabaseProvider::Postgres => {
                 PostgresGatewaySettingsStore::read_existing(database, tenant, namespace, config_key)
             }
@@ -100,8 +112,9 @@ impl GatewaySettingsStore {
 
         match &self.provider {
             GatewaySettingsStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                get_sqlite(&connection, tenant, namespace, config_key)
+                database.with_sqlite_connection(|connection| {
+                    get_sqlite(connection, tenant, namespace, config_key)
+                })
             }
             GatewaySettingsStoreProvider::Postgres(store) => {
                 store.get(tenant, namespace, config_key)
@@ -124,21 +137,21 @@ impl GatewaySettingsStore {
             let updated_at_ms = current_timestamp_ms()?;
             match &self.provider {
                 GatewaySettingsStoreProvider::Sqlite(database) => {
-                    let connection = database.connect_sqlite()?;
-                    upsert_sqlite(
-                        &connection,
-                        tenant,
-                        namespace,
-                        config_key,
-                        payload_json,
-                        updated_at_ms,
-                    )
+                    database.with_sqlite_connection(|connection| {
+                        upsert_sqlite(
+                            connection,
+                            tenant,
+                            namespace,
+                            config_key,
+                            payload_json,
+                            updated_at_ms,
+                        )
+                    })
                 }
                 GatewaySettingsStoreProvider::Postgres(store) => {
                     store.upsert(tenant, namespace, config_key, payload_json, updated_at_ms)
                 }
             }
-
         })()?;
         crate::change_events::committed(tenant, namespace);
         Ok(())
@@ -183,7 +196,6 @@ impl GatewaySettingsStore {
                 }
                 Ok(result)
             })
-
         })()?;
         if changed {
             crate::change_events::committed(tenant, namespace);
@@ -205,16 +217,25 @@ impl GatewaySettingsStore {
             let updated_at_ms = current_timestamp_ms()?;
             match &self.provider {
                 GatewaySettingsStoreProvider::Sqlite(database) => {
-                    let connection = database.connect_sqlite()?;
-                    insert_sqlite_if_absent(
-                        &connection, tenant, namespace, config_key, payload_json, updated_at_ms,
-                    )
+                    database.with_sqlite_connection(|connection| {
+                        insert_sqlite_if_absent(
+                            connection,
+                            tenant,
+                            namespace,
+                            config_key,
+                            payload_json,
+                            updated_at_ms,
+                        )
+                    })
                 }
-                GatewaySettingsStoreProvider::Postgres(store) => {
-                    store.insert_if_absent(tenant, namespace, config_key, payload_json, updated_at_ms)
-                }
+                GatewaySettingsStoreProvider::Postgres(store) => store.insert_if_absent(
+                    tenant,
+                    namespace,
+                    config_key,
+                    payload_json,
+                    updated_at_ms,
+                ),
             }
-
         })()?;
         if result {
             crate::change_events::committed(tenant, namespace);
@@ -236,18 +257,35 @@ impl GatewaySettingsStore {
         validate_identifier(&row.payload_json, "gateway settings payload")?;
         let now = current_timestamp_ms()?;
         let inserted = match &self.provider {
-            GatewaySettingsStoreProvider::Sqlite(database) => database.with_sqlite_transaction(
-                TransactionBehavior::Immediate,
-                |tx| {
-                    if !insert_sqlite_if_absent(tx, tenant, marker_namespace, marker_key, "true", now)? {
+            GatewaySettingsStoreProvider::Sqlite(database) => {
+                database.with_sqlite_transaction(TransactionBehavior::Immediate, |tx| {
+                    if !insert_sqlite_if_absent(
+                        tx,
+                        tenant,
+                        marker_namespace,
+                        marker_key,
+                        "true",
+                        now,
+                    )? {
                         return Ok(false);
                     }
-                    insert_sqlite_if_absent(tx, tenant, namespace, &row.config_key, &row.payload_json, now)
-                },
-            )?,
-            GatewaySettingsStoreProvider::Postgres(store) => {
-                store.initialize_default(tenant, (marker_namespace, marker_key), namespace, row, now)?
+                    insert_sqlite_if_absent(
+                        tx,
+                        tenant,
+                        namespace,
+                        &row.config_key,
+                        &row.payload_json,
+                        now,
+                    )
+                })?
             }
+            GatewaySettingsStoreProvider::Postgres(store) => store.initialize_default(
+                tenant,
+                (marker_namespace, marker_key),
+                namespace,
+                row,
+                now,
+            )?,
         };
         if inserted {
             crate::change_events::committed(tenant, namespace);
@@ -270,13 +308,14 @@ impl GatewaySettingsStore {
             let updated_at_ms = current_timestamp_ms()?;
             match &self.provider {
                 GatewaySettingsStoreProvider::Sqlite(database) => {
-                    let connection = database.connect_sqlite()?;
-                    let changed = connection
-                        .execute(
+                    database.with_sqlite_connection(|connection| {
+                        let mut statement = connection.prepare_cached(
                             "UPDATE gateway_settings SET payload_json = ?5, updated_at_ms = ?6
-                         WHERE platform_id = ?1 AND company_id = ?2 AND namespace = ?3
-                           AND config_key = ?4 AND payload_json = ?7",
-                            params![
+                             WHERE platform_id = ?1 AND company_id = ?2 AND namespace = ?3
+                               AND config_key = ?4 AND payload_json = ?7",
+                        )?;
+                        let changed = statement
+                            .execute(params![
                                 tenant.platform_id().as_ref(),
                                 tenant.company_id().as_ref(),
                                 namespace,
@@ -284,10 +323,10 @@ impl GatewaySettingsStore {
                                 payload_json,
                                 updated_at_ms,
                                 expected
-                            ],
-                        )
-                        .context("conditionally update tenant SQLite gateway setting")?;
-                    Ok(changed == 1)
+                            ])
+                            .context("conditionally update tenant SQLite gateway setting")?;
+                        Ok(changed == 1)
+                    })
                 }
                 GatewaySettingsStoreProvider::Postgres(store) => store.compare_exchange(
                     tenant,
@@ -298,7 +337,6 @@ impl GatewaySettingsStore {
                     updated_at_ms,
                 ),
             }
-
         })()?;
         if result {
             crate::change_events::committed(tenant, namespace);
@@ -318,14 +356,25 @@ impl GatewaySettingsStore {
             validate_identifier(config_key, "gateway settings config key")?;
             match &self.provider {
                 GatewaySettingsStoreProvider::Sqlite(database) => {
-                    let connection = database.connect_sqlite()?;
-                    Ok(connection.execute("DELETE FROM gateway_settings WHERE platform_id=?1 AND company_id=?2 AND namespace=?3 AND config_key=?4 AND payload_json=?5",params![tenant.platform_id().as_ref(),tenant.company_id().as_ref(),namespace,config_key,expected])?==1)
+                    database.with_sqlite_connection(|connection| {
+                        let mut statement = connection.prepare_cached(
+                            "DELETE FROM gateway_settings
+                             WHERE platform_id = ?1 AND company_id = ?2
+                               AND namespace = ?3 AND config_key = ?4 AND payload_json = ?5",
+                        )?;
+                        Ok(statement.execute(params![
+                            tenant.platform_id().as_ref(),
+                            tenant.company_id().as_ref(),
+                            namespace,
+                            config_key,
+                            expected
+                        ])? == 1)
+                    })
                 }
                 GatewaySettingsStoreProvider::Postgres(store) => {
                     store.compare_delete(tenant, namespace, config_key, expected)
                 }
             }
-
         })()?;
         if result {
             crate::change_events::committed(tenant, namespace);
@@ -333,39 +382,34 @@ impl GatewaySettingsStore {
         Ok(result)
     }
 
-    pub fn delete(
-        &self,
-        tenant: &TenantScope,
-        namespace: &str,
-        config_key: &str,
-    ) -> Result<bool> {
+    pub fn delete(&self, tenant: &TenantScope, namespace: &str, config_key: &str) -> Result<bool> {
         let result = (|| -> Result<_> {
             validate_identifier(namespace, "gateway settings namespace")?;
             validate_identifier(config_key, "gateway settings config key")?;
 
             match &self.provider {
                 GatewaySettingsStoreProvider::Sqlite(database) => {
-                    let connection = database.connect_sqlite()?;
-                    let changed = connection
-                        .execute(
+                    database.with_sqlite_connection(|connection| {
+                        let mut statement = connection.prepare_cached(
                             "DELETE FROM gateway_settings
                              WHERE platform_id = ?1 AND company_id = ?2
                                AND namespace = ?3 AND config_key = ?4",
-                            params![
+                        )?;
+                        let changed = statement
+                            .execute(params![
                                 tenant.platform_id().as_ref(),
                                 tenant.company_id().as_ref(),
                                 namespace,
                                 config_key,
-                            ],
-                        )
-                        .context("delete tenant SQLite gateway setting")?;
-                    Ok(changed == 1)
+                            ])
+                            .context("delete tenant SQLite gateway setting")?;
+                        Ok(changed == 1)
+                    })
                 }
                 GatewaySettingsStoreProvider::Postgres(store) => {
                     store.delete(tenant, namespace, config_key)
                 }
             }
-
         })()?;
         if result {
             crate::change_events::committed(tenant, namespace);
@@ -380,12 +424,13 @@ impl GatewaySettingsStore {
     ) -> Result<Vec<GatewaySetting>> {
         validate_identifier(namespace, "gateway settings namespace")?;
         match database.provider() {
-            DatabaseProvider::Sqlite => {
-                let connection = rusqlite::Connection::open_with_flags(
-                    database.sqlite_path()?,
-                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            DatabaseProvider::Sqlite => database.with_sqlite_connection(|connection| {
+                let mut statement = connection.prepare_cached(
+                    "SELECT config_key, payload_json
+                     FROM gateway_settings
+                     WHERE platform_id = ?1 AND company_id = ?2 AND namespace = ?3
+                     ORDER BY config_key",
                 )?;
-                let mut statement = connection.prepare("SELECT config_key, payload_json FROM gateway_settings WHERE platform_id=?1 AND company_id=?2 AND namespace=?3 ORDER BY config_key")?;
                 statement
                     .query_map(
                         params![
@@ -402,44 +447,41 @@ impl GatewaySettingsStore {
                     )?
                     .collect::<rusqlite::Result<Vec<_>>>()
                     .context("observe existing tenant settings")
-            }
+            }),
             DatabaseProvider::Postgres => {
                 PostgresGatewaySettingsStore::list_existing(database, tenant, namespace)
             }
         }
     }
-    pub fn list(
-        &self,
-        tenant: &TenantScope,
-        namespace: &str,
-    ) -> Result<Vec<GatewaySetting>> {
+    pub fn list(&self, tenant: &TenantScope, namespace: &str) -> Result<Vec<GatewaySetting>> {
         validate_identifier(namespace, "gateway settings namespace")?;
 
         match &self.provider {
             GatewaySettingsStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let mut statement = connection.prepare(
-                    "SELECT config_key, payload_json
-                     FROM gateway_settings
-                     WHERE platform_id = ?1 AND company_id = ?2 AND namespace = ?3
-                     ORDER BY config_key",
-                )?;
-                statement
-                    .query_map(
-                        params![
-                            tenant.platform_id().as_ref(),
-                            tenant.company_id().as_ref(),
-                            namespace,
-                        ],
-                        |row| {
-                            Ok(GatewaySetting {
-                                config_key: row.get(0)?,
-                                payload_json: row.get(1)?,
-                            })
-                        },
-                    )?
-                    .collect::<rusqlite::Result<Vec<_>>>()
-                    .context("list tenant SQLite gateway settings")
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "SELECT config_key, payload_json
+                         FROM gateway_settings
+                         WHERE platform_id = ?1 AND company_id = ?2 AND namespace = ?3
+                         ORDER BY config_key",
+                    )?;
+                    statement
+                        .query_map(
+                            params![
+                                tenant.platform_id().as_ref(),
+                                tenant.company_id().as_ref(),
+                                namespace,
+                            ],
+                            |row| {
+                                Ok(GatewaySetting {
+                                    config_key: row.get(0)?,
+                                    payload_json: row.get(1)?,
+                                })
+                            },
+                        )?
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                        .context("list tenant SQLite gateway settings")
+                })
             }
             GatewaySettingsStoreProvider::Postgres(store) => store.list(tenant, namespace),
         }
@@ -452,12 +494,14 @@ fn get_sqlite(
     namespace: &str,
     config_key: &str,
 ) -> Result<Option<String>> {
-    connection
+    let mut statement = connection.prepare_cached(
+        "SELECT payload_json
+         FROM gateway_settings
+         WHERE platform_id = ?1 AND company_id = ?2
+           AND namespace = ?3 AND config_key = ?4",
+    )?;
+    statement
         .query_row(
-            "SELECT payload_json
-             FROM gateway_settings
-             WHERE platform_id = ?1 AND company_id = ?2
-               AND namespace = ?3 AND config_key = ?4",
             params![
                 tenant.platform_id().as_ref(),
                 tenant.company_id().as_ref(),
@@ -478,21 +522,21 @@ fn insert_sqlite_if_absent(
     payload_json: &str,
     updated_at_ms: i64,
 ) -> Result<bool> {
-    let changed = connection
-        .execute(
-            "INSERT INTO gateway_settings (
-                platform_id, company_id, namespace, config_key, payload_json, updated_at_ms
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (platform_id, company_id, namespace, config_key) DO NOTHING",
-            params![
-                tenant.platform_id().as_ref(),
-                tenant.company_id().as_ref(),
-                namespace,
-                config_key,
-                payload_json,
-                updated_at_ms,
-            ],
-        )
+    let mut statement = connection.prepare_cached(
+        "INSERT INTO gateway_settings (
+            platform_id, company_id, namespace, config_key, payload_json, updated_at_ms
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (platform_id, company_id, namespace, config_key) DO NOTHING",
+    )?;
+    let changed = statement
+        .execute(params![
+            tenant.platform_id().as_ref(),
+            tenant.company_id().as_ref(),
+            namespace,
+            config_key,
+            payload_json,
+            updated_at_ms,
+        ])
         .context("insert tenant SQLite gateway setting")?;
     Ok(changed == 1)
 }
@@ -505,23 +549,23 @@ fn upsert_sqlite(
     payload_json: &str,
     updated_at_ms: i64,
 ) -> Result<()> {
-    connection
-        .execute(
-            "INSERT INTO gateway_settings (
-                 platform_id, company_id, namespace, config_key, payload_json, updated_at_ms
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (platform_id, company_id, namespace, config_key) DO UPDATE SET
-                 payload_json = excluded.payload_json,
-                 updated_at_ms = excluded.updated_at_ms",
-            params![
-                tenant.platform_id().as_ref(),
-                tenant.company_id().as_ref(),
-                namespace,
-                config_key,
-                payload_json,
-                updated_at_ms,
-            ],
-        )
+    let mut statement = connection.prepare_cached(
+        "INSERT INTO gateway_settings (
+             platform_id, company_id, namespace, config_key, payload_json, updated_at_ms
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (platform_id, company_id, namespace, config_key) DO UPDATE SET
+             payload_json = excluded.payload_json,
+             updated_at_ms = excluded.updated_at_ms",
+    )?;
+    statement
+        .execute(params![
+            tenant.platform_id().as_ref(),
+            tenant.company_id().as_ref(),
+            namespace,
+            config_key,
+            payload_json,
+            updated_at_ms,
+        ])
         .context("upsert tenant SQLite gateway setting")?;
     Ok(())
 }

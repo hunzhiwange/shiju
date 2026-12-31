@@ -1,18 +1,17 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
-use {
-    vw_api_transport::id::ProjectId,
-    vw_api_transport::id::ProjectScope,
-    vw_api_transport::id::TenantScope,
-};
 use session_info::Info as AgentSessionInfo;
 use session_ui_types::{
     ChatMessage, ChatRole, ChatSession, ChatSessionMeta, ChatSessionStep, ProcessingTiming,
     SessionMessageDelta, SessionMessagePage, SessionMessageRecord, SessionTodoItem, ThinkTiming,
     TokenUsage, ToolTiming,
+};
+use {
+    vw_api_transport::id::ProjectId, vw_api_transport::id::ProjectScope,
+    vw_api_transport::id::TenantScope,
 };
 
 use agent_database::config::DatabaseProvider;
@@ -64,6 +63,8 @@ CREATE INDEX IF NOT EXISTS idx_session_index_project_updated
 ON session_index(platform_id, company_id, user_id, project_id, updated_ms DESC, session_id DESC);
 CREATE INDEX IF NOT EXISTS idx_session_index_tenant_updated
 ON session_index(platform_id, company_id, user_id, updated_ms DESC, session_id DESC, project_id);
+CREATE INDEX IF NOT EXISTS idx_session_index_tenant_session
+ON session_index(platform_id, company_id, user_id, session_id, updated_ms DESC, project_id);
 
 CREATE TABLE IF NOT EXISTS session_messages (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
@@ -89,8 +90,8 @@ CREATE TABLE IF NOT EXISTS session_messages (
         ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_session_messages_project_seq
-ON session_messages(platform_id, company_id, user_id, project_id, session_id, seq_no);
+CREATE INDEX IF NOT EXISTS idx_session_messages_message_id
+ON session_messages(platform_id, company_id, user_id, project_id, session_id, message_id);
 
 CREATE TABLE IF NOT EXISTS session_calls (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
@@ -100,6 +101,7 @@ CREATE TABLE IF NOT EXISTS session_calls (
     session_id TEXT NOT NULL CHECK (trim(session_id) <> ''),
     seq_no INTEGER NOT NULL,
     payload_json TEXT NOT NULL,
+    stream_id INTEGER,
     PRIMARY KEY (platform_id, company_id, user_id, project_id, session_id, seq_no),
     FOREIGN KEY (platform_id, company_id, project_id)
         REFERENCES projects(platform_id, company_id, project_id) ON DELETE RESTRICT,
@@ -107,9 +109,6 @@ CREATE TABLE IF NOT EXISTS session_calls (
         REFERENCES session_index(platform_id, company_id, user_id, project_id, session_id)
         ON DELETE CASCADE
 );
-
-CREATE INDEX IF NOT EXISTS idx_session_calls_project_seq
-ON session_calls(platform_id, company_id, user_id, project_id, session_id, seq_no);
 
 CREATE TABLE IF NOT EXISTS session_steps (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
@@ -138,9 +137,6 @@ CREATE TABLE IF NOT EXISTS session_steps (
 
 CREATE INDEX IF NOT EXISTS idx_session_steps_project_index
 ON session_steps(platform_id, company_id, user_id, project_id, session_id, step_index);
-
-CREATE INDEX IF NOT EXISTS idx_session_steps_project_turn_index
-ON session_steps(platform_id, company_id, user_id, project_id, session_id, turn_id, step_index);
 
 CREATE TABLE IF NOT EXISTS session_todos (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
@@ -181,9 +177,6 @@ CREATE TABLE IF NOT EXISTS session_step_llm_raw (
         ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_session_step_llm_raw_project_step
-ON session_step_llm_raw(platform_id, company_id, user_id, project_id, session_id, step_index);
-
 CREATE TABLE IF NOT EXISTS session_llm_raw_turns (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
     company_id TEXT NOT NULL CHECK (trim(company_id) <> ''),
@@ -204,9 +197,6 @@ CREATE TABLE IF NOT EXISTS session_llm_raw_turns (
         REFERENCES session_index(platform_id, company_id, user_id, project_id, session_id)
         ON DELETE CASCADE
 );
-
-CREATE INDEX IF NOT EXISTS idx_session_llm_raw_turns_project_session
-ON session_llm_raw_turns(platform_id, company_id, user_id, project_id, session_id, turn_id);
 
 CREATE TABLE IF NOT EXISTS session_llm_raw_rounds (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
@@ -231,9 +221,6 @@ CREATE TABLE IF NOT EXISTS session_llm_raw_rounds (
         ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_session_llm_raw_rounds_project_turn_step
-ON session_llm_raw_rounds(platform_id, company_id, user_id, project_id, session_id, turn_id, step_index);
-
 CREATE TABLE IF NOT EXISTS session_agent_sessions (
     platform_id TEXT NOT NULL CHECK (trim(platform_id) <> ''),
     company_id TEXT NOT NULL CHECK (trim(company_id) <> ''),
@@ -255,6 +242,10 @@ ON session_agent_sessions(
 CREATE INDEX IF NOT EXISTS idx_session_agent_sessions_tenant_updated
 ON session_agent_sessions(
     platform_id, company_id, user_id, updated_ms DESC, session_id DESC, project_id
+);
+CREATE INDEX IF NOT EXISTS idx_session_agent_sessions_tenant_session
+ON session_agent_sessions(
+    platform_id, company_id, user_id, session_id, updated_ms DESC, project_id
 );
 CREATE INDEX IF NOT EXISTS idx_session_agent_sessions_parent
 ON session_agent_sessions(platform_id, company_id, user_id, project_id, parent_id, session_id);
@@ -387,12 +378,21 @@ impl SessionStore {
     ) -> Result<Option<crate::dynamic_tool_store::PersistedDynamicTools>> {
         validate_id("session id", session_id)?;
         let payload: Option<String> = match &self.provider {
-            SessionStoreProvider::Sqlite(database) => database.connect_sqlite()?.query_row(
-                "SELECT specs_json FROM session_dynamic_tools WHERE platform_id=?1 AND company_id=?2 AND user_id=?3 AND project_id=?4 AND session_id=?5",
-                params![scope.platform_id().as_ref(), scope.company_id().as_ref(), scope.user_id().as_ref(), scope.project_id().as_ref(), session_id],
-                |row| row.get(0),
-            ).optional()?,
-            SessionStoreProvider::Postgres(store) => run_sync_database(|| store.load_dynamic_tools(scope, session_id))?,
+            SessionStoreProvider::Sqlite(database) => {
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "SELECT specs_json FROM session_dynamic_tools
+                     WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
+                       AND project_id = ?4 AND session_id = ?5",
+                    )?;
+                    Ok(statement
+                        .query_row(scoped_id_params(scope, session_id), |row| row.get(0))
+                        .optional()?)
+                })?
+            }
+            SessionStoreProvider::Postgres(store) => {
+                run_sync_database(|| store.load_dynamic_tools(scope, session_id))?
+            }
         };
         payload
             .map(|payload| {
@@ -404,7 +404,10 @@ impl SessionStore {
     pub fn new(database: GlobalDatabase) -> Result<Self> {
         let provider = match database.provider() {
             DatabaseProvider::Sqlite => {
-                database.initialize_sqlite_schema(user_scope_migration::initialize_sqlite)?;
+                database.initialize_sqlite_schema_once(
+                    "session_store",
+                    user_scope_migration::initialize_sqlite,
+                )?;
                 SessionStoreProvider::Sqlite(database)
             }
             DatabaseProvider::Postgres => {
@@ -430,46 +433,138 @@ impl SessionStore {
         updated_ms: u64,
     ) -> Result<()> {
         validate_id("session id", session_id)?;
+        let time = to_i64(updated_ms, "call updated_ms")?;
+        let payload_json = serde_json::to_string(payload)?;
+        let lookup_stream = (stream != 0).then(|| to_i64(stream, "call stream_id")).transpose()?;
+        let stored_stream = match lookup_stream {
+            Some(stream_id) => Some(stream_id),
+            None => call_stream_id(payload)?,
+        };
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
                 database.with_sqlite_transaction(TransactionBehavior::Immediate, |transaction| {
-                    if first_response_state(transaction, scope, session_id)?.as_deref() == Some("deleted") {
+                    if first_response_state(transaction, scope, session_id)?.as_deref()
+                        == Some("deleted")
+                    {
                         bail!("session was deleted");
                     }
-                    let mut statement = transaction.prepare(
-                        "SELECT seq_no, payload_json FROM session_calls
-                         WHERE platform_id=?1 AND company_id=?2 AND user_id=?3 AND project_id=?4 AND session_id=?5
-                         ORDER BY seq_no")?;
-                    let records = statement.query_map(scoped_id_params(scope, session_id), |row| {
-                        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-                    })?.collect::<rusqlite::Result<Vec<_>>>()?;
-                    let seq = session_call_sequence(&records, stream)?;
-                    let time = to_i64(updated_ms, "call updated_ms")?;
-                    transaction.execute(
+                    let (existing_seq, next_seq): (Option<i64>, i64) = match lookup_stream {
+                        Some(stream_id) => {
+                            let mut statement = transaction.prepare_cached(
+                                "SELECT
+                                     COALESCE(
+                                         (SELECT seq_no FROM session_calls
+                                          WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
+                                            AND project_id = ?4 AND session_id = ?5 AND stream_id = ?6
+                                          ORDER BY seq_no DESC LIMIT 1),
+                                         (SELECT seq_no FROM session_calls
+                                          WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
+                                            AND project_id = ?4 AND session_id = ?5 AND stream_id IS NULL
+                                            AND json_extract(payload_json, '$.stream_id') = ?6
+                                          ORDER BY seq_no DESC LIMIT 1)
+                                     ),
+                                     (SELECT COALESCE(MAX(seq_no) + 1, 0) FROM session_calls
+                                      WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
+                                        AND project_id = ?4 AND session_id = ?5)",
+                            )?;
+                            statement.query_row(
+                                params![
+                                    scope.platform_id().as_ref(),
+                                    scope.company_id().as_ref(),
+                                    scope.user_id().as_ref(),
+                                    scope.project_id().as_ref(),
+                                    session_id,
+                                    stream_id,
+                                ],
+                                |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, i64>(1)?)),
+                            )?
+                        }
+                        None => {
+                            let mut statement = transaction.prepare_cached(
+                                "SELECT COALESCE(MAX(seq_no) + 1, 0) FROM session_calls
+                                 WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
+                                   AND project_id = ?4 AND session_id = ?5",
+                            )?;
+                            let next_seq = statement
+                                .query_row(scoped_id_params(scope, session_id), |row| {
+                                    row.get::<_, i64>(0)
+                                })?;
+                            (None, next_seq)
+                        }
+                    };
+                    if existing_seq.is_some_and(|seq| seq < 0) || next_seq < 0 {
+                        bail!("negative session call sequence");
+                    }
+                    let (seq, is_new) = match existing_seq {
+                        Some(seq) => (seq, false),
+                        None => (next_seq, true),
+                    };
+                    let mut ensure_index = transaction.prepare_cached(
                         "INSERT INTO session_index (platform_id, company_id, user_id, project_id, session_id,
                          title, created_ms, updated_ms, message_count, call_count)
                          VALUES (?1,?2,?3,?4,?5,'新会话',?6,?6,0,0) ON CONFLICT DO NOTHING",
-                        params![scope.platform_id().as_ref(),scope.company_id().as_ref(), scope.user_id().as_ref(),
-                            scope.project_id().as_ref(),session_id,time])?;
-                    transaction.execute(
-                        "INSERT INTO session_calls (platform_id,company_id,user_id,project_id,session_id,seq_no,payload_json)
-                         VALUES (?1,?2,?3,?4,?5,?6,?7)
+                    )?;
+                    ensure_index.execute(params![
+                        scope.platform_id().as_ref(),
+                        scope.company_id().as_ref(),
+                        scope.user_id().as_ref(),
+                        scope.project_id().as_ref(),
+                        session_id,
+                        time,
+                    ])?;
+                    let mut upsert_call = transaction.prepare_cached(
+                        "INSERT INTO session_calls (platform_id,company_id,user_id,project_id,session_id,seq_no,payload_json,stream_id)
+                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
                          ON CONFLICT (platform_id,company_id,user_id,project_id,session_id,seq_no)
-                         DO UPDATE SET payload_json=excluded.payload_json",
-                        params![scope.platform_id().as_ref(),scope.company_id().as_ref(), scope.user_id().as_ref(),
-                            scope.project_id().as_ref(),session_id,seq,serde_json::to_string(payload)?])?;
-                    transaction.execute(
-                        "UPDATE session_index SET updated_ms=MAX(updated_ms,?6), call_count=(
-                         SELECT COUNT(*) FROM session_calls WHERE platform_id=?1 AND company_id=?2 AND user_id=?3
-                         AND project_id=?4 AND session_id=?5)
-                         WHERE platform_id=?1 AND company_id=?2 AND user_id=?3 AND project_id=?4 AND session_id=?5",
-                        params![scope.platform_id().as_ref(),scope.company_id().as_ref(), scope.user_id().as_ref(),
-                            scope.project_id().as_ref(),session_id,time])?;
+                         DO UPDATE SET payload_json=excluded.payload_json, stream_id=excluded.stream_id",
+                    )?;
+                    upsert_call.execute(params![
+                        scope.platform_id().as_ref(),
+                        scope.company_id().as_ref(),
+                        scope.user_id().as_ref(),
+                        scope.project_id().as_ref(),
+                        session_id,
+                        seq,
+                        payload_json,
+                        stored_stream,
+                    ])?;
+                    if is_new {
+                        let mut update_index = transaction.prepare_cached(
+                            "UPDATE session_index
+                             SET updated_ms = MAX(updated_ms, ?6), call_count = call_count + 1
+                             WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
+                               AND project_id = ?4 AND session_id = ?5",
+                        )?;
+                        update_index.execute(params![
+                            scope.platform_id().as_ref(),
+                            scope.company_id().as_ref(),
+                            scope.user_id().as_ref(),
+                            scope.project_id().as_ref(),
+                            session_id,
+                            time,
+                        ])?;
+                    } else {
+                        let mut update_index = transaction.prepare_cached(
+                            "UPDATE session_index
+                             SET updated_ms = MAX(updated_ms, ?6)
+                             WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
+                               AND project_id = ?4 AND session_id = ?5",
+                        )?;
+                        update_index.execute(params![
+                            scope.platform_id().as_ref(),
+                            scope.company_id().as_ref(),
+                            scope.user_id().as_ref(),
+                            scope.project_id().as_ref(),
+                            session_id,
+                            time,
+                        ])?;
+                    }
                     Ok(())
                 })
             }
-            SessionStoreProvider::Postgres(store) => run_sync_database(||
-                store.persist_session_call(scope, session_id, stream, payload, updated_ms)),
+            SessionStoreProvider::Postgres(store) => run_sync_database(|| {
+                store.persist_session_call(scope, session_id, stream, payload, updated_ms)
+            }),
         }
     }
 
@@ -505,7 +600,12 @@ impl SessionStore {
                 database.with_sqlite_transaction(TransactionBehavior::Immediate, |transaction| {
                     let stored = load_session_from_connection(transaction, scope, &session.id)?;
                     validate_history_replacement(stored.as_ref(), expected)?;
-                    let call_count = existing_session_call_count(transaction, scope, &session.id, session.calls.len())?;
+                    let call_count = existing_session_call_count(
+                        transaction,
+                        scope,
+                        &session.id,
+                        session.calls.len(),
+                    )?;
                     upsert_session_header(transaction, scope, session, call_count)?;
                     replace_session_messages(transaction, scope, session)?;
                     Ok(())
@@ -601,8 +701,9 @@ impl SessionStore {
         validate_id("session id", session_id)?;
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                load_session_from_connection(&connection, scope, session_id)
+                database.with_sqlite_connection(|connection| {
+                    load_session_from_connection(connection, scope, session_id)
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_session(scope, session_id))
@@ -622,13 +723,17 @@ impl SessionStore {
             bail!("session message page limit must be greater than zero");
         }
         match &self.provider {
-            SessionStoreProvider::Sqlite(database) => load_session_message_page_sqlite(
-                &database.connect_sqlite()?,
-                scope,
-                session_id,
-                before_seq_no,
-                limit,
-            ),
+            SessionStoreProvider::Sqlite(database) => {
+                database.with_sqlite_connection(|connection| {
+                    load_session_message_page_sqlite(
+                        connection,
+                        scope,
+                        session_id,
+                        before_seq_no,
+                        limit,
+                    )
+                })
+            }
             SessionStoreProvider::Postgres(store) => run_sync_database(|| {
                 store.load_session_message_page(scope, session_id, before_seq_no, limit)
             }),
@@ -661,28 +766,31 @@ impl SessionStore {
         validate_id("session id", session_id)?;
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let project_id = connection
-                    .query_row(
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
                         "SELECT project_id FROM session_index
                          WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND session_id = ?4
                          ORDER BY updated_ms DESC, project_id, session_id DESC
                          LIMIT 1",
-                        params![
-                            tenant.platform_id().as_ref(),
-                            tenant.company_id().as_ref(),
-                            tenant.user_id().as_ref(),
-                            session_id,
-                        ],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .optional()
-                    .context("find tenant SQLite session project")?;
-                let Some(project_id) = project_id else {
-                    return Ok(None);
-                };
-                let scope = ProjectScope::new(tenant.clone(), ProjectId::from(project_id))?;
-                load_session_from_connection(&connection, &scope, session_id)
+                    )?;
+                    let project_id = statement
+                        .query_row(
+                            params![
+                                tenant.platform_id().as_ref(),
+                                tenant.company_id().as_ref(),
+                                tenant.user_id().as_ref(),
+                                session_id,
+                            ],
+                            |row| row.get::<_, String>(0),
+                        )
+                        .optional()
+                        .context("find tenant SQLite session project")?;
+                    let Some(project_id) = project_id else {
+                        return Ok(None);
+                    };
+                    let scope = ProjectScope::new(tenant.clone(), ProjectId::from(project_id))?;
+                    load_session_from_connection(connection, &scope, session_id)
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_session_any(tenant, session_id))
@@ -693,37 +801,38 @@ impl SessionStore {
     pub fn list_sessions(&self, scope: &ProjectScope) -> Result<Vec<ChatSessionMeta>> {
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let mut statement = connection.prepare(
-                    "SELECT session_id, title, updated_ms, message_count, call_count,
-                           CASE WHEN first_response_state = 'committed' THEN first_response_preview ELSE last_content END
-                     FROM session_index
-                         LEFT JOIN session_first_response USING (platform_id, company_id, user_id, project_id, session_id)
-                     WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
-                       AND (COALESCE(first_response_state, 'committed') = 'committed' OR (first_response_state = 'pending' AND EXISTS (
-                           SELECT 1 FROM session_agent_sessions AS root
-                           WHERE root.platform_id = session_index.platform_id
-                             AND root.company_id = session_index.company_id
-                             AND root.user_id = session_index.user_id
-                             AND root.project_id = session_index.project_id
-                             AND root.session_id = session_index.session_id
-                             AND root.parent_id IS NULL)))
-                     ORDER BY updated_ms DESC, session_id DESC
-                     LIMIT 50",
-                )?;
-                let mut rows = statement.query(scope_params(scope))?;
-                let mut sessions = Vec::new();
-                while let Some(row) = rows.next()? {
-                    sessions.push(ChatSessionMeta {
-                        id: row.get(0)?,
-                        title: row.get(1)?,
-                        updated_ms: from_i64(row.get(2)?, "session updated_ms")?,
-                        message_count: from_i64_usize(row.get(3)?, "session message_count")?,
-                        call_count: from_i64_usize(row.get(4)?, "session call_count")?,
-                        last_content: row.get(5)?,
-                    });
-                }
-                Ok(sessions)
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "SELECT session_id, title, updated_ms, message_count, call_count,
+                               CASE WHEN first_response_state = 'committed' THEN first_response_preview ELSE last_content END
+                         FROM session_index
+                             LEFT JOIN session_first_response USING (platform_id, company_id, user_id, project_id, session_id)
+                         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+                           AND (COALESCE(first_response_state, 'committed') = 'committed' OR (first_response_state = 'pending' AND EXISTS (
+                               SELECT 1 FROM session_agent_sessions AS root
+                               WHERE root.platform_id = session_index.platform_id
+                                 AND root.company_id = session_index.company_id
+                                 AND root.user_id = session_index.user_id
+                                 AND root.project_id = session_index.project_id
+                                 AND root.session_id = session_index.session_id
+                                 AND root.parent_id IS NULL)))
+                         ORDER BY updated_ms DESC, session_id DESC
+                         LIMIT 50",
+                    )?;
+                    let mut rows = statement.query(scope_params(scope))?;
+                    let mut sessions = Vec::new();
+                    while let Some(row) = rows.next()? {
+                        sessions.push(ChatSessionMeta {
+                            id: row.get(0)?,
+                            title: row.get(1)?,
+                            updated_ms: from_i64(row.get(2)?, "session updated_ms")?,
+                            message_count: from_i64_usize(row.get(3)?, "session message_count")?,
+                            call_count: from_i64_usize(row.get(4)?, "session call_count")?,
+                            last_content: row.get(5)?,
+                        });
+                    }
+                    Ok(sessions)
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.list_sessions(scope))
@@ -756,9 +865,8 @@ impl SessionStore {
         validate_id("session id", session_id)?;
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let row = connection
-                    .query_row(
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
                         "SELECT title, updated_ms, message_count, call_count,
                            CASE WHEN first_response_state = 'committed' THEN first_response_preview ELSE last_content END
                          FROM session_index
@@ -774,36 +882,40 @@ impl SessionStore {
                              AND root.session_id = session_index.session_id
                              AND root.parent_id IS NULL)))
                                 OR (?6 AND first_response_state = 'pending'))",
-                        params![
-                            scope.platform_id().as_ref(),
-                            scope.company_id().as_ref(),
-                            scope.user_id().as_ref(),
-                            scope.project_id().as_ref(),
-                            session_id,
-                            include_pending,
-                        ],
-                        |row| {
-                            Ok((
-                                row.get::<_, String>(0)?,
-                                row.get::<_, i64>(1)?,
-                                row.get::<_, i64>(2)?,
-                                row.get::<_, i64>(3)?,
-                                row.get::<_, Option<String>>(4)?,
-                            ))
-                        },
-                    )
-                    .optional()?;
-                row.map(|(title, updated_ms, message_count, call_count, last_content)| {
-                    Ok(ChatSessionMeta {
-                        id: session_id.to_owned(),
-                        title,
-                        updated_ms: from_i64(updated_ms, "session updated_ms")?,
-                        message_count: from_i64_usize(message_count, "session message_count")?,
-                        call_count: from_i64_usize(call_count, "session call_count")?,
-                        last_content,
+                    )?;
+                    let row = statement
+                        .query_row(
+                            params![
+                                scope.platform_id().as_ref(),
+                                scope.company_id().as_ref(),
+                                scope.user_id().as_ref(),
+                                scope.project_id().as_ref(),
+                                session_id,
+                                include_pending,
+                            ],
+                            |row| {
+                                Ok((
+                                    row.get::<_, String>(0)?,
+                                    row.get::<_, i64>(1)?,
+                                    row.get::<_, i64>(2)?,
+                                    row.get::<_, i64>(3)?,
+                                    row.get::<_, Option<String>>(4)?,
+                                ))
+                            },
+                        )
+                        .optional()?;
+                    row.map(|(title, updated_ms, message_count, call_count, last_content)| {
+                        Ok(ChatSessionMeta {
+                            id: session_id.to_owned(),
+                            title,
+                            updated_ms: from_i64(updated_ms, "session updated_ms")?,
+                            message_count: from_i64_usize(message_count, "session message_count")?,
+                            call_count: from_i64_usize(call_count, "session call_count")?,
+                            last_content,
+                        })
                     })
+                    .transpose()
                 })
-                .transpose()
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_session_meta(scope, session_id, include_pending))
@@ -826,29 +938,33 @@ impl SessionStore {
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
                 database.with_sqlite_transaction(TransactionBehavior::Immediate, |transaction| {
+                    let mut insert = transaction.prepare_cached(
+                        "INSERT INTO session_index (
+                             platform_id, company_id, user_id, project_id, session_id, title, created_ms,
+                             updated_ms, message_count, call_count, last_content
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                         ON CONFLICT (platform_id, company_id, user_id, project_id, session_id) DO NOTHING",
+                    )?;
                     for session in sessions {
                         if first_response_state(transaction, scope, &session.id)?.is_some() {
                             continue;
                         }
-                        transaction.execute(
-                            "INSERT INTO session_index (
-                                 platform_id, company_id, user_id, project_id, session_id, title, created_ms,
-                                 updated_ms, message_count, call_count, last_content
-                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT (platform_id, company_id, user_id, project_id, session_id) DO NOTHING",
-                            params![
-                                scope.platform_id().as_ref(),
-                                scope.company_id().as_ref(),
-                                scope.user_id().as_ref(),
-                                scope.project_id().as_ref(),
-                                session.id,
-                                session.title,
-                                to_i64(session.updated_ms, "session updated_ms")?,
-                                to_i64(session.updated_ms, "session updated_ms")?,
-                                usize_to_i64(session.message_count, "session message_count")?,
-                                usize_to_i64(session.call_count, "session call_count")?,
-                                session.last_content,
-                            ],
-                        )?;
+                        let updated_ms = to_i64(session.updated_ms, "session updated_ms")?;
+                        let last_content =
+                            session.last_content.as_deref().map(truncate_last_content);
+                        insert.execute(params![
+                            scope.platform_id().as_ref(),
+                            scope.company_id().as_ref(),
+                            scope.user_id().as_ref(),
+                            scope.project_id().as_ref(),
+                            session.id,
+                            session.title,
+                            updated_ms,
+                            updated_ms,
+                            usize_to_i64(session.message_count, "session message_count")?,
+                            usize_to_i64(session.call_count, "session call_count")?,
+                            last_content,
+                        ])?;
                     }
                     Ok(())
                 })
@@ -903,31 +1019,31 @@ impl SessionStore {
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
                 database.with_sqlite_transaction(TransactionBehavior::Immediate, |transaction| {
-                    transaction.execute(
+                    let mut delete_stmt = transaction.prepare_cached(
                         "DELETE FROM session_todos
                          WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
                            AND session_id = ?5",
-                        scoped_id_params(scope, session_id),
+                    )?;
+                    delete_stmt.execute(scoped_id_params(scope, session_id))?;
+                    let mut insert_stmt = transaction.prepare_cached(
+                        "INSERT INTO session_todos (
+                             platform_id, company_id, user_id, project_id, session_id, order_no,
+                             todo_id, content, status, priority
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                     )?;
                     for (order_no, todo) in todos.iter().enumerate() {
-                        transaction.execute(
-                            "INSERT INTO session_todos (
-                                 platform_id, company_id, user_id, project_id, session_id, order_no,
-                                 todo_id, content, status, priority
-                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                            params![
-                                scope.platform_id().as_ref(),
-                                scope.company_id().as_ref(),
-                                scope.user_id().as_ref(),
-                                scope.project_id().as_ref(),
-                                session_id,
-                                usize_to_i64(order_no, "todo order_no")?,
-                                todo.id,
-                                todo.content,
-                                todo.status,
-                                todo.priority,
-                            ],
-                        )?;
+                        insert_stmt.execute(params![
+                            scope.platform_id().as_ref(),
+                            scope.company_id().as_ref(),
+                            scope.user_id().as_ref(),
+                            scope.project_id().as_ref(),
+                            session_id,
+                            usize_to_i64(order_no, "todo order_no")?,
+                            todo.id,
+                            todo.content,
+                            todo.status,
+                            todo.priority,
+                        ])?;
                     }
                     Ok(())
                 })
@@ -952,13 +1068,15 @@ impl SessionStore {
 
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                database.connect_sqlite()?.execute(
-                    "INSERT INTO session_step_llm_raw (
-                        platform_id, company_id, user_id, project_id, session_id, step_index, payload_json
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                    ON CONFLICT (platform_id, company_id, user_id, project_id, session_id, step_index)
-                        DO UPDATE SET payload_json = excluded.payload_json",
-                    params![
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "INSERT INTO session_step_llm_raw (
+                            platform_id, company_id, user_id, project_id, session_id, step_index, payload_json
+                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                        ON CONFLICT (platform_id, company_id, user_id, project_id, session_id, step_index)
+                            DO UPDATE SET payload_json = excluded.payload_json",
+                    )?;
+                    statement.execute(params![
                         scope.platform_id().as_ref(),
                         scope.company_id().as_ref(),
                         scope.user_id().as_ref(),
@@ -966,9 +1084,9 @@ impl SessionStore {
                         session_id,
                         step_index_sqlite,
                         payload_json,
-                    ],
-                )?;
-                Ok(())
+                    ])?;
+                    Ok(())
+                })
             }
             SessionStoreProvider::Postgres(store) => run_sync_database(|| {
                 store.save_session_step_llm_raw(scope, session_id, step_index, payload)
@@ -987,18 +1105,33 @@ impl SessionStore {
         validate_id("LLM raw turn id", turn_id)?;
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                load_sqlite_session_turn_step_llm_raw(
-                    &connection,
-                    scope,
-                    session_id,
-                    turn_id,
-                    step_index,
-                )
+                database.with_sqlite_connection(|connection| {
+                    load_sqlite_session_turn_step_llm_raw(
+                        connection, scope, session_id, turn_id, step_index,
+                    )
+                })
             }
             SessionStoreProvider::Postgres(store) => run_sync_database(|| {
                 store.load_session_turn_step_llm_raw(scope, session_id, turn_id, step_index)
             }),
+        }
+    }
+
+    pub fn load_session_all_turn_step_llm_raw(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+    ) -> Result<HashMap<(String, u32), serde_json::Value>> {
+        validate_id("session id", session_id)?;
+        match &self.provider {
+            SessionStoreProvider::Sqlite(database) => {
+                database.with_sqlite_connection(|connection| {
+                    load_sqlite_session_all_turn_step_llm_raw(connection, scope, session_id)
+                })
+            }
+            SessionStoreProvider::Postgres(store) => {
+                run_sync_database(|| store.load_session_all_turn_step_llm_raw(scope, session_id))
+            }
         }
     }
 
@@ -1012,24 +1145,18 @@ impl SessionStore {
 
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let turn_id =
-                    sqlite_session_step_turn_id(&connection, scope, session_id, step_index)?;
-                match turn_id {
-                    Some(turn_id) => load_sqlite_session_turn_step_llm_raw(
-                        &connection,
-                        scope,
-                        session_id,
-                        &turn_id,
-                        step_index,
-                    ),
-                    None => load_sqlite_legacy_session_step_llm_raw(
-                        &connection,
-                        scope,
-                        session_id,
-                        step_index,
-                    ),
-                }
+                database.with_sqlite_connection(|connection| {
+                    let turn_id =
+                        sqlite_session_step_turn_id(connection, scope, session_id, step_index)?;
+                    match turn_id {
+                        Some(turn_id) => load_sqlite_session_turn_step_llm_raw(
+                            connection, scope, session_id, &turn_id, step_index,
+                        ),
+                        None => load_sqlite_legacy_session_step_llm_raw(
+                            connection, scope, session_id, step_index,
+                        ),
+                    }
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_session_step_llm_raw(scope, session_id, step_index))
@@ -1046,33 +1173,34 @@ impl SessionStore {
 
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let mut statement = connection.prepare(
-                    "SELECT step_index FROM session_llm_raw_rounds
-                     WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
-                       AND session_id = ?5
-                     UNION
-                     SELECT step_index FROM session_step_llm_raw
-                     WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
-                       AND session_id = ?5
-                     ORDER BY step_index",
-                )?;
-                statement
-                    .query_map(
-                        params![
-                            scope.platform_id().as_ref(),
-                            scope.company_id().as_ref(),
-                            scope.user_id().as_ref(),
-                            scope.project_id().as_ref(),
-                            session_id,
-                        ],
-                        |row| row.get::<_, i64>(0),
-                    )?
-                    .map(|step_index| {
-                        let step_index = step_index?;
-                        u32::try_from(step_index).context("convert LLM raw step index to u32")
-                    })
-                    .collect()
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "SELECT step_index FROM session_llm_raw_rounds
+                         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+                           AND session_id = ?5
+                         UNION
+                         SELECT step_index FROM session_step_llm_raw
+                         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+                           AND session_id = ?5
+                         ORDER BY step_index",
+                    )?;
+                    statement
+                        .query_map(
+                            params![
+                                scope.platform_id().as_ref(),
+                                scope.company_id().as_ref(),
+                                scope.user_id().as_ref(),
+                                scope.project_id().as_ref(),
+                                session_id,
+                            ],
+                            |row| row.get::<_, i64>(0),
+                        )?
+                        .map(|step_index| {
+                            let step_index = step_index?;
+                            u32::try_from(step_index).context("convert LLM raw step index to u32")
+                        })
+                        .collect()
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_session_llm_raw_step_indices(scope, session_id))
@@ -1088,25 +1216,26 @@ impl SessionStore {
         validate_id("session id", session_id)?;
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let mut statement = connection.prepare(
-                    "SELECT todo_id, content, status, priority
-                     FROM session_todos
-                     WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
-                       AND session_id = ?5
-                     ORDER BY order_no, todo_id",
-                )?;
-                let todos = statement
-                    .query_map(scoped_id_params(scope, session_id), |row| {
-                        Ok(SessionTodoItem {
-                            id: row.get(0)?,
-                            content: row.get(1)?,
-                            status: row.get(2)?,
-                            priority: row.get(3)?,
-                        })
-                    })?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                Ok(todos)
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "SELECT todo_id, content, status, priority
+                         FROM session_todos
+                         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+                           AND session_id = ?5
+                         ORDER BY order_no, todo_id",
+                    )?;
+                    let todos = statement
+                        .query_map(scoped_id_params(scope, session_id), |row| {
+                            Ok(SessionTodoItem {
+                                id: row.get(0)?,
+                                content: row.get(1)?,
+                                status: row.get(2)?,
+                                priority: row.get(3)?,
+                            })
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    Ok(todos)
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_session_todos(scope, session_id))
@@ -1214,8 +1343,10 @@ impl SessionStore {
         validate_id("session id", session_id)?;
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                Ok(first_response_state(&database.connect_sqlite()?, scope, session_id)?.as_deref()
-                    == Some("committed"))
+                database.with_sqlite_connection(|connection| {
+                    Ok(first_response_state(connection, scope, session_id)?.as_deref()
+                        == Some("committed"))
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.has_committed_first_response(scope, session_id))
@@ -1332,7 +1463,9 @@ impl SessionStore {
         validate_id("agent session id", session_id)?;
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                load_agent_info(&database.connect_sqlite()?, scope, session_id)
+                database.with_sqlite_connection(|connection| {
+                    load_agent_info(connection, scope, session_id)
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_agent_session(scope, session_id))
@@ -1343,26 +1476,27 @@ impl SessionStore {
     pub fn load_agent_sessions(&self, scope: &ProjectScope) -> Result<Vec<AgentSessionInfo>> {
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let mut statement = connection.prepare(
-                    "SELECT session_id, info_json FROM session_agent_sessions
-                         LEFT JOIN session_first_response USING (platform_id, company_id, user_id, project_id, session_id)
-                     WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
-                       AND (COALESCE(first_response_state, 'committed') = 'committed' OR (first_response_state = 'pending' AND parent_id IS NULL))
-                     ORDER BY updated_ms DESC, session_id DESC",
-                )?;
-                let mut rows = statement.query(scope_params(scope))?;
-                let mut sessions = Vec::new();
-                while let Some(row) = rows.next()? {
-                    let session_id: String = row.get(0)?;
-                    let info_json: String = row.get(1)?;
-                    sessions.push(parse_agent_info(
-                        &info_json,
-                        scope.project_id().as_ref(),
-                        &session_id,
-                    )?);
-                }
-                Ok(sessions)
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "SELECT session_id, info_json FROM session_agent_sessions
+                             LEFT JOIN session_first_response USING (platform_id, company_id, user_id, project_id, session_id)
+                         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+                           AND (COALESCE(first_response_state, 'committed') = 'committed' OR (first_response_state = 'pending' AND parent_id IS NULL))
+                         ORDER BY updated_ms DESC, session_id DESC",
+                    )?;
+                    let mut rows = statement.query(scope_params(scope))?;
+                    let mut sessions = Vec::new();
+                    while let Some(row) = rows.next()? {
+                        let session_id: String = row.get(0)?;
+                        let info_json: String = row.get(1)?;
+                        sessions.push(parse_agent_info(
+                            &info_json,
+                            scope.project_id().as_ref(),
+                            &session_id,
+                        )?);
+                    }
+                    Ok(sessions)
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_agent_sessions(scope))
@@ -1378,21 +1512,22 @@ impl SessionStore {
         validate_id("parent session id", parent_id)?;
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let mut statement = connection.prepare(
-                    "SELECT session_id, info_json FROM session_agent_sessions
-                     WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
-                       AND parent_id = ?5
-                     ORDER BY updated_ms DESC, session_id DESC",
-                )?;
-                let mut rows = statement.query(scoped_id_params(scope, parent_id))?;
-                let mut children = Vec::new();
-                while let Some(row) = rows.next()? {
-                    let id: String = row.get(0)?;
-                    let json: String = row.get(1)?;
-                    children.push(parse_agent_info(&json, scope.project_id().as_ref(), &id)?);
-                }
-                Ok(children)
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "SELECT session_id, info_json FROM session_agent_sessions
+                         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+                           AND parent_id = ?5
+                         ORDER BY updated_ms DESC, session_id DESC",
+                    )?;
+                    let mut rows = statement.query(scoped_id_params(scope, parent_id))?;
+                    let mut children = Vec::new();
+                    while let Some(row) = rows.next()? {
+                        let id: String = row.get(0)?;
+                        let json: String = row.get(1)?;
+                        children.push(parse_agent_info(&json, scope.project_id().as_ref(), &id)?);
+                    }
+                    Ok(children)
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_agent_children(scope, parent_id))
@@ -1403,27 +1538,31 @@ impl SessionStore {
     pub fn load_agent_sessions_all(&self, tenant: &TenantScope) -> Result<Vec<AgentSessionInfo>> {
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let mut statement = connection.prepare(
-                    "SELECT project_id, session_id, info_json FROM session_agent_sessions
-                         LEFT JOIN session_first_response USING (platform_id, company_id, user_id, project_id, session_id)
-                     WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
-                       AND (COALESCE(first_response_state, 'committed') = 'committed' OR (first_response_state = 'pending' AND parent_id IS NULL))
-                     ORDER BY updated_ms DESC, session_id DESC, project_id",
-                )?;
-                let mut rows = statement
-                    .query(params![tenant.platform_id().as_ref(), tenant.company_id().as_ref(), tenant.user_id().as_ref()])?;
-                let mut seen = HashSet::new();
-                let mut sessions = Vec::new();
-                while let Some(row) = rows.next()? {
-                    let project_id: String = row.get(0)?;
-                    let session_id: String = row.get(1)?;
-                    let info_json: String = row.get(2)?;
-                    if seen.insert(session_id.clone()) {
-                        sessions.push(parse_agent_info(&info_json, &project_id, &session_id)?);
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "SELECT project_id, session_id, info_json FROM session_agent_sessions
+                             LEFT JOIN session_first_response USING (platform_id, company_id, user_id, project_id, session_id)
+                         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
+                           AND (COALESCE(first_response_state, 'committed') = 'committed' OR (first_response_state = 'pending' AND parent_id IS NULL))
+                         ORDER BY updated_ms DESC, session_id DESC, project_id",
+                    )?;
+                    let mut rows = statement.query(params![
+                        tenant.platform_id().as_ref(),
+                        tenant.company_id().as_ref(),
+                        tenant.user_id().as_ref()
+                    ])?;
+                    let mut seen = HashSet::new();
+                    let mut sessions = Vec::new();
+                    while let Some(row) = rows.next()? {
+                        let project_id: String = row.get(0)?;
+                        let session_id: String = row.get(1)?;
+                        let info_json: String = row.get(2)?;
+                        if seen.insert(session_id.clone()) {
+                            sessions.push(parse_agent_info(&info_json, &project_id, &session_id)?);
+                        }
                     }
-                }
-                Ok(sessions)
+                    Ok(sessions)
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_agent_sessions_all(tenant))
@@ -1434,29 +1573,34 @@ impl SessionStore {
     pub fn foreign_worktree_directories(&self, tenant: &TenantScope) -> Result<Vec<String>> {
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let mut statement = connection.prepare(
-                    "SELECT info_json FROM session_agent_sessions
-                     WHERE platform_id != ?1 OR company_id != ?2 OR user_id != ?3",
-                )?;
-                let rows = statement.query_map(
-                    params![tenant.platform_id().as_ref(), tenant.company_id().as_ref(), tenant.user_id().as_ref()],
-                    |row| row.get::<_, String>(0),
-                )?;
-                let mut directories = rows
-                    .map(|row| foreign_worktree_directory(&row?))
-                    .collect::<Result<Vec<_>>>()?;
-                let mut projects = connection.prepare(
-                    "SELECT worktree FROM projects WHERE platform_id != ?1 OR company_id != ?2",
-                )?;
-                let roots = projects.query_map(
-                    params![tenant.platform_id().as_ref(), tenant.company_id().as_ref()],
-                    |row| row.get::<_, String>(0),
-                )?;
-                for root in roots {
-                    directories.push(root?);
-                }
-                Ok(directories)
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "SELECT info_json FROM session_agent_sessions
+                         WHERE platform_id != ?1 OR company_id != ?2 OR user_id != ?3",
+                    )?;
+                    let rows = statement.query_map(
+                        params![
+                            tenant.platform_id().as_ref(),
+                            tenant.company_id().as_ref(),
+                            tenant.user_id().as_ref()
+                        ],
+                        |row| row.get::<_, String>(0),
+                    )?;
+                    let mut directories = rows
+                        .map(|row| foreign_worktree_directory(&row?))
+                        .collect::<Result<Vec<_>>>()?;
+                    let mut projects = connection.prepare_cached(
+                        "SELECT worktree FROM projects WHERE platform_id != ?1 OR company_id != ?2",
+                    )?;
+                    let roots = projects.query_map(
+                        params![tenant.platform_id().as_ref(), tenant.company_id().as_ref()],
+                        |row| row.get::<_, String>(0),
+                    )?;
+                    for root in roots {
+                        directories.push(root?);
+                    }
+                    Ok(directories)
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.foreign_worktree_directories(tenant))
@@ -1470,23 +1614,27 @@ impl SessionStore {
     ) -> Result<Vec<AgentSessionInfo>> {
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let connection = database.connect_sqlite()?;
-                let mut statement = connection.prepare(
-                    "SELECT project_id, session_id, info_json FROM session_agent_sessions
-                     WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
-                     ORDER BY project_id, session_id",
-                )?;
-                let mut rows = statement
-                    .query(params![tenant.platform_id().as_ref(), tenant.company_id().as_ref(), tenant.user_id().as_ref()])?;
-                let mut sessions = Vec::new();
-                while let Some(row) = rows.next()? {
-                    sessions.push(parse_agent_info(
-                        &row.get::<_, String>(2)?,
-                        &row.get::<_, String>(0)?,
-                        &row.get::<_, String>(1)?,
-                    )?);
-                }
-                Ok(sessions)
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
+                        "SELECT project_id, session_id, info_json FROM session_agent_sessions
+                         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3
+                         ORDER BY project_id, session_id",
+                    )?;
+                    let mut rows = statement.query(params![
+                        tenant.platform_id().as_ref(),
+                        tenant.company_id().as_ref(),
+                        tenant.user_id().as_ref()
+                    ])?;
+                    let mut sessions = Vec::new();
+                    while let Some(row) = rows.next()? {
+                        sessions.push(parse_agent_info(
+                            &row.get::<_, String>(2)?,
+                            &row.get::<_, String>(0)?,
+                            &row.get::<_, String>(1)?,
+                        )?);
+                    }
+                    Ok(sessions)
+                })
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_agent_deletion_candidates(tenant))
@@ -1502,26 +1650,29 @@ impl SessionStore {
         validate_id("agent session id", session_id)?;
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
-                let row = database
-                    .connect_sqlite()?
-                    .query_row(
+                database.with_sqlite_connection(|connection| {
+                    let mut statement = connection.prepare_cached(
                         "SELECT project_id, info_json FROM session_agent_sessions
                          WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND session_id = ?4
                          ORDER BY updated_ms DESC, project_id
                          LIMIT 1",
-                        params![
-                            tenant.platform_id().as_ref(),
-                            tenant.company_id().as_ref(),
-                            tenant.user_id().as_ref(),
-                            session_id,
-                        ],
-                        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-                    )
-                    .optional()?;
-                row.map(|(project_id, info_json)| {
-                    parse_agent_info(&info_json, &project_id, session_id)
+                    )?;
+                    let row = statement
+                        .query_row(
+                            params![
+                                tenant.platform_id().as_ref(),
+                                tenant.company_id().as_ref(),
+                                tenant.user_id().as_ref(),
+                                session_id,
+                            ],
+                            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                        )
+                        .optional()?;
+                    row.map(|(project_id, info_json)| {
+                        parse_agent_info(&info_json, &project_id, session_id)
+                    })
+                    .transpose()
                 })
-                .transpose()
             }
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.load_agent_session_any(tenant, session_id))
@@ -1760,9 +1911,10 @@ fn protect_agent_snapshot(
         _ => {}
     }
     if let Some(current) = current
-        && current.directory != info.directory {
-            bail!("session directory does not match its reservation");
-        }
+        && current.directory != info.directory
+    {
+        bail!("session directory does not match its reservation");
+    }
     Ok(())
 }
 
@@ -1894,13 +2046,15 @@ fn load_sqlite_session_turn_step_llm_raw(
     turn_id: &str,
     step_index: u32,
 ) -> Result<Option<serde_json::Value>> {
-    let stored_context = connection
+    let mut context_stmt = connection.prepare_cached(
+        "SELECT model_json, system_json, tools_json, initial_request_config_json,
+                initial_provider_messages_json, initial_message_sources_json
+         FROM session_llm_raw_turns
+         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+           AND session_id = ?5 AND turn_id = ?6",
+    )?;
+    let stored_context = context_stmt
         .query_row(
-            "SELECT model_json, system_json, tools_json, initial_request_config_json,
-                    initial_provider_messages_json, initial_message_sources_json
-             FROM session_llm_raw_turns
-             WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
-               AND session_id = ?5 AND turn_id = ?6",
             params![
                 scope.platform_id().as_ref(),
                 scope.company_id().as_ref(),
@@ -1951,7 +2105,7 @@ fn load_sqlite_session_turn_step_llm_raw(
             "turn initial message sources",
         )?,
     };
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "SELECT step_index, provider_message_prefix_len, provider_message_suffix_json,
                 message_source_suffix_json, system_delta_json, tools_delta_json,
                 request_config_delta_json, output_json
@@ -1980,11 +2134,103 @@ fn load_sqlite_session_turn_step_llm_raw(
     Ok(Some(LlmRawArtifact { context, rounds }.reconstruct_round(step_index)?))
 }
 
+pub(crate) fn load_sqlite_session_all_turn_step_llm_raw(
+    connection: &Connection,
+    scope: &ProjectScope,
+    session_id: &str,
+) -> Result<HashMap<(String, u32), serde_json::Value>> {
+    let mut turn_stmt = connection.prepare_cached(
+        "SELECT turn_id, model_json, system_json, tools_json, initial_request_config_json,
+                initial_provider_messages_json, initial_message_sources_json
+         FROM session_llm_raw_turns
+         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+           AND session_id = ?5",
+    )?;
+    let mut turn_rows = turn_stmt.query(scoped_id_params(scope, session_id))?;
+    let mut contexts = HashMap::new();
+    while let Some(row) = turn_rows.next()? {
+        let turn_id: String = row.get(0)?;
+        contexts.insert(
+            turn_id.clone(),
+            LlmRawTurnContext {
+                turn_id,
+                session_id: session_id.to_owned(),
+                model: parse_raw_json(row.get(1)?, "turn model")?,
+                system: parse_raw_json(row.get(2)?, "turn system")?,
+                tools: parse_raw_json(row.get(3)?, "turn tools")?,
+                initial_request_config: parse_raw_json(row.get(4)?, "turn initial request config")?,
+                initial_provider_messages: parse_raw_json(
+                    row.get(5)?,
+                    "turn initial provider messages",
+                )?,
+                initial_message_sources: parse_raw_json(
+                    row.get(6)?,
+                    "turn initial message sources",
+                )?,
+            },
+        );
+    }
+    drop(turn_rows);
+    if contexts.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let mut round_stmt = connection.prepare_cached(
+        "SELECT turn_id, step_index, provider_message_prefix_len, provider_message_suffix_json,
+                message_source_suffix_json, system_delta_json, tools_delta_json,
+                request_config_delta_json, output_json
+         FROM session_llm_raw_rounds
+         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+           AND session_id = ?5
+         ORDER BY turn_id, step_index",
+    )?;
+    let mut round_rows = round_stmt.query(scoped_id_params(scope, session_id))?;
+    let mut result = HashMap::new();
+    let mut current_turn_id: Option<String> = None;
+    let mut current_rounds: Vec<LlmRawRound> = Vec::new();
+    let flush_turn = |turn_id: String,
+                      rounds: Vec<LlmRawRound>,
+                      contexts: &mut HashMap<String, LlmRawTurnContext>,
+                      out: &mut HashMap<(String, u32), serde_json::Value>|
+     -> Result<()> {
+        let Some(context) = contexts.remove(&turn_id) else {
+            return Ok(());
+        };
+        for (step_index, value) in (LlmRawArtifact { context, rounds }).reconstruct_all_rounds()? {
+            out.insert((turn_id.clone(), step_index), value);
+        }
+        Ok(())
+    };
+    while let Some(row) = round_rows.next()? {
+        let turn_id: String = row.get(0)?;
+        if current_turn_id.as_deref() != Some(turn_id.as_str()) {
+            if let Some(previous_turn) = current_turn_id.take() {
+                let rounds = std::mem::take(&mut current_rounds);
+                flush_turn(previous_turn, rounds, &mut contexts, &mut result)?;
+            }
+            current_turn_id = Some(turn_id.clone());
+        }
+        current_rounds.push(sqlite_raw_round_at(row, &turn_id, 1)?);
+    }
+    if let Some(last_turn) = current_turn_id.take() {
+        flush_turn(last_turn, current_rounds, &mut contexts, &mut result)?;
+    }
+    Ok(result)
+}
+
 fn sqlite_raw_round(row: &rusqlite::Row<'_>, turn_id: &str) -> rusqlite::Result<LlmRawRound> {
+    sqlite_raw_round_at(row, turn_id, 0)
+}
+
+fn sqlite_raw_round_at(
+    row: &rusqlite::Row<'_>,
+    turn_id: &str,
+    offset: usize,
+) -> rusqlite::Result<LlmRawRound> {
     let parse_value = |json: String, field: &str| -> rusqlite::Result<serde_json::Value> {
         serde_json::from_str(&json).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(
-                0,
+                offset,
                 rusqlite::types::Type::Text,
                 Box::new(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
@@ -1996,7 +2242,7 @@ fn sqlite_raw_round(row: &rusqlite::Row<'_>, turn_id: &str) -> rusqlite::Result<
     let parse_values = |json: String, field: &str| -> rusqlite::Result<Vec<serde_json::Value>> {
         serde_json::from_str(&json).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(
-                0,
+                offset,
                 rusqlite::types::Type::Text,
                 Box::new(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
@@ -2005,38 +2251,38 @@ fn sqlite_raw_round(row: &rusqlite::Row<'_>, turn_id: &str) -> rusqlite::Result<
             )
         })
     };
-    let prefix_len: i64 = row.get(1)?;
+    let prefix_len: i64 = row.get(offset + 1)?;
     Ok(LlmRawRound {
         turn_id: turn_id.to_owned(),
-        step_index: u32::try_from(row.get::<_, i64>(0)?).map_err(|error| {
+        step_index: u32::try_from(row.get::<_, i64>(offset)?).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(
-                0,
+                offset,
                 rusqlite::types::Type::Integer,
                 Box::new(error),
             )
         })?,
         provider_message_prefix_len: usize::try_from(prefix_len).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(
-                1,
+                offset + 1,
                 rusqlite::types::Type::Integer,
                 Box::new(error),
             )
         })?,
-        provider_message_suffix: parse_values(row.get(2)?, "provider message suffix")?,
-        message_source_suffix: parse_values(row.get(3)?, "message source suffix")?,
+        provider_message_suffix: parse_values(row.get(offset + 2)?, "provider message suffix")?,
+        message_source_suffix: parse_values(row.get(offset + 3)?, "message source suffix")?,
         system_delta: row
-            .get::<_, Option<String>>(4)?
+            .get::<_, Option<String>>(offset + 4)?
             .map(|json| parse_value(json, "system delta"))
             .transpose()?,
         tools_delta: row
-            .get::<_, Option<String>>(5)?
+            .get::<_, Option<String>>(offset + 5)?
             .map(|json| parse_value(json, "tools delta"))
             .transpose()?,
         request_config_delta: row
-            .get::<_, Option<String>>(6)?
+            .get::<_, Option<String>>(offset + 6)?
             .map(|json| parse_value(json, "request config delta"))
             .transpose()?,
-        output: parse_value(row.get(7)?, "output")?,
+        output: parse_value(row.get(offset + 7)?, "output")?,
     })
 }
 
@@ -2134,62 +2380,79 @@ fn replace_session_messages(
     scope: &ProjectScope,
     session: &ChatSession,
 ) -> Result<()> {
-    transaction.execute(
-        "DELETE FROM session_messages
-         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4 AND session_id = ?5",
-        scoped_id_params(scope, &session.id),
+    let mut upsert = transaction.prepare_cached(
+        "INSERT INTO session_messages (
+             platform_id, company_id, user_id, project_id, session_id, seq_no, role, message_id,
+             content, model, think_timing_json, processing_started_ms, processing_completed_ms,
+             processing_elapsed_ms, processing_llm_elapsed_ms
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+         ON CONFLICT (platform_id, company_id, user_id, project_id, session_id, seq_no) DO UPDATE SET
+             role = excluded.role,
+             message_id = excluded.message_id,
+             content = excluded.content,
+             model = excluded.model,
+             think_timing_json = excluded.think_timing_json,
+             processing_started_ms = excluded.processing_started_ms,
+             processing_completed_ms = excluded.processing_completed_ms,
+             processing_elapsed_ms = excluded.processing_elapsed_ms,
+             processing_llm_elapsed_ms = excluded.processing_llm_elapsed_ms
+         WHERE session_messages.role IS NOT excluded.role
+            OR session_messages.message_id IS NOT excluded.message_id
+            OR session_messages.content IS NOT excluded.content
+            OR session_messages.model IS NOT excluded.model
+            OR session_messages.think_timing_json IS NOT excluded.think_timing_json
+            OR session_messages.processing_started_ms IS NOT excluded.processing_started_ms
+            OR session_messages.processing_completed_ms IS NOT excluded.processing_completed_ms
+            OR session_messages.processing_elapsed_ms IS NOT excluded.processing_elapsed_ms
+            OR session_messages.processing_llm_elapsed_ms IS NOT excluded.processing_llm_elapsed_ms",
     )?;
     for (seq_no, message) in session.messages.iter().enumerate() {
-        let think_timing_json =
-            serde_json::to_string(&message.think_timing).context("serialize think timing JSON")?;
-        let processing_started_ms = message
-            .processing_timing
-            .as_ref()
-            .map(|timing| to_i64(timing.started_ms, "message processing started_ms"))
-            .transpose()?;
-        let processing_completed_ms = message
-            .processing_timing
-            .as_ref()
-            .and_then(|timing| timing.completed_ms)
-            .map(|value| to_i64(value, "message processing completed_ms"))
-            .transpose()?;
-        let processing_llm_elapsed_ms = message
-            .processing_timing
-            .as_ref()
-            .and_then(|timing| timing.llm_elapsed_ms)
-            .map(|value| to_i64(value, "message processing llm_elapsed_ms"))
-            .transpose()?;
-        let processing_elapsed_ms = message
-            .processing_timing
-            .as_ref()
-            .and_then(|timing| timing.processing_elapsed_ms)
-            .map(|value| to_i64(value, "message processing elapsed_ms"))
-            .transpose()?;
-        transaction.execute(
-            "INSERT INTO session_messages (
-                 platform_id, company_id, user_id, project_id, session_id, seq_no, role, message_id,
-                 content, model, think_timing_json, processing_started_ms, processing_completed_ms,
-                 processing_elapsed_ms, processing_llm_elapsed_ms
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-            params![
-                scope.platform_id().as_ref(),
-                scope.company_id().as_ref(),
-                scope.user_id().as_ref(),
-                scope.project_id().as_ref(),
-                session.id,
-                usize_to_i64(seq_no, "message seq_no")?,
-                role_to_db(message.role),
-                session.message_ids.get(seq_no).cloned().flatten(),
-                message.content,
-                message.model,
-                think_timing_json,
-                processing_started_ms,
-                processing_completed_ms,
-                processing_elapsed_ms,
-                processing_llm_elapsed_ms,
-            ],
-        )?;
+        let think_timing_json = if message.think_timing.is_empty() {
+            std::borrow::Cow::Borrowed("[]")
+        } else {
+            std::borrow::Cow::Owned(
+                serde_json::to_string(&message.think_timing)
+                    .context("serialize think timing JSON")?,
+            )
+        };
+        let (
+            processing_started_ms,
+            processing_completed_ms,
+            processing_elapsed_ms,
+            processing_llm_elapsed_ms,
+        ) = message_processing_values(message)?;
+        let message_id = session.message_ids.get(seq_no).and_then(Option::as_deref);
+        upsert.execute(params![
+            scope.platform_id().as_ref(),
+            scope.company_id().as_ref(),
+            scope.user_id().as_ref(),
+            scope.project_id().as_ref(),
+            session.id,
+            usize_to_i64(seq_no, "message seq_no")?,
+            role_to_db(message.role),
+            message_id,
+            message.content,
+            message.model,
+            think_timing_json.as_ref(),
+            processing_started_ms,
+            processing_completed_ms,
+            processing_elapsed_ms,
+            processing_llm_elapsed_ms,
+        ])?;
     }
+    let mut trim_tail = transaction.prepare_cached(
+        "DELETE FROM session_messages
+         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+           AND session_id = ?5 AND seq_no >= ?6",
+    )?;
+    trim_tail.execute(params![
+        scope.platform_id().as_ref(),
+        scope.company_id().as_ref(),
+        scope.user_id().as_ref(),
+        scope.project_id().as_ref(),
+        session.id,
+        usize_to_i64(session.messages.len(), "message count")?,
+    ])?;
     Ok(())
 }
 
@@ -2198,28 +2461,43 @@ fn replace_session_calls(
     scope: &ProjectScope,
     session: &ChatSession,
 ) -> Result<()> {
-    transaction.execute(
-        "DELETE FROM session_calls
-         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4 AND session_id = ?5",
-        scoped_id_params(scope, &session.id),
+    let mut upsert = transaction.prepare_cached(
+        "INSERT INTO session_calls (
+             platform_id, company_id, user_id, project_id, session_id, seq_no, payload_json, stream_id
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (platform_id, company_id, user_id, project_id, session_id, seq_no) DO UPDATE SET
+             payload_json = excluded.payload_json,
+             stream_id = excluded.stream_id
+         WHERE session_calls.payload_json IS NOT excluded.payload_json
+            OR session_calls.stream_id IS NOT excluded.stream_id",
     )?;
     for (seq_no, payload) in session.calls.iter().enumerate() {
         let payload_json = serde_json::to_string(payload).context("serialize session call JSON")?;
-        transaction.execute(
-            "INSERT INTO session_calls (
-                 platform_id, company_id, user_id, project_id, session_id, seq_no, payload_json
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                scope.platform_id().as_ref(),
-                scope.company_id().as_ref(),
-                scope.user_id().as_ref(),
-                scope.project_id().as_ref(),
-                session.id,
-                usize_to_i64(seq_no, "call seq_no")?,
-                payload_json,
-            ],
-        )?;
+        let stream_id = call_stream_id(payload)?;
+        upsert.execute(params![
+            scope.platform_id().as_ref(),
+            scope.company_id().as_ref(),
+            scope.user_id().as_ref(),
+            scope.project_id().as_ref(),
+            session.id,
+            usize_to_i64(seq_no, "call seq_no")?,
+            payload_json,
+            stream_id,
+        ])?;
     }
+    let mut trim_tail = transaction.prepare_cached(
+        "DELETE FROM session_calls
+         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+           AND session_id = ?5 AND seq_no >= ?6",
+    )?;
+    trim_tail.execute(params![
+        scope.platform_id().as_ref(),
+        scope.company_id().as_ref(),
+        scope.user_id().as_ref(),
+        scope.project_id().as_ref(),
+        session.id,
+        usize_to_i64(session.calls.len(), "call count")?,
+    ])?;
     Ok(())
 }
 
@@ -2228,41 +2506,109 @@ fn replace_session_steps(
     scope: &ProjectScope,
     session: &ChatSession,
 ) -> Result<()> {
-    transaction.execute(
-        "DELETE FROM session_steps
-         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4 AND session_id = ?5",
-        scoped_id_params(scope, &session.id),
+    if session.steps.is_empty() {
+        let mut delete_all = transaction.prepare_cached(
+            "DELETE FROM session_steps
+             WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+               AND session_id = ?5",
+        )?;
+        delete_all.execute(scoped_id_params(scope, &session.id))?;
+        return Ok(());
+    }
+
+    let existing_keys: Vec<(String, i64)> = {
+        let mut query_existing = transaction.prepare_cached(
+            "SELECT turn_id, step_index FROM session_steps
+             WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+               AND session_id = ?5",
+        )?;
+        query_existing
+            .query_map(scoped_id_params(scope, &session.id), |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+
+    let mut incoming_keys = HashSet::with_capacity(session.steps.len());
+    let mut upsert = transaction.prepare_cached(
+        "INSERT INTO session_steps (
+             platform_id, company_id, user_id, project_id, session_id, step_index, turn_id, started_ms,
+             finished_ms, start_snapshot_path, finish_snapshot_path, usage_json, cost_usd,
+             finish_reason, model, tool_timings_json
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+         ON CONFLICT (platform_id, company_id, user_id, project_id, session_id, turn_id, step_index) DO UPDATE SET
+             started_ms = excluded.started_ms,
+             finished_ms = excluded.finished_ms,
+             start_snapshot_path = excluded.start_snapshot_path,
+             finish_snapshot_path = excluded.finish_snapshot_path,
+             usage_json = excluded.usage_json,
+             cost_usd = excluded.cost_usd,
+             finish_reason = excluded.finish_reason,
+             model = excluded.model,
+             tool_timings_json = excluded.tool_timings_json
+         WHERE session_steps.started_ms IS NOT excluded.started_ms
+            OR session_steps.finished_ms IS NOT excluded.finished_ms
+            OR session_steps.start_snapshot_path IS NOT excluded.start_snapshot_path
+            OR session_steps.finish_snapshot_path IS NOT excluded.finish_snapshot_path
+            OR session_steps.usage_json IS NOT excluded.usage_json
+            OR session_steps.cost_usd IS NOT excluded.cost_usd
+            OR session_steps.finish_reason IS NOT excluded.finish_reason
+            OR session_steps.model IS NOT excluded.model
+            OR session_steps.tool_timings_json IS NOT excluded.tool_timings_json",
     )?;
     for step in &session.steps {
+        let turn_id = step.turn_id.as_deref().unwrap_or("");
+        let step_index = i64::from(step.index);
+        incoming_keys.insert((turn_id, step_index));
         let usage_json =
             serde_json::to_string(&step.usage).context("serialize token usage JSON")?;
-        let tool_timings_json = serde_json::to_string(&step.tool_timings)
-            .context("serialize step tool timings JSON")?;
-        transaction.execute(
-            "INSERT INTO session_steps (
-                 platform_id, company_id, user_id, project_id, session_id, step_index, turn_id, started_ms,
-                 finished_ms, start_snapshot_path, finish_snapshot_path, usage_json, cost_usd,
-                 finish_reason, model, tool_timings_json
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-            params![
-                scope.platform_id().as_ref(),
-                scope.company_id().as_ref(),
-                scope.user_id().as_ref(),
-                scope.project_id().as_ref(),
-                session.id,
-                i64::from(step.index),
-                step.turn_id.as_deref().unwrap_or(""),
-                to_i64(step.started_ms, "step started_ms")?,
-                step.finished_ms.map(|value| to_i64(value, "step finished_ms")).transpose()?,
-                step.start_snapshot_path,
-                step.finish_snapshot_path,
-                usage_json,
-                step.cost_usd,
-                step.finish_reason,
-                step.model,
-                tool_timings_json,
-            ],
+        let tool_timings_json = if step.tool_timings.is_empty() {
+            std::borrow::Cow::Borrowed("[]")
+        } else {
+            std::borrow::Cow::Owned(
+                serde_json::to_string(&step.tool_timings)
+                    .context("serialize step tool timings JSON")?,
+            )
+        };
+        upsert.execute(params![
+            scope.platform_id().as_ref(),
+            scope.company_id().as_ref(),
+            scope.user_id().as_ref(),
+            scope.project_id().as_ref(),
+            session.id,
+            step_index,
+            turn_id,
+            to_i64(step.started_ms, "step started_ms")?,
+            step.finished_ms.map(|value| to_i64(value, "step finished_ms")).transpose()?,
+            step.start_snapshot_path,
+            step.finish_snapshot_path,
+            usage_json,
+            step.cost_usd,
+            step.finish_reason,
+            step.model,
+            tool_timings_json.as_ref(),
+        ])?;
+    }
+
+    if !existing_keys.is_empty() {
+        let mut delete_stale = transaction.prepare_cached(
+            "DELETE FROM session_steps
+             WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4
+               AND session_id = ?5 AND turn_id = ?6 AND step_index = ?7",
         )?;
+        for (turn_id, step_index) in &existing_keys {
+            if !incoming_keys.contains(&(turn_id.as_str(), *step_index)) {
+                delete_stale.execute(params![
+                    scope.platform_id().as_ref(),
+                    scope.company_id().as_ref(),
+                    scope.user_id().as_ref(),
+                    scope.project_id().as_ref(),
+                    session.id,
+                    turn_id,
+                    step_index,
+                ])?;
+            }
+        }
     }
     Ok(())
 }
@@ -2344,7 +2690,7 @@ fn upsert_session_llm_raw_turn(
     scope: &ProjectScope,
     context: &LlmRawTurnContext,
 ) -> Result<()> {
-    transaction.execute(
+    let mut statement = transaction.prepare_cached(
         "INSERT INTO session_llm_raw_turns (
              platform_id, company_id, user_id, project_id, session_id, turn_id, model_json, system_json,
              tools_json, initial_request_config_json, initial_provider_messages_json,
@@ -2357,21 +2703,21 @@ fn upsert_session_llm_raw_turn(
              initial_request_config_json = excluded.initial_request_config_json,
              initial_provider_messages_json = excluded.initial_provider_messages_json,
              initial_message_sources_json = excluded.initial_message_sources_json",
-        params![
-            scope.platform_id().as_ref(),
-            scope.company_id().as_ref(),
-            scope.user_id().as_ref(),
-            scope.project_id().as_ref(),
-            context.session_id,
-            context.turn_id,
-            serde_json::to_string(&context.model)?,
-            serde_json::to_string(&context.system)?,
-            serde_json::to_string(&context.tools)?,
-            serde_json::to_string(&context.initial_request_config)?,
-            serde_json::to_string(&context.initial_provider_messages)?,
-            serde_json::to_string(&context.initial_message_sources)?,
-        ],
     )?;
+    statement.execute(params![
+        scope.platform_id().as_ref(),
+        scope.company_id().as_ref(),
+        scope.user_id().as_ref(),
+        scope.project_id().as_ref(),
+        context.session_id,
+        context.turn_id,
+        serde_json::to_string(&context.model)?,
+        serde_json::to_string(&context.system)?,
+        serde_json::to_string(&context.tools)?,
+        serde_json::to_string(&context.initial_request_config)?,
+        serde_json::to_string(&context.initial_provider_messages)?,
+        serde_json::to_string(&context.initial_message_sources)?,
+    ])?;
     Ok(())
 }
 
@@ -2381,7 +2727,7 @@ fn upsert_session_llm_raw_round(
     session_id: &str,
     round: &LlmRawRound,
 ) -> Result<()> {
-    transaction.execute(
+    let mut statement = transaction.prepare_cached(
         "INSERT INTO session_llm_raw_rounds (
              platform_id, company_id, user_id, project_id, session_id, turn_id, step_index,
              provider_message_prefix_len, provider_message_suffix_json, message_source_suffix_json,
@@ -2396,26 +2742,23 @@ fn upsert_session_llm_raw_round(
                  tools_delta_json = excluded.tools_delta_json,
                  request_config_delta_json = excluded.request_config_delta_json,
                  output_json = excluded.output_json",
-        params![
-            scope.platform_id().as_ref(),
-            scope.company_id().as_ref(),
-            scope.user_id().as_ref(),
-            scope.project_id().as_ref(),
-            session_id,
-            round.turn_id,
-            i64::from(round.step_index),
-            usize_to_i64(
-                round.provider_message_prefix_len,
-                "LLM raw provider message prefix length"
-            )?,
-            serde_json::to_string(&round.provider_message_suffix)?,
-            serde_json::to_string(&round.message_source_suffix)?,
-            round.system_delta.as_ref().map(serde_json::to_string).transpose()?,
-            round.tools_delta.as_ref().map(serde_json::to_string).transpose()?,
-            round.request_config_delta.as_ref().map(serde_json::to_string).transpose()?,
-            serde_json::to_string(&round.output)?,
-        ],
     )?;
+    statement.execute(params![
+        scope.platform_id().as_ref(),
+        scope.company_id().as_ref(),
+        scope.user_id().as_ref(),
+        scope.project_id().as_ref(),
+        session_id,
+        round.turn_id,
+        i64::from(round.step_index),
+        usize_to_i64(round.provider_message_prefix_len, "LLM raw provider message prefix length")?,
+        serde_json::to_string(&round.provider_message_suffix)?,
+        serde_json::to_string(&round.message_source_suffix)?,
+        round.system_delta.as_ref().map(serde_json::to_string).transpose()?,
+        round.tools_delta.as_ref().map(serde_json::to_string).transpose()?,
+        round.request_config_delta.as_ref().map(serde_json::to_string).transpose()?,
+        serde_json::to_string(&round.output)?,
+    ])?;
     Ok(())
 }
 
@@ -2497,7 +2840,7 @@ fn load_session_message_page_sqlite(
          WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4 AND session_id = ?5
          ORDER BY seq_no DESC LIMIT ?6"
     };
-    let mut statement = connection.prepare(sql)?;
+    let mut statement = connection.prepare_cached(sql)?;
     let mut rows = match before_seq_no {
         Some(before) => statement.query(params![
             scope.platform_id().as_ref(),
@@ -2622,29 +2965,29 @@ fn apply_session_message_delta_sqlite(
     for record in &delta.upserts {
         upsert_session_message_sqlite(transaction, scope, &delta.session_id, record)?;
     }
-    let last_content: Option<String> = transaction
-        .query_row(
-            "SELECT content FROM session_messages
-             WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4 AND session_id = ?5
-             ORDER BY seq_no DESC LIMIT 1",
-            scoped_id_params(scope, &delta.session_id),
-            |row| row.get(0),
-        )
-        .optional()?;
-    transaction.execute(
+    let mut last_content_stmt = transaction.prepare_cached(
+        "SELECT substr(content, 1, 240) FROM session_messages
+         WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4 AND session_id = ?5
+         ORDER BY seq_no DESC LIMIT 1",
+    )?;
+    let last_content: Option<String> = last_content_stmt
+        .query_row(scoped_id_params(scope, &delta.session_id), |row| row.get::<_, String>(0))
+        .optional()?
+        .map(|content| truncate_last_content(&content));
+    let mut update_index = transaction.prepare_cached(
         "UPDATE session_index SET updated_ms = ?6, message_count = ?7, last_content = ?8
          WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4 AND session_id = ?5",
-        params![
-            scope.platform_id().as_ref(),
-            scope.company_id().as_ref(),
-            scope.user_id().as_ref(),
-            scope.project_id().as_ref(),
-            delta.session_id,
-            to_i64(delta.updated_ms, "session updated_ms")?,
-            to_i64(message_count, "session message_count")?,
-            last_content
-        ],
     )?;
+    update_index.execute(params![
+        scope.platform_id().as_ref(),
+        scope.company_id().as_ref(),
+        scope.user_id().as_ref(),
+        scope.project_id().as_ref(),
+        delta.session_id,
+        to_i64(delta.updated_ms, "session updated_ms")?,
+        to_i64(message_count, "session message_count")?,
+        last_content
+    ])?;
     Ok(SessionMessageDeltaResult { upserted_rows: delta.upserts.len(), truncated_rows })
 }
 
@@ -2655,9 +2998,13 @@ fn upsert_session_message_sqlite(
     record: &SessionMessageRecord,
 ) -> Result<()> {
     let message = &record.message;
-    let think_timing_json = serde_json::to_string(&message.think_timing)?;
+    let think_timing_json = if message.think_timing.is_empty() {
+        std::borrow::Cow::Borrowed("[]")
+    } else {
+        std::borrow::Cow::Owned(serde_json::to_string(&message.think_timing)?)
+    };
     let (started, completed, elapsed, llm_elapsed) = message_processing_values(message)?;
-    transaction.execute(
+    let mut statement = transaction.prepare_cached(
         "INSERT INTO session_messages (
              platform_id, company_id, user_id, project_id, session_id, seq_no, role, message_id,
              content, model, think_timing_json, processing_started_ms, processing_completed_ms,
@@ -2670,24 +3017,24 @@ fn upsert_session_message_sqlite(
              processing_completed_ms = excluded.processing_completed_ms,
              processing_elapsed_ms = excluded.processing_elapsed_ms,
              processing_llm_elapsed_ms = excluded.processing_llm_elapsed_ms",
-        params![
-            scope.platform_id().as_ref(),
-            scope.company_id().as_ref(),
-            scope.user_id().as_ref(),
-            scope.project_id().as_ref(),
-            session_id,
-            to_i64(record.seq_no, "message seq_no")?,
-            role_to_db(message.role),
-            record.message_id,
-            message.content,
-            message.model,
-            think_timing_json,
-            started,
-            completed,
-            elapsed,
-            llm_elapsed
-        ],
     )?;
+    statement.execute(params![
+        scope.platform_id().as_ref(),
+        scope.company_id().as_ref(),
+        scope.user_id().as_ref(),
+        scope.project_id().as_ref(),
+        session_id,
+        to_i64(record.seq_no, "message seq_no")?,
+        role_to_db(message.role),
+        record.message_id,
+        message.content,
+        message.model,
+        think_timing_json.as_ref(),
+        started,
+        completed,
+        elapsed,
+        llm_elapsed
+    ])?;
     Ok(())
 }
 
@@ -2751,7 +3098,7 @@ fn load_messages(
     scope: &ProjectScope,
     session_id: &str,
 ) -> Result<(Vec<ChatMessage>, Vec<Option<String>>)> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "SELECT role, message_id, content, think_timing_json, model,
                 processing_started_ms, processing_completed_ms, processing_elapsed_ms,
                 processing_llm_elapsed_ms
@@ -2807,7 +3154,7 @@ fn load_calls(
     scope: &ProjectScope,
     session_id: &str,
 ) -> Result<Vec<serde_json::Value>> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "SELECT payload_json FROM session_calls
          WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4 AND session_id = ?5
          ORDER BY seq_no",
@@ -2829,7 +3176,7 @@ fn load_steps(
     scope: &ProjectScope,
     session_id: &str,
 ) -> Result<Vec<ChatSessionStep>> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "SELECT step_index, turn_id, started_ms, finished_ms, start_snapshot_path, finish_snapshot_path,
                 usage_json, cost_usd, finish_reason, model, tool_timings_json
          FROM session_steps
@@ -2880,11 +3227,28 @@ fn parse_agent_info(
     Ok(info)
 }
 
+const MAX_SESSION_LAST_CONTENT_CHARS: usize = 240;
+
+fn truncate_last_content(content: &str) -> String {
+    match content.char_indices().nth(MAX_SESSION_LAST_CONTENT_CHARS) {
+        Some((byte_idx, _)) => content[..byte_idx].to_owned(),
+        None => content.to_owned(),
+    }
+}
+
+fn call_stream_id(payload: &serde_json::Value) -> Result<Option<i64>> {
+    payload
+        .get("stream_id")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|&id| id > 0)
+        .map(|id| to_i64(id, "call stream_id"))
+        .transpose()
+}
+
 fn session_last_content(messages: &[ChatMessage]) -> Option<String> {
-    messages
-        .iter()
-        .rev()
-        .find_map(|message| (!message.content.trim().is_empty()).then(|| message.content.clone()))
+    messages.iter().rev().find_map(|message| {
+        (!message.content.trim().is_empty()).then(|| truncate_last_content(&message.content))
+    })
 }
 
 fn role_to_db(role: ChatRole) -> &'static str {
@@ -2932,14 +3296,25 @@ fn from_i64_usize(value: i64, field: &str) -> Result<usize> {
 }
 
 fn scope_params(scope: &ProjectScope) -> (&str, &str, &str, &str) {
-    (scope.platform_id().as_ref(), scope.company_id().as_ref(), scope.user_id().as_ref(), scope.project_id().as_ref())
+    (
+        scope.platform_id().as_ref(),
+        scope.company_id().as_ref(),
+        scope.user_id().as_ref(),
+        scope.project_id().as_ref(),
+    )
 }
 
 fn scoped_id_params<'a>(
     scope: &'a ProjectScope,
     id: &'a str,
 ) -> (&'a str, &'a str, &'a str, &'a str, &'a str) {
-    (scope.platform_id().as_ref(), scope.company_id().as_ref(), scope.user_id().as_ref(), scope.project_id().as_ref(), id)
+    (
+        scope.platform_id().as_ref(),
+        scope.company_id().as_ref(),
+        scope.user_id().as_ref(),
+        scope.project_id().as_ref(),
+        id,
+    )
 }
 
 fn foreign_worktree_directory(json: &str) -> Result<String> {
@@ -2970,12 +3345,16 @@ fn session_call_sequence(records: &[(i64, String)], stream: u64) -> Result<i64> 
     Ok(matching.unwrap_or(next))
 }
 
-fn validate_history_replacement(stored: Option<&ChatSession>, expected: &ChatSession) -> Result<()> {
+fn validate_history_replacement(
+    stored: Option<&ChatSession>,
+    expected: &ChatSession,
+) -> Result<()> {
     let stored = stored.ok_or(SessionMessageDeltaError::NotFound)?;
     if serde_json::to_value(stored)? != serde_json::to_value(expected)? {
         return Err(SessionMessageDeltaError::Conflict(
             "session history changed: reload history before replacing".to_string(),
-        ).into());
+        )
+        .into());
     }
     Ok(())
 }

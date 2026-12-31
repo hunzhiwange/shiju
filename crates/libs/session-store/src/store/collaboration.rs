@@ -161,16 +161,15 @@ impl SessionStore {
     ) -> Result<Vec<CollaborationDelta>> {
         let seq = to_i64(run.seq, "seq")?;
         let rows = match &self.provider {
-            SessionStoreProvider::Sqlite(db) => {
-                let conn = db.connect_sqlite()?;
-                let mut stmt = conn.prepare(RECENT_EVENTS)?;
+            SessionStoreProvider::Sqlite(db) => db.with_sqlite_connection(|conn| {
+                let mut stmt = conn.prepare_cached(RECENT_EVENTS)?;
                 let (p, c, u, j) = scope_params(scope);
                 let rows = stmt.query_map(
                     rusqlite::params![p, c, u, j, principal, run.run_id, seq],
                     |row| row.get::<_, String>(0),
                 )?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
-            }
+                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            })?,
             SessionStoreProvider::Postgres(store) => run_sync_database(|| {
                 store.recent_collaboration_events(scope, principal, &run.run_id, seq)
             })?,
@@ -213,9 +212,8 @@ impl SessionStore {
 
     fn collaboration_history(&self, q: &HistoryQuery<'_>) -> Result<Vec<String>> {
         match &self.provider {
-            SessionStoreProvider::Sqlite(db) => {
-                let connection = db.connect_sqlite()?;
-                let mut stmt = connection.prepare(HISTORY)?;
+            SessionStoreProvider::Sqlite(db) => db.with_sqlite_connection(|connection| {
+                let mut stmt = connection.prepare_cached(HISTORY)?;
                 let (platform, company, user, project) = scope_params(q.scope);
                 let rows = stmt.query_map(
                     rusqlite::params![
@@ -234,7 +232,7 @@ impl SessionStore {
                     |row| row.get(0),
                 )?;
                 Ok(rows.collect::<rusqlite::Result<_>>()?)
-            }
+            }),
             SessionStoreProvider::Postgres(store) => {
                 run_sync_database(|| store.collaboration_history(q))
             }

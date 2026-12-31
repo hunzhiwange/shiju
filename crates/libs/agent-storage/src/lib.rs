@@ -1,6 +1,6 @@
-use agent_paths as global;
 use agent_async::lock;
 use agent_log as log;
+use agent_paths as global;
 #[cfg(not(target_arch = "wasm32"))]
 use git2::Repository;
 use serde::Serialize;
@@ -138,8 +138,8 @@ pub async fn read<T: DeserializeOwned>(key: &[&str]) -> Result<T, Error> {
     let target = target_path(&dir, key);
     let lock_key = target.to_string_lossy().to_string();
     let _guard = lock::read(&lock_key).await;
-    let content = tokio::fs::read_to_string(&target).await.map_err(|e| map_io_error(e, &target))?;
-    Ok(serde_json::from_str::<T>(&content)?)
+    let content = tokio::fs::read(&target).await.map_err(|e| map_io_error(e, &target))?;
+    Ok(serde_json::from_slice::<T>(&content)?)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -156,13 +156,15 @@ pub async fn write<T: Serialize>(key: &[&str], content: &T) -> Result<(), Error>
     if let Some(parent) = target.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
-    let out = serde_json::to_string_pretty(content)?;
+    let out = serde_json::to_vec(content)?;
     tokio::fs::write(&target, out).await.map_err(|e| map_io_error(e, &target))?;
     Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn atomic_reader<T: DeserializeOwned>(key: &[&str]) -> impl Fn() -> Result<T, Error> + use<T> {
+pub async fn atomic_reader<T: DeserializeOwned>(
+    key: &[&str],
+) -> impl Fn() -> Result<T, Error> + use<T> {
     let target = target_path(&state().await.dir, key);
     move || {
         let bytes = std::fs::read(&target).map_err(|error| map_io_error(error, &target))?;
@@ -213,10 +215,10 @@ pub async fn update<T: DeserializeOwned + Serialize>(
     if let Some(parent) = target.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
-    let content = tokio::fs::read_to_string(&target).await.map_err(|e| map_io_error(e, &target))?;
-    let mut value = serde_json::from_str::<T>(&content)?;
+    let content = tokio::fs::read(&target).await.map_err(|e| map_io_error(e, &target))?;
+    let mut value = serde_json::from_slice::<T>(&content)?;
     f(&mut value);
-    let out = serde_json::to_string_pretty(&value)?;
+    let out = serde_json::to_vec(&value)?;
     tokio::fs::write(&target, out).await.map_err(|e| map_io_error(e, &target))?;
     Ok(value)
 }
@@ -240,15 +242,57 @@ pub async fn list_strict(prefix: &[&str]) -> Result<Vec<Vec<String>>, Error> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn collect_json_keys_in_dir(
+    dir: &Path,
+    prefix: &mut Vec<String>,
+    strict: bool,
+    out: &mut Vec<Vec<String>>,
+) -> Result<(), Error> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if strict => return Err(Error::Io(error)),
+        Err(_) => return Ok(()),
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) if strict => return Err(Error::Io(error)),
+            Err(_) => continue,
+        };
+        let file_type = match entry.file_type() {
+            Ok(file_type) => file_type,
+            Err(error) if strict => return Err(Error::Io(error)),
+            Err(_) => continue,
+        };
+        if file_type.is_file() {
+            let file_name = entry.file_name();
+            let file_name = file_name.to_string_lossy();
+            let Some(stem) = file_name.strip_suffix(".json") else {
+                continue;
+            };
+            let mut parts = Vec::with_capacity(prefix.len() + 1);
+            parts.extend(prefix.iter().cloned());
+            parts.push(stem.to_owned());
+            out.push(parts);
+        } else if file_type.is_dir() {
+            let dir_name = entry.file_name().to_string_lossy().into_owned();
+            prefix.push(dir_name);
+            let result = collect_json_keys_in_dir(&entry.path(), prefix, strict, out);
+            prefix.pop();
+            result?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 async fn list_impl(prefix: &[&str], strict: bool) -> Result<Vec<Vec<String>>, Error> {
     let dir = state().await.dir.clone();
     let mut base = dir.clone();
     for p in prefix {
         base.push(p);
     }
-    let prefix_vec: Vec<String> = prefix.iter().map(|s| s.to_string()).collect();
-
-
+    let mut prefix_vec: Vec<String> = prefix.iter().map(|s| s.to_string()).collect();
 
     tokio::task::spawn_blocking(move || {
         if strict {
@@ -267,31 +311,7 @@ async fn list_impl(prefix: &[&str], strict: bool) -> Result<Vec<Vec<String>>, Er
             return Ok(Vec::<Vec<String>>::new());
         }
         let mut out: Vec<Vec<String>> = Vec::new();
-        for entry in WalkDir::new(&base) {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) if strict => return Err(Error::Io(std::io::Error::other(error))),
-                Err(_) => continue,
-            };
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            let p = entry.path();
-            if p.extension().and_then(|s| s.to_str()) != Some("json") {
-                continue;
-            }
-            let Ok(rel) = p.strip_prefix(&base) else { continue };
-            let mut parts: Vec<String> = prefix_vec.clone();
-            for comp in rel.components() {
-                let s = comp.as_os_str().to_string_lossy().to_string();
-                parts.push(s);
-            }
-            if let Some(last) = parts.last_mut()
-                && last.ends_with(".json") {
-                    *last = last.trim_end_matches(".json").to_string();
-                }
-            out.push(parts);
-        }
+        collect_json_keys_in_dir(&base, &mut prefix_vec, strict, &mut out)?;
         out.sort();
         Ok(out)
     })
@@ -356,12 +376,12 @@ fn migration_0_blocking(storage_dir: &Path) -> Result<(), Error> {
                 }
                 if let Ok(s) = std::fs::read_to_string(p)
                     && let Ok(v) = serde_json::from_str::<Value>(&s)
-                        && let Some(root) =
-                            v.get("path").and_then(|x| x.get("root")).and_then(|x| x.as_str())
-                        {
-                            found_root = Some(root.to_string());
-                            break;
-                        }
+                    && let Some(root) =
+                        v.get("path").and_then(|x| x.get("root")).and_then(|x| x.as_str())
+                {
+                    found_root = Some(root.to_string());
+                    break;
+                }
             }
             let Some(worktree) = found_root else {
                 continue;

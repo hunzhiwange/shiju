@@ -1,17 +1,17 @@
-use agent_project as project;
-use session_info as agent_session;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::store::{FirstResponseCommit, SessionMessageDeltaResult, SessionStore};
 use crate::ui_config::{
-    load_app_config, load_app_config_result, set_config_field, set_config_field_result,
+    load_app_config, load_app_config_result, runtime_settings_store, set_config_field,
 };
+use agent_project as project;
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::{Context, Result};
+use serde::Serialize;
+use session_info as agent_session;
 pub use session_ui_types::{
     ChatMessage, ChatRole, ChatSession, ChatSessionMeta, ChatSessionStep, SessionMessageDelta,
     SessionMessagePage, SessionMessageRecord, SessionTodoItem, ThinkTiming, TokenUsage, ToolTiming,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use anyhow::{Context, Result};
-use serde::Serialize;
 use std::collections::HashSet;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io;
@@ -20,13 +20,10 @@ use std::sync::LazyLock;
 use std::sync::Mutex;
 use vw_api_transport::id::TenantScope;
 #[cfg(not(target_arch = "wasm32"))]
-use {
-    vw_api_transport::id::ProjectId,
-    vw_api_transport::id::ProjectScope,
-};
+use {vw_api_transport::id::ProjectId, vw_api_transport::id::ProjectScope};
 
-use session_paths as path;
 use session_artifact_store as ui_store;
+use session_paths as path;
 
 #[cfg(not(target_arch = "wasm32"))]
 use agent_database::GlobalDatabase;
@@ -36,6 +33,23 @@ static USER_SESSION_SCOPES: LazyLock<Mutex<std::collections::HashMap<TenantScope
     LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
 static TASK_STATE_WRITE: Mutex<()> = Mutex::new(());
 static PINNED_THREADS_WRITE: Mutex<()> = Mutex::new(());
+static WRITTEN_SCOPE_PROJECT_METADATA: LazyLock<Mutex<HashSet<(PathBuf, String)>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+static ENSURED_SCOPE_PROJECT_METADATA: LazyLock<Mutex<HashSet<(PathBuf, String)>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+fn visible_task_state_namespace(tenant: &TenantScope, project_id: &str) -> String {
+    let project_scope_key = path::session_scope_key(project_id);
+    let user_id = tenant.user_id().as_ref();
+    if user_id == vw_api_transport::DEFAULT_USER_ID {
+        format!("desktop.visible_task_state.{project_scope_key}")
+    } else {
+        format!(
+            "desktop.visible_task_state.{}.{project_scope_key}",
+            path::session_scope_key(user_id)
+        )
+    }
+}
 
 fn pinned_threads_scope(tenant: &TenantScope, project_id: &str) -> String {
     let scope = ui_store::pinned_threads_scope(
@@ -82,14 +96,10 @@ pub fn save_visible_task_state(
     snapshot: &session_port::task_session::TaskSessionSnapshot,
 ) -> anyhow::Result<()> {
     let _guard = TASK_STATE_WRITE.lock().unwrap_or_else(|error| error.into_inner());
-    let key = format!("visible_task_states:{project_id}");
-    let mut states =
-        load_app_config_result(tenant)?.get(&key).cloned().unwrap_or_else(|| serde_json::json!({}));
-    let object = states
-        .as_object_mut()
-        .ok_or_else(|| anyhow::anyhow!("visible task state storage is not an object"))?;
-    object.insert(snapshot.task_session_id.clone(), serde_json::to_value(snapshot)?);
-    set_config_field_result(tenant, &key, states)?;
+    let store = runtime_settings_store()?;
+    let namespace = visible_task_state_namespace(tenant, project_id);
+    let payload = serde_json::to_string(snapshot)?;
+    store.upsert(tenant, &namespace, &snapshot.task_session_id, &payload)?;
     Ok(())
 }
 
@@ -99,19 +109,35 @@ pub fn load_visible_task_states(
 ) -> anyhow::Result<
     std::collections::HashMap<String, session_port::task_session::TaskSessionSnapshot>,
 > {
-    let key = format!("visible_task_states:{project_id}");
-    Ok(load_app_config_result(tenant)?
-        .get(&key)
-        .and_then(serde_json::Value::as_object)
-        .map(|states| {
-            states
-                .iter()
-                .filter_map(|(id, value)| {
-                    serde_json::from_value(value.clone()).ok().map(|state| (id.clone(), state))
-                })
-                .collect()
-        })
-        .unwrap_or_default())
+    let mut states: std::collections::HashMap<
+        String,
+        session_port::task_session::TaskSessionSnapshot,
+    > = {
+        let legacy_key = format!("visible_task_states:{project_id}");
+        load_app_config_result(tenant)?
+            .get(&legacy_key)
+            .and_then(serde_json::Value::as_object)
+            .map(|legacy_states| {
+                legacy_states
+                    .iter()
+                    .filter_map(|(id, value)| {
+                        serde_json::from_value(value.clone()).ok().map(|state| (id.clone(), state))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    let store = runtime_settings_store()?;
+    let namespace = visible_task_state_namespace(tenant, project_id);
+    for setting in store.list(tenant, &namespace)? {
+        if let Ok(state) = serde_json::from_str::<session_port::task_session::TaskSessionSnapshot>(
+            &setting.payload_json,
+        ) {
+            states.insert(setting.config_key, state);
+        }
+    }
+    Ok(states)
 }
 static SESSION_DATA_DIR: LazyLock<PathBuf> = LazyLock::new(resolve_session_data_dir);
 #[cfg(not(target_arch = "wasm32"))]
@@ -201,7 +227,11 @@ impl ScopeProjectMetadata {
 fn session_scope() -> Option<String> {
     let tenant = current_tenant_scope();
     if tenant.user_id().as_ref() != vw_api_transport::DEFAULT_USER_ID {
-        return USER_SESSION_SCOPES.lock().unwrap_or_else(|error| error.into_inner()).get(&tenant).cloned();
+        return USER_SESSION_SCOPES
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(&tenant)
+            .cloned();
     }
     SESSION_SCOPE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
@@ -402,23 +432,67 @@ fn write_scope_project_metadata(
     info: &project::Info,
 ) -> Option<PathBuf> {
     let metadata_path = scope_project_metadata_path(data_dir, scope)?;
+    let metadata = ScopeProjectMetadata::from_project(scope, info);
+    let content = serde_json::to_string_pretty(&metadata).ok()?;
+    let cache_key = (metadata_path.clone(), content);
+    {
+        let cache =
+            WRITTEN_SCOPE_PROJECT_METADATA.lock().unwrap_or_else(|error| error.into_inner());
+        if cache.contains(&cache_key) && metadata_path.is_file() {
+            return Some(metadata_path);
+        }
+    }
     if let Some(parent) = metadata_path.parent() {
         std::fs::create_dir_all(parent).ok()?;
     }
-    let metadata = ScopeProjectMetadata::from_project(scope, info);
-    let content = serde_json::to_string_pretty(&metadata).ok()?;
-    std::fs::write(&metadata_path, content).ok()?;
+    std::fs::write(&metadata_path, &cache_key.1).ok()?;
+    {
+        let mut cache =
+            WRITTEN_SCOPE_PROJECT_METADATA.lock().unwrap_or_else(|error| error.into_inner());
+        cache.retain(|(path, _)| path != &metadata_path);
+        cache.insert(cache_key);
+    }
     Some(metadata_path)
+}
+
+fn project_source_signature(scope: &str, meta: &std::fs::Metadata) -> String {
+    let modified_nanos = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    format!("{scope}:{}:{modified_nanos}", meta.len())
 }
 
 fn ensure_scope_project_metadata(scope: Option<&str>) {
     let Some(scope) = scope.map(str::trim).filter(|scope| !scope.is_empty()) else {
         return;
     };
+    let source_path = project_storage_file_path(scope);
+    let Ok(source_meta) = std::fs::metadata(&source_path) else {
+        return;
+    };
+    let Some(metadata_path) = scope_project_metadata_path(data_dir(), scope) else {
+        return;
+    };
+    let cache_key = (metadata_path.clone(), project_source_signature(scope, &source_meta));
+    {
+        let cache =
+            ENSURED_SCOPE_PROJECT_METADATA.lock().unwrap_or_else(|error| error.into_inner());
+        if cache.contains(&cache_key) && metadata_path.is_file() {
+            return;
+        }
+    }
     let Some(info) = load_project_info(scope) else {
         return;
     };
-    let _ = write_scope_project_metadata(data_dir(), scope, &info);
+    if write_scope_project_metadata(data_dir(), scope, &info).is_some() {
+        let mut cache =
+            ENSURED_SCOPE_PROJECT_METADATA.lock().unwrap_or_else(|error| error.into_inner());
+        cache.retain(|(path, _)| path != &metadata_path);
+        cache.insert(cache_key);
+    }
 }
 
 fn backfill_scope_project_metadata(session_data_dir: &Path, project_storage_dir: &Path) {
@@ -542,8 +616,7 @@ pub fn load_llm_raw_step_scoped_for_tenant(
     return {
         let project_scope = project_scope(tenant, scope)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
-        let store = runtime_session_store()
-            .map_err(|error| io::Error::other(error.to_string()))?;
+        let store = runtime_session_store().map_err(|error| io::Error::other(error.to_string()))?;
         store
             .load_session_step_llm_raw(&project_scope, session_id, step_index)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
@@ -576,6 +649,27 @@ pub fn load_llm_raw_turn_step_scoped_for_tenant(
     {
         let _ = (tenant, turn_id);
         ui_store::load_llm_raw_step(data_dir(), session_id, step_index, scope)
+    }
+}
+
+pub fn load_llm_raw_all_turn_steps_scoped_for_tenant(
+    tenant: &TenantScope,
+    session_id: &str,
+    scope: Option<&str>,
+) -> std::io::Result<std::collections::HashMap<(String, u32), serde_json::Value>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return {
+        let project_scope = project_scope(tenant, scope)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
+        runtime_session_store()
+            .map_err(|error| io::Error::other(error.to_string()))?
+            .load_session_all_turn_step_llm_raw(&project_scope, session_id)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (tenant, session_id, scope);
+        Ok(std::collections::HashMap::new())
     }
 }
 
@@ -1028,9 +1122,7 @@ pub fn load_agent_sessions_strict(
     }
 }
 
-pub fn load_agent_sessions_all_strict(
-    tenant: &TenantScope,
-) -> Result<Vec<agent_session::Info>> {
+pub fn load_agent_sessions_all_strict(tenant: &TenantScope) -> Result<Vec<agent_session::Info>> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         runtime_session_store()?.load_agent_sessions_all(tenant)
@@ -1396,9 +1488,12 @@ pub fn replace_session_ui_history_scoped_for_tenant(
     session: &ChatSession,
     scope: Option<&str>,
 ) -> anyhow::Result<()> {
-    run_project_operation_fallible("replace session UI history", tenant, scope, |store, project_scope| {
-        store.replace_session_ui_history(project_scope, expected, session)
-    })
+    run_project_operation_fallible(
+        "replace session UI history",
+        tenant,
+        scope,
+        |store, project_scope| store.replace_session_ui_history(project_scope, expected, session),
+    )
 }
 
 pub fn save_session_ui_scoped_for_tenant(

@@ -1,10 +1,7 @@
 use super::*;
-use app_settings_store::settings_store::GatewaySettingsStore;
 use agent_database::GlobalDatabase;
+use app_settings_store::settings_store::GatewaySettingsStore;
 use vw_api_transport::id::TenantScope;
-
-static GLOBAL_PATHS_ENV_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> =
-    std::sync::OnceLock::new();
 
 #[test]
 fn config_bridge_sets_and_loads_unique_field() {
@@ -30,8 +27,8 @@ fn ui_config_round_trips_through_gateway_settings() {
     let home = tempfile::tempdir().expect("temporary home");
     let database = GlobalDatabase::for_home(home.path()).expect("global database");
     let store = GatewaySettingsStore::new(database.clone()).expect("gateway settings store");
-    let legacy_path = config_runtime_paths::home_config_dir(home.path())
-        .join("storage/desktop/preferences.json");
+    let legacy_path =
+        config_runtime_paths::home_config_dir(home.path()).join("storage/desktop/preferences.json");
     std::fs::create_dir_all(legacy_path.parent().expect("legacy parent"))
         .expect("create legacy directory");
     std::fs::write(&legacy_path, r#"{"legacy":true}"#).expect("write legacy ui config");
@@ -186,22 +183,13 @@ fn ui_config_public_wrapper_helpers_fallback_on_store_errors() {
 
 #[test]
 fn ui_config_public_wrappers_use_runtime_settings_store() {
-    let _guard = GLOBAL_PATHS_ENV_LOCK
-        .get_or_init(|| std::sync::Mutex::new(()))
-        .lock()
-        .expect("global paths env lock");
     let home = tempfile::tempdir().expect("temporary home");
-    unsafe {
-        std::env::set_var("VIBEWINDOW_TEST_HOME", home.path());
-    }
+    let _override = override_settings_home_for_test(home.path().to_path_buf());
 
     set_config_field(&TenantScope::default(), "theme", serde_json::json!("dark"));
     let cfg = load_app_config(&TenantScope::default());
 
     assert_eq!(cfg["theme"], "dark");
-    unsafe {
-        std::env::remove_var("VIBEWINDOW_TEST_HOME");
-    }
 }
 
 #[test]
@@ -263,4 +251,26 @@ fn acp_model_source_contract_rejects_invalid_persisted_source() {
         )
         .unwrap();
     assert!(load_app_config_from_store(&store, &tenant).is_err());
+}
+
+#[test]
+fn runtime_settings_store_caches_per_home_path_without_repeat_ddl() {
+    let home = tempfile::tempdir().expect("temporary home");
+    let first =
+        runtime_settings_store_for_home(home.path()).expect("initial runtime settings store");
+    first
+        .upsert(&TenantScope::default(), UI_CONFIG_NAMESPACE, UI_CONFIG_KEY, r#"{"cached":true}"#)
+        .expect("seed setting");
+
+    // Hold a SQLite write lock so any repeated BEGIN IMMEDIATE DDL would block/fail if not cached.
+    let db = GlobalDatabase::for_home(home.path()).expect("global database");
+    let mut writer = db.connect_sqlite().expect("sqlite writer");
+    let tx = writer
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .expect("hold write transaction");
+    let second =
+        runtime_settings_store_for_home(home.path()).expect("cached runtime settings store");
+    let cfg = load_app_config_from_store(&second, &TenantScope::default()).expect("read config");
+    assert_eq!(cfg["cached"], true);
+    tx.rollback().expect("release write transaction");
 }

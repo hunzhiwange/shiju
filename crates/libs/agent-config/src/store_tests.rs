@@ -17,8 +17,8 @@ fn system_config_replacement_preserves_installed_builtin_mcp_servers() -> Result
             assert!(format!("{error:#}").contains(&expected));
             assert!(store.upsert(&tenant, "{}").is_err());
 
-            let disabled = serde_json::json!({"mcpServers": [{"enabled": false, "name": name}]})
-                .to_string();
+            let disabled =
+                serde_json::json!({"mcpServers": [{"enabled": false, "name": name}]}).to_string();
             store.upsert(&tenant, &disabled)?;
             assert_eq!(store.get(&tenant)?.as_deref(), Some(disabled.as_str()));
         }
@@ -241,5 +241,155 @@ fn for_each_system_config_store_provider(
     let postgres_store = SystemConfigStore::new(postgres_fixture.database().clone())?;
     check(&postgres_store, postgres_fixture.database())?;
     postgres_fixture.cleanup()?;
+    Ok(())
+}
+
+#[test]
+fn config_cache_hits_invalidates_on_write_and_refreshes_on_external_sqlite_update() -> Result<()> {
+    use crate::runtime_schema::config_load::load_cached_config_from_store_sync;
+    use crate::schema::workspace::ConfigResolutionSource;
+    use crate::store::{config_revision, subscribe_config_changes};
+    use std::sync::Arc;
+
+    let temp_dir = tempfile::tempdir()?;
+    let config_dir = temp_dir.path().join("config");
+    let workspace_dir = config_dir.join("workspace");
+    std::fs::create_dir_all(&workspace_dir)?;
+
+    let database = GlobalDatabase::new(temp_dir.path().join("database/vibe-window.sqlite3"))?;
+    let store = SystemConfigStore::new(database.clone())?;
+    let tenant = TenantScope::new("cache-platform", "cache-company")?;
+    let mut watcher = subscribe_config_changes();
+
+    let rev_before = config_revision();
+    store.upsert(&tenant, r#"{"default_model":"model-v1","default_temperature":0.4}"#)?;
+    assert!(config_revision() > rev_before);
+    assert!(watcher.has_changed().unwrap_or(false));
+    let _ = watcher.borrow_and_update();
+
+    let (first, version_1) = load_cached_config_from_store_sync(
+        &store,
+        &tenant,
+        None,
+        &config_dir,
+        workspace_dir.clone(),
+        ConfigResolutionSource::DefaultConfigDir,
+        false,
+        false,
+    )?;
+    assert_eq!(first.default_model.as_deref(), Some("model-v1"));
+    assert!(version_1.is_some());
+
+    let (second, version_2) = load_cached_config_from_store_sync(
+        &store,
+        &tenant,
+        None,
+        &config_dir,
+        workspace_dir.clone(),
+        ConfigResolutionSource::DefaultConfigDir,
+        false,
+        false,
+    )?;
+    assert!(Arc::ptr_eq(&first, &second), "unchanged config read must hit Arc<Config> cache");
+    assert_eq!(version_1, version_2);
+
+    // In-process store write must immediately invalidate the cache.
+    store.upsert(&tenant, r#"{"default_model":"model-v2","default_temperature":0.5}"#)?;
+    let (third, version_3) = load_cached_config_from_store_sync(
+        &store,
+        &tenant,
+        None,
+        &config_dir,
+        workspace_dir.clone(),
+        ConfigResolutionSource::DefaultConfigDir,
+        false,
+        false,
+    )?;
+    assert!(!Arc::ptr_eq(&second, &third));
+    assert_ne!(version_2, version_3);
+    assert_eq!(third.default_model.as_deref(), Some("model-v2"));
+
+    // Project override write must invalidate project-scoped cached entries.
+    let project_root = temp_dir.path().join("project-a");
+    std::fs::create_dir_all(&project_root)?;
+    let (proj_1, _) = load_cached_config_from_store_sync(
+        &store,
+        &tenant,
+        Some(&project_root),
+        &config_dir,
+        project_root.clone(),
+        ConfigResolutionSource::DefaultConfigDir,
+        false,
+        false,
+    )?;
+    let (proj_1_hit, _) = load_cached_config_from_store_sync(
+        &store,
+        &tenant,
+        Some(&project_root),
+        &config_dir,
+        project_root.clone(),
+        ConfigResolutionSource::DefaultConfigDir,
+        false,
+        false,
+    )?;
+    assert!(Arc::ptr_eq(&proj_1, &proj_1_hit));
+    assert_eq!(proj_1.default_model.as_deref(), Some("model-v2"));
+
+    store.upsert_project(
+        &tenant,
+        project_root.to_str().unwrap(),
+        r#"{"default_model":"project-model-v1"}"#,
+    )?;
+    let (proj_2, _) = load_cached_config_from_store_sync(
+        &store,
+        &tenant,
+        Some(&project_root),
+        &config_dir,
+        project_root.clone(),
+        ConfigResolutionSource::DefaultConfigDir,
+        false,
+        false,
+    )?;
+    assert!(!Arc::ptr_eq(&proj_1, &proj_2));
+    assert_eq!(proj_2.default_model.as_deref(), Some("project-model-v1"));
+
+    // External SQLite connection write bypassing SystemConfigStore must trigger PRAGMA data_version refresh.
+    let rev_before_external = config_revision();
+    database.connect_sqlite()?.execute(
+        "UPDATE system_config_sections
+         SET payload_json = '\"model-external-v3\"'
+         WHERE platform_id = 'cache-platform'
+           AND company_id = 'cache-company'
+           AND section_key = 'default_model'",
+        [],
+    )?;
+
+    let (fourth, version_4) = load_cached_config_from_store_sync(
+        &store,
+        &tenant,
+        None,
+        &config_dir,
+        workspace_dir.clone(),
+        ConfigResolutionSource::DefaultConfigDir,
+        false,
+        false,
+    )?;
+    assert!(!Arc::ptr_eq(&third, &fourth));
+    assert_ne!(version_3, version_4);
+    assert_eq!(fourth.default_model.as_deref(), Some("model-external-v3"));
+    assert!(config_revision() > rev_before_external);
+
+    // Subsequent read after external update hits cache again.
+    let (fifth, _) = load_cached_config_from_store_sync(
+        &store,
+        &tenant,
+        None,
+        &config_dir,
+        workspace_dir,
+        ConfigResolutionSource::DefaultConfigDir,
+        false,
+        false,
+    )?;
+    assert!(Arc::ptr_eq(&fourth, &fifth));
     Ok(())
 }

@@ -1,6 +1,6 @@
-use anyhow::Result;
 #[cfg(test)]
 use anyhow::Context;
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
@@ -42,6 +42,70 @@ pub(super) fn is_temp_directory(path: &Path) -> bool {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn load_persisted_workspace_dirs_sync(
+    default_config_dir: &Path,
+) -> Result<Option<(PathBuf, PathBuf)>> {
+    let state_path = active_workspace_state_path(default_config_dir);
+
+    if !state_path.exists() {
+        return Ok(None);
+    }
+
+    let contents = match std::fs::read_to_string(&state_path) {
+        Ok(contents) => contents,
+        Err(error) => {
+            tracing::warn!(
+                "Failed to read active workspace marker {}: {error}",
+                state_path.display()
+            );
+            return Ok(None);
+        }
+    };
+
+    Ok(parse_persisted_workspace_dirs(&state_path, default_config_dir, &contents))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn load_persisted_workspace_dirs_sync(
+    _default_config_dir: &Path,
+) -> Result<Option<(PathBuf, PathBuf)>> {
+    Ok(None)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn parse_persisted_workspace_dirs(
+    state_path: &Path,
+    default_config_dir: &Path,
+    contents: &str,
+) -> Option<(PathBuf, PathBuf)> {
+    let state: ActiveWorkspaceState = match toml::from_str(contents) {
+        Ok(state) => state,
+        Err(error) => {
+            tracing::warn!(
+                "Failed to parse active workspace marker {}: {error}",
+                state_path.display()
+            );
+            return None;
+        }
+    };
+
+    let raw_config_dir = state.config_dir.trim();
+    if raw_config_dir.is_empty() {
+        tracing::warn!(
+            "Ignoring active workspace marker {} because config_dir is empty",
+            state_path.display()
+        );
+        return None;
+    }
+
+    let parsed_dir = PathBuf::from(raw_config_dir);
+    let config_dir =
+        if parsed_dir.is_absolute() { parsed_dir } else { default_config_dir.join(parsed_dir) };
+
+    Some((config_dir.clone(), config_dir.join("workspace")))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 async fn load_persisted_workspace_dirs(
     default_config_dir: &Path,
 ) -> Result<Option<(PathBuf, PathBuf)>> {
@@ -62,31 +126,7 @@ async fn load_persisted_workspace_dirs(
         }
     };
 
-    let state: ActiveWorkspaceState = match toml::from_str(&contents) {
-        Ok(state) => state,
-        Err(error) => {
-            tracing::warn!(
-                "Failed to parse active workspace marker {}: {error}",
-                state_path.display()
-            );
-            return Ok(None);
-        }
-    };
-
-    let raw_config_dir = state.config_dir.trim();
-    if raw_config_dir.is_empty() {
-        tracing::warn!(
-            "Ignoring active workspace marker {} because config_dir is empty",
-            state_path.display()
-        );
-        return Ok(None);
-    }
-
-    let parsed_dir = PathBuf::from(raw_config_dir);
-    let config_dir =
-        if parsed_dir.is_absolute() { parsed_dir } else { default_config_dir.join(parsed_dir) };
-
-    Ok(Some((config_dir.clone(), config_dir.join("workspace"))))
+    Ok(parse_persisted_workspace_dirs(&state_path, default_config_dir, &contents))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -226,6 +266,59 @@ impl ConfigResolutionSource {
             Self::DefaultConfigDir => "default",
         }
     }
+}
+
+pub fn resolve_runtime_config_dirs_sync(
+    default_vibewindow_dir: &Path,
+    default_workspace_dir: &Path,
+) -> Result<(PathBuf, PathBuf, ConfigResolutionSource)> {
+    let env_config_dir = std::env::var("VIBEWINDOW_CONFIG_DIR").ok();
+    let env_workspace = std::env::var("VIBEWINDOW_WORKSPACE").ok();
+    resolve_runtime_config_dirs_from_env_sync(
+        default_vibewindow_dir,
+        default_workspace_dir,
+        env_config_dir.as_deref(),
+        env_workspace.as_deref(),
+    )
+}
+
+fn resolve_runtime_config_dirs_from_env_sync(
+    default_vibewindow_dir: &Path,
+    default_workspace_dir: &Path,
+    env_config_dir: Option<&str>,
+    env_workspace: Option<&str>,
+) -> Result<(PathBuf, PathBuf, ConfigResolutionSource)> {
+    if let Some(custom_config_dir) = env_config_dir {
+        let custom_config_dir = custom_config_dir.trim();
+        if !custom_config_dir.is_empty() {
+            let vibewindow_dir = PathBuf::from(custom_config_dir);
+            return Ok((
+                vibewindow_dir.clone(),
+                vibewindow_dir.join("workspace"),
+                ConfigResolutionSource::EnvConfigDir,
+            ));
+        }
+    }
+
+    if let Some(custom_workspace) = env_workspace
+        && !custom_workspace.is_empty()
+    {
+        let (vibewindow_dir, workspace_dir) =
+            resolve_config_dir_for_workspace(&PathBuf::from(custom_workspace));
+        return Ok((vibewindow_dir, workspace_dir, ConfigResolutionSource::EnvWorkspace));
+    }
+
+    if let Some((vibewindow_dir, workspace_dir)) =
+        load_persisted_workspace_dirs_sync(default_vibewindow_dir)?
+    {
+        return Ok((vibewindow_dir, workspace_dir, ConfigResolutionSource::ActiveWorkspaceMarker));
+    }
+
+    Ok((
+        default_vibewindow_dir.to_path_buf(),
+        default_workspace_dir.to_path_buf(),
+        ConfigResolutionSource::DefaultConfigDir,
+    ))
 }
 
 pub async fn resolve_runtime_config_dirs(

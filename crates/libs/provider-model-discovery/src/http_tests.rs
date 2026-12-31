@@ -1,6 +1,9 @@
-use std::{collections::{HashSet}, time::Duration};
+use crate::{
+    discover_openai_compatible_models,
+    http::{DiscoveryLimits, discover_openai_compatible_models_with_limits},
+};
 use crate::{merge_remote_models, test_support::*};
-use crate::{discover_openai_compatible_models, http::{DiscoveryLimits, discover_openai_compatible_models_with_limits}};
+use std::{collections::HashSet, time::Duration};
 
 #[tokio::test]
 async fn connected_provider_discovers_openai_compatible_models() {
@@ -156,6 +159,20 @@ async fn remote_models_reports_timeout_without_returning_models() {
     .expect_err("slow response should time out");
 
     assert_eq!(error.category(), "timeout");
+}
+
+#[test]
+fn shared_discovery_clients_are_reused_and_isolate_proxy_modes() {
+    use crate::http::{DiscoveryClientMode, shared_discovery_client};
+
+    let default_a = shared_discovery_client(DiscoveryClientMode::DefaultProxy).unwrap();
+    let default_b = shared_discovery_client(DiscoveryClientMode::DefaultProxy).unwrap();
+    let no_proxy_a = shared_discovery_client(DiscoveryClientMode::NoProxy).unwrap();
+    let no_proxy_b = shared_discovery_client(DiscoveryClientMode::NoProxy).unwrap();
+
+    assert!(std::ptr::eq(default_a, default_b));
+    assert!(std::ptr::eq(no_proxy_a, no_proxy_b));
+    assert!(!std::ptr::eq(default_a, no_proxy_a));
 }
 
 use serde_json::json;

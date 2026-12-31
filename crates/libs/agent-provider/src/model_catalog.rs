@@ -6,8 +6,19 @@ use model_reasoning::ReasoningOption;
 use model_state::{DEFAULT_MODEL_CONTEXT_LIMIT, DEFAULT_MODEL_OUTPUT_LIMIT};
 use model_types::{CatalogExecutionCapabilities, ModelConnectionRef};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+static CONNECTION_CATALOG_REVISION: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn connection_catalog_revision() -> u64 {
+    CONNECTION_CATALOG_REVISION.load(Ordering::Acquire)
+}
+
+fn bump_connection_catalog_revision() {
+    CONNECTION_CATALOG_REVISION.fetch_add(1, Ordering::AcqRel);
+}
 use vw_api_model_catalog::{ModelCapabilityState, ModelCatalogEntry, ModelCatalogReadResponse};
 use vw_api_transport::TenantScope;
 
@@ -67,6 +78,10 @@ impl ConnectionCatalogSnapshot {
 
     pub fn is_pending(&self) -> bool {
         self.checked_at.is_none()
+    }
+
+    pub(crate) fn checked_at(&self) -> Option<Instant> {
+        self.checked_at
     }
 
     pub fn is_fresh(&self, success_ttl: Duration, failure_ttl: Duration) -> bool {
@@ -160,6 +175,7 @@ impl ConnectionCatalogCache {
         let entry = state.entries.get_mut(key).expect("discovered grant");
         assert!(entry.models.is_some());
         entry.checked_at = Some(Instant::now() - age);
+        bump_connection_catalog_revision();
     }
 
     pub fn read(&self, key: &ConnectionCatalogKey) -> Option<ConnectionCatalogSnapshot> {
@@ -195,9 +211,11 @@ impl ConnectionCatalogCache {
         failure_ttl: Duration,
     ) -> Option<ConnectionDiscovery<'_>> {
         let mut state = self.state.lock().unwrap();
-        if state.entries.get(&key).is_some_and(|entry| {
-            entry.is_pending() || entry.is_fresh(success_ttl, failure_ttl)
-        }) {
+        if state
+            .entries
+            .get(&key)
+            .is_some_and(|entry| entry.is_pending() || entry.is_fresh(success_ttl, failure_ttl))
+        {
             return None;
         }
         Some(self.begin_locked(&mut state, key))
@@ -247,6 +265,7 @@ impl ConnectionCatalogCache {
                 ..ConnectionCatalogSnapshot::default()
             },
         );
+        bump_connection_catalog_revision();
         ConnectionDiscovery { cache: self, key, revision }
     }
 
@@ -258,8 +277,8 @@ impl ConnectionCatalogCache {
         discovery_status: Option<u16>,
     ) -> bool {
         let mut state = self.state.lock().unwrap();
-        let Some(entry) = state.entries.get(&discovery.key)
-            .filter(|entry| entry.revision == discovery.revision)
+        let Some(entry) =
+            state.entries.get(&discovery.key).filter(|entry| entry.revision == discovery.revision)
         else {
             return false;
         };
@@ -277,6 +296,7 @@ impl ConnectionCatalogCache {
                 previously_authorized,
             },
         );
+        bump_connection_catalog_revision();
         self.completed.send_replace(());
         true
     }
@@ -296,6 +316,7 @@ impl ConnectionCatalogCache {
                     || candidate.endpoint_revision == key.endpoint_revision))
         });
         if state.entries.len() != previous {
+            bump_connection_catalog_revision();
             self.completed.send_replace(());
         }
     }
@@ -331,10 +352,11 @@ impl ConnectionCatalog {
     }
 }
 
-pub(crate) fn enrich_connection_baselines(
-    database: &mut HashMap<String, provider_model_cache::Provider>,
+pub(crate) fn connection_enriched_providers(
+    models_dev: &HashMap<String, provider_model_cache::Provider>,
     connections: &ConnectionCatalogs,
-) {
+) -> HashMap<String, provider_model_cache::Provider> {
+    let mut enriched = HashMap::new();
     for (id, connection) in connections {
         let Some(grants) = connection.grants() else {
             continue;
@@ -351,11 +373,13 @@ pub(crate) fn enrich_connection_baselines(
         #[cfg(target_arch = "wasm32")]
         let metadata: Option<&provider_model_cache::Provider> = None;
         let metadata = match connection {
-            ConnectionCatalog::Selected { snapshot, .. } => snapshot.public_models.as_deref().or(metadata),
+            ConnectionCatalog::Selected { snapshot, .. } => {
+                snapshot.public_models.as_deref().or(metadata)
+            }
             ConnectionCatalog::Unavailable => metadata,
         };
-        let provider =
-            database.entry(id.clone()).or_insert_with(|| provider_model_cache::Provider {
+        let provider = enriched.entry(id.clone()).or_insert_with(|| {
+            models_dev.get(id).cloned().unwrap_or_else(|| provider_model_cache::Provider {
                 id: id.clone(),
                 name: metadata.map(|provider| provider.name.clone()).unwrap_or_else(|| id.clone()),
                 protocols: None,
@@ -364,7 +388,8 @@ pub(crate) fn enrich_connection_baselines(
                 env: Vec::new(),
                 adapter: None,
                 models: HashMap::new(),
-            });
+            })
+        });
         for model_id in &grants.model_ids {
             if let Some(model) = metadata.and_then(|provider| provider.models.get(model_id)) {
                 provider.models.insert(model_id.clone(), model.clone());
@@ -380,6 +405,7 @@ pub(crate) fn enrich_connection_baselines(
             }
         }
     }
+    enriched
 }
 
 pub(crate) fn project_connections(
@@ -393,10 +419,8 @@ pub(crate) fn project_connections(
             continue;
         };
         let settings_provider = settings.providers.get_mut(id).expect("shared provider baseline");
-        let configured_provider = configured
-            .iter()
-            .find(|(provider, _)| provider == id)
-            .map(|(_, value)| value);
+        let configured_provider =
+            configured.iter().find(|(provider, _)| provider == id).map(|(_, value)| value);
         let configured_models = configured_provider.and_then(|value| value["models"].as_object());
         let grants = connection.grants();
         let binding = match connection {
@@ -464,9 +488,13 @@ pub(crate) fn project_connections(
                         model.limit.context,
                         model.limit.output,
                     );
-                    model.limit.input = Some(model.limit.input
-                        .filter(|input| *input > 0)
-                        .map_or(available, |input| input.min(available)));
+                    model.limit.input = Some(
+                        model
+                            .limit
+                            .input
+                            .filter(|input| *input > 0)
+                            .map_or(available, |input| input.min(available)),
+                    );
                 }
                 if let Some(options) = &entry.reasoning_options {
                     model.capabilities.reasoning_options = Some(options.clone());
@@ -488,11 +516,8 @@ pub(crate) fn project_connections(
             }
             .to_owned();
             if let Some(endpoint) = endpoint {
-                let upstream_id = if deployment_names {
-                    endpoint.id.clone()
-                } else {
-                    model.api.id.clone()
-                };
+                let upstream_id =
+                    if deployment_names { endpoint.id.clone() } else { model.api.id.clone() };
                 model.api = endpoint.clone();
                 model.api.id = upstream_id;
                 if endpoint.protocols.is_none()
@@ -516,11 +541,14 @@ pub(crate) fn project_connections(
                     runtime_model.limit.clone_from(&model.limit);
                 }
                 let capabilities = &mut runtime_model.capabilities;
-                capabilities.catalog_execution.get_or_insert_with(|| CatalogExecutionCapabilities {
-                    input: Some(capabilities.input.clone()),
-                    tool_calls_unsupported: !capabilities.toolcall,
-                    connection: None,
-                }).connection = binding.clone();
+                capabilities
+                    .catalog_execution
+                    .get_or_insert_with(|| CatalogExecutionCapabilities {
+                        input: Some(capabilities.input.clone()),
+                        tool_calls_unsupported: !capabilities.toolcall,
+                        connection: None,
+                    })
+                    .connection = binding.clone();
             }
             model.headers.clear();
             model.options.clear();

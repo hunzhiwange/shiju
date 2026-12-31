@@ -1,5 +1,5 @@
-use crate::*;
 use crate::test_support::*;
+use crate::*;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -199,4 +199,90 @@ async fn remote_models_http_failure_preserves_existing_models() {
     assert!(provider.models.contains_key("configured-model"));
     assert_eq!(provider.models.len(), 1);
     server.join().expect("test server should stop");
+}
+
+#[tokio::test]
+async fn remote_models_discovery_runs_concurrently_across_multiple_providers() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::time::Duration;
+
+    let env = ProviderTestEnv::new().await;
+    let gate = Arc::new((Mutex::new(0usize), Condvar::new()));
+    let observed_parallel = Arc::new(AtomicBool::new(false));
+
+    let spawn_concurrent_server = |model_id: &'static str,
+                                   gate: Arc<(Mutex<usize>, Condvar)>,
+                                   observed: Arc<AtomicBool>| {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("test listener should bind");
+        let address = listener.local_addr().expect("test listener should have an address");
+        let thread = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("test server should accept a request");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .expect("read timeout should be configured");
+            let mut request = [0_u8; 4096];
+            let _ = stream.read(&mut request).expect("request should be readable");
+            // Both providers must arrive while the other request is still in-flight.
+            let (lock, cvar) = &*gate;
+            let mut count = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            *count += 1;
+            if *count >= 2 {
+                observed.store(true, Ordering::SeqCst);
+                cvar.notify_all();
+            } else {
+                let (guard, _) = cvar
+                    .wait_timeout_while(count, Duration::from_secs(2), |in_flight| *in_flight < 2)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if *guard >= 2 {
+                    observed.store(true, Ordering::SeqCst);
+                }
+            }
+            let body = format!(r#"{{"data":[{{"id":"{model_id}"}}]}}"#);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).expect("response should be written");
+        });
+        (address, thread)
+    };
+
+    let (addr_a, server_a) = spawn_concurrent_server(
+        "parallel-model-a",
+        Arc::clone(&gate),
+        Arc::clone(&observed_parallel),
+    );
+    let (addr_b, server_b) =
+        spawn_concurrent_server("parallel-model-b", gate, Arc::clone(&observed_parallel));
+
+    env.set_env("PARALLEL_KEY_A", "secret-a");
+    env.set_env("PARALLEL_KEY_B", "secret-b");
+    env.write_config(config_with_default(
+        Value::Null,
+        json!({
+            "parallel-provider-a": {
+                "api": format!("http://{addr_a}/v1"),
+                "env": ["PARALLEL_KEY_A"],
+                "models": { "seed-a": {"status": "disabled"} }
+            },
+            "parallel-provider-b": {
+                "api": format!("http://{addr_b}/v1"),
+                "env": ["PARALLEL_KEY_B"],
+                "models": { "seed-b": {"status": "disabled"} }
+            }
+        }),
+    ))
+    .await;
+
+    let providers = list().await;
+
+    assert!(
+        observed_parallel.load(Ordering::SeqCst),
+        "multiple remote provider discoveries must execute concurrently"
+    );
+    assert!(providers["parallel-provider-a"].models.contains_key("parallel-model-a"));
+    assert!(providers["parallel-provider-b"].models.contains_key("parallel-model-b"));
+    server_a.join().expect("server a should stop");
+    server_b.join().expect("server b should stop");
 }

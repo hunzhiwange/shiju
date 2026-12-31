@@ -1,8 +1,8 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use crate::http::{DiscoveryLimits, ModelEntry, discover_openai_compatible_entries, model_id};
+use crate::{DiscoveryError, discover_openai_compatible_models, is_real_bearer};
 use model_types::{ApiInfo, Info, Model, ModelCost, ModelCostCache, ModelLimit, default_adapter};
 use serde_json::{Map, Value};
-use crate::{DiscoveryError, discover_openai_compatible_models, is_real_bearer};
-use crate::http::{DiscoveryLimits, ModelEntry, discover_openai_compatible_entries, model_id};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[path = "shiju_metadata.rs"]
 mod shiju_metadata;
@@ -35,7 +35,8 @@ pub fn merge_remote_models(
 ) -> usize {
     merge_remote_model_ids(provider, api_base, remote_ids, catalog, |id| {
         explicit_model_ids.contains(id)
-    }).len()
+    })
+    .len()
 }
 
 fn merge_remote_model_ids(
@@ -72,7 +73,8 @@ fn merge_remote_model_ids(
             }
         }
         if provider.id == "shiju"
-            && let Some(metadata) = provider_model_catalog::shiju_model_metadata(catalog, &remote_id)
+            && let Some(metadata) =
+                provider_model_catalog::shiju_model_metadata(catalog, &remote_id)
         {
             let raw_provider = provider_model_catalog::Provider {
                 protocols: None,
@@ -99,7 +101,9 @@ fn merge_remote_model_ids(
 
 fn existing_model_id<'a>(provider: &'a Info, remote_id: &str) -> Option<&'a str> {
     provider.models.get_key_value(remote_id).map(|(id, _)| id.as_str()).or_else(|| {
-        provider.models.iter()
+        provider
+            .models
+            .iter()
             .filter(|(_, model)| model.api.id == remote_id)
             .map(|(id, _)| id.as_str())
             .min()
@@ -129,15 +133,16 @@ pub async fn discover_and_merge_provider(
         let entries =
             discover_openai_compatible_entries(&api_base, Some(bearer), DiscoveryLimits::default())
                 .await?;
-        let catalog = provider_model_cache::get().await;
+        let catalog = provider_model_cache::providers_arc().await;
         return merge_shiju_models(provider, configured_models, &entries, &catalog);
     }
 
     let remote_ids = discover_openai_compatible_models(&api_base, Some(bearer)).await?;
-    let catalog = provider_model_cache::get().await;
+    let catalog = provider_model_cache::providers_arc().await;
     Ok(merge_remote_model_ids(provider, &api_base, remote_ids, &catalog, |id| {
         configured_models.is_some_and(|models| models.contains_key(id))
-    }).len())
+    })
+    .len())
 }
 
 pub(crate) fn merge_shiju_models(
@@ -148,8 +153,8 @@ pub(crate) fn merge_shiju_models(
 ) -> Result<usize, DiscoveryError> {
     let mut unique = HashMap::new();
     for entry in entries {
-        let id = model_id(entry.id.as_deref())
-            .ok_or_else(|| DiscoveryError::new("invalid_response"))?;
+        let id =
+            model_id(entry.id.as_deref()).ok_or_else(|| DiscoveryError::new("invalid_response"))?;
         unique.entry(id).and_modify(|entry| *entry = None).or_insert(Some(entry));
     }
     let previous_count = provider.models.len();
@@ -166,8 +171,13 @@ pub(crate) fn merge_shiju_models(
         let Some(entry) = entry else { continue };
         let Some(id) = existing_model_id(provider, remote_id).map(str::to_owned) else { continue };
         let model = provider.models.get_mut(&id).expect("resolved model exists");
-        if model.api.id == remote_id && model.api.url.trim_end_matches('/') == SHIJU_API_BASE
-            && shiju_metadata::apply(model, entry, configured_models.and_then(|models| models.get(&id)))
+        if model.api.id == remote_id
+            && model.api.url.trim_end_matches('/') == SHIJU_API_BASE
+            && shiju_metadata::apply(
+                model,
+                entry,
+                configured_models.and_then(|models| models.get(&id)),
+            )
         {
             changed.insert(id);
         }

@@ -100,17 +100,21 @@ fn custom_protocols_apply_to_the_authorized_manual_deployment() {
             "declared_on": "2026-12-19"
         }
     });
-    let provider = model_state::from_models_dev_provider(serde_json::from_value(json!({
-        "id": "splash",
-        "name": "Splash",
-        "api": base,
-        "models": { "model": { "id": "model", "name": "Model" } }
-    })).unwrap());
+    let provider = model_state::from_models_dev_provider(
+        serde_json::from_value(json!({
+            "id": "splash",
+            "name": "Splash",
+            "api": base,
+            "models": { "model": { "id": "model", "name": "Model" } }
+        }))
+        .unwrap(),
+    );
     let mut key = binding("local", "api-key");
     key.provider_id = provider.id.clone();
 
     for authorized_base in [base, "http://127.0.0.1:8555/other/v1"] {
-        let mut runtime = State { providers: HashMap::from([(provider.id.clone(), provider.clone())]) };
+        let mut runtime =
+            State { providers: HashMap::from([(provider.id.clone(), provider.clone())]) };
         let mut settings = State { providers: runtime.providers.clone() };
         let endpoint = ApiInfo {
             id: String::new(),
@@ -123,14 +127,20 @@ fn custom_protocols_apply_to_the_authorized_manual_deployment() {
             ConnectionCatalog::Selected {
                 key: key.clone(),
                 snapshot: ConnectionCatalogSnapshot::static_models(
-                    AuthorizedModels::with_endpoint(["model".into()].into_iter().collect(), endpoint),
+                    AuthorizedModels::with_endpoint(
+                        ["model".into()].into_iter().collect(),
+                        endpoint,
+                    ),
                 ),
                 public_metadata: None,
                 profile: None,
             },
         )]);
         project_connections(
-            &mut runtime, &mut settings, &connections, &[(provider.id.clone(), configured.clone())],
+            &mut runtime,
+            &mut settings,
+            &connections,
+            &[(provider.id.clone(), configured.clone())],
         );
         let model = &runtime.providers["splash"].models["model"];
         assert_eq!(model.api.url, authorized_base);
@@ -310,10 +320,11 @@ fn model_connections_catalog_cache_keys_include_user_and_binding_revision() {
     other_user.scope = other_user.scope.with_user_id(UserId::new("other-user").unwrap());
     let mut relinked = key.clone();
     relinked.binding_revision = "2".into();
-    cache
-        .begin(relinked.clone())
-        .unwrap()
-        .finish(Some(AuthorizedModels { overrides: Default::default(), model_ids: ["new".to_owned()].into(), endpoint: None }));
+    cache.begin(relinked.clone()).unwrap().finish(Some(AuthorizedModels {
+        overrides: Default::default(),
+        model_ids: ["new".to_owned()].into(),
+        endpoint: None,
+    }));
     cache.invalidate(&key);
     assert!(!previous.finish(Some(AuthorizedModels {
         overrides: Default::default(),
@@ -349,4 +360,122 @@ async fn model_connections_catalog_concurrent_discovery_observes_completion_or_i
     cache.invalidate(&key);
     assert!(reader.await.is_none());
     assert!(!removed.finish(Some(AuthorizedModels::default())));
+}
+
+#[tokio::test]
+async fn catalog_cache_hit_skips_read_connections_reuses_excluded_slot_and_resolves_consistently() {
+    use std::sync::atomic::AtomicUsize;
+
+    if run_isolated_in(
+        module_path!(),
+        "catalog_cache_hit_skips_read_connections_reuses_excluded_slot_and_resolves_consistently",
+    )
+    .await
+    {
+        return;
+    }
+    ensure_host();
+    config::update(serde_json::json!({
+        "providers": {
+            "catalog-cache-direct": {
+                "api": "https://direct.example.test/v1",
+                "models": {
+                    "direct-model": {"status": "active", "name": "Direct Model"}
+                }
+            },
+            "catalog-subscription": {
+                "api": "https://bound.example.test/v1",
+                "models": {
+                    "shared": {"status": "active", "name": "Bound Shared"}
+                }
+            }
+        }
+    }))
+    .await
+    .unwrap();
+    invalidate_cache().await;
+
+    let cache = Arc::new(ConnectionCatalogCache::default());
+    let key = binding("conn-1", "chatgpt-oauth");
+    let ticket = cache.begin(key.clone()).unwrap();
+    ticket.finish(Some(AuthorizedModels {
+        overrides: Default::default(),
+        model_ids: ["shared".to_string()].into_iter().collect(),
+        endpoint: Some(ApiInfo {
+            id: String::new(),
+            url: "https://authorized.example.test/v1".into(),
+            adapter: "openai-responses".into(),
+            protocols: None,
+        }),
+    }));
+
+    let read_connections_calls = Arc::new(AtomicUsize::new(0));
+    let boundary = {
+        let cache = Arc::clone(&cache);
+        let key = key.clone();
+        let calls = Arc::clone(&read_connections_calls);
+        Arc::new(move |_discover: bool, _refresh: bool| -> agent_project::BoxFuture<_> {
+            calls.fetch_add(1, Ordering::SeqCst);
+            let snapshot = cache.read(&key).unwrap_or_default();
+            let key = key.clone();
+            Box::pin(async move {
+                Ok(ConnectionCatalogs::from([(
+                    key.provider_id.clone(),
+                    ConnectionCatalog::Selected {
+                        key,
+                        snapshot,
+                        public_metadata: Some(profile_metadata(SubscriptionProfile::ChatGpt)),
+                        profile: Some(SubscriptionProfile::ChatGpt),
+                    },
+                )]))
+            })
+        })
+    };
+
+    CONNECTION_CATALOG_BOUNDARY
+        .scope(boundary, async {
+            // Cold call populates the Discover slot (once, without entering the discovery loop because grant is already fresh).
+            let first = get_model("catalog-cache-direct", "direct-model").await.unwrap();
+            let calls_after_discover_cold = read_connections_calls.load(Ordering::SeqCst);
+            assert_eq!(calls_after_discover_cold, 1);
+
+            // Warm cache hits on Discover slot must not re-invoke read_connections.
+            let second = get_model("catalog-cache-direct", "direct-model").await.unwrap();
+            let snapshot = catalog_snapshot().await.unwrap();
+            let (exec_provider, exec_model) =
+                resolve_model_for_execution("catalog-cache-direct", "direct-model").await.unwrap();
+            assert_eq!(
+                read_connections_calls.load(Ordering::SeqCst),
+                calls_after_discover_cold,
+                "warm Discover cache hits must not re-invoke read_connections"
+            );
+            assert_eq!(first.id, second.id);
+            assert_eq!(first.api.url, exec_model.api.url);
+            assert_eq!(exec_provider.id, "catalog-cache-direct");
+            assert_eq!(
+                snapshot.get_model("catalog-cache-direct", "direct-model").unwrap().id,
+                "direct-model"
+            );
+
+            // Non-local Excluded view populates its own cache slot once, then hits cache without re-invoking read_connections.
+            let (excluded_first, _) = settings_provider_list(false).await.unwrap();
+            let calls_after_excluded_cold = read_connections_calls.load(Ordering::SeqCst);
+            assert_eq!(calls_after_excluded_cold, calls_after_discover_cold + 1);
+
+            let (excluded_second, _) = settings_provider_list(false).await.unwrap();
+            assert_eq!(
+                read_connections_calls.load(Ordering::SeqCst),
+                calls_after_excluded_cold,
+                "warm Excluded cache hits must reuse the Excluded slot without re-invoking read_connections"
+            );
+            assert_eq!(
+                excluded_first["catalog-subscription"].models["shared"].api.url,
+                "https://authorized.example.test/v1"
+            );
+            assert_eq!(
+                excluded_second["catalog-subscription"].models["shared"].api.url,
+                excluded_first["catalog-subscription"].models["shared"].api.url
+            );
+        })
+        .await;
 }

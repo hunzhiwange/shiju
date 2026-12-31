@@ -430,3 +430,27 @@ fn runtime_proxy_locks_recover_after_poisoning() {
     set_runtime_proxy_config(config);
     assert!(runtime_proxy_config().enabled);
 }
+
+#[test]
+fn runtime_proxy_client_cache_enforces_bounded_lru_capacity() {
+    let _lock = lock_global_proxy_state();
+    clear_runtime_proxy_client_cache();
+
+    let client = reqwest::Client::builder().build().expect("client should build without I/O");
+    for index in 0..RUNTIME_PROXY_CLIENT_CACHE_CAPACITY {
+        set_runtime_proxy_cached_client(format!("service.{index}"), client.clone());
+    }
+    // Touch service.0 so service.1 becomes the least recently used entry.
+    assert!(runtime_proxy_cached_client("service.0").is_some());
+
+    set_runtime_proxy_cached_client("service.overflow".to_string(), client);
+
+    let len =
+        runtime_proxy_client_cache().read().unwrap_or_else(|poisoned| poisoned.into_inner()).len();
+    assert_eq!(len, RUNTIME_PROXY_CLIENT_CACHE_CAPACITY);
+    assert!(runtime_proxy_cached_client("service.0").is_some());
+    assert!(runtime_proxy_cached_client("service.overflow").is_some());
+    assert!(runtime_proxy_cached_client("service.1").is_none());
+
+    clear_runtime_proxy_client_cache();
+}

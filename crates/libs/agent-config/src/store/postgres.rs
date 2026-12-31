@@ -14,6 +14,10 @@ pub(super) struct PostgresSystemConfigStore {
 }
 
 impl PostgresSystemConfigStore {
+    pub(super) fn database(&self) -> &GlobalDatabase {
+        &self.database
+    }
+
     pub(super) fn new(database: GlobalDatabase) -> Result<Self> {
         database.initialize_postgres_schema(|transaction| {
             transaction

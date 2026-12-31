@@ -2,13 +2,16 @@ use super::*;
 
 #[test]
 fn runtime_baseline_keeps_inactive_models_only_for_connection_projection() {
-    let mut provider = from_models_dev_provider(serde_json::from_value(serde_json::json!({
-        "id": "local", "name": "Local",
-        "models": {
-            "on": {"id": "on", "name": "On"},
-            "off": {"id": "off", "name": "Off"}
-        }
-    })).unwrap());
+    let mut provider = from_models_dev_provider(
+        serde_json::from_value(serde_json::json!({
+            "id": "local", "name": "Local",
+            "models": {
+                "on": {"id": "on", "name": "On"},
+                "off": {"id": "off", "name": "Off"}
+            }
+        }))
+        .unwrap(),
+    );
     provider.models.get_mut("on").unwrap().status = "active".into();
     provider.models.get_mut("off").unwrap().status = "disabled".into();
     let settings = State { providers: HashMap::from([("local".into(), provider)]) };
@@ -78,4 +81,35 @@ fn shiju_model_credential_changes_invalidate_provider_fingerprint() {
     assert_ne!(fingerprint(None), fingerprint(Some(&first)));
     assert_ne!(fingerprint(Some(&first)), fingerprint(Some(&next)));
     assert_eq!(fingerprint(Some(&first)), fingerprint(Some(&first)));
+}
+
+#[test]
+fn from_models_dev_provider_disabled_matches_by_value_conversion_with_disabled_status() {
+    let raw: provider_model_cache::Provider = serde_json::from_value(serde_json::json!({
+        "id": "demo",
+        "name": "Demo Provider",
+        "api": "https://demo.example/v1",
+        "env": ["DEMO_API_KEY"],
+        "models": {
+            "m1": {"id": "m1", "name": "Model 1", "reasoning": true}
+        }
+    }))
+    .unwrap();
+
+    let converted_ref = from_models_dev_provider_disabled(&raw);
+    let mut converted_val = from_models_dev_provider(raw);
+    for model in converted_val.models.values_mut() {
+        model.status = "disabled".to_string();
+    }
+
+    assert_eq!(converted_ref.id, converted_val.id);
+    assert_eq!(converted_ref.name, converted_val.name);
+    assert_eq!(converted_ref.env, converted_val.env);
+    assert_eq!(converted_ref.models.len(), converted_val.models.len());
+    assert_eq!(converted_ref.models["m1"].status, "disabled");
+    assert_eq!(converted_ref.models["m1"].api.url, converted_val.models["m1"].api.url);
+    assert_eq!(
+        converted_ref.models["m1"].capabilities.reasoning,
+        converted_val.models["m1"].capabilities.reasoning
+    );
 }

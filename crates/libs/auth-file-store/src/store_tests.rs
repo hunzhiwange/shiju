@@ -134,8 +134,7 @@ fn set_to_creates_parent_directory_and_preserves_existing_entries() {
     let path = temp.path().join("nested").join("auth.json");
 
     set_to(&path, "openai", &api_info("old-key")).expect("first auth should be written");
-    set_to(&path, "anthropic", &api_info("anthropic-key"))
-        .expect("second auth should be written");
+    set_to(&path, "anthropic", &api_info("anthropic-key")).expect("second auth should be written");
     set_to(&path, "openai", &api_info("new-key")).expect("auth should be overwritten");
 
     let data = all_from(&path);
@@ -164,7 +163,8 @@ fn remove_from_deletes_matching_entry_and_keeps_others() {
     let path = temp.path().join("auth.json");
 
     set_to(&path, "openai", &api_info("openai-key")).expect("openai auth should be written");
-    set_to(&path, "anthropic", &api_info("anthropic-key")).expect("anthropic auth should be written");
+    set_to(&path, "anthropic", &api_info("anthropic-key"))
+        .expect("anthropic auth should be written");
 
     remove_from(&path, "openai").expect("openai auth should be removed");
     remove_from(&path, "missing").expect("missing auth removal should still write");
@@ -257,4 +257,58 @@ fn write_auth_file_returns_error_for_empty_path_without_parent() {
         .expect_err("empty path write should fail");
 
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+}
+
+#[test]
+fn auth_file_cache_hits_when_unchanged_and_invalidates_on_modify_delete_and_writes() {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    let temp = tempfile::tempdir().expect("temp dir should be created");
+    let path = temp.path().join("auth.json");
+    fs::write(&path, json!({"openai": {"type": "api", "key": "key-v1"}}).to_string())
+        .expect("initial auth file should be written");
+
+    let reads_before = super::DISK_READ_COUNT.load(Ordering::Relaxed);
+    let first = super::all_from_arc(&path);
+    let reads_after_first = super::DISK_READ_COUNT.load(Ordering::Relaxed);
+    assert!(reads_after_first > reads_before);
+    assert_api_key(first.get("openai").cloned(), "key-v1");
+
+    // Repeated reads on unchanged file must hit cache without re-reading disk.
+    let second = super::all_from_arc(&path);
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_api_key(get_from(&path, "openai"), "key-v1");
+    assert_eq!(
+        super::DISK_READ_COUNT.load(Ordering::Relaxed),
+        reads_after_first,
+        "cache hit should avoid re-reading auth.json from disk"
+    );
+
+    // External modification must immediately reflect new content.
+    fs::write(
+        &path,
+        json!({"openai": {"type": "api", "key": "key-external-v2"}, "anthropic": {"type": "api", "key": "anth-1"}})
+            .to_string(),
+    )
+    .expect("updated auth file should be written");
+    let third = super::all_from_arc(&path);
+    assert!(!Arc::ptr_eq(&second, &third));
+    assert_api_key(third.get("openai").cloned(), "key-external-v2");
+    assert_api_key(get_from(&path, "anthropic"), "anth-1");
+
+    // In-process set_to and remove_from must immediately invalidate cache.
+    let rev_before = super::auth_revision();
+    set_to(&path, "openai", &api_info("key-v3")).expect("set_to should succeed");
+    assert!(super::auth_revision() > rev_before);
+    assert_api_key(get_from(&path, "openai"), "key-v3");
+
+    remove_from(&path, "anthropic").expect("remove_from should succeed");
+    assert!(get_from(&path, "anthropic").is_none());
+    assert_api_key(get_from(&path, "openai"), "key-v3");
+
+    // External deletion must immediately reflect empty map.
+    fs::remove_file(&path).expect("auth file should be removed");
+    assert!(all_from(&path).is_empty());
+    assert!(get_from(&path, "openai").is_none());
 }

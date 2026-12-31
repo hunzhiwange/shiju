@@ -123,10 +123,7 @@ async fn load_config_from_json_root_propagates_deserialize_secret_and_validation
             r#"{"default_temperature":0.7,"api_key":"enc2:not-hex"}"#,
             "Failed to decrypt config.api_key",
         ),
-        (
-            r#"{"default_temperature":0.7,"gateway":{"host":""}}"#,
-            "gateway.host must not be empty",
-        ),
+        (r#"{"default_temperature":0.7,"gateway":{"host":""}}"#, "gateway.host must not be empty"),
     ] {
         tokio::fs::write(&path, contents).await.unwrap();
 
@@ -224,10 +221,7 @@ async fn load_config_from_toml_path_propagates_deserialize_secret_and_validation
             "default_temperature = 0.7\napi_key = \"enc2:not-hex\"\n",
             "Failed to decrypt config.api_key",
         ),
-        (
-            "default_temperature = 0.7\n[gateway]\nhost = \"\"\n",
-            "gateway.host must not be empty",
-        ),
+        ("default_temperature = 0.7\n[gateway]\nhost = \"\"\n", "gateway.host must not be empty"),
     ] {
         tokio::fs::write(&path, contents).await.unwrap();
 
@@ -615,4 +609,48 @@ async fn agent_config_cleanup_global_agents_ignore_project_override() {
             payload
         );
     }
+}
+
+#[test]
+fn decode_json_config_direct_value_preserves_unknown_and_retired_key_diagnostics() {
+    let temp = tempfile::tempdir().unwrap();
+    let payload = json!({
+        "default_model": "gpt-5",
+        "model": "legacy-ignored-when-default-present",
+        "unknown_top_level": {"nested": 1},
+        "gateway": {
+            "port": 18888,
+            "unknown_gateway_field": true
+        },
+        "agents": {
+            "main": {
+                "provider": "",
+                "model": "",
+                "tool_policy": "retired-value"
+            }
+        }
+    });
+
+    let (parsed, ignored_paths) =
+        crate::schema::config_load::deserialize_config_value(payload.clone()).unwrap();
+    assert_eq!(parsed.default_model.as_deref(), Some("gpt-5"));
+    assert_eq!(parsed.gateway.port, 18888);
+    assert!(ignored_paths.iter().any(|path| path == "unknown_top_level"));
+    assert!(ignored_paths.iter().any(|path| path == "gateway.unknown_gateway_field"));
+    assert!(
+        ignored_paths
+            .iter()
+            .any(|path| path == "agents.main.tool_policy" && is_retired_agent_tool_policy(path))
+    );
+
+    let decoded = crate::schema::config_load::decode_json_config_with_environment(
+        payload,
+        &config_json_path(temp.path()),
+        temp.path().to_path_buf(),
+        temp.path(),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(decoded.default_model.as_deref(), Some("gpt-5"));
+    assert_eq!(decoded.gateway.port, 18888);
 }

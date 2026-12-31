@@ -1,12 +1,21 @@
 use anyhow::{Context, Result};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 pub use config_proxy::*;
 
+const RUNTIME_PROXY_CLIENT_CACHE_CAPACITY: usize = 16;
+
+struct CachedProxyClient {
+    client: reqwest::Client,
+    last_used: AtomicU64,
+}
+
 static RUNTIME_PROXY_CONFIG: OnceLock<RwLock<ProxyConfig>> = OnceLock::new();
-static RUNTIME_PROXY_CLIENT_CACHE: OnceLock<RwLock<HashMap<String, reqwest::Client>>> =
+static RUNTIME_PROXY_CLIENT_CACHE: OnceLock<RwLock<HashMap<String, CachedProxyClient>>> =
     OnceLock::new();
+static RUNTIME_PROXY_CACHE_TICK: AtomicU64 = AtomicU64::new(1);
 
 pub fn validate_proxy_config(config: &ProxyConfig) -> Result<()> {
     for (field, value) in [
@@ -192,7 +201,7 @@ fn runtime_proxy_state() -> &'static RwLock<ProxyConfig> {
     RUNTIME_PROXY_CONFIG.get_or_init(|| RwLock::new(ProxyConfig::default()))
 }
 
-fn runtime_proxy_client_cache() -> &'static RwLock<HashMap<String, reqwest::Client>> {
+fn runtime_proxy_client_cache() -> &'static RwLock<HashMap<String, CachedProxyClient>> {
     RUNTIME_PROXY_CLIENT_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
@@ -221,20 +230,37 @@ fn runtime_proxy_cache_key(
 }
 
 fn runtime_proxy_cached_client(cache_key: &str) -> Option<reqwest::Client> {
+    let read = |guard: &HashMap<String, CachedProxyClient>| {
+        guard.get(cache_key).map(|entry| {
+            entry
+                .last_used
+                .store(RUNTIME_PROXY_CACHE_TICK.fetch_add(1, Ordering::Relaxed), Ordering::Relaxed);
+            entry.client.clone()
+        })
+    };
     match runtime_proxy_client_cache().read() {
-        Ok(guard) => guard.get(cache_key).cloned(),
-        Err(poisoned) => poisoned.into_inner().get(cache_key).cloned(),
+        Ok(guard) => read(&guard),
+        Err(poisoned) => read(&poisoned.into_inner()),
     }
 }
 
 fn set_runtime_proxy_cached_client(cache_key: String, client: reqwest::Client) {
+    let insert = |guard: &mut HashMap<String, CachedProxyClient>| {
+        if !guard.contains_key(&cache_key) && guard.len() >= RUNTIME_PROXY_CLIENT_CACHE_CAPACITY {
+            if let Some(evict_key) = guard
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used.load(Ordering::Relaxed))
+                .map(|(key, _)| key.clone())
+            {
+                guard.remove(&evict_key);
+            }
+        }
+        let tick = RUNTIME_PROXY_CACHE_TICK.fetch_add(1, Ordering::Relaxed);
+        guard.insert(cache_key, CachedProxyClient { client, last_used: AtomicU64::new(tick) });
+    };
     match runtime_proxy_client_cache().write() {
-        Ok(mut guard) => {
-            guard.insert(cache_key, client);
-        }
-        Err(poisoned) => {
-            poisoned.into_inner().insert(cache_key, client);
-        }
+        Ok(mut guard) => insert(&mut guard),
+        Err(poisoned) => insert(&mut poisoned.into_inner()),
     }
 }
 

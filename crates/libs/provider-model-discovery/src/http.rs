@@ -1,11 +1,42 @@
-use std::{fmt, time::Duration};
-use reqwest::{Client, ClientBuilder, StatusCode, Url, header::{AUTHORIZATION, HeaderMap, HeaderValue}};
+use reqwest::{
+    Client, StatusCode, Url,
+    header::{AUTHORIZATION, HeaderMap, HeaderValue},
+};
 use serde::Deserialize;
 use serde_json::Value;
+use std::{fmt, sync::OnceLock, time::Duration};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(15);
 const DEFAULT_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub(crate) enum DiscoveryClientMode {
+    DefaultProxy,
+    NoProxy,
+}
+
+static DEFAULT_DISCOVERY_CLIENT: OnceLock<Result<Client, ()>> = OnceLock::new();
+static NO_PROXY_DISCOVERY_CLIENT: OnceLock<Result<Client, ()>> = OnceLock::new();
+
+pub(crate) fn shared_discovery_client(
+    mode: DiscoveryClientMode,
+) -> Result<&'static Client, DiscoveryError> {
+    let slot = match mode {
+        DiscoveryClientMode::DefaultProxy => &DEFAULT_DISCOVERY_CLIENT,
+        DiscoveryClientMode::NoProxy => &NO_PROXY_DISCOVERY_CLIENT,
+    };
+    slot.get_or_init(|| {
+        let mut builder =
+            Client::builder().redirect(reqwest::redirect::Policy::none()).referer(false);
+        if matches!(mode, DiscoveryClientMode::NoProxy) {
+            builder = builder.no_proxy();
+        }
+        builder.build().map_err(|_| ())
+    })
+    .as_ref()
+    .map_err(|_| DiscoveryError::new("client"))
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct DiscoveryLimits {
@@ -89,8 +120,11 @@ pub(crate) async fn discover_openai_compatible_models_with_limits(
     limits: DiscoveryLimits,
 ) -> Result<Vec<String>, DiscoveryError> {
     let entries = discover_openai_compatible_entries(api_base, bearer, limits).await?;
-    let mut ids: Vec<_> =
-        entries.iter().filter_map(|entry| model_id(entry.id.as_deref())).map(str::to_owned).collect();
+    let mut ids: Vec<_> = entries
+        .iter()
+        .filter_map(|entry| model_id(entry.id.as_deref()))
+        .map(str::to_owned)
+        .collect();
     ids.sort_unstable();
     ids.dedup();
     Ok(ids)
@@ -117,14 +151,11 @@ pub(crate) async fn discover_openai_compatible_entries(
     }
     let models_url = Url::parse(&format!("{}/models", api_base.trim_end_matches('/')))
         .map_err(|_| DiscoveryError::new("request"))?;
-    let body =
-        fetch_at(&[models_url], &headers, limits, Client::builder()).await.map_err(|error| {
-            if error.category() == "unauthorized" {
-                DiscoveryError::new("http_status")
-            } else {
-                error
-            }
-        })?;
+    let body = fetch_at(&[models_url], &headers, limits, DiscoveryClientMode::DefaultProxy)
+        .await
+        .map_err(|error| {
+        if error.category() == "unauthorized" { DiscoveryError::new("http_status") } else { error }
+    })?;
     parse_response(&body)?.data.ok_or_else(|| DiscoveryError::new("invalid_response"))
 }
 
@@ -139,7 +170,7 @@ pub async fn discover_media_endpoint_types(
     value.set_sensitive(true);
     let mut headers = HeaderMap::new();
     headers.insert(AUTHORIZATION, value);
-    let body = fetch_at(&[url], &headers, DiscoveryLimits::default(), Client::builder().no_proxy())
+    let body = fetch_at(&[url], &headers, DiscoveryLimits::default(), DiscoveryClientMode::NoProxy)
         .await?;
     let parsed = parse_response(&body)?;
     let entries = parsed.data.ok_or_else(|| DiscoveryError::new("invalid_response"))?;
@@ -149,7 +180,8 @@ pub async fn discover_media_endpoint_types(
         let Some(id) = model_id(entry.id.as_deref()) else { continue };
         if !seen.insert(id.to_owned()) {
             result.remove(id);
-        } else if let Some(types) = entry.supported_endpoint_types
+        } else if let Some(types) = entry
+            .supported_endpoint_types
             .and_then(|types| serde_json::from_value::<Vec<String>>(types).ok())
         {
             result.insert(id.to_owned(), types);
@@ -170,7 +202,8 @@ pub async fn discover_catalog_document<T: serde::de::DeserializeOwned>(
     headers: &HeaderMap,
 ) -> Result<T, DiscoveryError> {
     let limits = DiscoveryLimits { timeout: CATALOG_TIMEOUT, ..DiscoveryLimits::default() };
-    let body = fetch_at(std::slice::from_ref(url), headers, limits, Client::builder().no_proxy()).await?;
+    let body =
+        fetch_at(std::slice::from_ref(url), headers, limits, DiscoveryClientMode::NoProxy).await?;
     serde_json::from_slice(&body).map_err(|_| DiscoveryError::new("invalid_response"))
 }
 
@@ -187,7 +220,7 @@ async fn discover_catalog(
     gemini_generation: bool,
 ) -> Result<Vec<DiscoveredModel>, DiscoveryError> {
     let limits = DiscoveryLimits { timeout: CATALOG_TIMEOUT, ..DiscoveryLimits::default() };
-    let body = fetch_at(candidates, headers, limits, Client::builder().no_proxy()).await?;
+    let body = fetch_at(candidates, headers, limits, DiscoveryClientMode::NoProxy).await?;
     parse_catalog_models(&body, gemini_generation)
 }
 
@@ -195,17 +228,17 @@ async fn fetch_at(
     candidates: &[Url],
     headers: &HeaderMap,
     limits: DiscoveryLimits,
-    builder: ClientBuilder,
+    mode: DiscoveryClientMode,
 ) -> Result<Vec<u8>, DiscoveryError> {
-    let client = builder
-        .redirect(reqwest::redirect::Policy::none())
-        .referer(false)
-        .timeout(limits.timeout)
-        .build()
-        .map_err(|_| DiscoveryError::new("client"))?;
+    let client = shared_discovery_client(mode)?;
     for url in candidates {
-        let response =
-            client.get(url.clone()).headers(headers.clone()).send().await.map_err(request_error)?;
+        let response = client
+            .get(url.clone())
+            .timeout(limits.timeout)
+            .headers(headers.clone())
+            .send()
+            .await
+            .map_err(request_error)?;
         match response.status() {
             StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => continue,
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
@@ -273,20 +306,18 @@ fn parse_catalog_models(
 
 fn catalog_entry(entry: &Value, gemini_generation: bool) -> Option<DiscoveredModel> {
     let field = |name| entry.get(name).and_then(Value::as_str);
-    let id = model_id(field("slug"))
-        .or_else(|| model_id(field("id")))
-        .or_else(|| {
-            let id = field("name")?.strip_prefix("models/")?;
-            if gemini_generation
-                && let Some(methods) = entry.get("supportedGenerationMethods")
-                && !methods.as_array().is_some_and(|methods| {
-                    methods.iter().any(|method| method.as_str() == Some("generateContent"))
-                })
-            {
-                return None;
-            }
-            model_id(Some(id))
-        })?;
+    let id = model_id(field("slug")).or_else(|| model_id(field("id"))).or_else(|| {
+        let id = field("name")?.strip_prefix("models/")?;
+        if gemini_generation
+            && let Some(methods) = entry.get("supportedGenerationMethods")
+            && !methods.as_array().is_some_and(|methods| {
+                methods.iter().any(|method| method.as_str() == Some("generateContent"))
+            })
+        {
+            return None;
+        }
+        model_id(Some(id))
+    })?;
     Some(DiscoveredModel { id: id.to_owned(), owned_by: None })
 }
 

@@ -1,22 +1,33 @@
 #[cfg(not(target_arch = "wasm32"))]
+use agent_database::GlobalDatabase;
+use agent_log as log;
+#[cfg(not(target_arch = "wasm32"))]
 use secret_store::gateway_skey_store::GatewaySkeyReplacement;
 #[cfg(not(target_arch = "wasm32"))]
 use secret_store::gateway_skey_store::GatewaySkeyStore;
-use storage_types as storage;
-use agent_log as log;
-#[cfg(not(target_arch = "wasm32"))]
-use agent_database::GlobalDatabase;
 use serde_json::{Map, Value};
+#[cfg(not(target_arch = "wasm32"))]
+use std::collections::HashMap;
 #[cfg(test)]
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::LazyLock;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::RwLock;
+#[cfg(target_arch = "wasm32")]
+use std::sync::atomic::{AtomicU64, Ordering};
+use storage_types as storage;
 use vw_api_transport::id::TenantScope;
 
 use crate::runtime_schema as schema;
-pub use schema::*;
 #[cfg(not(target_arch = "wasm32"))]
-pub use crate::store::SystemConfigStore;
+pub use crate::store::{SystemConfigStore, config_revision, subscribe_config_changes};
+pub use schema::config_load::{ConfigCacheVersion, current_config_cache_version};
+pub use schema::*;
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod mod_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "store_tests.rs"]
 mod store_tests;
@@ -26,18 +37,6 @@ mod tests;
 #[cfg(test)]
 #[path = "traits_tests.rs"]
 mod traits_tests;
-#[cfg(test)]
-#[path = "mod_tests.rs"]
-mod mod_tests;
-
-#[cfg(not(target_arch = "wasm32"))]
-fn gateway_skey_store() -> Result<GatewaySkeyStore, Error> {
-    let home = crate::runtime_home::config_home()
-        .map_err(|error| Error::Invalid(error.to_string()))?;
-    let database =
-        GlobalDatabase::for_home(home).map_err(|error| Error::Invalid(error.to_string()))?;
-    GatewaySkeyStore::new(database).map_err(|error| Error::Invalid(error.to_string()))
-}
 
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(test)]
@@ -50,14 +49,96 @@ fn hydrate_gateway_skeys_from_store(
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
+static WASM_CONFIG_REVISION: AtomicU64 = AtomicU64::new(1);
+
+#[cfg(target_arch = "wasm32")]
+pub fn config_revision() -> u64 {
+    WASM_CONFIG_REVISION.load(Ordering::Acquire)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+type GatewaySkeyCacheKey = (PathBuf, String, String);
+
+#[cfg(not(target_arch = "wasm32"))]
+static GATEWAY_SKEY_CACHE: LazyLock<
+    RwLock<
+        HashMap<
+            GatewaySkeyCacheKey,
+            (crate::store::SqliteCacheStamp, Vec<config_gateway::GatewaySkey>),
+        >,
+    >,
+> = LazyLock::new(|| RwLock::new(HashMap::new()));
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_gateway_skeys_sync(
+    tenant: &TenantScope,
+) -> Result<Vec<config_gateway::GatewaySkey>, Error> {
+    let home =
+        crate::runtime_home::config_home().map_err(|error| Error::Invalid(error.to_string()))?;
+    #[cfg(any(test, feature = "test-support"))]
+    let home = std::env::var_os("VW_MODEL_RECOVERY_TEST_ROOT").map(PathBuf::from).unwrap_or(home);
+    let database =
+        GlobalDatabase::for_home(home).map_err(|error| Error::Invalid(error.to_string()))?;
+    let stamp_meta = crate::store::sqlite_cache_stamp(&database)
+        .map_err(|error| Error::Invalid(error.to_string()))?;
+    if let Some((ref db_path, stamp)) = stamp_meta {
+        let key = (
+            db_path.clone(),
+            tenant.platform_id().as_ref().to_owned(),
+            tenant.company_id().as_ref().to_owned(),
+        );
+        {
+            let guard = GATEWAY_SKEY_CACHE.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some((cached_stamp, skeys)) = guard.get(&key)
+                && *cached_stamp == stamp
+            {
+                return Ok(skeys.clone());
+            }
+        }
+        let skeys = GatewaySkeyStore::new(database)
+            .map_err(|error| Error::Invalid(error.to_string()))?
+            .load(tenant)
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+        let mut guard = GATEWAY_SKEY_CACHE.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.len() >= 64 && !guard.contains_key(&key) {
+            guard.clear();
+        }
+        guard.insert(key, (stamp, skeys.clone()));
+        return Ok(skeys);
+    }
+    GatewaySkeyStore::new(database)
+        .map_err(|error| Error::Invalid(error.to_string()))?
+        .load(tenant)
+        .map_err(|error| Error::Invalid(error.to_string()))
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn load_gateway_skeys_for_tenant(
     tenant: &TenantScope,
 ) -> Result<Vec<config_gateway::GatewaySkey>, Error> {
+    if let Ok(home) = crate::runtime_home::config_home() {
+        #[cfg(any(test, feature = "test-support"))]
+        let home =
+            std::env::var_os("VW_MODEL_RECOVERY_TEST_ROOT").map(PathBuf::from).unwrap_or(home);
+        if let Ok(database) = GlobalDatabase::for_home(home)
+            && let Ok(Some((db_path, stamp))) = crate::store::sqlite_cache_stamp_if_warm(&database)
+        {
+            let key = (
+                db_path,
+                tenant.platform_id().as_ref().to_owned(),
+                tenant.company_id().as_ref().to_owned(),
+            );
+            let guard = GATEWAY_SKEY_CACHE.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some((cached_stamp, skeys)) = guard.get(&key)
+                && *cached_stamp == stamp
+            {
+                return Ok(skeys.clone());
+            }
+        }
+    }
     let tenant = tenant.clone();
-    let load = move || {
-        gateway_skey_store()?.load(&tenant).map_err(|error| Error::Invalid(error.to_string()))
-    };
+    let load = move || load_gateway_skeys_sync(&tenant);
     #[cfg(any(test, feature = "test-support"))]
     let load = agent_database::inherit_test_database_context(load);
     tokio::task::spawn_blocking(load)
@@ -72,13 +153,26 @@ pub async fn replace_gateway_skeys_for_tenant(
 ) -> Result<(), Error> {
     let tenant = tenant.clone();
     let skeys = skeys.to_vec();
-    tokio::task::spawn_blocking(move || {
-        gateway_skey_store()?
+    let replace = move || {
+        let home = crate::runtime_home::config_home()
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+        #[cfg(any(test, feature = "test-support"))]
+        let home =
+            std::env::var_os("VW_MODEL_RECOVERY_TEST_ROOT").map(PathBuf::from).unwrap_or(home);
+        let database =
+            GlobalDatabase::for_home(home).map_err(|error| Error::Invalid(error.to_string()))?;
+        GatewaySkeyStore::new(database.clone())
+            .map_err(|error| Error::Invalid(error.to_string()))?
             .replace_all(&tenant, &skeys)
-            .map_err(|error| Error::Invalid(error.to_string()))
-    })
-    .await
-    .map_err(|error| Error::Invalid(format!("join gateway skey replacement task: {error}")))?
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+        crate::store::bump_config_revision_for_db(Some(&database));
+        Ok(())
+    };
+    #[cfg(any(test, feature = "test-support"))]
+    let replace = agent_database::inherit_test_database_context(replace);
+    tokio::task::spawn_blocking(replace)
+        .await
+        .map_err(|error| Error::Invalid(format!("join gateway skey replacement task: {error}")))?
 }
 
 fn take_gateway_skeys_from_patch(
@@ -179,9 +273,10 @@ fn plugin_name(spec: &str) -> String {
     }
     let last_at = spec.rfind('@');
     if let Some(i) = last_at
-        && i > 0 {
-            return spec[..i].to_string();
-        }
+        && i > 0
+    {
+        return spec[..i].to_string();
+    }
     spec.to_string()
 }
 
@@ -207,8 +302,8 @@ fn merge_json_value(target: &mut Value, patch: Value) {
     }
 }
 
-pub async fn get() -> Config {
-    match get_global_for_tenant(&TenantScope::default()).await {
+pub async fn get_arc() -> Arc<Config> {
+    match get_global_for_tenant_arc(&TenantScope::default()).await {
         Ok(config) => config,
         Err(err) => {
             LOGGER.info(
@@ -219,34 +314,71 @@ pub async fn get() -> Config {
                     m
                 }),
             );
-            Config::default()
+            Arc::new(Config::default())
         }
     }
 }
 
-pub async fn get_global_for_tenant(tenant: &TenantScope) -> Result<Config, Error> {
-    let mut config = schema::load_or_init_config_for_tenant(tenant, None)
-        .await
-        .map_err(|error| Error::Invalid(error.to_string()))?;
-    config.gateway.skeys = load_gateway_skeys_for_tenant(tenant).await?;
-    Ok(config)
+pub async fn get() -> Config {
+    (*get_arc().await).clone()
 }
 
-pub async fn get_global_for_tenant_without_env(
+pub async fn get_global_for_tenant_arc_with_version(
     tenant: &TenantScope,
-) -> Result<Config, Error> {
+) -> Result<(Arc<Config>, Option<ConfigCacheVersion>), Error> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        schema::config_load::load_or_init_config_arc_for_tenant(tenant, None, true, true)
+            .await
+            .map_err(|error| Error::Invalid(error.to_string()))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let (config, version) =
+            schema::config_load::load_or_init_config_arc_for_tenant(tenant, None, true, false)
+                .await
+                .map_err(|error| Error::Invalid(error.to_string()))?;
+        let mut owned = (*config).clone();
+        owned.gateway.skeys = load_gateway_skeys_for_tenant(tenant).await?;
+        Ok((Arc::new(owned), version))
+    }
+}
+
+pub async fn get_global_for_tenant_arc(tenant: &TenantScope) -> Result<Arc<Config>, Error> {
+    get_global_for_tenant_arc_with_version(tenant).await.map(|(config, _)| config)
+}
+
+pub async fn get_global_for_tenant(tenant: &TenantScope) -> Result<Config, Error> {
+    get_global_for_tenant_arc(tenant).await.map(|config| (*config).clone())
+}
+
+pub async fn get_global_for_tenant_without_env(tenant: &TenantScope) -> Result<Config, Error> {
     schema::load_or_init_config_for_tenant_without_env(tenant, None)
         .await
         .map_err(|error| Error::Invalid(error.to_string()))
+}
+
+pub async fn get_project_for_tenant_arc_with_version(
+    tenant: &TenantScope,
+    project_root: &Path,
+) -> Result<(Arc<Config>, Option<ConfigCacheVersion>), Error> {
+    schema::config_load::load_or_init_config_arc_for_tenant(tenant, Some(project_root), true, false)
+        .await
+        .map_err(|error| Error::Invalid(error.to_string()))
+}
+
+pub async fn get_project_for_tenant_arc(
+    tenant: &TenantScope,
+    project_root: &Path,
+) -> Result<Arc<Config>, Error> {
+    get_project_for_tenant_arc_with_version(tenant, project_root).await.map(|(config, _)| config)
 }
 
 pub async fn get_project_for_tenant(
     tenant: &TenantScope,
     project_root: &Path,
 ) -> Result<Config, Error> {
-    schema::load_or_init_config_for_tenant(tenant, Some(project_root))
-        .await
-        .map_err(|error| Error::Invalid(error.to_string()))
+    get_project_for_tenant_arc(tenant, project_root).await.map(|config| (*config).clone())
 }
 
 pub async fn get_project(project_root: &Path) -> Result<Config, Error> {
@@ -261,74 +393,48 @@ pub async fn get_project_without_env(project_root: &Path) -> Result<Config, Erro
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get_project_blocking(project_root: &Path) -> Result<Config, Error> {
-    match tokio::runtime::Handle::try_current() {
-        Ok(_) => std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    tokio::runtime::Builder::new_multi_thread()
-                        .worker_threads(1)
-                        .enable_all()
-                        .build()
-                        .map_err(|error| {
-                            Error::Invalid(format!("failed to build runtime: {error}"))
-                        })?
-                        .block_on(get_project(project_root))
-                })
-                .join()
-                .unwrap_or_else(|_| Err(Error::Invalid("runtime worker panicked".into())))
-        }),
-        Err(_) => match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-            Ok(runtime) => runtime.block_on(get_project(project_root)),
-            Err(error) => Err(Error::Invalid(format!("failed to build runtime: {error}"))),
-        },
-    }
+    schema::config_load::load_or_init_config_arc_sync(
+        &TenantScope::default(),
+        Some(project_root),
+        true,
+        false,
+    )
+    .map(|(config, _)| (*config).clone())
+    .map_err(|error| Error::Invalid(error.to_string()))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get_project_without_env_blocking(project_root: &Path) -> Result<Config, Error> {
-    match tokio::runtime::Handle::try_current() {
-        Ok(_) => std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    tokio::runtime::Builder::new_multi_thread()
-                        .worker_threads(1)
-                        .enable_all()
-                        .build()
-                        .map_err(|error| {
-                            Error::Invalid(format!("failed to build runtime: {error}"))
-                        })?
-                        .block_on(get_project_without_env(project_root))
-                })
-                .join()
-                .unwrap_or_else(|_| Err(Error::Invalid("runtime worker panicked".into())))
-        }),
-        Err(_) => match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-            Ok(runtime) => runtime.block_on(get_project_without_env(project_root)),
-            Err(error) => Err(Error::Invalid(format!("failed to build runtime: {error}"))),
-        },
-    }
+    schema::config_load::load_or_init_config_arc_sync(
+        &TenantScope::default(),
+        Some(project_root),
+        false,
+        false,
+    )
+    .map(|(config, _)| (*config).clone())
+    .map_err(|error| Error::Invalid(error.to_string()))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get_blocking() -> Config {
-    match tokio::runtime::Handle::try_current() {
-        Ok(_) => std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    tokio::runtime::Builder::new_multi_thread()
-                        .worker_threads(1)
-                        .enable_all()
-                        .build()
-                        .map(|runtime| runtime.block_on(get()))
-                        .unwrap_or_default()
-                })
-                .join()
-                .unwrap_or_default()
-        }),
-        Err(_) => match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-            Ok(runtime) => runtime.block_on(get()),
-            Err(_) => Config::default(),
-        },
+    match schema::config_load::load_or_init_config_arc_sync(
+        &TenantScope::default(),
+        None,
+        true,
+        true,
+    ) {
+        Ok((config, _)) => (*config).clone(),
+        Err(err) => {
+            LOGGER.info(
+                "load_failed",
+                Some({
+                    let mut m = Map::new();
+                    m.insert("error".to_string(), Value::String(err.to_string()));
+                    m
+                }),
+            );
+            Config::default()
+        }
     }
 }
 
@@ -489,13 +595,17 @@ pub async fn update_global_for_tenant_with_candidate<T>(
         schema::save_config_for_tenant(&next, tenant)
             .await
             .map_err(|error| Error::Invalid(error.to_string()))?;
+        WASM_CONFIG_REVISION.fetch_add(1, Ordering::AcqRel);
         Ok(candidate)
     }
 }
 
 fn merge_global_config_patch(current: &Config, mut patch: Value) -> Result<Config, Error> {
     if let Some(server) = patch.as_object_mut().and_then(|patch| patch.remove("mcpServerToAdd")) {
-        let name = server.get("name").and_then(Value::as_str).map(str::trim)
+        let name = server
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
             .filter(|name| !name.is_empty())
             .ok_or_else(|| Error::Invalid("mcpServerToAdd requires a server name".into()))?;
         if patch.get("mcpServers").is_some() {
@@ -504,15 +614,21 @@ fn merge_global_config_patch(current: &Config, mut patch: Value) -> Result<Confi
         let mut servers = current.mcp_servers.clone();
         match servers.iter().find(|entry| entry["name"].as_str().map(str::trim) == Some(name)) {
             Some(entry) if entry == &server => {}
-            Some(_) => return Err(Error::Invalid("An MCP server with this name already exists".into())),
+            Some(_) => {
+                return Err(Error::Invalid("An MCP server with this name already exists".into()));
+            }
             None => servers.push(server),
         }
         patch["mcpServers"] = Value::Array(servers);
     }
-    if let Some(change) = patch.as_object_mut().and_then(|patch| patch.remove("mcpServerToReplace")) {
+    if let Some(change) = patch.as_object_mut().and_then(|patch| patch.remove("mcpServerToReplace"))
+    {
         let previous = &change["previous"];
         let replacement = &change["replacement"];
-        let name = previous.get("name").and_then(Value::as_str).map(str::trim)
+        let name = previous
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
             .filter(|name| !name.is_empty())
             .ok_or_else(|| Error::Invalid("mcpServerToReplace requires a server name".into()))?;
         if replacement.get("name").and_then(Value::as_str).map(str::trim) != Some(name)
@@ -521,7 +637,8 @@ fn merge_global_config_patch(current: &Config, mut patch: Value) -> Result<Confi
             return Err(Error::Invalid("Invalid MCP server replacement".into()));
         }
         let mut servers = current.mcp_servers.clone();
-        let entry = servers.iter_mut()
+        let entry = servers
+            .iter_mut()
             .find(|entry| entry["name"].as_str().map(str::trim) == Some(name))
             .ok_or_else(|| Error::Invalid("MCP server was removed during installation".into()))?;
         if &*entry != previous && &*entry != replacement {
@@ -605,10 +722,15 @@ pub async fn directories() -> Vec<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub async fn load_gateway_skeys_for_tenant(_: &TenantScope) -> Result<Vec<config_gateway::GatewaySkey>, Error> {
+pub async fn load_gateway_skeys_for_tenant(
+    _: &TenantScope,
+) -> Result<Vec<config_gateway::GatewaySkey>, Error> {
     Err(Error::Invalid("Gateway skey storage is not supported in WASM".into()))
 }
 #[cfg(target_arch = "wasm32")]
-pub async fn replace_gateway_skeys_for_tenant(_: &TenantScope, _: &[config_gateway::GatewaySkey]) -> Result<(), Error> {
+pub async fn replace_gateway_skeys_for_tenant(
+    _: &TenantScope,
+    _: &[config_gateway::GatewaySkey],
+) -> Result<(), Error> {
     Err(Error::Invalid("Gateway skey storage is not supported in WASM".into()))
 }

@@ -41,12 +41,20 @@ pub const NOTO_SANS_CJK_SC_BOLD: &[u8] =
     include_bytes!("../../../../assets/fonts/NotoSansCJKsc-Bold.otf");
 
 pub fn load_all() -> Vec<Cow<'static, [u8]>> {
-    vec![
-        Cow::Borrowed(JETBRAINS_MONO_REGULAR),
-        Cow::Borrowed(JETBRAINS_MONO_BOLD),
-        Cow::Borrowed(NOTO_SANS_CJK_SC_REGULAR),
-        Cow::Borrowed(NOTO_SANS_CJK_SC_BOLD),
-    ]
+    #[cfg(target_os = "macos")]
+    {
+        vec![Cow::Borrowed(JETBRAINS_MONO_REGULAR), Cow::Borrowed(JETBRAINS_MONO_BOLD)]
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        vec![
+            Cow::Borrowed(JETBRAINS_MONO_REGULAR),
+            Cow::Borrowed(JETBRAINS_MONO_BOLD),
+            Cow::Borrowed(NOTO_SANS_CJK_SC_REGULAR),
+            Cow::Borrowed(NOTO_SANS_CJK_SC_BOLD),
+        ]
+    }
 }
 
 #[cfg(test)]

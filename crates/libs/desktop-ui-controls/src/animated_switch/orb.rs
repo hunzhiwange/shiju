@@ -1,11 +1,12 @@
+use std::cell::Cell;
 use std::f32::consts::TAU;
 
 use iced::theme::palette;
 use iced::time::{Duration, Instant};
 use iced::widget::canvas::{self, Frame, Gradient, Path, Stroke, gradient};
-use iced::{Color, Element, Event, Point, Rectangle, Renderer, Theme, Vector, mouse, window};
+use iced::{Color, Element, Event, Point, Rectangle, Renderer, Size, Theme, Vector, mouse, window};
 
-use super::{INSET, LAP, draw_border_beam};
+use super::{INSET, LAP, color_bits, draw_border_beam, normalize_f32_bits};
 
 const DIAMETER: f32 = 28.0;
 const FRAME_INTERVAL: Duration = Duration::from_millis(33);
@@ -14,14 +15,35 @@ pub fn activity_orb<Message: 'static>(running: bool) -> Element<'static, Message
     canvas::Canvas::new(ActivityOrb { running }).width(DIAMETER).height(DIAMETER).into()
 }
 
-struct ActivityOrb {
-    running: bool,
+pub(super) struct ActivityOrb {
+    pub(super) running: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StaticOrbCacheKey {
+    text_rgba: [u32; 4],
+    width_bits: u32,
+    height_bits: u32,
+}
+
+impl StaticOrbCacheKey {
+    fn new(text: Color, size: Size) -> Self {
+        Self {
+            text_rgba: color_bits(text),
+            width_bits: normalize_f32_bits(size.width),
+            height_bits: normalize_f32_bits(size.height),
+        }
+    }
 }
 
 #[derive(Default)]
-struct Motion {
-    started_at: Option<Instant>,
-    progress: f32,
+pub(super) struct Motion {
+    pub(super) started_at: Option<Instant>,
+    pub(super) progress: f32,
+    static_cache: canvas::Cache,
+    static_key: Cell<Option<StaticOrbCacheKey>>,
+    #[cfg(test)]
+    pub(super) static_render_count: Cell<usize>,
 }
 
 impl<Message> canvas::Program<Message> for ActivityOrb {
@@ -36,7 +58,8 @@ impl<Message> canvas::Program<Message> for ActivityOrb {
     ) -> Option<canvas::Action<Message>> {
         let Event::Window(window::Event::RedrawRequested(now)) = event else { return None };
         if !self.running {
-            *state = Motion::default();
+            state.started_at = None;
+            state.progress = 0.0;
             return None;
         }
 
@@ -61,19 +84,34 @@ impl<Message> canvas::Program<Message> for ActivityOrb {
 
         let center = Point::new(bounds.width * 0.5, bounds.height * 0.5);
         let core_radius = radius - 3.0;
-        let core = Path::circle(center, core_radius);
         let ink = theme.palette().text;
+        if !self.running {
+            let key = StaticOrbCacheKey::new(ink, bounds.size());
+            if state.static_key.get() != Some(key) {
+                state.static_cache.clear();
+                state.static_key.set(Some(key));
+            }
+            let geometry = state.static_cache.draw(renderer, bounds.size(), |frame| {
+                #[cfg(test)]
+                state.static_render_count.set(state.static_render_count.get() + 1);
+                let core = Path::circle(center, core_radius);
+                frame.stroke(
+                    &Path::circle(center, radius - INSET),
+                    Stroke::default().with_width(1.0).with_color(ink.scale_alpha(0.21)),
+                );
+                frame.fill(&core, ink.scale_alpha(0.13));
+            });
+            return vec![geometry];
+        }
+
+        let core = Path::circle(center, core_radius);
         let mut frame = Frame::new(renderer, bounds.size());
         frame.stroke(
             &Path::circle(center, radius - INSET),
             Stroke::default().with_width(1.0).with_color(ink.scale_alpha(0.21)),
         );
-        if self.running {
-            draw_core(&mut frame, &core, center, core_radius, state.progress * TAU);
-            draw_border_beam(&mut frame, theme, radius, state.progress);
-        } else {
-            frame.fill(&core, ink.scale_alpha(0.13));
-        }
+        draw_core(&mut frame, &core, center, core_radius, state.progress * TAU);
+        draw_border_beam(&mut frame, theme, radius, state.progress);
         vec![frame.into_geometry()]
     }
 }

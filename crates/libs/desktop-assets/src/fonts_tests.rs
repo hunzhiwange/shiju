@@ -2,6 +2,10 @@ use std::borrow::Cow;
 
 #[test]
 fn load_all_returns_borrowed_fonts_in_registration_order() {
+    #[cfg(target_os = "macos")]
+    let expected = [super::JETBRAINS_MONO_REGULAR, super::JETBRAINS_MONO_BOLD];
+
+    #[cfg(not(target_os = "macos"))]
     let expected = [
         super::JETBRAINS_MONO_REGULAR,
         super::JETBRAINS_MONO_BOLD,
@@ -123,4 +127,54 @@ fn macos_ui_font_rasterizes_chinese_in_mixed_text() {
             assert_eq!(glyph_count, text.chars().count());
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_configure_ui_fonts_and_load_all_do_not_duplicate_cjk_fonts() {
+    use iced::advanced::graphics::text::{cosmic_text::fontdb::Database, font_system};
+
+    super::configure_ui_fonts();
+    let count_cjk_faces = || {
+        let mut fonts = font_system().write().expect("write font system");
+        fonts
+            .raw()
+            .db()
+            .faces()
+            .filter(|face| face.families.iter().any(|(name, _)| name == super::BUNDLED_UI_FONT))
+            .count()
+    };
+
+    let cjk_faces_first = count_cjk_faces();
+    assert!(cjk_faces_first >= 2, "configure_ui_fonts must register bundled CJK faces on macOS");
+
+    // Repeated configuration calls must remain idempotent.
+    super::configure_ui_fonts();
+    assert_eq!(count_cjk_faces(), cjk_faces_first);
+
+    let loaded = super::load_all();
+    assert_eq!(loaded.len(), 2);
+    assert!(
+        !loaded.iter().any(|font| font.as_ref() == super::NOTO_SANS_CJK_SC_REGULAR),
+        "load_all must not re-include NOTO_SANS_CJK_SC_REGULAR on macOS"
+    );
+    assert!(
+        !loaded.iter().any(|font| font.as_ref() == super::NOTO_SANS_CJK_SC_BOLD),
+        "load_all must not re-include NOTO_SANS_CJK_SC_BOLD on macOS"
+    );
+
+    let mut fresh_db = Database::new();
+    for font in loaded {
+        fresh_db.load_font_data(font.into_owned());
+    }
+    assert!(
+        fresh_db.faces().any(|face| face.families.iter().any(|(name, _)| name == "JetBrains Mono")),
+        "load_all must still provide JetBrains Mono faces on macOS"
+    );
+    assert!(
+        !fresh_db
+            .faces()
+            .any(|face| face.families.iter().any(|(name, _)| name == super::BUNDLED_UI_FONT)),
+        "load_all must not load Noto Sans CJK SC faces on macOS"
+    );
 }

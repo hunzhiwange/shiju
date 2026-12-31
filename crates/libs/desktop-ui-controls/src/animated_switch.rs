@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::system_settings_common::{icon_svg, rounded_action_btn_style};
@@ -19,7 +20,21 @@ const INSET: f32 = 0.85;
 const HALF_WIDTH: f32 = 0.70;
 const LAP: Duration = Duration::from_millis(3_200);
 const PAUSE: Duration = Duration::from_millis(500);
+const PULSE_DURATION: Duration = Duration::from_millis(650);
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+
+pub(self) fn normalize_f32_bits(value: f32) -> u32 {
+    if value == 0.0 || !value.is_finite() { 0.0_f32.to_bits() } else { value.to_bits() }
+}
+
+pub(self) fn color_bits(color: Color) -> [u32; 4] {
+    [
+        normalize_f32_bits(color.r),
+        normalize_f32_bits(color.g),
+        normalize_f32_bits(color.b),
+        normalize_f32_bits(color.a),
+    ]
+}
 
 pub fn animated_switch<'a, Message: Clone + 'a>(
     label: &'a str,
@@ -50,7 +65,7 @@ pub fn animated_switch<'a, Message: Clone + 'a>(
             style
         })
         .on_press_maybe(on_press);
-    with_border_beam(toggle.into(), BUTTON_RADIUS, enabled, false)
+    with_border_beam_pulse(toggle.into(), BUTTON_RADIUS, enabled, true, Some(active))
 }
 
 pub fn with_border_beam<'a, Message: 'a>(
@@ -59,7 +74,17 @@ pub fn with_border_beam<'a, Message: 'a>(
     enabled: bool,
     hover_only: bool,
 ) -> Element<'a, Message> {
-    let beam = canvas::Canvas::new(BorderBeam { enabled, radius, hover_only })
+    with_border_beam_pulse(content, radius, enabled, hover_only, None)
+}
+
+fn with_border_beam_pulse<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    radius: f32,
+    enabled: bool,
+    hover_only: bool,
+    pulse_token: Option<bool>,
+) -> Element<'a, Message> {
+    let beam = canvas::Canvas::new(BorderBeam { enabled, radius, hover_only, pulse_token })
         .width(Length::Fill)
         .height(Length::Fill);
     stack![content, beam].into()
@@ -69,12 +94,49 @@ struct BorderBeam {
     enabled: bool,
     radius: f32,
     hover_only: bool,
+    pulse_token: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct BeamCacheKey {
+    width_bits: u32,
+    height_bits: u32,
+    radius_bits: u32,
+    primary_rgba: [u32; 4],
+    progress_bits: u32,
+}
+
+impl BeamCacheKey {
+    fn new(size: Size, radius: f32, primary: Color, progress: f32) -> Self {
+        Self {
+            width_bits: normalize_f32_bits(size.width),
+            height_bits: normalize_f32_bits(size.height),
+            radius_bits: normalize_f32_bits(radius),
+            primary_rgba: color_bits(primary),
+            progress_bits: normalize_f32_bits(progress),
+        }
+    }
 }
 
 #[derive(Default)]
 struct Motion {
     lap_starts_at: Option<Instant>,
     progress: f32,
+    was_hovered: bool,
+    last_pulse_token: Option<bool>,
+    pulse_until: Option<Instant>,
+    cache: canvas::Cache,
+    cache_key: Cell<Option<BeamCacheKey>>,
+    #[cfg(test)]
+    render_count: Cell<usize>,
+}
+
+impl Motion {
+    fn clear_animation(&mut self) {
+        self.lap_starts_at = None;
+        self.progress = 0.0;
+        self.pulse_until = None;
+    }
 }
 
 impl<Message> canvas::Program<Message> for BorderBeam {
@@ -87,25 +149,88 @@ impl<Message> canvas::Program<Message> for BorderBeam {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<canvas::Action<Message>> {
-        let Event::Window(window::Event::RedrawRequested(now)) = event else { return None };
-        if !self.enabled || (self.hover_only && !cursor.is_over(bounds)) {
-            *state = Motion::default();
-            return None;
-        }
+        match event {
+            Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => {
+                if !self.enabled || !self.hover_only {
+                    state.was_hovered = false;
+                    return None;
+                }
+                let is_hovered = cursor.is_over(bounds);
+                if is_hovered == state.was_hovered {
+                    return None;
+                }
+                state.was_hovered = is_hovered;
+                if is_hovered {
+                    return Some(canvas::Action::request_redraw());
+                }
+                if state.pulse_until.is_none() && state.lap_starts_at.is_some() {
+                    state.clear_animation();
+                    return Some(canvas::Action::request_redraw());
+                }
+                None
+            }
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                let is_hovered = cursor.is_over(bounds);
+                state.was_hovered = self.enabled && self.hover_only && is_hovered;
 
-        let start = state.lap_starts_at.get_or_insert(*now);
-        if *now < *start {
-            return Some(canvas::Action::request_redraw_at(*start));
-        }
-        let elapsed = now.saturating_duration_since(*start);
-        if elapsed >= LAP {
-            state.progress = 0.0;
-            *start = *now + PAUSE;
-            return Some(canvas::Action::request_redraw_at(*start));
-        }
+                let toggled = match (state.last_pulse_token, self.pulse_token) {
+                    (Some(previous), Some(current)) => previous != current,
+                    _ => false,
+                };
+                if self.pulse_token.is_some() {
+                    state.last_pulse_token = self.pulse_token;
+                }
 
-        state.progress = elapsed.as_secs_f32() / LAP.as_secs_f32();
-        Some(canvas::Action::request_redraw_at((*now + FRAME_INTERVAL).min(*start + LAP)))
+                if !self.enabled {
+                    state.clear_animation();
+                    return None;
+                }
+
+                if toggled {
+                    state.pulse_until = Some(*now + PULSE_DURATION);
+                    if state.lap_starts_at.is_none() {
+                        state.lap_starts_at = Some(*now);
+                    }
+                }
+                if state.pulse_until.is_some_and(|until| *now >= until) {
+                    state.pulse_until = None;
+                }
+
+                let in_pulse = state.pulse_until.is_some();
+                if self.hover_only && !is_hovered && !in_pulse {
+                    state.clear_animation();
+                    return None;
+                }
+
+                if self.hover_only
+                    && !is_hovered
+                    && let Some(until) = state.pulse_until
+                {
+                    let start = *state.lap_starts_at.get_or_insert(*now);
+                    let elapsed = now.saturating_duration_since(start);
+                    state.progress =
+                        (elapsed.as_secs_f32() / PULSE_DURATION.as_secs_f32()).clamp(0.0, 1.0);
+                    return Some(canvas::Action::request_redraw_at(
+                        (*now + FRAME_INTERVAL).min(until),
+                    ));
+                }
+
+                let start = state.lap_starts_at.get_or_insert(*now);
+                if *now < *start {
+                    return Some(canvas::Action::request_redraw_at(*start));
+                }
+                let elapsed = now.saturating_duration_since(*start);
+                if elapsed >= LAP {
+                    state.progress = 0.0;
+                    *start = *now + PAUSE;
+                    return Some(canvas::Action::request_redraw_at(*start));
+                }
+
+                state.progress = elapsed.as_secs_f32() / LAP.as_secs_f32();
+                Some(canvas::Action::request_redraw_at((*now + FRAME_INTERVAL).min(*start + LAP)))
+            }
+            _ => None,
+        }
     }
 
     fn draw(
@@ -124,9 +249,19 @@ impl<Message> canvas::Program<Message> for BorderBeam {
             return Vec::new();
         }
 
-        let mut frame = Frame::new(renderer, bounds.size());
-        draw_border_beam(&mut frame, theme, self.radius, state.progress);
-        vec![frame.into_geometry()]
+        let key =
+            BeamCacheKey::new(bounds.size(), self.radius, theme.palette().primary, state.progress);
+        if state.cache_key.get() != Some(key) {
+            state.cache.clear();
+            state.cache_key.set(Some(key));
+        }
+
+        let geometry = state.cache.draw(renderer, bounds.size(), |frame| {
+            #[cfg(test)]
+            state.render_count.set(state.render_count.get() + 1);
+            draw_border_beam(frame, theme, self.radius, state.progress);
+        });
+        vec![geometry]
     }
 }
 
@@ -219,3 +354,7 @@ impl RoundedBorder {
         (Point::new(right, bottom + radius), down)
     }
 }
+
+#[cfg(test)]
+#[path = "animated_switch_tests.rs"]
+mod animated_switch_tests;

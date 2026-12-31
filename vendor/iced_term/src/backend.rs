@@ -10,10 +10,10 @@ use alacritty_terminal::selection::{Selection, SelectionRange, SelectionType};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
 use alacritty_terminal::term::{
-    self, Term, TermMode, cell::Cell, test::TermSize, viewport_to_point,
+    self, cell::Cell, test::TermSize, viewport_to_point, Term, TermMode,
 };
 use alacritty_terminal::vte::ansi::{ClearMode, Handler, Processor};
-use alacritty_terminal::{Grid, tty};
+use alacritty_terminal::{tty, Grid};
 use iced::keyboard::Modifiers;
 use iced::widget::canvas::Cache;
 use iced_core::Size;
@@ -93,7 +93,7 @@ pub enum LinkAction {
 
 #[derive(Clone, Copy, Debug)]
 pub struct TerminalSize {
-    pub cell_width: u16,
+    pub cell_width: f32,
     pub cell_height: u16,
     num_cols: u16,
     num_lines: u16,
@@ -104,7 +104,7 @@ pub struct TerminalSize {
 impl Default for TerminalSize {
     fn default() -> Self {
         Self {
-            cell_width: 1,
+            cell_width: 1.0,
             cell_height: 1,
             num_cols: 80,
             num_lines: 50,
@@ -141,7 +141,7 @@ impl From<TerminalSize> for WindowSize {
         Self {
             num_lines: size.num_lines,
             num_cols: size.num_cols,
-            cell_width: size.cell_width,
+            cell_width: size.cell_width.round().max(1.0) as u16,
             cell_height: size.cell_height,
         }
     }
@@ -261,13 +261,13 @@ impl Backend {
         let working_directory = WorkingDirectory::new(directory, 0);
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let working_directory = WorkingDirectory::new(directory);
-        let cell_width = (measure.width as u16).max(1);
+        let cell_width = measure.width.max(1.0);
         let cell_height = (measure.height as u16).max(1);
         let size = TerminalSize {
             cell_width,
             cell_height,
             num_lines: 24,
-            layout_width: 80.0 * f32::from(cell_width),
+            layout_width: 80.0 * cell_width,
             layout_height: 24.0 * f32::from(cell_height),
             ..TerminalSize::default()
         };
@@ -351,7 +351,8 @@ impl Backend {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn local_process_exited(&self) -> bool {
-        matches!(&self.transport, Transport::Local(_)) && self.working_directory.has_exited()
+        matches!(&self.transport, Transport::Local(_))
+            && self.working_directory.has_exited()
     }
 
     pub(crate) fn working_directory(&self) -> Option<std::path::PathBuf> {
@@ -396,7 +397,11 @@ impl Backend {
             Command::Scroll(delta) => {
                 self.scroll(&mut term, delta);
             },
-            Command::WheelScroll { lines, modifiers, position } => {
+            Command::WheelScroll {
+                lines,
+                modifiers,
+                position,
+            } => {
                 self.scroll_wheel(&mut term, lines, modifiers, position);
             },
             Command::ScrollTo(offset) => {
@@ -442,7 +447,13 @@ impl Backend {
                 action = self.process_link_action(&term, link_action, point);
             },
             Command::MouseReport(button, modifiers, point, pressed) => {
-                self.process_mouse_report(*term.mode(), button, modifiers, point, pressed);
+                self.process_mouse_report(
+                    *term.mode(),
+                    button,
+                    modifiers,
+                    point,
+                    pressed,
+                );
             },
         };
 
@@ -451,7 +462,7 @@ impl Backend {
 
     pub fn link_at_position(&self, x: f32, y: f32) -> Option<ResolvedLink> {
         let size = &self.last_content.terminal_size;
-        let max_x = f32::from(size.num_cols) * f32::from(size.cell_width);
+        let max_x = f32::from(size.num_cols) * size.cell_width;
         let max_y = f32::from(size.num_lines) * f32::from(size.cell_height);
         if !x.is_finite()
             || !y.is_finite()
@@ -462,12 +473,8 @@ impl Backend {
         {
             return None;
         }
-        let point = Self::selection_point(
-            x,
-            y,
-            size,
-            self.last_content.display_offset,
-        );
+        let point =
+            Self::selection_point(x, y, size, self.last_content.display_offset);
         let term = self.term.lock();
         self.resolve_link(&term, point).map(|(_, link)| link)
     }
@@ -480,40 +487,51 @@ impl Backend {
         let grid = terminal.grid();
         let snapshot = &self.last_content;
         let offset = snapshot.display_offset as i32;
-        let resolve_on_grid =
-            |resolve: fn(&Grid<Cell>, Point) -> Option<(RangeInclusive<Point>, ResolvedLink)>| {
-                // Wrapped links can extend outside the viewport. Only use live
-                // rows if the visible part still matches the displayed snapshot.
-                if grid.display_offset() == snapshot.display_offset
-                    && grid.screen_lines() == snapshot.grid.screen_lines()
-                    && (0..grid.screen_lines() as i32).contains(&(point.line.0 + offset))
-                {
-                    if let Some((range, link)) = resolve(grid, point) {
-                        let first = range.start().line.0.max(-offset);
-                        let last = range
-                            .end()
-                            .line
-                            .0
-                            .min(grid.screen_lines() as i32 - offset - 1);
-                        if (first..=last).all(|line| {
-                            grid[Line(line)] == snapshot.grid[Line(line + offset)]
-                        }) {
-                            return Some((range, link));
-                        }
+        let resolve_on_grid = |resolve: fn(
+            &Grid<Cell>,
+            Point,
+        ) -> Option<(
+            RangeInclusive<Point>,
+            ResolvedLink,
+        )>| {
+            // Wrapped links can extend outside the viewport. Only use live
+            // rows if the visible part still matches the displayed snapshot.
+            if grid.display_offset() == snapshot.display_offset
+                && grid.screen_lines() == snapshot.grid.screen_lines()
+                && (0..grid.screen_lines() as i32)
+                    .contains(&(point.line.0 + offset))
+            {
+                if let Some((range, link)) = resolve(grid, point) {
+                    let first = range.start().line.0.max(-offset);
+                    let last = range
+                        .end()
+                        .line
+                        .0
+                        .min(grid.screen_lines() as i32 - offset - 1);
+                    if (first..=last).all(|line| {
+                        grid[Line(line)] == snapshot.grid[Line(line + offset)]
+                    }) {
+                        return Some((range, link));
                     }
                 }
-                let snap_row = point.line.0 + offset;
-                if !(0..snapshot.grid.screen_lines() as i32).contains(&snap_row) {
-                    return None;
-                }
-                let (range, link) =
-                    resolve(&snapshot.grid, Point::new(Line(snap_row), point.column))?;
-                Some((
-                    Point::new(range.start().line - offset, range.start().column)
-                        ..=Point::new(range.end().line - offset, range.end().column),
-                    link,
-                ))
-            };
+            }
+            let snap_row = point.line.0 + offset;
+            if !(0..snapshot.grid.screen_lines() as i32).contains(&snap_row) {
+                return None;
+            }
+            let (range, link) = resolve(
+                &snapshot.grid,
+                Point::new(Line(snap_row), point.column),
+            )?;
+            Some((
+                Point::new(range.start().line - offset, range.start().column)
+                    ..=Point::new(
+                        range.end().line - offset,
+                        range.end().column,
+                    ),
+                link,
+            ))
+        };
 
         if let Some(found) = resolve_on_grid(path_links::osc8_at) {
             return Some(found);
@@ -690,7 +708,7 @@ impl Backend {
         terminal_size: &TerminalSize,
         display_offset: usize,
     ) -> Point {
-        let col = (x as usize) / (terminal_size.cell_width as usize);
+        let col = (x.max(0.0) / terminal_size.cell_width) as usize;
         let col = min(Column(col), Column(terminal_size.num_cols as usize - 1));
 
         let line = (y as usize) / (terminal_size.cell_height as usize);
@@ -700,8 +718,8 @@ impl Backend {
     }
 
     fn selection_side(&self, x: f32) -> Side {
-        let cell_x = x as usize % self.size.cell_width as usize;
-        let half_cell_width = (self.size.cell_width as f32 / 2.0) as usize;
+        let cell_x = x.max(0.0) % self.size.cell_width;
+        let half_cell_width = self.size.cell_width * 0.5;
 
         if cell_x > half_cell_width {
             Side::Right
@@ -722,14 +740,14 @@ impl Backend {
         };
 
         if let Some(size) = font_measure {
-            self.size.cell_height = size.height as u16;
-            self.size.cell_width = size.width as u16;
+            self.size.cell_height = (size.height as u16).max(1);
+            self.size.cell_width = size.width.max(1.0);
         }
 
         let lines = (self.size.layout_height / self.size.cell_height as f32)
             .floor() as u16;
-        let cols = (self.size.layout_width / self.size.cell_width as f32)
-            .floor() as u16;
+        let cols =
+            (self.size.layout_width / self.size.cell_width).floor() as u16;
         if lines > 0
             && cols > 0
             && (matches!(self.transport, Transport::Local(_))
@@ -786,7 +804,11 @@ impl Backend {
         } else if mode.intersects(TermMode::MOUSE_MODE) {
             // A fullscreen app with mouse tracking owns its transcript viewport.
             let point = Self::selection_point(x, y, &self.size, 0);
-            let button = if lines > 0 { MouseButton::ScrollUp } else { MouseButton::ScrollDown };
+            let button = if lines > 0 {
+                MouseButton::ScrollUp
+            } else {
+                MouseButton::ScrollDown
+            };
             for _ in 0..lines.unsigned_abs().min(MAX_WHEEL_REPORTS) {
                 self.process_mouse_report(mode, button, modifiers, point, true);
             }
@@ -801,7 +823,11 @@ impl Backend {
         }
         let mode = *terminal.mode();
         if mode.contains(TermMode::ALTERNATE_SCROLL | TermMode::ALT_SCREEN) {
-            let prefix = if mode.contains(TermMode::APP_CURSOR) { b'O' } else { b'[' };
+            let prefix = if mode.contains(TermMode::APP_CURSOR) {
+                b'O'
+            } else {
+                b'['
+            };
             let direction = if lines > 0 { b'A' } else { b'B' };
             let count = lines.unsigned_abs().min(MAX_WHEEL_REPORTS) as usize;
             self.write([0x1b, prefix, direction].repeat(count));
@@ -813,7 +839,8 @@ impl Backend {
     fn scroll_history(terminal: &mut Term<EventProxy>, lines: i32) {
         let history = terminal.history_size() as i32;
         if history != 0 {
-            terminal.scroll_display(Scroll::Delta(lines.clamp(-history, history)));
+            terminal
+                .scroll_display(Scroll::Delta(lines.clamp(-history, history)));
         }
     }
 
@@ -885,7 +912,8 @@ impl Backend {
             },
         }
         terminal.reset_damage();
-        if content.terminal_size.cell_width != self.size.cell_width
+        if (content.terminal_size.cell_width - self.size.cell_width).abs()
+            > f32::EPSILON
             || content.terminal_size.cell_height != self.size.cell_height
         {
             content.invalidate();
@@ -954,7 +982,11 @@ fn trim_url_match(terminal: &Term<EventProxy>, rm: Match) -> Option<Match> {
     let mut url = String::new();
     let mut cells = Vec::new();
     for row in start.line.0..=end.line.0 {
-        let first_col = if row == start.line.0 { start.column.0 } else { 0 };
+        let first_col = if row == start.line.0 {
+            start.column.0
+        } else {
+            0
+        };
         let last_col = if row == end.line.0 {
             end.column.0
         } else {
@@ -963,10 +995,9 @@ fn trim_url_match(terminal: &Term<EventProxy>, rm: Match) -> Option<Match> {
         for col in first_col..=last_col {
             let pos = Point::new(Line(row), Column(col));
             let cell = &grid[pos];
-            if !cell
-                .flags
-                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
-            {
+            if !cell.flags.intersects(
+                Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER,
+            ) {
                 url.push(cell.c);
                 url.extend(cell.zerowidth().into_iter().flatten().copied());
                 let end_col = if cell.flags.contains(Flags::WIDE_CHAR)
@@ -982,7 +1013,11 @@ fn trim_url_match(terminal: &Term<EventProxy>, rm: Match) -> Option<Match> {
     }
     let trimmed_len = trim_url_end(&url);
     let scheme_end = url.find(':').map_or(0, |idx| {
-        if url[idx + 1..].starts_with("//") { idx + 3 } else { idx + 1 }
+        if url[idx + 1..].starts_with("//") {
+            idx + 3
+        } else {
+            idx + 1
+        }
     });
     if trimmed_len <= scheme_end {
         return None;

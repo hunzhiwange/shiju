@@ -1,18 +1,21 @@
-use crate::AlacrittyEvent;
 use crate::actions::{Action, ResolvedLink};
 use crate::backend;
 use crate::bindings::{Binding, BindingAction, BindingsLayout, InputKind};
 use crate::font::TermFont;
 use crate::settings::{FontSettings, Settings, ThemeSettings};
 use crate::theme::{ColorPalette, Theme};
-use iced::Subscription;
+use crate::AlacrittyEvent;
 use iced::futures::stream::BoxStream;
 use iced::futures::{SinkExt, StreamExt};
+use iced::Subscription;
 use std::hash::{Hash, Hasher};
 use std::io::Result;
 use std::sync::Arc;
-use tokio::sync::Mutex;
 use tokio::sync::mpsc::{self, Receiver};
+use tokio::sync::Mutex;
+use tokio::time::{Duration, Instant};
+
+const WAKEUP_COALESCE_WINDOW: Duration = Duration::from_millis(12);
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -154,7 +157,10 @@ impl Terminal {
     }
 
     pub fn bracketed_paste_enabled(&self) -> bool {
-        self.backend.renderable_content().terminal_mode.contains(crate::TermMode::BRACKETED_PASTE)
+        self.backend
+            .renderable_content()
+            .terminal_mode
+            .contains(crate::TermMode::BRACKETED_PASTE)
     }
 
     pub fn sync_timeout(&self) -> Option<std::time::Instant> {
@@ -226,6 +232,12 @@ impl Terminal {
                 return action;
             },
             Command::ProxyToBackend(
+                backend::Command::ProcessAlacrittyEvent(AlacrittyEvent::Wakeup),
+            ) => {
+                self.backend.sync();
+                return action;
+            },
+            Command::ProxyToBackend(
                 cmd @ (backend::Command::SelectUpdate(..)
                 | backend::Command::SelectScroll(..)
                 | backend::Command::WheelScroll { .. }
@@ -264,31 +276,105 @@ impl Hash for TerminalSubscriptionData {
     }
 }
 
+enum SubscriptionStep {
+    Emit(AlacrittyEvent),
+    FlushWakeupAndStop,
+    Stop,
+}
+
 fn terminal_subscription_stream(
     data: &TerminalSubscriptionData,
 ) -> BoxStream<'static, Event> {
     let id = data.id;
     let event_receiver = data.event_receiver.clone();
     iced::stream::channel(1000, async move |mut output| {
+        let mut last_wakeup_emit: Option<Instant> = None;
+        let mut pending_wakeup = false;
+
         loop {
-            let event = event_receiver.lock().await.recv().await;
-            let Some(event) = event else {
-                // Dropping the backend can close the channel without an Exit event.
-                break;
+            let step = {
+                let mut rx = event_receiver.lock().await;
+                if pending_wakeup {
+                    let deadline = last_wakeup_emit
+                        .expect("pending wakeup requires prior emit")
+                        + WAKEUP_COALESCE_WINDOW;
+                    let sleep = tokio::time::sleep_until(deadline);
+                    tokio::pin!(sleep);
+                    loop {
+                        tokio::select! {
+                            biased;
+                            () = &mut sleep => {
+                                pending_wakeup = false;
+                                last_wakeup_emit = Some(Instant::now());
+                                break SubscriptionStep::Emit(
+                                    AlacrittyEvent::Wakeup,
+                                );
+                            },
+                            event = rx.recv() => match event {
+                                Some(AlacrittyEvent::Wakeup) => continue,
+                                Some(other) => {
+                                    break SubscriptionStep::Emit(other);
+                                },
+                                None => {
+                                    pending_wakeup = false;
+                                    break SubscriptionStep::FlushWakeupAndStop;
+                                },
+                            },
+                        }
+                    }
+                } else {
+                    match rx.recv().await {
+                        Some(AlacrittyEvent::Wakeup) => {
+                            let now = Instant::now();
+                            if last_wakeup_emit.is_none_or(|last| {
+                                now.saturating_duration_since(last)
+                                    >= WAKEUP_COALESCE_WINDOW
+                            }) {
+                                last_wakeup_emit = Some(now);
+                                SubscriptionStep::Emit(AlacrittyEvent::Wakeup)
+                            } else {
+                                pending_wakeup = true;
+                                continue;
+                            }
+                        },
+                        Some(other) => SubscriptionStep::Emit(other),
+                        None => SubscriptionStep::Stop,
+                    }
+                }
             };
-            let shutdown = matches!(event, AlacrittyEvent::Exit);
-            if output
-                .send(Event::BackendCall(
-                    id,
-                    backend::Command::ProcessAlacrittyEvent(event),
-                ))
-                .await
-                .is_err()
-            {
-                break;
-            }
-            if shutdown {
-                break;
+
+            match step {
+                SubscriptionStep::Emit(event) => {
+                    let shutdown = matches!(event, AlacrittyEvent::Exit);
+                    if output
+                        .send(Event::BackendCall(
+                            id,
+                            backend::Command::ProcessAlacrittyEvent(event),
+                        ))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    if shutdown {
+                        break;
+                    }
+                },
+                SubscriptionStep::FlushWakeupAndStop => {
+                    let _ = output
+                        .send(Event::BackendCall(
+                            id,
+                            backend::Command::ProcessAlacrittyEvent(
+                                AlacrittyEvent::Wakeup,
+                            ),
+                        ))
+                        .await;
+                    break;
+                },
+                SubscriptionStep::Stop => {
+                    // Dropping the backend can close the channel without an Exit event.
+                    break;
+                },
             }
         }
     })

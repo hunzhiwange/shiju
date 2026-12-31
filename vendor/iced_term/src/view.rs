@@ -13,12 +13,14 @@ use iced::advanced::renderer::{Quad, Renderer as _};
 use iced::alignment::Vertical;
 use iced::font::{Style as FontStyle, Weight as FontWeight};
 use iced::mouse::{Cursor, ScrollDelta};
+use iced::time::{Duration, Instant};
 use iced::widget::canvas::{Path, Text};
 use iced::widget::container;
-use iced::{Border, Color, Element, Length, Point, Rectangle, Size, Theme, Vector};
+use iced::{
+    Border, Color, Element, Length, Point, Rectangle, Size, Theme, Vector,
+};
 use iced_core::clipboard::Kind as ClipboardKind;
 use iced_core::input_method::{self, InputMethod, Preedit, Purpose};
-use iced::time::{Duration, Instant};
 use iced_core::keyboard::{key, Event as KeyEvent, Key, Modifiers};
 use iced_core::mouse::{self, Click};
 use iced_core::text::{Alignment, LineHeight, Shaping};
@@ -40,14 +42,103 @@ fn text_bounds(mut bounds: Rectangle) -> Rectangle {
     bounds
 }
 
+const WIDE_CELL_FLAGS: cell::Flags = cell::Flags::WIDE_CHAR
+    .union(cell::Flags::WIDE_CHAR_SPACER)
+    .union(cell::Flags::LEADING_WIDE_CHAR_SPACER);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RunStyle {
+    fg: Color,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strikeout: bool,
+    hyperlink: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum RowSegment {
+    AsciiRun {
+        start_col: usize,
+        cols: usize,
+        text: String,
+        style: RunStyle,
+    },
+    Glyph {
+        col: usize,
+        width: usize,
+        text: String,
+        style: RunStyle,
+        is_cursor: bool,
+    },
+}
+
+struct PendingAsciiRun {
+    start_col: usize,
+    style: RunStyle,
+    buf: String,
+    visible_len: usize,
+}
+
+impl PendingAsciiRun {
+    fn start(
+        start_col: usize,
+        ch: char,
+        style: RunStyle,
+        remaining_cols: usize,
+    ) -> Self {
+        let mut buf = String::with_capacity(remaining_cols.min(64));
+        buf.push(ch);
+        Self {
+            start_col,
+            style,
+            buf,
+            visible_len: 1,
+        }
+    }
+
+    fn push_graphic(&mut self, column: usize, ch: char) {
+        debug_assert_eq!(self.start_col + self.buf.len(), column);
+        self.buf.push(ch);
+        self.visible_len = self.buf.len();
+    }
+
+    fn push_space(&mut self, column: usize) {
+        debug_assert_eq!(self.start_col + self.buf.len(), column);
+        self.buf.push(' ');
+    }
+
+    fn finish(mut self) -> RowSegment {
+        self.buf.truncate(self.visible_len);
+        RowSegment::AsciiRun {
+            start_col: self.start_col,
+            cols: self.visible_len,
+            text: self.buf,
+            style: self.style,
+        }
+    }
+}
+
+fn flush_ascii_run(
+    pending: &mut Option<PendingAsciiRun>,
+    emit: &mut impl FnMut(RowSegment),
+) {
+    if let Some(run) = pending.take() {
+        if run.visible_len > 0 {
+            emit(run.finish());
+        }
+    }
+}
+
+fn has_zerowidth(cell: &cell::Cell) -> bool {
+    cell.zerowidth().is_some_and(|marks| !marks.is_empty())
+}
+
 // Alacritty stores combining marks on a base cell, but a single emoji
 // can span multiple base cells. Shape the cluster once, keeping PTY columns
 // for cursor, selection, backgrounds and the following glyph.
 fn row_glyphs(cells: &[cell::Cell]) -> Vec<(usize, usize, String)> {
-    if cells
-        .iter()
-        .all(|c| c.c.is_ascii() && c.zerowidth().is_none())
-    {
+    if cells.iter().all(|c| c.c.is_ascii() && !has_zerowidth(c)) {
         return cells
             .iter()
             .enumerate()
@@ -107,7 +198,10 @@ impl Scrollbar {
     fn new(bounds: Rectangle, content: &RenderableContent) -> Option<Self> {
         let grid = &content.grid;
         let history = content.history_size;
-        if history == 0 || bounds.width <= SCROLLBAR_GUTTER || bounds.height < 2.0 {
+        if history == 0
+            || bounds.width <= SCROLLBAR_GUTTER
+            || bounds.height < 2.0
+        {
             return None;
         }
         let track = Rectangle {
@@ -115,20 +209,29 @@ impl Scrollbar {
             width: SCROLLBAR_WIDTH,
             ..bounds
         };
-        let thumb_height = (track.height * grid.screen_lines() as f32 / (grid.screen_lines() + history) as f32)
+        let thumb_height = (track.height * grid.screen_lines() as f32
+            / (grid.screen_lines() + history) as f32)
             .max(20.0_f32.min(track.height / 2.0));
         let travel = track.height - thumb_height;
         let thumb = Rectangle {
-            y: track.y + travel * (1.0 - content.display_offset as f32 / history as f32),
+            y: track.y
+                + travel
+                    * (1.0 - content.display_offset as f32 / history as f32),
             height: thumb_height,
             ..track
         };
-        Some(Self { track, thumb, history })
+        Some(Self {
+            track,
+            thumb,
+            history,
+        })
     }
 
     fn offset_at(&self, y: f32, grab: f32) -> usize {
-        let progress = (y - grab - self.track.y) / (self.track.height - self.thumb.height);
-        ((1.0 - progress.clamp(0.0, 1.0)) * self.history as f32).round() as usize
+        let progress =
+            (y - grab - self.track.y) / (self.track.height - self.thumb.height);
+        ((1.0 - progress.clamp(0.0, 1.0)) * self.history as f32).round()
+            as usize
     }
 
     fn hit_bounds(&self) -> Rectangle {
@@ -189,16 +292,54 @@ impl<'a> TerminalView<'a> {
         index: usize,
     ) {
         let term_size = content.terminal_size;
-        let cell_width = term_size.cell_width as f32;
-        let cell_height = term_size.cell_height as f32;
+        let cell_width = term_size.cell_width;
+        let cell_height = f32::from(term_size.cell_height);
+        let y = index as f32 * cell_height;
+        let mut frame = Some(frame);
+        self.walk_row(&mut frame, content, state, index, |frame, segment| {
+            if let Some(frame) = frame.as_deref_mut() {
+                self.draw_segment(frame, segment, cell_width, cell_height, y);
+            }
+        });
+    }
+
+    #[cfg(test)]
+    fn row_segments(
+        &self,
+        content: &RenderableContent,
+        state: &TerminalViewState,
+        index: usize,
+    ) -> Vec<RowSegment> {
+        let mut segments = Vec::new();
+        let mut frame = None;
+        self.walk_row(&mut frame, content, state, index, |_, segment| {
+            segments.push(segment);
+        });
+        segments
+    }
+
+    fn walk_row(
+        &self,
+        frame: &mut Option<&mut iced::widget::canvas::Frame>,
+        content: &RenderableContent,
+        state: &TerminalViewState,
+        index: usize,
+        mut on_segment: impl FnMut(
+            &mut Option<&mut iced::widget::canvas::Frame>,
+            RowSegment,
+        ),
+    ) {
+        let term_size = content.terminal_size;
+        let cell_width = term_size.cell_width;
+        let cell_height = f32::from(term_size.cell_height);
         let font_size = self.term.font.size;
-        let font_scale_factor = self.term.font.scale_factor;
         let row = &content.grid[Line(index as i32)];
+        let row_len = row.len();
         let line = index as i32 - content.display_offset as i32;
         let display_offset = content.display_offset as f32;
         let cell_size = Size::new(cell_width, cell_height);
-        let half_w = cell_width * 0.5;
-        let half_h = cell_height * 0.5;
+        let y = index as f32 * cell_height;
+        let show_cursor = content.terminal_mode.contains(TermMode::SHOW_CURSOR);
         // Match the widget's global background color.
         let default_bg = self
             .term
@@ -217,15 +358,19 @@ impl<'a> TerminalView<'a> {
         } else {
             None
         };
-        let mut glyphs = row_glyphs(&row[..]).into_iter().peekable();
+        let pure_ascii =
+            row[..].iter().all(|c| c.c.is_ascii() && !has_zerowidth(c));
+        let mut glyphs =
+            (!pure_ascii).then(|| row_glyphs(&row[..]).into_iter().peekable());
+        let mut covered_until = 0usize;
+        let mut pending_run: Option<PendingAsciiRun> = None;
+
         for (column, cell) in row.into_iter().enumerate() {
             let indexed = Indexed {
                 point: TerminalGridPoint::new(Line(line), Column(column)),
                 cell,
             };
             let x = column as f32 * cell_width;
-            let y = index as f32 * cell_height;
-            let cell_center_y = y + half_h;
 
             let mut fg = self.term.theme.get_color(indexed.fg);
             let mut bg = match adaptive_bg {
@@ -250,108 +395,312 @@ impl<'a> TerminalView<'a> {
                 std::mem::swap(&mut fg, &mut bg);
             }
 
-            // Batch draw backgrounds: skip default background (container already paints it)
-            if bg != default_bg {
-                if bg_batch_rect.can_extend(bg, x) {
-                    bg_batch_rect.extend(cell_width);
-                } else {
-                    if bg_batch_rect.can_flush() {
-                        frame.fill(
-                            &bg_batch_rect.build(line),
-                            bg_batch_rect.color,
+            if let Some(frame) = frame.as_deref_mut() {
+                // Batch draw backgrounds: skip default background (container already paints it)
+                if bg != default_bg {
+                    if bg_batch_rect.can_extend(bg, column) {
+                        bg_batch_rect.extend();
+                    } else {
+                        if bg_batch_rect.can_flush() {
+                            frame.fill(
+                                &bg_batch_rect.build(line),
+                                bg_batch_rect.color,
+                            );
+                        }
+
+                        bg_batch_rect = BackgroundRect::start(
+                            display_offset,
+                            cell_width,
+                            cell_height,
+                            bg,
+                            column,
                         );
                     }
-
-                    bg_batch_rect = BackgroundRect::default()
-                        .with_cell_height(cell_height)
-                        .with_display_offset(display_offset)
-                        .activate()
-                        .with_color(bg)
-                        .with_start_x(x)
-                        .with_width(cell_width);
+                } else if bg_batch_rect.can_flush() {
+                    frame.fill(&bg_batch_rect.build(line), bg_batch_rect.color);
+                    bg_batch_rect = BackgroundRect::default();
                 }
-            } else if bg_batch_rect.can_flush() {
-                frame.fill(&bg_batch_rect.build(line), bg_batch_rect.color);
-
-                bg_batch_rect = BackgroundRect::default()
-                    .with_cell_height(cell_height)
-                    .with_display_offset(display_offset);
             }
+
+            let hovered_link =
+                content.hovered_hyperlink.as_ref().is_some_and(|range| {
+                    range.contains(&indexed.point)
+                        && range.contains(&state.mouse_position_on_grid)
+                });
+            let underline = hovered_link
+                || indexed.cell.flags.contains(cell::Flags::UNDERLINE);
 
             // Draw hovered hyperlink underline (rare; keep per-cell for correctness)
-            if content.hovered_hyperlink.as_ref().is_some_and(|range| {
-                range.contains(&indexed.point)
-                    && range.contains(&state.mouse_position_on_grid)
-            }) || indexed.cell.flags.contains(cell::Flags::UNDERLINE)
-            {
-                let underline_height = y + cell_size.height;
-                let underline = Path::line(
-                    Point::new(x, underline_height),
-                    Point::new(x + cell_size.width, underline_height),
-                );
-                frame.stroke(
-                    &underline,
-                    Stroke::default()
-                        .with_width(font_size * 0.15)
-                        .with_color(fg),
-                );
-            }
-
-            if content.cursor_point == indexed.point
-                && content.terminal_mode.contains(TermMode::SHOW_CURSOR)
-            {
-                let cursor_color = self.term.theme.get_color(content.cursor.fg);
-                let cursor_rect = Path::rectangle(Point::new(x, y), cell_size);
-                frame.fill(&cursor_rect, cursor_color);
-            }
-
-            if let Some((_, width, glyph)) = glyphs.next_if(|g| g.0 == column) {
-                let cell_center_x = x + half_w * width as f32;
-                // The glyph under the block cursor must contrast with
-                // the cursor rect (painted above in the cell's pre-swap
-                // fg). Using the post-swap bg — or gating this on
-                // APP_CURSOR, a keypad mode unrelated to rendering —
-                // made the glyph invisible whenever the cell was
-                // INVERSE or inside a selection.
-                if content.cursor_point == indexed.point
-                    && content.terminal_mode.contains(TermMode::SHOW_CURSOR)
-                {
-                    fg = cell_bg;
+            if underline {
+                if let Some(frame) = frame.as_deref_mut() {
+                    let underline_height = y + cell_size.height;
+                    let underline_path = Path::line(
+                        Point::new(x, underline_height),
+                        Point::new(x + cell_size.width, underline_height),
+                    );
+                    frame.stroke(
+                        &underline_path,
+                        Stroke::default()
+                            .with_width(font_size * 0.15)
+                            .with_color(fg),
+                    );
                 }
+            }
+
+            let is_cursor =
+                show_cursor && content.cursor_point == indexed.point;
+            if is_cursor {
+                if let Some(frame) = frame.as_deref_mut() {
+                    let cursor_color =
+                        self.term.theme.get_color(content.cursor.fg);
+                    let cursor_rect =
+                        Path::rectangle(Point::new(x, y), cell_size);
+                    frame.fill(&cursor_rect, cursor_color);
+                }
+            }
+
+            let style = RunStyle {
+                fg,
+                bold: indexed
+                    .cell
+                    .flags
+                    .intersects(cell::Flags::BOLD | cell::Flags::DIM_BOLD),
+                italic: indexed.cell.flags.contains(cell::Flags::ITALIC),
+                underline,
+                strikeout: indexed.cell.flags.contains(cell::Flags::STRIKEOUT),
+                hyperlink: hovered_link || indexed.cell.hyperlink().is_some(),
+            };
+            let batchable = !is_cursor
+                && !indexed.cell.flags.intersects(WIDE_CELL_FLAGS)
+                && !has_zerowidth(indexed.cell)
+                && self.term.font.can_batch_ascii(
+                    style.bold,
+                    style.italic,
+                    cell_width,
+                );
+
+            if pure_ascii {
+                let ch = indexed.cell.c;
+                if ch == ' ' {
+                    if batchable {
+                        if let Some(run) = pending_run.as_mut() {
+                            if run.style == style {
+                                run.push_space(column);
+                            } else {
+                                flush_ascii_run(&mut pending_run, &mut |seg| {
+                                    on_segment(frame, seg);
+                                });
+                            }
+                        }
+                    } else {
+                        flush_ascii_run(&mut pending_run, &mut |seg| {
+                            on_segment(frame, seg);
+                        });
+                    }
+                } else if ch.is_ascii_graphic() && batchable {
+                    match pending_run.as_mut() {
+                        Some(run) if run.style == style => {
+                            run.push_graphic(column, ch);
+                        },
+                        _ => {
+                            flush_ascii_run(&mut pending_run, &mut |seg| {
+                                on_segment(frame, seg);
+                            });
+                            pending_run = Some(PendingAsciiRun::start(
+                                column,
+                                ch,
+                                style,
+                                row_len - column,
+                            ));
+                        },
+                    }
+                } else {
+                    flush_ascii_run(&mut pending_run, &mut |seg| {
+                        on_segment(frame, seg);
+                    });
+                    if ch != '\t' {
+                        let glyph_style = if is_cursor {
+                            RunStyle {
+                                fg: cell_bg,
+                                ..style
+                            }
+                        } else {
+                            style
+                        };
+                        on_segment(
+                            frame,
+                            RowSegment::Glyph {
+                                col: column,
+                                width: 1,
+                                text: ch.to_string(),
+                                style: glyph_style,
+                                is_cursor,
+                            },
+                        );
+                    }
+                }
+            } else if column < covered_until {
+                flush_ascii_run(&mut pending_run, &mut |seg| {
+                    on_segment(frame, seg);
+                });
+            } else if let Some((_, width, glyph)) = glyphs
+                .as_mut()
+                .and_then(|iter| iter.next_if(|g| g.0 == column))
+            {
+                let ascii_char = (width == 1 && glyph.len() == 1)
+                    .then(|| glyph.as_bytes()[0] as char)
+                    .filter(|ch| ch.is_ascii_graphic());
+                if let Some(ch) = ascii_char.filter(|_| batchable) {
+                    match pending_run.as_mut() {
+                        Some(run) if run.style == style => {
+                            run.push_graphic(column, ch);
+                        },
+                        _ => {
+                            flush_ascii_run(&mut pending_run, &mut |seg| {
+                                on_segment(frame, seg);
+                            });
+                            pending_run = Some(PendingAsciiRun::start(
+                                column,
+                                ch,
+                                style,
+                                row_len - column,
+                            ));
+                        },
+                    }
+                } else {
+                    flush_ascii_run(&mut pending_run, &mut |seg| {
+                        on_segment(frame, seg);
+                    });
+                    covered_until = column + width;
+                    // The glyph under the block cursor must contrast with
+                    // the cursor rect (painted above in the cell's pre-swap
+                    // fg). Using the post-swap bg — or gating this on
+                    // APP_CURSOR, a keypad mode unrelated to rendering —
+                    // made the glyph invisible whenever the cell was
+                    // INVERSE or inside a selection.
+                    let glyph_style = if is_cursor {
+                        RunStyle {
+                            fg: cell_bg,
+                            ..style
+                        }
+                    } else {
+                        style
+                    };
+                    on_segment(
+                        frame,
+                        RowSegment::Glyph {
+                            col: column,
+                            width,
+                            text: glyph,
+                            style: glyph_style,
+                            is_cursor,
+                        },
+                    );
+                }
+            } else if indexed.cell.c == ' ' && batchable {
+                if let Some(run) = pending_run.as_mut() {
+                    if run.style == style {
+                        run.push_space(column);
+                    } else {
+                        flush_ascii_run(&mut pending_run, &mut |seg| {
+                            on_segment(frame, seg);
+                        });
+                    }
+                }
+            } else {
+                flush_ascii_run(&mut pending_run, &mut |seg| {
+                    on_segment(frame, seg);
+                });
+            }
+        }
+
+        flush_ascii_run(&mut pending_run, &mut |seg| {
+            on_segment(frame, seg);
+        });
+
+        if let Some(frame) = frame.as_deref_mut() {
+            if bg_batch_rect.can_flush() {
+                frame.fill(&bg_batch_rect.build(line), bg_batch_rect.color);
+            }
+        }
+    }
+
+    fn draw_segment(
+        &self,
+        frame: &mut iced::widget::canvas::Frame,
+        segment: RowSegment,
+        cell_width: f32,
+        cell_height: f32,
+        y: f32,
+    ) {
+        let font_size = self.term.font.size;
+        let font_scale_factor = self.term.font.scale_factor;
+        let cell_center_y = y + cell_height * 0.5;
+
+        match segment {
+            RowSegment::AsciiRun {
+                start_col,
+                text,
+                style,
+                ..
+            } => {
                 let mut font = self.term.font.font_type;
-                if !glyph.is_ascii()
+                if style.bold {
+                    font.weight = FontWeight::Bold;
+                }
+                if style.italic {
+                    font.style = FontStyle::Italic;
+                }
+                frame.fill_text(Text {
+                    content: text,
+                    position: Point::new(
+                        start_col as f32 * cell_width,
+                        cell_center_y,
+                    ),
+                    font,
+                    size: iced_core::Pixels(font_size),
+                    color: style.fg,
+                    align_x: Alignment::Left,
+                    align_y: Vertical::Center,
+                    shaping: Shaping::Basic,
+                    line_height: LineHeight::Relative(font_scale_factor),
+                    ..Default::default()
+                });
+            },
+            RowSegment::Glyph {
+                col,
+                width,
+                text,
+                style,
+                ..
+            } => {
+                let mut font = self.term.font.font_type;
+                if !text.is_ascii()
                     && font.family == iced::font::Family::Monospace
                 {
                     font.family = iced::Font::DEFAULT.family;
                 }
-                if indexed
-                    .cell
-                    .flags
-                    .intersects(cell::Flags::BOLD | cell::Flags::DIM_BOLD)
-                {
+                if style.bold {
                     font.weight = FontWeight::Bold;
                 }
-                if indexed.cell.flags.contains(cell::Flags::ITALIC) {
+                if style.italic {
                     font.style = FontStyle::Italic;
                 }
-                let text = Text {
-                    content: glyph,
+                let cell_center_x =
+                    col as f32 * cell_width + cell_width * 0.5 * width as f32;
+                frame.fill_text(Text {
+                    content: text,
                     position: Point::new(cell_center_x, cell_center_y),
                     font,
                     size: iced_core::Pixels(font_size),
-                    color: fg,
+                    color: style.fg,
                     align_x: Alignment::Center,
                     align_y: Vertical::Center,
                     shaping: Shaping::Advanced,
                     line_height: LineHeight::Relative(font_scale_factor),
                     ..Default::default()
-                };
-                frame.fill_text(text);
-            }
-        }
-
-        if bg_batch_rect.can_flush() {
-            frame.fill(&bg_batch_rect.build(line), bg_batch_rect.color);
+                });
+            },
         }
     }
 
@@ -388,7 +737,9 @@ impl<'a> TerminalView<'a> {
         };
         let offset = match event {
             ButtonPressed(Left) => {
-                let Some(position) = cursor.filter(|point| bar.hit_bounds().contains(*point)) else {
+                let Some(position) =
+                    cursor.filter(|point| bar.hit_bounds().contains(*point))
+                else {
                     return false;
                 };
                 let grab = if position.y >= bar.thumb.y
@@ -402,14 +753,21 @@ impl<'a> TerminalView<'a> {
                 state.scrollbar_grab = Some(grab);
                 Some(bar.offset_at(position.y, grab))
             },
-            CursorMoved { position } if state.scrollbar_grab.is_some() => {
-                state.scrollbar_grab.map(|grab| bar.offset_at(position.y, grab))
+            CursorMoved { position } if state.scrollbar_grab.is_some() => state
+                .scrollbar_grab
+                .map(|grab| bar.offset_at(position.y, grab)),
+            ButtonReleased(Left) if state.scrollbar_grab.take().is_some() => {
+                None
             },
-            ButtonReleased(Left) if state.scrollbar_grab.take().is_some() => None,
             _ => return false,
         };
-        if let Some(offset) = offset.filter(|&offset| offset != content.display_offset) {
-            shell.publish(Event::BackendCall(self.term.id, Command::ScrollTo(offset)));
+        if let Some(offset) =
+            offset.filter(|&offset| offset != content.display_offset)
+        {
+            shell.publish(Event::BackendCall(
+                self.term.id,
+                Command::ScrollTo(offset),
+            ));
         }
         shell.capture_event();
         shell.request_redraw();
@@ -441,8 +799,7 @@ impl<'a> TerminalView<'a> {
     ) -> InputMethod<&'state str> {
         let content = self.term.backend.renderable_content();
         let point = content.cursor_point;
-        let width =
-            f32::from(content.terminal_size.cell_width).min(bounds.width);
+        let width = content.terminal_size.cell_width.min(bounds.width);
         let height =
             f32::from(content.terminal_size.cell_height).min(bounds.height);
         let x = (point.column.0 as f32 * width).min(bounds.width - width);
@@ -530,7 +887,9 @@ impl<'a> TerminalView<'a> {
                 }
             },
             ButtonReleased(Left) => {
-                if let Some(position) = cursor_in_layout.filter(|_| state.is_focused()) {
+                if let Some(position) =
+                    cursor_in_layout.filter(|_| state.is_focused())
+                {
                     let open_link = text_bounds(bounds).contains(position)
                         && self.link_binding(state, terminal_mode)
                         && state.link_press.is_some_and(|press| {
@@ -560,14 +919,18 @@ impl<'a> TerminalView<'a> {
             WheelScrolled { delta } => {
                 if let Some(position) = cursor_in_layout {
                     state.link_press = None;
-                    let height = f32::from(content.terminal_size.cell_height).max(1.0);
+                    let height =
+                        f32::from(content.terminal_size.cell_height).max(1.0);
                     if let Some(lines) = state.wheel_lines(*delta, height) {
                         shell.capture_event();
                         if lines != 0 {
                             commands.push(Command::WheelScroll {
                                 lines,
                                 modifiers: state.keyboard_modifiers,
-                                position: (position.x - bounds.x, position.y - bounds.y),
+                                position: (
+                                    position.x - bounds.x,
+                                    position.y - bounds.y,
+                                ),
                             });
                         }
                     }
@@ -677,8 +1040,10 @@ impl<'a> TerminalView<'a> {
 
         // Keep each gesture with the receiver of the button press.
         match state.drag {
-            Some(Drag::Mouse) if terminal_content.terminal_mode
-                .intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) =>
+            Some(Drag::Mouse)
+                if terminal_content.terminal_mode.intersects(
+                    TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION,
+                ) =>
             {
                 commands.push(Command::MouseReport(
                     MouseButton::LeftMove,
@@ -687,7 +1052,9 @@ impl<'a> TerminalView<'a> {
                     true,
                 ));
             },
-            Some(Drag::Selection) => commands.push(Command::SelectUpdate((cursor_x, cursor_y))),
+            Some(Drag::Selection) => {
+                commands.push(Command::SelectUpdate((cursor_x, cursor_y)))
+            },
             _ => {},
         }
 
@@ -705,7 +1072,9 @@ impl<'a> TerminalView<'a> {
         open_link: bool,
         commands: &mut Vec<Command>,
     ) {
-        if state.drag == Some(Drag::Mouse) && terminal_mode.intersects(TermMode::MOUSE_MODE) {
+        if state.drag == Some(Drag::Mouse)
+            && terminal_mode.intersects(TermMode::MOUSE_MODE)
+        {
             commands.push(Command::MouseReport(
                 MouseButton::LeftButton,
                 state.keyboard_modifiers,
@@ -855,29 +1224,51 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
         let content = self.term.backend.renderable_content();
         let bounds = layout.bounds();
         let text_area = text_bounds(bounds);
-        let Some(clip) = text_area.intersection(viewport) else { return };
+        let Some(clip) = text_area.intersection(viewport) else {
+            return;
+        };
         use iced::advanced::graphics::geometry::Renderer as _;
         renderer.with_layer(clip, |renderer| {
-            renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
-                for (index, cache) in content.rows.iter().enumerate() {
-                    let geom = cache.draw(renderer, text_area.size(), |frame| {
-                        self.draw_row(frame, content, state, index);
-                    });
-                    renderer.draw_geometry(geom);
-                }
-            });
+            renderer.with_translation(
+                Vector::new(bounds.x, bounds.y),
+                |renderer| {
+                    for (index, cache) in content.rows.iter().enumerate() {
+                        let geom =
+                            cache.draw(renderer, text_area.size(), |frame| {
+                                self.draw_row(frame, content, state, index);
+                            });
+                        renderer.draw_geometry(geom);
+                    }
+                },
+            );
         });
         if let Some(bar) = Scrollbar::new(bounds, content) {
-            let foreground = self.term.theme.get_color(ansi::Color::Named(NamedColor::Foreground));
-            let highlighted = state.scrollbar_grab.is_some() || cursor.is_over(bar.hit_bounds());
+            let foreground = self
+                .term
+                .theme
+                .get_color(ansi::Color::Named(NamedColor::Foreground));
+            let highlighted = state.scrollbar_grab.is_some()
+                || cursor.is_over(bar.hit_bounds());
             renderer.with_layer(*viewport, |renderer| {
                 renderer.fill_quad(
-                    Quad { bounds: bar.track, border: Border::default().rounded(2), ..Quad::default() },
+                    Quad {
+                        bounds: bar.track,
+                        border: Border::default().rounded(2),
+                        ..Quad::default()
+                    },
                     foreground.scale_alpha(0.12),
                 );
                 renderer.fill_quad(
-                    Quad { bounds: bar.thumb, border: Border::default().rounded(2), ..Quad::default() },
-                    foreground.scale_alpha(if highlighted { 0.75 } else { 0.5 }),
+                    Quad {
+                        bounds: bar.thumb,
+                        border: Border::default().rounded(2),
+                        ..Quad::default()
+                    },
+                    foreground.scale_alpha(if highlighted {
+                        0.75
+                    } else {
+                        0.5
+                    }),
                 );
             });
         }
@@ -897,12 +1288,20 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
         let state = tree.state.downcast_mut::<TerminalViewState>();
         let bounds = layout.bounds();
         self.handle_resize(state, text_bounds(bounds).size(), shell);
-        let cursor_in_layout = bounds.intersection(viewport).and_then(|area| cursor.position_over(area));
+        let cursor_in_layout = bounds
+            .intersection(viewport)
+            .and_then(|area| cursor.position_over(area));
         if let iced::Event::Mouse(event) = event {
             if cursor.is_levitating() {
                 state.scrollbar_grab = None;
             }
-            if self.handle_scrollbar(state, bounds, cursor_in_layout, event, shell) {
+            if self.handle_scrollbar(
+                state,
+                bounds,
+                cursor_in_layout,
+                event,
+                shell,
+            ) {
                 return;
             }
         }
@@ -1000,7 +1399,9 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
             },
             iced::Event::Keyboard(keyboard_event) => {
                 if !state.is_focused() {
-                    if let KeyEvent::ModifiersChanged(modifiers) = keyboard_event {
+                    if let KeyEvent::ModifiersChanged(modifiers) =
+                        keyboard_event
+                    {
                         state.keyboard_modifiers = *modifiers;
                     }
                     return;
@@ -1014,13 +1415,17 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                     {
                         state.held_key = None;
                     },
-                    KeyEvent::ModifiersChanged(_) | KeyEvent::KeyPressed { repeat: false, .. } => {
+                    KeyEvent::ModifiersChanged(_)
+                    | KeyEvent::KeyPressed { repeat: false, .. } => {
                         state.held_key = None;
                     },
-                    KeyEvent::KeyPressed { physical_key, repeat: true, .. }
-                        if state.held_key.as_ref().is_some_and(|held| {
-                            &held.physical_key == physical_key
-                        }) =>
+                    KeyEvent::KeyPressed {
+                        physical_key,
+                        repeat: true,
+                        ..
+                    } if state.held_key.as_ref().is_some_and(|held| {
+                        &held.physical_key == physical_key
+                    }) =>
                     {
                         shell.capture_event();
                         return;
@@ -1028,15 +1433,23 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                     _ => {},
                 }
 
-                let command =
-                    self.handle_keyboard_event(state, clipboard, shell, keyboard_event);
+                let command = self.handle_keyboard_event(
+                    state,
+                    clipboard,
+                    shell,
+                    keyboard_event,
+                );
                 if let (
                     KeyEvent::KeyPressed {
-                        key: Key::Named(
-                            key::Named::Backspace | key::Named::Delete
-                            | key::Named::ArrowLeft | key::Named::ArrowRight
-                            | key::Named::ArrowUp | key::Named::ArrowDown,
-                        ),
+                        key:
+                            Key::Named(
+                                key::Named::Backspace
+                                | key::Named::Delete
+                                | key::Named::ArrowLeft
+                                | key::Named::ArrowRight
+                                | key::Named::ArrowUp
+                                | key::Named::ArrowDown,
+                            ),
                         physical_key,
                         modifiers,
                         repeat: false,
@@ -1045,7 +1458,10 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                     Some(Command::Write(bytes)),
                 ) = (keyboard_event, &command)
                 {
-                    if modifiers.is_empty() && state.window_focused && state.preedit.is_none() {
+                    if modifiers.is_empty()
+                        && state.window_focused
+                        && state.preedit.is_none()
+                    {
                         let next_repeat = Instant::now() + REPEAT_DELAY;
                         state.held_key = Some(HeldKey {
                             physical_key: *physical_key,
@@ -1061,7 +1477,10 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
         };
 
         if !commands.is_empty()
-            && !matches!(event, iced::Event::Keyboard(KeyEvent::ModifiersChanged(_)))
+            && !matches!(
+                event,
+                iced::Event::Keyboard(KeyEvent::ModifiersChanged(_))
+            )
         {
             shell.capture_event();
         }
@@ -1086,7 +1505,8 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
             return mouse::Interaction::Grabbing;
         }
         if cursor.is_over(*viewport)
-            && Scrollbar::new(bounds, content).is_some_and(|bar| cursor.is_over(bar.hit_bounds()))
+            && Scrollbar::new(bounds, content)
+                .is_some_and(|bar| cursor.is_over(bar.hit_bounds()))
         {
             return mouse::Interaction::Grab;
         }
@@ -1162,7 +1582,11 @@ impl TerminalViewState {
         self.link_press = None;
     }
 
-    fn wheel_lines(&mut self, delta: ScrollDelta, cell_height: f32) -> Option<i32> {
+    fn wheel_lines(
+        &mut self,
+        delta: ScrollDelta,
+        cell_height: f32,
+    ) -> Option<i32> {
         let delta = match delta {
             ScrollDelta::Lines { y, .. } => y,
             ScrollDelta::Pixels { y, .. } => y / cell_height,
@@ -1197,64 +1621,55 @@ impl operation::Focusable for TerminalViewState {
 #[derive(Default)]
 struct BackgroundRect {
     display_offset: f32,
+    cell_width: f32,
     cell_height: f32,
     is_active: bool,
     color: Color,
-    start_x: f32,
-    width: f32,
+    start_col: usize,
+    cols: usize,
 }
 
 impl BackgroundRect {
-    fn with_display_offset(mut self, value: f32) -> Self {
-        self.display_offset = value;
-        self
-    }
-
-    fn with_cell_height(mut self, value: f32) -> Self {
-        self.cell_height = value;
-        self
-    }
-
-    fn with_width(mut self, value: f32) -> Self {
-        self.width = value;
-        self
-    }
-
-    fn with_start_x(mut self, value: f32) -> Self {
-        self.start_x = value;
-        self
-    }
-
-    fn with_color(mut self, value: Color) -> Self {
-        self.color = value;
-        self
-    }
-
-    fn activate(mut self) -> Self {
-        self.is_active = true;
-        self
+    fn start(
+        display_offset: f32,
+        cell_width: f32,
+        cell_height: f32,
+        color: Color,
+        start_col: usize,
+    ) -> Self {
+        Self {
+            display_offset,
+            cell_width,
+            cell_height,
+            is_active: true,
+            color,
+            start_col,
+            cols: 1,
+        }
     }
 
     fn build(&self, line: i32) -> Path {
+        let flush_x = self.start_col as f32 * self.cell_width;
+        let end_x = (self.start_col + self.cols) as f32 * self.cell_width;
         let flush_y = (line as f32 + self.display_offset) * self.cell_height;
         Path::rectangle(
-            Point::new(self.start_x, flush_y),
-            Size::new(self.width, self.cell_height),
+            Point::new(flush_x, flush_y),
+            Size::new(end_x - flush_x, self.cell_height),
         )
     }
 
     fn can_flush(&self) -> bool {
-        self.is_active && self.width > 0.0
+        self.is_active && self.cols > 0
     }
 
-    fn can_extend(&self, bg: Color, x: f32) -> bool {
+    fn can_extend(&self, bg: Color, column: usize) -> bool {
         self.is_active
             && bg == self.color
-            && (self.start_x + self.width - x).abs() < f32::EPSILON
+            && self.start_col + self.cols == column
     }
 
-    fn extend(&mut self, value: f32) {
-        self.width += value;
+    fn extend(&mut self) {
+        self.cols += 1;
     }
 }
 

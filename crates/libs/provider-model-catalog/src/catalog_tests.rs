@@ -1,8 +1,8 @@
 use super::*;
+use model_state::from_models_dev_model;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::collections::HashSet;
-use model_state::from_models_dev_model;
 
 fn provider_json(id: &str) -> String {
     format!(
@@ -530,9 +530,10 @@ fn documented_unknown_limit(provider: &str, model: &str, field: &str) -> bool {
     static ZEROS: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!("catalog_zero_limits.json")).unwrap()
     });
-    ZEROS[format!("{provider}/{model}")].as_array().is_some_and(|fields| {
-        fields.iter().any(|item| item.as_str() == Some(field))
-    }) || documented_shiju_unknown_limit(provider, model, field)
+    ZEROS[format!("{provider}/{model}")]
+        .as_array()
+        .is_some_and(|fields| fields.iter().any(|item| item.as_str() == Some(field)))
+        || documented_shiju_unknown_limit(provider, model, field)
 }
 
 fn documented_shiju_unknown_limit(provider: &str, model: &str, field: &str) -> bool {
@@ -622,9 +623,11 @@ fn model_protocol_010_overlay_respects_custom_and_explicit_empty_deployments() {
         &catalog["deepseek"],
         &catalog["deepseek"].models["deepseek-v4-flash"],
     );
-    assert!(original.api.protocols.as_ref().is_some_and(|endpoints| endpoints.iter().any(
-        |endpoint| endpoint.protocol == model_protocols::ModelProtocol::Messages
-    )));
+    assert!(original.api.protocols.as_ref().is_some_and(|endpoints| {
+        endpoints
+            .iter()
+            .any(|endpoint| endpoint.protocol == model_protocols::ModelProtocol::Messages)
+    }));
     for (api, protocols) in
         [("https://private.example", Value::Null), ("https://api.deepseek.com", json!([]))]
     {
@@ -657,4 +660,95 @@ fn model_protocol_010_sdk_defaults_and_deployment_templates_remain_distinct() {
     let asset: Value =
         serde_json::from_str(include_str!("../assets/model/protocols.json")).unwrap();
     assert_eq!(asset["sdk_default_reviews"].as_object().unwrap().len(), 24);
+}
+
+#[test]
+fn bundled_models_arc_shares_single_process_instance() {
+    let first = bundled_models_arc();
+    let second = bundled_models_arc();
+    assert!(Arc::ptr_eq(&first, &second));
+    assert!(first.contains_key("openai"));
+    assert!(first.contains_key("shiju"));
+    assert!(!first.contains_key("amazon-bedrock"));
+
+    let compat = bundled_models("compat_check");
+    assert_eq!(compat.len(), first.len());
+    assert_eq!(compat["shiju"].models.len(), first["shiju"].models.len());
+    assert_eq!(compat["openai"].models.len(), first["openai"].models.len());
+}
+
+#[test]
+fn parse_models_text_handles_wrapper_edge_cases_and_direct_fallback() {
+    let metadata_before_wrapper =
+        format!(r#"  {{"version": "1.0", "providers": {}}}  "#, provider_map_json("wrapped"));
+    assert_provider(
+        &parse_models_text("meta_before_wrapper", &metadata_before_wrapper).unwrap(),
+        "wrapped",
+    );
+
+    let reversed_wrappers = format!(
+        r#"{{"data": {}, "providers": {}}}"#,
+        provider_map_json("fallback"),
+        provider_map_json("preferred")
+    );
+    let parsed = parse_models_text("reversed_wrappers", &reversed_wrappers).unwrap();
+    assert_provider(&parsed, "preferred");
+    assert!(!parsed.contains_key("fallback"));
+
+    let bad_data_before_providers =
+        format!(r#"{{"data": {{"bad": 42}}, "providers": {}}}"#, provider_map_json("preferred"));
+    assert_provider(
+        &parse_models_text("bad_data_before_providers", &bad_data_before_providers).unwrap(),
+        "preferred",
+    );
+
+    let bad_providers_map_before_data =
+        format!(r#"{{"providers": {{"bad": 42}}, "data": {}}}"#, provider_map_json("fallback"));
+    assert_provider(
+        &parse_models_text("bad_providers_map_before_data", &bad_providers_map_before_data)
+            .unwrap(),
+        "fallback",
+    );
+
+    let literal_providers_key = format!(r#"{{"providers": {}}}"#, provider_json("providers"));
+    assert_provider(
+        &parse_models_text("literal_providers_key", &literal_providers_key).unwrap(),
+        "providers",
+    );
+
+    let padded_array = format!("\n\t [{}] \r\n", provider_json("padded"));
+    assert_provider(&parse_models_text("padded_array", &padded_array).unwrap(), "padded");
+
+    assert!(parse_models_text("trailing_object", "{} trailing").is_none());
+    assert!(parse_models_text("trailing_array", "[] trailing").is_none());
+}
+
+#[test]
+fn parse_models_text_matches_direct_deserialization_and_zero_limits_fixture() {
+    let parsed = parse_models_text("direct_equivalence", BUNDLED_MODELS_TEXT).unwrap();
+    let expected: HashMap<String, Provider> = serde_json::from_str(BUNDLED_MODELS_TEXT).unwrap();
+
+    assert_eq!(parsed.len(), expected.len());
+    for (provider_id, expected_provider) in &expected {
+        let actual_provider = parsed.get(provider_id).expect("provider should exist");
+        assert_eq!(actual_provider.id, expected_provider.id);
+        assert_eq!(actual_provider.name, expected_provider.name);
+        assert_eq!(actual_provider.api, expected_provider.api);
+        assert_eq!(actual_provider.models.len(), expected_provider.models.len());
+    }
+
+    let zeros: Value = serde_json::from_str(include_str!("catalog_zero_limits.json")).unwrap();
+    for (key, fields) in zeros.as_object().unwrap() {
+        let Some((provider_id, model_id)) = key.split_once('/') else { continue };
+        let Some(model) = parsed.get(provider_id).and_then(|p| p.models.get(model_id)) else {
+            continue;
+        };
+        for field in fields.as_array().unwrap() {
+            match field.as_str().unwrap() {
+                "context" => assert_eq!(model.limit.context, 0, "{key}: context"),
+                "output" => assert_eq!(model.limit.output, 0, "{key}: output"),
+                other => panic!("unexpected zero-limit field {other} in {key}"),
+            }
+        }
+    }
 }

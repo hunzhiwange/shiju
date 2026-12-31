@@ -2,7 +2,7 @@ use super::{
     Model, ModelsRefresh, ModelsRefreshStatus, ModelsSnapshot, Provider, SubscriptionProfile,
 };
 use provider_model_catalog::{
-    bundled_models, merge_bundled_protocols, merge_bundled_shiju, parse_models_text,
+    bundled_models_arc, merge_bundled_protocols, merge_bundled_shiju, parse_models_text,
 };
 use provider_request_identity::installation;
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 pub(super) const STALE_TIME: Duration = Duration::from_secs(60 * 60);
@@ -30,9 +30,35 @@ pub(super) struct ModelsCache {
     state: Mutex<CacheState>,
 }
 
+struct CachedEntry {
+    providers: Arc<HashMap<String, Provider>>,
+    fetched_at: Option<SystemTime>,
+    snapshot: OnceLock<Arc<ModelsSnapshot>>,
+}
+
+impl CachedEntry {
+    fn new(providers: Arc<HashMap<String, Provider>>, fetched_at: Option<SystemTime>) -> Self {
+        Self { providers, fetched_at, snapshot: OnceLock::new() }
+    }
+
+    fn cache_is_stale(&self) -> Option<bool> {
+        let elapsed = self.fetched_at?.elapsed().ok()?;
+        Some(elapsed >= STALE_TIME)
+    }
+
+    fn snapshot(&self) -> Arc<ModelsSnapshot> {
+        Arc::clone(self.snapshot.get_or_init(|| {
+            Arc::new(ModelsSnapshot {
+                providers: self.providers.as_ref().clone(),
+                fetched_at: self.fetched_at,
+            })
+        }))
+    }
+}
+
 #[derive(Default)]
 struct CacheState {
-    snapshot: Option<Arc<ModelsSnapshot>>,
+    entry: Option<Arc<CachedEntry>>,
     snapshot_revision: u64,
     completed_refreshes: u64,
     last_refresh: Option<(Instant, ModelsRefresh)>,
@@ -75,7 +101,7 @@ impl ModelsCache {
         refresh: bool,
         disabled: bool,
     ) -> Arc<ModelsSnapshot> {
-        let current = self.snapshot().await;
+        let current = self.load_entry().await;
         if !disabled && (refresh || current.cache_is_stale() != Some(false)) {
             let recently_failed = self.state.lock().unwrap().last_refresh.as_ref().is_some_and(
                 |(attempted_at, result)| {
@@ -88,7 +114,7 @@ impl ModelsCache {
                 return self.snapshot().await;
             }
         }
-        current
+        materialize_snapshot(current).await
     }
 
     #[cfg(test)]
@@ -96,35 +122,39 @@ impl ModelsCache {
         &self,
         body: &[u8],
     ) -> Result<ModelsSnapshot, String> {
-        install_snapshot(&self.path, body, self.subscription)
+        let entry = install_entry(&self.path, body, self.subscription)?;
+        Ok(ModelsSnapshot {
+            providers: entry.providers.as_ref().clone(),
+            fetched_at: entry.fetched_at,
+        })
     }
 
     pub(super) fn invalidate(&self) {
         let mut state = self.state.lock().unwrap();
-        state.snapshot = None;
+        state.entry = None;
         state.snapshot_revision += 1;
     }
 
-    pub(super) async fn snapshot(self: &Arc<Self>) -> Arc<ModelsSnapshot> {
+    async fn load_entry(self: &Arc<Self>) -> Arc<CachedEntry> {
         loop {
             let revision = {
                 let state = self.state.lock().unwrap();
-                if let Some(snapshot) = &state.snapshot {
-                    return Arc::clone(snapshot);
+                if let Some(entry) = &state.entry {
+                    return Arc::clone(entry);
                 }
                 state.snapshot_revision
             };
             let cache = Arc::clone(self);
-            let snapshot = tokio::task::spawn_blocking(move || {
+            let entry = tokio::task::spawn_blocking(move || {
                 let path = cache.custom_path.as_ref().unwrap_or(&cache.path);
-                read_snapshot(path, cache.custom_path.is_some(), cache.subscription).unwrap_or_else(
-                    || ModelsSnapshot {
-                        providers: if cache.subscription.is_none() {
-                            bundled_models("load_bundled")
+                read_entry(path, cache.custom_path.is_some(), cache.subscription).unwrap_or_else(
+                    || {
+                        let providers = if cache.subscription.is_none() {
+                            bundled_models_arc()
                         } else {
-                            HashMap::new()
-                        },
-                        fetched_at: None,
+                            Arc::new(HashMap::new())
+                        };
+                        CachedEntry::new(providers, None)
                     },
                 )
             })
@@ -133,9 +163,21 @@ impl ModelsCache {
 
             let mut state = self.state.lock().unwrap();
             if state.snapshot_revision == revision {
-                return Arc::clone(state.snapshot.get_or_insert_with(|| Arc::new(snapshot)));
+                return Arc::clone(state.entry.get_or_insert_with(|| Arc::new(entry)));
             }
         }
+    }
+
+    pub(super) async fn providers_arc(self: &Arc<Self>) -> Arc<HashMap<String, Provider>> {
+        Arc::clone(&self.load_entry().await.providers)
+    }
+
+    pub(super) async fn get_provider(self: &Arc<Self>, id: &str) -> Option<Provider> {
+        self.load_entry().await.providers.get(id).cloned()
+    }
+
+    pub(super) async fn snapshot(self: &Arc<Self>) -> Arc<ModelsSnapshot> {
+        materialize_snapshot(self.load_entry().await).await
     }
 
     pub(super) async fn refresh(self: &Arc<Self>, disabled: bool) -> ModelsRefresh {
@@ -175,23 +217,22 @@ impl ModelsCache {
         let cache = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let _gate = gate;
-            let (result, snapshot) = match install_snapshot(&cache.path, &body, cache.subscription)
-            {
-                Ok(snapshot) => (
+            let (result, entry) = match install_entry(&cache.path, &body, cache.subscription) {
+                Ok(entry) => (
                     ModelsRefresh {
                         status: ModelsRefreshStatus::Updated,
-                        fetched_at: snapshot.fetched_at,
+                        fetched_at: entry.fetched_at,
                         last_error: None,
                     },
-                    Some(snapshot),
+                    Some(entry),
                 ),
                 Err(error) => {
-                    let fetched_at = read_snapshot(&cache.path, false, cache.subscription)
+                    let fetched_at = read_entry(&cache.path, false, cache.subscription)
                         .and_then(|value| value.fetched_at);
                     (failed(fetched_at, error), None)
                 }
             };
-            cache.record_refresh(&result, snapshot);
+            cache.record_refresh(&result, entry);
             result
         })
         .await
@@ -201,20 +242,29 @@ impl ModelsCache {
     async fn remote_fetched_at(&self) -> Option<SystemTime> {
         let path = self.path.clone();
         let subscription = self.subscription;
-        tokio::task::spawn_blocking(move || read_snapshot(&path, false, subscription)?.fetched_at)
+        tokio::task::spawn_blocking(move || read_entry(&path, false, subscription)?.fetched_at)
             .await
             .expect("model snapshot reader panicked")
     }
 
-    fn record_refresh(&self, result: &ModelsRefresh, snapshot: Option<ModelsSnapshot>) {
+    fn record_refresh(&self, result: &ModelsRefresh, entry: Option<CachedEntry>) {
         let mut state = self.state.lock().unwrap();
-        if let Some(snapshot) = snapshot {
+        if let Some(entry) = entry {
             state.snapshot_revision += 1;
-            state.snapshot = self.custom_path.is_none().then(|| Arc::new(snapshot));
+            state.entry = self.custom_path.is_none().then(|| Arc::new(entry));
         }
         state.completed_refreshes += 1;
         state.last_refresh = Some((Instant::now(), result.clone()));
     }
+}
+
+async fn materialize_snapshot(entry: Arc<CachedEntry>) -> Arc<ModelsSnapshot> {
+    if let Some(snapshot) = entry.snapshot.get() {
+        return Arc::clone(snapshot);
+    }
+    tokio::task::spawn_blocking(move || entry.snapshot())
+        .await
+        .expect("model snapshot builder panicked")
 }
 
 fn failed(fetched_at: Option<SystemTime>, error: String) -> ModelsRefresh {
@@ -222,11 +272,11 @@ fn failed(fetched_at: Option<SystemTime>, error: String) -> ModelsRefresh {
     ModelsRefresh { status: ModelsRefreshStatus::Failed, fetched_at, last_error: Some(error) }
 }
 
-fn read_snapshot(
+fn read_entry(
     path: &Path,
     custom: bool,
     subscription: Option<SubscriptionProfile>,
-) -> Option<ModelsSnapshot> {
+) -> Option<CachedEntry> {
     let mut file = File::open(path).ok()?;
     let mut text = String::new();
     file.read_to_string(&mut text).ok()?;
@@ -234,15 +284,12 @@ fn read_snapshot(
     if providers.is_empty() || (!custom && !usable_catalog(&providers)) {
         return None;
     }
-    let fetched_at = if custom {
-        None
-    } else {
-        file.metadata().and_then(|metadata| metadata.modified()).ok()
-    };
-    Some(ModelsSnapshot {
-        providers: merged_catalog(providers, "load_cache", subscription),
+    let fetched_at =
+        if custom { None } else { file.metadata().and_then(|metadata| metadata.modified()).ok() };
+    Some(CachedEntry::new(
+        Arc::new(merged_catalog(providers, "load_cache", subscription)),
         fetched_at,
-    })
+    ))
 }
 
 fn usable_catalog(providers: &HashMap<String, Provider>) -> bool {
@@ -257,11 +304,11 @@ fn usable_catalog(providers: &HashMap<String, Provider>) -> bool {
         })
 }
 
-fn install_snapshot(
+fn install_entry(
     path: &Path,
     body: &[u8],
     subscription: Option<SubscriptionProfile>,
-) -> Result<ModelsSnapshot, String> {
+) -> Result<CachedEntry, String> {
     let text = std::str::from_utf8(body).map_err(|_| "models.dev response is not UTF-8")?;
     let providers = parse_catalog("refresh_cache", text, subscription)
         .filter(usable_catalog)
@@ -270,10 +317,10 @@ fn install_snapshot(
         let cache_name = if subscription.is_some() { "subscription cache" } else { "models.json" };
         format!("Could not replace {cache_name} ({})", error.kind())
     })?;
-    Ok(ModelsSnapshot {
-        providers: merged_catalog(providers, "refresh_cache", subscription),
-        fetched_at: Some(fetched_at),
-    })
+    Ok(CachedEntry::new(
+        Arc::new(merged_catalog(providers, "refresh_cache", subscription)),
+        Some(fetched_at),
+    ))
 }
 
 fn merged_catalog(

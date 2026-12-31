@@ -134,7 +134,9 @@ async fn catalog_modelsdev_cache_preserves_snapshot_on_http_error() {
 
 #[tokio::test]
 async fn catalog_modelsdev_cache_preserves_snapshot_when_offline() {
-    if run_without_proxy("models_tests::cache::catalog_modelsdev_cache_preserves_snapshot_when_offline") {
+    if run_without_proxy(
+        "models_tests::cache::catalog_modelsdev_cache_preserves_snapshot_when_offline",
+    ) {
         return;
     }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -259,7 +261,9 @@ async fn catalog_modelsdev_cache_atomically_replaces_snapshot_and_coalesces_refr
 
 #[tokio::test]
 async fn catalog_modelsdev_cache_coalesces_failed_refreshes_but_allows_retry() {
-    if run_without_proxy("models_tests::cache::catalog_modelsdev_cache_coalesces_failed_refreshes_but_allows_retry") {
+    if run_without_proxy(
+        "models_tests::cache::catalog_modelsdev_cache_coalesces_failed_refreshes_but_allows_retry",
+    ) {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -376,6 +380,76 @@ async fn model_protocol_010_refresh_and_reopen_restore_protocol_overlay() {
         assert!(snapshot.providers.contains_key("shiju"));
     }
     assert_eq!(fs::read_to_string(path).unwrap(), raw);
+}
+
+#[tokio::test]
+async fn providers_arc_and_get_provider_reuse_cached_arc_and_update_on_invalidate() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("models.json");
+    let cache = Arc::new(ModelsCache::new(path.clone(), None, String::new()));
+
+    let fallback_first = cache.providers_arc().await;
+    let fallback_second = cache.providers_arc().await;
+    assert!(Arc::ptr_eq(&fallback_first, &fallback_second));
+    assert!(Arc::ptr_eq(&fallback_first, &provider_model_catalog::bundled_models_arc()));
+    assert_eq!(
+        cache.get_provider("shiju").await.map(|provider| provider.id).as_deref(),
+        Some("shiju")
+    );
+    assert!(cache.get_provider("nonexistent-provider").await.is_none());
+
+    write_old_snapshot(&path);
+    cache.invalidate();
+    let disk_first = cache.providers_arc().await;
+    let disk_second = cache.providers_arc().await;
+    assert!(Arc::ptr_eq(&disk_first, &disk_second));
+    assert!(!Arc::ptr_eq(&fallback_first, &disk_first));
+    assert_provider(&disk_first, "last-valid");
+    assert!(disk_first.contains_key("shiju"));
+
+    let queried = cache.get_provider("last-valid").await.expect("disk provider should be returned");
+    assert_eq!(queried.id, "last-valid");
+    assert!(queried.models.contains_key("last-valid-model"));
+    assert!(cache.get_provider("nonexistent-provider").await.is_none());
+
+    fs::write(&path, provider_map_json("updated")).unwrap();
+    assert!(Arc::ptr_eq(&disk_first, &cache.providers_arc().await));
+    cache.invalidate();
+    let reloaded = cache.providers_arc().await;
+    assert!(!Arc::ptr_eq(&disk_first, &reloaded));
+    assert_provider(&reloaded, "updated");
+    assert_eq!(
+        cache.get_provider("updated").await.map(|provider| provider.id).as_deref(),
+        Some("updated")
+    );
+}
+
+#[tokio::test]
+async fn providers_arc_preserves_pointer_on_failed_refresh_and_swaps_on_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("models.json");
+    write_old_snapshot(&path);
+
+    let (fail_url, fail_server) = spawn_response("503 Service Unavailable", "offline");
+    let fail_cache = Arc::new(ModelsCache::new(path.clone(), None, fail_url));
+    let before_fail = fail_cache.providers_arc().await;
+    let failed = fail_cache.refresh(false).await;
+    fail_server.join().unwrap();
+    assert_eq!(failed.status, ModelsRefreshStatus::Failed);
+    assert!(Arc::ptr_eq(&before_fail, &fail_cache.providers_arc().await));
+
+    let (ok_url, ok_server) = spawn_response("200 OK", &provider_map_json("remote"));
+    let ok_cache = Arc::new(ModelsCache::new(path, None, ok_url));
+    let before_update = ok_cache.providers_arc().await;
+    let updated = ok_cache.refresh(false).await;
+    ok_server.join().unwrap();
+    assert_eq!(updated.status, ModelsRefreshStatus::Updated);
+    let after_update = ok_cache.providers_arc().await;
+    assert!(!Arc::ptr_eq(&before_update, &after_update));
+    assert_eq!(
+        ok_cache.get_provider("remote").await.map(|provider| provider.id).as_deref(),
+        Some("remote")
+    );
 }
 
 use model_state::from_models_dev_model;

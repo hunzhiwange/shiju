@@ -51,5 +51,18 @@ fn init_is_idempotent() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn providers_arc_and_get_provider_reuse_global_cache() {
+    let first = providers_arc().await;
+    let second = providers_arc().await;
+    assert!(Arc::ptr_eq(&first, &second));
+    assert!(first.contains_key("shiju"));
+
+    let shiju = get_provider("shiju").await.expect("shiju provider should be present");
+    assert_eq!(shiju.id, "shiju");
+    assert!(get_provider("__nonexistent_provider_for_cache_test__").await.is_none());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "subscription_catalog_tests.rs"]
 mod subscription_catalog_tests;

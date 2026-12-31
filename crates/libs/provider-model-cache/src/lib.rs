@@ -3,7 +3,6 @@ use provider_request_identity::flag;
 use provider_runtime_paths as global;
 use std::collections::HashMap;
 use std::path::PathBuf;
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 #[cfg(target_arch = "wasm32")]
 use std::sync::Mutex;
@@ -30,11 +29,11 @@ impl SubscriptionProfile {
     }
 }
 
-pub use provider_model_catalog::bundled_models;
 pub use provider_model_catalog::{
     Model, ModelCost, ModelCostOver200k, ModelInterleaved, ModelLimit, ModelModalities,
     ModelProviderInfo, Provider,
 };
+pub use provider_model_catalog::{bundled_models, bundled_models_arc};
 
 #[allow(dead_code)]
 fn url() -> String {
@@ -124,7 +123,7 @@ fn subscription_cache_for(profile: SubscriptionProfile) -> &'static Arc<native::
 }
 
 #[cfg(target_arch = "wasm32")]
-static CACHE: Lazy<Mutex<Option<HashMap<String, Provider>>>> = Lazy::new(|| Mutex::new(None));
+static CACHE: Lazy<Mutex<Option<Arc<HashMap<String, Provider>>>>> = Lazy::new(|| Mutex::new(None));
 
 pub fn invalidate_cache() {
     #[cfg(not(target_arch = "wasm32"))]
@@ -149,20 +148,30 @@ pub async fn refresh() -> ModelsRefresh {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub async fn get() -> HashMap<String, Provider> {
-    if let Ok(lock) = CACHE.lock() {
-        if let Some(v) = lock.clone() {
-            return v;
-        }
+pub async fn providers_arc() -> Arc<HashMap<String, Provider>> {
+    if let Ok(lock) = CACHE.lock()
+        && let Some(v) = lock.as_ref()
+    {
+        return Arc::clone(v);
     }
 
-    let data = bundled_models("load_bundled");
+    let data = bundled_models_arc();
 
     if let Ok(mut lock) = CACHE.lock() {
-        *lock = Some(data.clone());
+        *lock = Some(Arc::clone(&data));
     }
 
     data
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn get_provider(id: &str) -> Option<Provider> {
+    providers_arc().await.get(id).cloned()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn get() -> HashMap<String, Provider> {
+    providers_arc().await.as_ref().clone()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -171,8 +180,18 @@ pub async fn snapshot() -> Arc<ModelsSnapshot> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub async fn providers_arc() -> Arc<HashMap<String, Provider>> {
+    CACHE.providers_arc().await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn get_provider(id: &str) -> Option<Provider> {
+    CACHE.get_provider(id).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn get() -> HashMap<String, Provider> {
-    snapshot().await.providers.clone()
+    providers_arc().await.as_ref().clone()
 }
 
 #[cfg(target_arch = "wasm32")]

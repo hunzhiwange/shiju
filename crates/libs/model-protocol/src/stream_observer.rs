@@ -84,11 +84,11 @@ impl StreamObserver {
                 }
                 self.event.clear();
             } else {
-                if let Some(data) = field(&line, "data") {
+                if let Some(data) = sse_field(&line, "data") {
                     self.data.push_str(data);
                     self.data.push('\n');
                 }
-                if let Some(event) = field(&line, "event") {
+                if let Some(event) = sse_field(&line, "event") {
                     self.event = event.to_owned();
                 }
             }
@@ -96,14 +96,47 @@ impl StreamObserver {
         if self.pending.len() + self.data.len() + self.event.len() > MAX_FRAME {
             return Err(InvalidStream::LimitExceeded);
         }
+        self.check_trailing(
+            !self.pending.is_empty() || !self.data.is_empty() || !self.event.is_empty(),
+        )?;
+        update.completed = self.completed;
+        Ok(update)
+    }
+
+    /// Observe an already-parsed JSON event without re-running SSE framing or JSON decoding.
+    pub fn observe_parsed_event(
+        &mut self,
+        event_name: Option<&str>,
+        payload: &Value,
+    ) -> Result<StreamUpdate> {
+        let event = event_name.unwrap_or("");
+        let text = self.observe_value(payload, event)?;
+        Ok(StreamUpdate { text_events: u32::from(text), completed: self.completed })
+    }
+
+    /// Observe a `[DONE]` sentinel frame without re-running SSE framing.
+    pub fn observe_done(&mut self, event_name: Option<&str>) -> Result<StreamUpdate> {
+        let event = event_name.unwrap_or("");
+        if event == "error" || event == "response.failed" {
+            return Err(InvalidStream::Malformed);
+        }
         if self.completed
-            && self.protocol != GenerationProtocol::Gemini
-            && (!self.pending.is_empty() || !self.data.is_empty() || !self.event.is_empty())
+            || self.protocol != GenerationProtocol::Chat
+            || !self.started
+            || !self.stopped
         {
             return Err(InvalidStream::Malformed);
         }
-        update.completed = self.completed;
-        Ok(update)
+        self.completed = true;
+        Ok(StreamUpdate { text_events: 0, completed: true })
+    }
+
+    /// Reject trailing buffered bytes/fields after a non-Gemini stream has completed.
+    pub fn check_trailing(&self, has_trailing: bool) -> Result<()> {
+        if self.completed && self.protocol != GenerationProtocol::Gemini && has_trailing {
+            return Err(InvalidStream::Malformed);
+        }
+        Ok(())
     }
 
     pub fn finish(&self) -> Result<()> {
@@ -134,22 +167,10 @@ impl StreamObserver {
         Ok(())
     }
 
-    fn frame(&mut self, data: &str, event: &str) -> Result<bool> {
+    fn observe_value(&mut self, value: &Value, event: &str) -> Result<bool> {
         if event == "error" || event == "response.failed" {
             return Err(InvalidStream::Malformed);
         }
-        if data == "[DONE]" {
-            if self.completed
-                || self.protocol != GenerationProtocol::Chat
-                || !self.started
-                || !self.stopped
-            {
-                return Err(InvalidStream::Malformed);
-            }
-            self.completed = true;
-            return Ok(false);
-        }
-        let value: Value = serde_json::from_str(data).map_err(|_| InvalidStream::Malformed)?;
         if !value.is_object() || value.get("error").is_some_and(|value| !value.is_null()) {
             return Err(InvalidStream::Malformed);
         }
@@ -160,11 +181,23 @@ impl StreamObserver {
             return Err(InvalidStream::Malformed);
         }
         match self.protocol {
-            GenerationProtocol::Chat => self.chat(&value),
-            GenerationProtocol::Messages => self.messages(&value, event),
-            GenerationProtocol::Responses => self.responses(&value, event),
-            GenerationProtocol::Gemini => self.gemini(&value),
+            GenerationProtocol::Chat => self.chat(value),
+            GenerationProtocol::Messages => self.messages(value, event),
+            GenerationProtocol::Responses => self.responses(value, event),
+            GenerationProtocol::Gemini => self.gemini(value),
         }
+    }
+
+    fn frame(&mut self, data: &str, event: &str) -> Result<bool> {
+        if event == "error" || event == "response.failed" {
+            return Err(InvalidStream::Malformed);
+        }
+        if data == "[DONE]" {
+            self.observe_done(Some(event))?;
+            return Ok(false);
+        }
+        let value: Value = serde_json::from_str(data).map_err(|_| InvalidStream::Malformed)?;
+        self.observe_value(&value, event)
     }
 
     fn chat(&mut self, value: &Value) -> Result<bool> {
@@ -414,16 +447,12 @@ pub(super) fn is_keepalive(kind: &str) -> bool {
     matches!(kind, "ping" | "heartbeat" | "keepalive")
 }
 
-fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn sse_field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     let (key, value) = line.split_once(':').unwrap_or((line, ""));
     (key == name).then(|| value.strip_prefix(' ').unwrap_or(value))
 }
 
-pub fn validated_body(
-    body: Body,
-    protocol: GenerationProtocol,
-    cancel: CancellationToken,
-) -> Body {
+pub fn validated_body(body: Body, protocol: GenerationProtocol, cancel: CancellationToken) -> Body {
     Body::from_stream(futures_util::stream::unfold(
         (body.into_data_stream(), StreamObserver::new(protocol), cancel, false),
         |(mut stream, mut observer, cancel, done)| async move {

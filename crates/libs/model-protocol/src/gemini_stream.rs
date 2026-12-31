@@ -16,6 +16,7 @@ struct Decoder {
     observer: super::stream_observer::StreamObserver,
     pending: super::sse_framing::Lines,
     data: String,
+    event: String,
     size: usize,
     done: bool,
     native: bool,
@@ -26,12 +27,28 @@ struct Decoder {
     finished: bool,
 }
 impl Decoder {
-    fn frame(&mut self, data: &str) -> Result<String, StatusCode> {
+    fn observe_and_frame(&mut self, data: &str, event_name: &str) -> Result<String, StatusCode> {
         if self.done {
             return Err(StatusCode::BAD_GATEWAY);
         }
+        if !self.native && data == "[DONE]" {
+            self.observer.observe_done(Some(event_name)).map_err(|_| StatusCode::BAD_GATEWAY)?;
+            let output = super::gemini::from_chat(
+                &json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":self.tools.values().cloned().collect::<Vec<_>>()},"finish_reason":self.reason}],"usage":self.usage}),
+                &self.model,
+            )?;
+            self.done = true;
+            return Ok(event(output));
+        }
+        let chunk: Value = serde_json::from_str(data).map_err(|_| StatusCode::BAD_GATEWAY)?;
+        self.observer
+            .observe_parsed_event(Some(event_name), &chunk)
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+        self.frame_value(chunk)
+    }
+
+    fn frame_value(&mut self, chunk: Value) -> Result<String, StatusCode> {
         if self.native {
-            let chunk: Value = serde_json::from_str(data).map_err(|_| StatusCode::BAD_GATEWAY)?;
             let chunk = super::gemini::output(chunk, &self.model)?;
             if chunk["candidates"]
                 .as_array()
@@ -42,15 +59,6 @@ impl Decoder {
             }
             return Ok(event(chunk));
         }
-        if data == "[DONE]" {
-            let output = super::gemini::from_chat(
-                &json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":self.tools.values().cloned().collect::<Vec<_>>()},"finish_reason":self.reason}],"usage":self.usage}),
-                &self.model,
-            )?;
-            self.done = true;
-            return Ok(event(output));
-        }
-        let chunk: Value = serde_json::from_str(data).map_err(|_| StatusCode::BAD_GATEWAY)?;
         if chunk.get("error").is_some() {
             return Err(StatusCode::BAD_GATEWAY);
         }
@@ -108,7 +116,11 @@ impl Decoder {
                             } else {
                                 &mut tool["function"][key]
                             };
-                            *slot = json!(format!("{}{text}", slot.as_str().unwrap_or_default()));
+                            if let Value::String(existing) = slot {
+                                existing.push_str(text);
+                            } else {
+                                *slot = Value::String(text.to_owned());
+                            }
                         }
                     }
                 }
@@ -121,23 +133,38 @@ impl Decoder {
         Ok(output)
     }
     fn push(&mut self, bytes: &[u8]) -> Result<String, StatusCode> {
-        self.observer.push(bytes).map_err(|_| StatusCode::BAD_GATEWAY)?;
-        self.size += bytes.len();
-        if self.size > LIMIT {
-            return Err(StatusCode::BAD_GATEWAY);
-        }
+        self.size = self
+            .size
+            .checked_add(bytes.len())
+            .filter(|n| *n <= LIMIT)
+            .ok_or(StatusCode::BAD_GATEWAY)?;
         let mut output = String::new();
         for line in self.pending.push(bytes, LIMIT).map_err(|_| StatusCode::BAD_GATEWAY)? {
             if line.is_empty() {
                 if !self.data.is_empty() {
                     let data = std::mem::take(&mut self.data);
-                    output.push_str(&self.frame(data.trim_end_matches('\n'))?);
+                    let event_name = std::mem::take(&mut self.event);
+                    output.push_str(
+                        &self.observe_and_frame(data.trim_end_matches('\n'), &event_name)?,
+                    );
                 }
-            } else if let Some(data) = line.strip_prefix("data:") {
-                self.data.push_str(data.strip_prefix(' ').unwrap_or(data));
-                self.data.push('\n');
+                self.event.clear();
+            } else {
+                if let Some(data) = super::stream_observer::sse_field(&line, "data") {
+                    self.data.push_str(data);
+                    self.data.push('\n');
+                }
+                if let Some(event_name) = super::stream_observer::sse_field(&line, "event") {
+                    self.event.clear();
+                    self.event.push_str(event_name);
+                }
             }
         }
+        self.observer
+            .check_trailing(
+                !self.pending.is_empty() || !self.data.is_empty() || !self.event.is_empty(),
+            )
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
         Ok(output)
     }
 }
@@ -219,6 +246,7 @@ pub async fn response(
                         && decoder.finished
                         && decoder.pending.is_empty()
                         && decoder.data.is_empty()
+                        && decoder.event.is_empty()
                         && decoder.observer.finish().is_ok() =>
                     {
                         return None;

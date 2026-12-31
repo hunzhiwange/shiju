@@ -117,13 +117,21 @@ async fn signed_tools_require_session_shadow_and_preserve_replay() {
     let context = super::gemini_shadow::Context {
         store: Default::default(),
         scope: ReferenceScope(RelayIdentity {
-            tenant: Default::default(), project: "project".into(), session: "session".into(),
-            provider: "provider".into(), model: "client".into(), generation: 1,
+            tenant: Default::default(),
+            project: "project".into(),
+            session: "session".into(),
+            provider: "provider".into(),
+            model: "client".into(),
+            generation: 1,
         }),
-        session: "conversation".into(), cancelled: Default::default(),
+        session: "conversation".into(),
+        cancelled: Default::default(),
     };
     let body = super::messages_gemini_stream::response_body_with_shadow(
-        Body::from(input), "client".into(), CancellationToken::new(), Some(context.clone()),
+        Body::from(input),
+        "client".into(),
+        CancellationToken::new(),
+        Some(context.clone()),
     );
     let output = to_bytes(body, 65536).await.unwrap();
     let output = std::str::from_utf8(&output).unwrap();
@@ -131,7 +139,8 @@ async fn signed_tools_require_session_shadow_and_preserve_replay() {
     let events = events(output);
     assert!(!events.iter().any(|v| v["type"] == "error"));
     assert_eq!(events.iter().filter(|v| v["type"] == "message_stop").count(), 1);
-    let tools: Vec<_> = events.iter().filter(|v| v["content_block"]["type"] == "tool_use").collect();
+    let tools: Vec<_> =
+        events.iter().filter(|v| v["content_block"]["type"] == "tool_use").collect();
     assert_eq!(tools.len(), 1);
     let mut replay = json!({"contents":[{"role":"model","parts":[{"functionCall":{
         "id":tools[0]["content_block"]["id"],"name":"lookup","args":{"city":"杭州"}
@@ -230,4 +239,99 @@ fn cc_route_049_stream_action_preserves_authorized_resource() {
     )
     .unwrap();
     assert!(super::messages_gemini_stream::stream_url(&target).is_err());
+}
+
+#[tokio::test]
+async fn gemini_stream_5000_argument_deltas_accumulate_without_quadratic_copy() {
+    const PAYLOAD_DELTAS: usize = 4_998;
+    let mut wire = String::with_capacity(PAYLOAD_DELTAS * 140 + 1024);
+    wire.push_str(&format!(
+        "data: {}\n\n",
+        json!({
+            "id": "chat-gemini-5000",
+            "model": "upstream-chat",
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "role": "assistant",
+                    "tool_calls": [{
+                        "index": 0,
+                        "id": "call_5000",
+                        "type": "function",
+                        "function": {"name": "lookup", "arguments": "{\"payload\":\""}
+                    }]
+                }
+            }]
+        })
+    ));
+    let delta_chunk = format!(
+        "data: {}\n\n",
+        json!({
+            "id": "chat-gemini-5000",
+            "model": "upstream-chat",
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "tool_calls": [{
+                        "index": 0,
+                        "function": {"arguments": "z"}
+                    }]
+                }
+            }]
+        })
+    );
+    for _ in 0..PAYLOAD_DELTAS {
+        wire.push_str(&delta_chunk);
+    }
+    wire.push_str(&format!(
+        "data: {}\n\n",
+        json!({
+            "id": "chat-gemini-5000",
+            "model": "upstream-chat",
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "tool_calls": [{
+                        "index": 0,
+                        "function": {"arguments": "\"}"}
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 13, "completion_tokens": 29, "total_tokens": 42}
+        })
+    ));
+    wire.push_str("data: [DONE]\n\n");
+
+    let upstream = reqwest::Response::from(
+        axum::http::Response::builder()
+            .header("content-type", "text/event-stream")
+            .body(wire)
+            .unwrap(),
+    );
+    let converted = super::gemini_stream::response(
+        upstream,
+        "client-gemini".into(),
+        true,
+        false,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("gemini stream response");
+    let body = to_bytes(converted.into_body(), 1024 * 1024).await.unwrap();
+    let frames = events(std::str::from_utf8(&body).unwrap());
+    assert_eq!(frames.len(), 1);
+    let candidate = &frames[0]["candidates"][0];
+    assert_eq!(candidate["finishReason"], "STOP");
+    assert_eq!(frames[0]["modelVersion"], "client-gemini");
+    assert_eq!(
+        frames[0]["usageMetadata"],
+        json!({"promptTokenCount": 13, "candidatesTokenCount": 29, "totalTokenCount": 42})
+    );
+    let call = &candidate["content"]["parts"][0]["functionCall"];
+    assert_eq!(call["id"], "call_5000");
+    assert_eq!(call["name"], "lookup");
+    let payload = call["args"]["payload"].as_str().unwrap();
+    assert_eq!(payload.len(), PAYLOAD_DELTAS);
+    assert!(payload.bytes().all(|b| b == b'z'));
 }

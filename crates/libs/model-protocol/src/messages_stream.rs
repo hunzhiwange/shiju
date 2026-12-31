@@ -19,6 +19,7 @@ struct Decoder {
     observer: super::stream_observer::StreamObserver,
     pending: super::sse_framing::Lines,
     data: String,
+    event: String,
     started: bool,
     done: bool,
     text_open: bool,
@@ -43,45 +44,75 @@ impl Decoder {
         }
         let reason = std::mem::replace(&mut self.reason, Value::Null);
         let chunk = json!({"id":self.id,"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]});
-        let out = self.frame(&chunk.to_string()).unwrap_or_default();
+        let out = self.frame_value(chunk).unwrap_or_default();
         self.reason = reason;
         out
     }
 
+    fn frame_done(&mut self) -> Result<String, StatusCode> {
+        if self.done {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        if !self.started || self.reason.is_null() {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        let tail = self.flush_inline();
+        let calls = self.tools.values().cloned().collect::<Vec<_>>();
+        let body = json!({"id":self.id,"choices":[{"message":{"role":"assistant","content":null,"tool_calls":calls},"finish_reason":self.reason}],"usage":self.usage});
+        let final_message = if self.resident {
+            super::messages_chat_result::from_chat(&body, &self.model)?
+        } else {
+            from_chat(&body, &self.model)?
+        };
+        let mut out = tail;
+        let mut index = self.block_index;
+        if self.text_open || self.reasoning_open {
+            out.push_str(&event(json!({"type":"content_block_stop","index":index})));
+            index += 1;
+        }
+        for block in final_message["content"].as_array().ok_or(StatusCode::BAD_GATEWAY)? {
+            out.push_str(&event(json!({"type":"content_block_start","index":index,"content_block":{"type":"tool_use","id":block["id"],"name":block["name"],"input":{}}})));
+            out.push_str(&event(json!({"type":"content_block_delta","index":index,"delta":{"type":"input_json_delta","partial_json":block["input"].to_string()}})));
+            out.push_str(&event(json!({"type":"content_block_stop","index":index})));
+            index += 1;
+        }
+        out.push_str(&event(json!({"type":"message_delta","delta":{"stop_reason":final_message["stop_reason"],"stop_sequence":null},"usage":final_message["usage"]})));
+        out.push_str(&event(json!({"type":"message_stop"})));
+        self.done = true;
+        Ok(out)
+    }
+
+    #[cfg(test)]
     fn frame(&mut self, data: &str) -> Result<String, StatusCode> {
         if self.done {
             return Err(StatusCode::BAD_GATEWAY);
         }
         if data == "[DONE]" {
-            if !self.started || self.reason.is_null() {
-                return Err(StatusCode::BAD_GATEWAY);
-            }
-            let tail = self.flush_inline();
-            let calls = self.tools.values().cloned().collect::<Vec<_>>();
-            let body = json!({"id":self.id,"choices":[{"message":{"role":"assistant","content":null,"tool_calls":calls},"finish_reason":self.reason}],"usage":self.usage});
-            let final_message = if self.resident {
-                super::messages_chat_result::from_chat(&body, &self.model)?
-            } else {
-                from_chat(&body, &self.model)?
-            };
-            let mut out = tail;
-            let mut index = self.block_index;
-            if self.text_open || self.reasoning_open {
-                out.push_str(&event(json!({"type":"content_block_stop","index":index})));
-                index += 1;
-            }
-            for block in final_message["content"].as_array().ok_or(StatusCode::BAD_GATEWAY)? {
-                out.push_str(&event(json!({"type":"content_block_start","index":index,"content_block":{"type":"tool_use","id":block["id"],"name":block["name"],"input":{}}})));
-                out.push_str(&event(json!({"type":"content_block_delta","index":index,"delta":{"type":"input_json_delta","partial_json":block["input"].to_string()}})));
-                out.push_str(&event(json!({"type":"content_block_stop","index":index})));
-                index += 1;
-            }
-            out.push_str(&event(json!({"type":"message_delta","delta":{"stop_reason":final_message["stop_reason"],"stop_sequence":null},"usage":final_message["usage"]})));
-            out.push_str(&event(json!({"type":"message_stop"})));
-            self.done = true;
-            return Ok(out);
+            return self.frame_done();
         }
-        let mut chunk: Value = serde_json::from_str(data).map_err(|_| StatusCode::BAD_GATEWAY)?;
+        let chunk: Value = serde_json::from_str(data).map_err(|_| StatusCode::BAD_GATEWAY)?;
+        self.frame_value(chunk)
+    }
+
+    fn observe_and_frame(&mut self, data: &str, event_name: &str) -> Result<String, StatusCode> {
+        if self.done {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        if data == "[DONE]" {
+            self.observer.observe_done(Some(event_name)).map_err(|_| StatusCode::BAD_GATEWAY)?;
+            return self.frame_done();
+        }
+        let chunk: Value = serde_json::from_str(data).map_err(|_| StatusCode::BAD_GATEWAY)?;
+        self.observer
+            .observe_parsed_event(Some(event_name), &chunk)
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+        self.frame_value(chunk)
+    }
+
+    fn frame_value(&mut self, mut chunk: Value) -> Result<String, StatusCode> {
+        if self.done {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
         if chunk.get("error").is_some() {
             return Err(StatusCode::BAD_GATEWAY);
         }
@@ -206,7 +237,11 @@ impl Decoder {
                             } else {
                                 &mut tool["function"][target]
                             };
-                            *slot = json!(format!("{}{value}", slot.as_str().unwrap_or_default()));
+                            if let Value::String(existing) = slot {
+                                existing.push_str(value);
+                            } else {
+                                *slot = Value::String(value.to_owned());
+                            }
                         }
                     }
                 }
@@ -219,38 +254,48 @@ impl Decoder {
         Ok(out)
     }
     fn push(&mut self, bytes: &[u8]) -> Result<String, StatusCode> {
-        if !self.resident {
-            self.observer.push(bytes).map_err(|_| StatusCode::BAD_GATEWAY)?;
-        }
         let resident = self.resident;
         let mut out = String::new();
         for fragment in bytes.split_inclusive(|byte| resident && *byte == b'\n') {
             if self.resident && self.done {
                 break;
             }
-            self.size += fragment.len();
-            if self.size > LIMIT {
-                return Err(StatusCode::BAD_GATEWAY);
-            }
+            self.size = self
+                .size
+                .checked_add(fragment.len())
+                .filter(|n| *n <= LIMIT)
+                .ok_or(StatusCode::BAD_GATEWAY)?;
             for line in self.pending.push(fragment, LIMIT).map_err(|_| StatusCode::BAD_GATEWAY)? {
                 if self.resident && self.done {
                     break;
                 }
-                if self.resident {
-                    self.observer
-                        .push(format!("{line}\n").as_bytes())
-                        .map_err(|_| StatusCode::BAD_GATEWAY)?;
-                }
                 if line.is_empty() {
                     if !self.data.is_empty() {
                         let data = std::mem::take(&mut self.data);
-                        out.push_str(&self.frame(data.trim_end_matches('\n'))?);
+                        let event_name = std::mem::take(&mut self.event);
+                        out.push_str(
+                            &self.observe_and_frame(data.trim_end_matches('\n'), &event_name)?,
+                        );
                     }
-                } else if let Some(data) = line.strip_prefix("data:") {
-                    self.data.push_str(data.strip_prefix(' ').unwrap_or(data));
-                    self.data.push('\n');
+                    self.event.clear();
+                } else {
+                    if let Some(data) = super::stream_observer::sse_field(&line, "data") {
+                        self.data.push_str(data);
+                        self.data.push('\n');
+                    }
+                    if let Some(event_name) = super::stream_observer::sse_field(&line, "event") {
+                        self.event.clear();
+                        self.event.push_str(event_name);
+                    }
                 }
             }
+        }
+        if !(self.resident && self.done) {
+            self.observer
+                .check_trailing(
+                    !self.pending.is_empty() || !self.data.is_empty() || !self.event.is_empty(),
+                )
+                .map_err(|_| StatusCode::BAD_GATEWAY)?;
         }
         Ok(out)
     }
@@ -276,6 +321,9 @@ pub async fn collect_thinking(
         let next = tokio::select! { biased; () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT), next = stream.next() => next };
         let bytes = next.ok_or(StatusCode::BAD_GATEWAY)?.map_err(|_| StatusCode::BAD_GATEWAY)?;
         decoder.push(&bytes)?;
+    }
+    if !decoder.pending.is_empty() || !decoder.data.is_empty() || !decoder.event.is_empty() {
+        return Err(StatusCode::BAD_GATEWAY);
     }
     decoder.observer.finish().map_err(|_| StatusCode::BAD_GATEWAY)?;
     Ok(json!({"id":decoder.id,"choices":[{"message":{

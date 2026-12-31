@@ -122,3 +122,93 @@ fn model_protocol_016_input_limit_is_bounded() {
     let mut decoder = Decoder::default();
     assert_eq!(decoder.push(&vec![b'x'; super::LIMIT + 1]), Err(StatusCode::BAD_GATEWAY));
 }
+
+#[tokio::test]
+async fn chat_to_messages_5000_argument_deltas_accumulate_and_preserve_observer() {
+    const PAYLOAD_DELTAS: usize = 4_998;
+    let mut wire = String::with_capacity(PAYLOAD_DELTAS * 140 + 1024);
+    wire.push_str(&format!(
+        "data: {}\n\n",
+        json!({
+            "id": "reply-5000",
+            "model": "upstream-chat",
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "role": "assistant",
+                    "tool_calls": [{
+                        "index": 0,
+                        "id": "call_5000",
+                        "type": "function",
+                        "function": {"name": "lookup", "arguments": "{\"payload\":\""}
+                    }]
+                }
+            }]
+        })
+    ));
+    let delta_chunk = format!(
+        "data: {}\n\n",
+        json!({
+            "id": "reply-5000",
+            "model": "upstream-chat",
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "tool_calls": [{
+                        "index": 0,
+                        "function": {"arguments": "a"}
+                    }]
+                }
+            }]
+        })
+    );
+    for _ in 0..PAYLOAD_DELTAS {
+        wire.push_str(&delta_chunk);
+    }
+    wire.push_str(&format!(
+        "data: {}\n\n",
+        json!({
+            "id": "reply-5000",
+            "model": "upstream-chat",
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "tool_calls": [{
+                        "index": 0,
+                        "function": {"arguments": "\"}"}
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 13, "completion_tokens": 29}
+        })
+    ));
+    wire.push_str("data: [DONE]\n\n");
+
+    for resident in [false, true] {
+        let mut decoder = Decoder { model: "selected".into(), resident, ..Default::default() };
+        let output = decoder.push(wire.as_bytes()).expect("push 5000 argument deltas");
+        assert!(decoder.done);
+        assert_eq!(decoder.observer.actual_model(), Some("upstream-chat"));
+        assert!(decoder.observer.finish().is_ok());
+
+        let events: Vec<serde_json::Value> = output
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(events.last().unwrap()["type"], "message_stop");
+        assert_eq!(events.iter().filter(|v| v["type"] == "message_stop").count(), 1);
+        let input_delta = events
+            .iter()
+            .find(|v| v["delta"]["type"] == "input_json_delta")
+            .expect("tool input_json_delta");
+        let parsed_args: serde_json::Value =
+            serde_json::from_str(input_delta["delta"]["partial_json"].as_str().unwrap()).unwrap();
+        assert_eq!(parsed_args["payload"].as_str().unwrap().len(), PAYLOAD_DELTAS);
+        assert!(parsed_args["payload"].as_str().unwrap().bytes().all(|b| b == b'a'));
+        let terminal = events.iter().find(|v| v["type"] == "message_delta").unwrap();
+        assert_eq!(terminal["delta"]["stop_reason"], "tool_use");
+        assert_eq!(terminal["usage"], json!({"input_tokens": 13, "output_tokens": 29}));
+    }
+}

@@ -34,7 +34,9 @@ fn model_protocol_023_native_streams_emit_unicode_before_verified_terminal() {
         let tail = d.finish().unwrap();
         assert!(tail.contains("[DONE]"));
         assert!(tail.contains("\"total_tokens\":5"));
-        let created = out.lines().chain(tail.lines())
+        let created = out
+            .lines()
+            .chain(tail.lines())
             .filter_map(|line| line.strip_prefix("data: "))
             .filter(|data| *data != "[DONE]")
             .map(|data| {
@@ -209,10 +211,12 @@ fn acp_bound_chat_responses_tool_roundtrip_preserves_cursor_opaque_history() {
         revision: "1".into(),
     };
     let store = Arc::new(Store::default());
-    let user = json!({"type":"message","role":"user","content":[{"type":"input_text","text":"查资料"}]});
+    let user =
+        json!({"type":"message","role":"user","content":[{"type":"input_text","text":"查资料"}]});
     let mut request = json!({"input":[user]});
     let mut decoder = Decoder::new(P::Responses, "bound".into());
-    decoder.inline_chat_history = Some(InlineChatHistory::prepare(store.clone(), &binding, &mut request, false).unwrap());
+    decoder.inline_chat_history =
+        Some(InlineChatHistory::prepare(store.clone(), &binding, &mut request, false).unwrap());
 
     let mut events = responses_tool_turn();
     let reasoning = json!({
@@ -221,17 +225,29 @@ fn acp_bound_chat_responses_tool_roundtrip_preserves_cursor_opaque_history() {
     events[2]["item"] = reasoning.clone();
     events.last_mut().unwrap()["response"]["output"][0] = reasoning;
     let output = events.last().unwrap()["response"]["output"].as_array().unwrap().clone();
-    let wire = decoder.push(responses_wire(&events).as_bytes()).unwrap() + &decoder.finish().unwrap();
+    let wire =
+        decoder.push(responses_wire(&events).as_bytes()).unwrap() + &decoder.finish().unwrap();
     assert!(wire.ends_with("data: [DONE]\n\n"));
     assert!(!wire.contains("fixture-opaque"));
-    let mut chat: Value = serde_json::from_str(wire.lines().rev().filter_map(|line|
-        line.strip_prefix("data: ").filter(|data| *data != "[DONE]")).next().unwrap()).unwrap();
+    let mut chat: Value = serde_json::from_str(
+        wire.lines()
+            .rev()
+            .filter_map(|line| line.strip_prefix("data: ").filter(|data| *data != "[DONE]"))
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
     let mut calls = chat["choices"][0]["delta"]["tool_calls"].take();
     for call in calls.as_array_mut().unwrap() {
         call.as_object_mut().unwrap().remove("index");
     }
     let mut input = vec![user];
-    input.extend(responses_visible_items(&json!({"role":"assistant","content":"正在查询","tool_calls":calls})).unwrap());
+    input.extend(
+        responses_visible_items(
+            &json!({"role":"assistant","content":"正在查询","tool_calls":calls}),
+        )
+        .unwrap(),
+    );
     let results = [
         json!({"type":"function_call_output","call_id":"call_lookup","output":"找到"}),
         json!({"type":"function_call_output","call_id":"call_echo","output":"原样"}),
@@ -353,15 +369,11 @@ fn acp_bound_chat_responses_tool_roundtrip_rejects_unverified_calls() {
     let mut trailing = events.clone();
     trailing.push(events[1].clone());
     let mut foreign_metadata = events.clone();
-    foreign_metadata
-        .iter_mut()
-        .find(|event| event["type"] == "response.metadata")
-        .unwrap()["response_id"] = "another-response".into();
+    foreign_metadata.iter_mut().find(|event| event["type"] == "response.metadata").unwrap()["response_id"] =
+        "another-response".into();
     let mut metadata_error = events.clone();
-    metadata_error
-        .iter_mut()
-        .find(|event| event["type"] == "response.metadata")
-        .unwrap()["error"] = json!({"code":"server_error"});
+    metadata_error.iter_mut().find(|event| event["type"] == "response.metadata").unwrap()["error"] =
+        json!({"code":"server_error"});
     let truncated = events[..events.len() - 1].to_vec();
     for events in [
         wrong_fragment,
@@ -433,4 +445,211 @@ fn acp_bound_chat_responses_tool_roundtrip_rejects_state_that_chat_cannot_replay
         crate::protocol_bridge::request(P::Responses, &request),
         Err(StatusCode::UNPROCESSABLE_ENTITY)
     );
+}
+
+#[test]
+fn messages_5000_text_deltas_accumulate_and_preserve_observer_fields() {
+    const DELTAS: usize = 5_000;
+    let mut decoder = Decoder::new(P::Messages, "bound".into());
+    let mut input = String::with_capacity(DELTAS * 96 + 512);
+    input.push_str(&frame(json!({
+        "type": "message_start",
+        "message": {
+            "id": "msg_5000",
+            "type": "message",
+            "role": "assistant",
+            "model": "api",
+            "usage": {"input_tokens": 17, "output_tokens": 0},
+            "content": []
+        }
+    })));
+    input.push_str(&frame(json!({
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {"type": "text", "text": ""}
+    })));
+    let delta_frame = frame(json!({
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {"type": "text_delta", "text": "x"}
+    }));
+    for _ in 0..DELTAS {
+        input.push_str(&delta_frame);
+    }
+    input.push_str(&frame(json!({"type": "content_block_stop", "index": 0})));
+    input.push_str(&frame(json!({
+        "type": "message_delta",
+        "delta": {"stop_reason": "end_turn"},
+        "usage": {"output_tokens": DELTAS}
+    })));
+    input.push_str(&frame(json!({"type": "message_stop"})));
+
+    let emitted = decoder.push(input.as_bytes()).expect("push 5000 text deltas");
+    let tail = decoder.finish().expect("finish 5000 text deltas");
+
+    assert_eq!(decoder.observer.actual_model(), Some("api"));
+    let mut accumulated = String::new();
+    for data in emitted
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter(|data| *data != "[DONE]")
+    {
+        let chunk: Value = serde_json::from_str(data).unwrap();
+        if let Some(content) = chunk["choices"][0]["delta"]["content"].as_str() {
+            accumulated.push_str(content);
+        }
+    }
+    assert_eq!(accumulated.len(), DELTAS);
+    assert!(accumulated.bytes().all(|byte| byte == b'x'));
+    assert!(tail.ends_with("data: [DONE]\n\n"));
+    let terminal: Value = serde_json::from_str(
+        tail.lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .find(|data| *data != "[DONE]")
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(terminal["choices"][0]["finish_reason"], "stop");
+    assert_eq!(
+        terminal["usage"],
+        json!({"prompt_tokens": 17, "completion_tokens": DELTAS, "total_tokens": 17 + DELTAS})
+    );
+}
+
+#[test]
+fn stream_observer_push_matches_observe_parsed_event_across_protocols() {
+    use crate::stream_observer::StreamObserver;
+
+    let chat_frames = vec![
+        (
+            None,
+            Some(
+                json!({"id":"c1","object":"chat.completion.chunk","model":"api","choices":[{"index":0,"delta":{"role":"assistant","content":"你好"}}]}),
+            ),
+        ),
+        (
+            None,
+            Some(
+                json!({"id":"c1","object":"chat.completion.chunk","model":"api","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}),
+            ),
+        ),
+        (None, None),
+    ];
+    let messages_frames = vec![
+        (
+            Some("message_start"),
+            Some(
+                json!({"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"api","usage":{"input_tokens":2,"output_tokens":0},"content":[]}}),
+            ),
+        ),
+        (
+            Some("content_block_start"),
+            Some(
+                json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+            ),
+        ),
+        (
+            Some("content_block_delta"),
+            Some(
+                json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"你好"}}),
+            ),
+        ),
+        (Some("content_block_stop"), Some(json!({"type":"content_block_stop","index":0}))),
+        (
+            Some("message_delta"),
+            Some(
+                json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}),
+            ),
+        ),
+        (Some("message_stop"), Some(json!({"type":"message_stop"}))),
+    ];
+    let responses_frames = vec![
+        (
+            Some("response.created"),
+            Some(
+                json!({"type":"response.created","response":{"model":"api","status":"in_progress"}}),
+            ),
+        ),
+        (
+            Some("response.output_text.delta"),
+            Some(json!({"type":"response.output_text.delta","delta":"你好"})),
+        ),
+        (
+            Some("response.completed"),
+            Some(
+                json!({"type":"response.completed","response":{"id":"r","model":"api","status":"completed","output":[],"usage":{"input_tokens":2,"output_tokens":3}}}),
+            ),
+        ),
+    ];
+    let gemini_frames = vec![
+        (
+            None,
+            Some(
+                json!({"modelVersion":"api","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"你好"}]}}]}),
+            ),
+        ),
+        (
+            None,
+            Some(
+                json!({"modelVersion":"api","candidates":[{"index":0,"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3}}),
+            ),
+        ),
+    ];
+
+    for (protocol, frames) in [
+        (P::Chat, chat_frames),
+        (P::Messages, messages_frames),
+        (P::Responses, responses_frames),
+        (P::Gemini, gemini_frames),
+    ] {
+        let mut raw_wire = String::new();
+        for (event_name, payload) in &frames {
+            if let Some(event_name) = event_name {
+                raw_wire.push_str(&format!("event: {event_name}\n"));
+            }
+            match payload {
+                Some(value) => raw_wire.push_str(&format!("data: {value}\n\n")),
+                None => raw_wire.push_str("data: [DONE]\n\n"),
+            }
+        }
+
+        let mut via_push = StreamObserver::new(protocol);
+        let push_update = via_push.push(raw_wire.as_bytes()).expect("push observer");
+        via_push.finish().expect("push finish");
+
+        let mut via_parsed = StreamObserver::new(protocol);
+        let mut parsed_text = 0;
+        let mut parsed_completed = false;
+        for (event_name, payload) in &frames {
+            let update = match payload {
+                Some(value) => {
+                    via_parsed.observe_parsed_event(*event_name, value).expect("parsed observer")
+                }
+                None => via_parsed.observe_done(*event_name).expect("parsed done"),
+            };
+            parsed_text += update.text_events;
+            parsed_completed = update.completed;
+        }
+        via_parsed.check_trailing(false).expect("no trailing");
+        via_parsed.finish().expect("parsed finish");
+
+        assert_eq!(parsed_text, push_update.text_events, "{protocol:?}");
+        assert_eq!(parsed_completed, push_update.completed, "{protocol:?}");
+        assert_eq!(via_parsed.actual_model(), via_push.actual_model(), "{protocol:?}");
+        assert_eq!(via_parsed.actual_model(), Some("api"));
+        if protocol != P::Gemini {
+            assert!(via_parsed.check_trailing(true).is_err(), "{protocol:?}");
+        }
+    }
+
+    let mut observer = StreamObserver::new(P::Messages);
+    assert!(
+        observer
+            .observe_parsed_event(
+                Some("wrong_event"),
+                &json!({"type":"message_start","message":{"role":"assistant","model":"api"}}),
+            )
+            .is_err()
+    );
+    assert!(observer.observe_parsed_event(Some("error"), &json!({"type":"ping"})).is_err());
 }

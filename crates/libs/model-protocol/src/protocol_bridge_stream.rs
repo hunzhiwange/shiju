@@ -5,10 +5,10 @@ use axum::{
     http::{StatusCode, header},
 };
 use futures_util::StreamExt;
+use model_protocols::ModelProtocol as P;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use tokio_util::sync::CancellationToken;
-use model_protocols::ModelProtocol as P;
 const LIMIT: usize = 4 * 1024 * 1024;
 const BAD: StatusCode = StatusCode::BAD_GATEWAY;
 
@@ -58,6 +58,7 @@ pub struct Decoder {
     observer: super::stream_observer::StreamObserver,
     pending: super::sse_framing::Lines,
     data: String,
+    event: String,
     size: usize,
     native: Value,
     tool_json: BTreeMap<u64, String>,
@@ -80,6 +81,7 @@ impl Decoder {
             observer: super::stream_observer::StreamObserver::new(target),
             pending: super::sse_framing::Lines::default(),
             data: String::new(),
+            event: String::new(),
             size: 0,
             native: Value::Null,
             tool_json: BTreeMap::new(),
@@ -94,22 +96,39 @@ impl Decoder {
         }
     }
     pub fn push(&mut self, bytes: &[u8]) -> Result<String, StatusCode> {
-        self.observer.push(bytes).map_err(|_| BAD)?;
         self.size = self.size.checked_add(bytes.len()).filter(|n| *n <= LIMIT).ok_or(BAD)?;
         let mut out = String::new();
         for line in self.pending.push(bytes, LIMIT).map_err(|_| BAD)? {
             if line.is_empty() {
                 if !self.data.is_empty() {
                     let data = std::mem::take(&mut self.data);
-                    let v: Value =
-                        serde_json::from_str(data.trim_end_matches('\n')).map_err(|_| BAD)?;
+                    let event = std::mem::take(&mut self.event);
+                    let payload = data.trim_end_matches('\n');
+                    if payload == "[DONE]" {
+                        self.observer.observe_done(Some(&event)).map_err(|_| BAD)?;
+                        return Err(BAD);
+                    }
+                    let v: Value = serde_json::from_str(payload).map_err(|_| BAD)?;
+                    self.observer.observe_parsed_event(Some(&event), &v).map_err(|_| BAD)?;
                     out.push_str(&self.frame(v)?);
                 }
-            } else if let Some(data) = line.strip_prefix("data:") {
-                self.data.push_str(data.strip_prefix(' ').unwrap_or(data));
-                self.data.push('\n');
+                self.event.clear();
+            } else {
+                if let Some(data) = super::stream_observer::sse_field(&line, "data") {
+                    self.data.push_str(data);
+                    self.data.push('\n');
+                }
+                if let Some(event) = super::stream_observer::sse_field(&line, "event") {
+                    self.event.clear();
+                    self.event.push_str(event);
+                }
             }
         }
+        self.observer
+            .check_trailing(
+                !self.pending.is_empty() || !self.data.is_empty() || !self.event.is_empty(),
+            )
+            .map_err(|_| BAD)?;
         Ok(out)
     }
     fn chunk(&mut self, delta: Value, reason: Value, usage: Value) -> String {
@@ -130,7 +149,8 @@ impl Decoder {
         let item = &event["item"];
         if self.replays_reasoning() && item["type"] == "reasoning" {
             let index = event["output_index"].as_u64().ok_or(BAD)?;
-            let id = item["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 1024).ok_or(BAD)?;
+            let id =
+                item["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 1024).ok_or(BAD)?;
             if done {
                 let (started_id, completed) = self.reasoning_items.get_mut(&index).ok_or(BAD)?;
                 if started_id != id || completed.is_some() {
@@ -195,7 +215,9 @@ impl Decoder {
                 Self::validate_reasoning(item)?;
                 let (_, completed) = self.reasoning_items.get(&(index as u64)).ok_or(BAD)?;
                 let completed = completed.as_ref().ok_or(BAD)?;
-                if completed["id"] != item["id"] || completed["encrypted_content"] != item["encrypted_content"] {
+                if completed["id"] != item["id"]
+                    || completed["encrypted_content"] != item["encrypted_content"]
+                {
                     return Err(BAD);
                 }
                 reasoning_count += 1;
@@ -279,9 +301,11 @@ impl Decoder {
                     match v["delta"]["type"].as_str() {
                         Some("text_delta") if part["type"] == "text" => {
                             let t = v["delta"]["text"].as_str().ok_or(BAD)?;
+                            let Value::String(part_text) = &mut part["text"] else {
+                                return Err(BAD);
+                            };
                             text.push_str(t);
-                            part["text"] =
-                                format!("{}{t}", part["text"].as_str().ok_or(BAD)?).into();
+                            part_text.push_str(t);
                         }
                         Some("input_json_delta") if part["type"] == "tool_use" => self
                             .tool_json
@@ -341,11 +365,14 @@ impl Decoder {
                         return Err(BAD);
                     }
                 }
-                Some("response.reasoning_summary_part.added" | "response.reasoning_summary_part.done"
-                    | "response.reasoning_summary_text.delta" | "response.reasoning_summary_text.done"
-                    | "response.reasoning_text.delta" | "response.reasoning_text.done")
-                    if self.replays_reasoning() =>
-                {
+                Some(
+                    "response.reasoning_summary_part.added"
+                    | "response.reasoning_summary_part.done"
+                    | "response.reasoning_summary_text.delta"
+                    | "response.reasoning_summary_text.done"
+                    | "response.reasoning_text.delta"
+                    | "response.reasoning_text.done",
+                ) if self.replays_reasoning() => {
                     let index = v["output_index"].as_u64().ok_or(BAD)?;
                     let (id, completed) = self.reasoning_items.get(&index).ok_or(BAD)?;
                     if completed.is_some() || v["item_id"].as_str() != Some(id.as_str()) {
@@ -367,9 +394,13 @@ impl Decoder {
                 }
                 if let Some(usage) = v.get("usageMetadata") {
                     if self.gemini_shadow.is_some() {
-                        self.native.as_object_mut().ok_or(BAD)?
-                            .entry("usageMetadata").or_insert_with(|| json!({}))
-                            .as_object_mut().ok_or(BAD)?
+                        self.native
+                            .as_object_mut()
+                            .ok_or(BAD)?
+                            .entry("usageMetadata")
+                            .or_insert_with(|| json!({}))
+                            .as_object_mut()
+                            .ok_or(BAD)?
                             .extend(usage.as_object().ok_or(BAD)?.clone());
                     } else {
                         self.native["usageMetadata"] = usage.clone();
@@ -386,7 +417,10 @@ impl Decoder {
                                     .transpose()?
                                     .unwrap_or(false);
                                 if self.gemini_shadow.is_none()
-                                    && (thought || part.get("thoughtSignature").is_some_and(|v| !v.is_null()))
+                                    && (thought
+                                        || part
+                                            .get("thoughtSignature")
+                                            .is_some_and(|v| !v.is_null()))
                                 {
                                     return Err(BAD);
                                 }
@@ -415,7 +449,11 @@ impl Decoder {
     }
     fn finish_chat(&mut self) -> Result<Value, StatusCode> {
         self.observer.finish().map_err(|_| BAD)?;
-        if !self.pending.is_empty() || !self.data.is_empty() || !self.tool_json.is_empty() {
+        if !self.pending.is_empty()
+            || !self.data.is_empty()
+            || !self.event.is_empty()
+            || !self.tool_json.is_empty()
+        {
             return Err(BAD);
         }
         if self.target == P::Responses {
@@ -483,7 +521,8 @@ pub async fn response_with_history(
     cancel: CancellationToken,
     history: Option<InlineChatHistory>,
 ) -> Result<reqwest::Response, StatusCode> {
-    response_with_replay(response, target, model, streaming, cancel, history.map(Replay::Responses)).await
+    response_with_replay(response, target, model, streaming, cancel, history.map(Replay::Responses))
+        .await
 }
 
 pub async fn gemini_chat_response(
@@ -493,7 +532,15 @@ pub async fn gemini_chat_response(
     cancel: CancellationToken,
     shadow: super::gemini_shadow::Context,
 ) -> Result<reqwest::Response, StatusCode> {
-    response_with_replay(response, P::Gemini, model, streaming, cancel, Some(Replay::Gemini(shadow))).await
+    response_with_replay(
+        response,
+        P::Gemini,
+        model,
+        streaming,
+        cancel,
+        Some(Replay::Gemini(shadow)),
+    )
+    .await
 }
 
 fn gemini_chat_result(
@@ -505,7 +552,9 @@ fn gemini_chat_result(
     if native.get("modelVersion").is_none_or(Value::is_null) {
         native.as_object_mut().ok_or(BAD)?.insert("modelVersion".into(), model.into());
     }
-    if let Some(parts) = native.pointer_mut("/candidates/0/content/parts").and_then(Value::as_array_mut) {
+    if let Some(parts) =
+        native.pointer_mut("/candidates/0/content/parts").and_then(Value::as_array_mut)
+    {
         parts.retain(|part| part["thought"] != true || part.get("functionCall").is_some());
     }
     if let Some(usage) = native.get_mut("usageMetadata").and_then(Value::as_object_mut) {

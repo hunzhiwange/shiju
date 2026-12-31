@@ -1,6 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -20,6 +20,8 @@ pub const STREAM_REQUEST_ID_HEADER: &str = "x-vw-stream-request-id";
 const LAST_EVENT_ID_HEADER: &str = "last-event-id";
 const DEFAULT_TERMINAL_CAPACITY: usize = 128;
 const DEFAULT_TERMINAL_TTL: Duration = Duration::from_secs(15 * 60);
+const DEFAULT_MAX_BUFFERED_BYTES: usize = 16 * 1024 * 1024;
+const SUBSCRIPTION_BATCH_SIZE: usize = 32;
 const MAX_REQUEST_ID_LEN: usize = 128;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -102,14 +104,53 @@ pub struct StoredEvent {
     pub data: String,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SharedStoredEvent {
+    pub id: u64,
+    pub data: Arc<str>,
+}
+
+impl SharedStoredEvent {
+    pub fn data(&self) -> &str {
+        &self.data
+    }
+}
+
 #[derive(Debug)]
 struct RunState {
-    events: Vec<StoredEvent>,
+    events: VecDeque<SharedStoredEvent>,
+    base_id: u64,
+    next_id: u64,
+    buffered_bytes: usize,
     terminal: bool,
-    completed_at: Option<Instant>,
-    completion_order: Option<u64>,
     cancellation: Option<StreamCancellation>,
     cancellation_requested: bool,
+}
+
+impl RunState {
+    fn new() -> Self {
+        Self {
+            events: VecDeque::new(),
+            base_id: 1,
+            next_id: 1,
+            buffered_bytes: 0,
+            terminal: false,
+            cancellation: None,
+            cancellation_requested: false,
+        }
+    }
+
+    fn has_published(&self) -> bool {
+        self.next_id > 1
+    }
+
+    fn last_event_id(&self) -> u64 {
+        self.next_id.saturating_sub(1)
+    }
+
+    fn is_cursor_evicted(&self, cursor: u64) -> bool {
+        cursor.saturating_add(1) < self.base_id
+    }
 }
 
 #[derive(Clone)]
@@ -129,17 +170,27 @@ impl StreamCancellation {
 
 #[derive(Debug)]
 struct StreamRun {
+    run_id: u64,
     key: StreamKey,
     request_signature: String,
     chat_session_id: Option<String>,
+    allocated_parent: bool,
     state: Mutex<RunState>,
     changes: watch::Sender<u64>,
+}
+
+#[derive(Debug)]
+struct CompletedRunEntry {
+    key: StreamKey,
+    run_id: u64,
+    completed_at: Instant,
 }
 
 #[derive(Debug, Default)]
 struct StoreState {
     runs: HashMap<StreamKey, Arc<StreamRun>>,
-    next_completion_order: u64,
+    completed_order: VecDeque<CompletedRunEntry>,
+    next_run_id: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -147,6 +198,7 @@ pub struct ResumableStreamStore {
     state: Arc<Mutex<StoreState>>,
     terminal_capacity: usize,
     terminal_ttl: Duration,
+    max_buffered_bytes: usize,
 }
 
 #[derive(Debug)]
@@ -160,6 +212,7 @@ pub struct OpenedStream {
 pub struct ResumableSubscription {
     run: Arc<StreamRun>,
     cursor: u64,
+    pending: VecDeque<SharedStoredEvent>,
     changes: watch::Receiver<u64>,
 }
 
@@ -171,7 +224,20 @@ pub struct ResumableProducer {
 
 impl ResumableStreamStore {
     pub fn new(terminal_capacity: usize, terminal_ttl: Duration) -> Self {
-        Self { state: Arc::new(Mutex::new(StoreState::default())), terminal_capacity, terminal_ttl }
+        Self::with_max_buffered_bytes(terminal_capacity, terminal_ttl, DEFAULT_MAX_BUFFERED_BYTES)
+    }
+
+    pub fn with_max_buffered_bytes(
+        terminal_capacity: usize,
+        terminal_ttl: Duration,
+        max_buffered_bytes: usize,
+    ) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(StoreState::default())),
+            terminal_capacity,
+            terminal_ttl,
+            max_buffered_bytes,
+        }
     }
 
     pub fn open(
@@ -238,14 +304,12 @@ impl ResumableStreamStore {
         }).max_by(|left, right| left.key.request_id.cmp(&right.key.request_id))?;
         let cursor = if request_id == Some(run.key.request_id.as_str()) { after } else { 0 };
         let stream = lock_or_recover(&run.state);
-        if stream.terminal && stream.events.last().is_none_or(|event| event.id <= cursor) {
+        if (cursor > 0 && stream.is_cursor_evicted(cursor))
+            || (stream.terminal && stream.last_event_id() <= cursor)
+        {
             return None;
         }
-        Some(ResumableSubscription {
-            run: Arc::clone(run),
-            cursor,
-            changes: run.changes.subscribe(),
-        })
+        Some(ResumableSubscription::new(Arc::clone(run), cursor))
     }
 
     pub fn open_scheduler_chat(
@@ -287,14 +351,12 @@ impl ResumableStreamStore {
             .filter(|(request_id, _)| *request_id == run.key.request_id.as_str())
             .map_or(0, |(_, after)| after);
         let stream = lock_or_recover(&run.state);
-        if stream.terminal && stream.events.last().is_none_or(|event| event.id <= cursor) {
+        if (cursor > 0 && stream.is_cursor_evicted(cursor))
+            || (stream.terminal && stream.last_event_id() <= cursor)
+        {
             return None;
         }
-        Some(ResumableSubscription {
-            run: Arc::clone(run),
-            cursor,
-            changes: run.changes.subscribe(),
-        })
+        Some(ResumableSubscription::new(Arc::clone(run), cursor))
     }
 
     /// A cursor, including zero, is replay-only. On ResumeUnavailable read
@@ -345,7 +407,27 @@ impl ResumableStreamStore {
         let run = self
             .collaboration_run(scope, request_id, parent_session_id)
             .ok_or(StreamOpenError::ResumeUnavailable)?;
-        Ok(ResumableSubscription { changes: run.changes.subscribe(), run, cursor })
+        {
+            let stream = lock_or_recover(&run.state);
+            if cursor > 0 && stream.is_cursor_evicted(cursor) {
+                return Err(StreamOpenError::ResumeUnavailable);
+            }
+        }
+        Ok(ResumableSubscription::new(run, cursor))
+    }
+
+    /// Before the first event the caller only knows the original parent binding.
+    pub fn cancel_pending_collaboration(
+        &self,
+        scope: &CollaborationScope,
+        request_id: &str,
+        parent: Option<&str>,
+    ) -> bool {
+        let run = lock_or_recover(&self.state).runs.get(&scope.key(request_id)).cloned();
+        run.is_some_and(|run| {
+            let original = if run.allocated_parent { None } else { run.chat_session_id.as_deref() };
+            original == parent && Self::cancel_run(&run, true)
+        })
     }
 
     pub fn cancel_collaboration(
@@ -355,7 +437,7 @@ impl ResumableStreamStore {
         parent_session_id: &str,
     ) -> bool {
         self.collaboration_run(scope, request_id, parent_session_id)
-            .is_some_and(|run| Self::cancel_run(&run))
+            .is_some_and(|run| Self::cancel_run(&run, false))
     }
 
     fn open_run(
@@ -368,52 +450,52 @@ impl ResumableStreamStore {
         let mut state = lock_or_recover(&self.state);
         self.prune_locked(&mut state, Instant::now());
 
+        let (mut chat_session_id, resume_only) = chat.unwrap_or_default();
+
         if let Some(run) = state.runs.get(&key) {
             if run.request_signature != request_signature {
                 return Err(StreamOpenError::RequestConflict);
             }
+            {
+                let run_state = lock_or_recover(&run.state);
+                if (after_event_id > 0 || resume_only)
+                    && run_state.is_cursor_evicted(after_event_id)
+                {
+                    return Err(StreamOpenError::ResumeUnavailable);
+                }
+            }
             return Ok(OpenedStream {
                 chat_session_id: run.chat_session_id.clone(),
-                subscription: ResumableSubscription {
-                    run: Arc::clone(run),
-                    cursor: after_event_id,
-                    changes: run.changes.subscribe(),
-                },
+                subscription: ResumableSubscription::new(Arc::clone(run), after_event_id),
                 producer: None,
             });
         }
 
-        let (mut chat_session_id, resume_only) = chat.unwrap_or_default();
         if resume_only {
             return Err(StreamOpenError::ResumeUnavailable);
         }
-        if matches!(key.namespace, StreamNamespace::Collaboration(_)) && chat_session_id.is_none() {
+        let allocated_parent =
+            matches!(key.namespace, StreamNamespace::Collaboration(_)) && chat_session_id.is_none();
+        if allocated_parent {
             chat_session_id = Some(format!("ses_{}", uuid::Uuid::new_v4().simple()));
         }
+        state.next_run_id = state.next_run_id.saturating_add(1);
+        let run_id = state.next_run_id;
         let (changes, _) = watch::channel(0);
         let run = Arc::new(StreamRun {
+            run_id,
             key: key.clone(),
             request_signature,
+            allocated_parent,
             chat_session_id: chat_session_id.clone(),
-            state: Mutex::new(RunState {
-                events: Vec::new(),
-                terminal: false,
-                completed_at: None,
-                completion_order: None,
-                cancellation: None,
-                cancellation_requested: false,
-            }),
+            state: Mutex::new(RunState::new()),
             changes,
         });
         state.runs.insert(key, Arc::clone(&run));
 
         Ok(OpenedStream {
             chat_session_id,
-            subscription: ResumableSubscription {
-                run: Arc::clone(&run),
-                cursor: after_event_id,
-                changes: run.changes.subscribe(),
-            },
+            subscription: ResumableSubscription::new(Arc::clone(&run), after_event_id),
             producer: Some(ResumableProducer { store: self.clone(), run }),
         })
     }
@@ -427,12 +509,13 @@ impl ResumableStreamStore {
             return;
         }
 
-        store_state.next_completion_order = store_state.next_completion_order.saturating_add(1);
-        let completion_order = store_state.next_completion_order;
-        let mut run_state = lock_or_recover(&run.state);
-        run_state.completion_order = Some(completion_order);
-        drop(run_state);
-        self.prune_locked(&mut store_state, Instant::now());
+        let now = Instant::now();
+        store_state.completed_order.push_back(CompletedRunEntry {
+            key: run.key.clone(),
+            run_id: run.run_id,
+            completed_at: now,
+        });
+        self.prune_locked(&mut store_state, now);
     }
 
     pub fn cancel(&self, tenant: TenantScope, kind: StreamKind, request_id: &str) -> bool {
@@ -441,12 +524,16 @@ impl ResumableStreamStore {
             let state = lock_or_recover(&self.state);
             state.runs.get(&key).cloned()
         };
-        run.is_some_and(|run| Self::cancel_run(&run))
+        run.is_some_and(|run| Self::cancel_run(&run, false))
     }
 
-    fn cancel_run(run: &StreamRun) -> bool {
+    fn cancel_run(run: &StreamRun, before_first_event: bool) -> bool {
         let cancellation = {
             let mut state = lock_or_recover(&run.state);
+            // Serialize with publish so an accepted run requires its versioned stop.
+            if before_first_event && (state.terminal || state.has_published()) {
+                return false;
+            }
             if state.cancellation_requested {
                 return true;
             }
@@ -460,28 +547,16 @@ impl ResumableStreamStore {
     }
 
     fn prune_locked(&self, state: &mut StoreState, now: Instant) {
-        state.runs.retain(|_, run| {
-            let run_state = lock_or_recover(&run.state);
-            run_state
-                .completed_at
-                .is_none_or(|completed_at| now.duration_since(completed_at) < self.terminal_ttl)
-        });
-
-        let mut terminal_runs = state
-            .runs
-            .iter()
-            .filter_map(|(key, run)| {
-                lock_or_recover(&run.state).completion_order.map(|order| (order, key.clone()))
-            })
-            .collect::<Vec<_>>();
-        if terminal_runs.len() <= self.terminal_capacity {
-            return;
-        }
-
-        terminal_runs.sort_unstable_by_key(|(order, _)| *order);
-        let evict_count = terminal_runs.len() - self.terminal_capacity;
-        for (_, key) in terminal_runs.into_iter().take(evict_count) {
-            state.runs.remove(&key);
+        while let Some(front) = state.completed_order.front() {
+            let expired = now.saturating_duration_since(front.completed_at) >= self.terminal_ttl;
+            let over_capacity = state.completed_order.len() > self.terminal_capacity;
+            if !expired && !over_capacity {
+                break;
+            }
+            let entry = state.completed_order.pop_front().expect("checked front");
+            if state.runs.get(&entry.key).is_some_and(|run| run.run_id == entry.run_id) {
+                state.runs.remove(&entry.key);
+            }
         }
     }
 }
@@ -503,16 +578,31 @@ impl ResumableProducer {
     }
 
     pub fn publish(&self, data: impl Into<String>, terminal: bool) -> bool {
+        self.publish_shared(Arc::from(data.into()), terminal)
+    }
+
+    pub fn publish_shared(&self, data: Arc<str>, terminal: bool) -> bool {
+        let data_len = data.len();
         let mut state = lock_or_recover(&self.run.state);
         if state.terminal {
             return false;
         }
 
-        let id = state.events.len() as u64 + 1;
-        state.events.push(StoredEvent { id, data: data.into() });
+        let id = state.next_id;
+        state.next_id = state.next_id.saturating_add(1);
+        state.events.push_back(SharedStoredEvent { id, data });
+        state.buffered_bytes = state.buffered_bytes.saturating_add(data_len);
+        let max_buffered_bytes = self.store.max_buffered_bytes;
+        while state.buffered_bytes > max_buffered_bytes && state.events.len() > 1 {
+            if let Some(evicted) = state.events.pop_front() {
+                state.buffered_bytes = state.buffered_bytes.saturating_sub(evicted.data.len());
+            }
+        }
+        if let Some(front) = state.events.front() {
+            state.base_id = front.id;
+        }
         if terminal {
             state.terminal = true;
-            state.completed_at = Some(Instant::now());
             if !matches!(self.run.key.namespace, StreamNamespace::Standard(_, StreamKind::Chat)) {
                 state.cancellation = None;
             }
@@ -541,7 +631,7 @@ impl Drop for ResumableProducer {
             if state.terminal {
                 return;
             }
-            !state.events.is_empty()
+            state.has_published()
         };
         if !started && matches!(self.run.key.namespace, StreamNamespace::Standard(..)) {
             let mut store = lock_or_recover(&self.store.state);
@@ -558,20 +648,41 @@ impl Drop for ResumableProducer {
 }
 
 impl ResumableSubscription {
+    fn new(run: Arc<StreamRun>, cursor: u64) -> Self {
+        let changes = run.changes.subscribe();
+        Self { run, cursor, pending: VecDeque::new(), changes }
+    }
+
     /// None means the producer has already closed its stream.
     pub fn pending_cancellation(&self) -> Option<bool> {
         let state = lock_or_recover(&self.run.state);
         (!state.terminal).then_some(state.cancellation_requested)
     }
 
-    pub async fn next(&mut self) -> Option<StoredEvent> {
+    pub async fn next_shared(&mut self) -> Option<SharedStoredEvent> {
+        if let Some(event) = self.pending.pop_front() {
+            self.cursor = event.id;
+            return Some(event);
+        }
+
         loop {
+            let _ = self.changes.borrow_and_update();
             {
                 let state = lock_or_recover(&self.run.state);
-                if let Some(event) = state.events.iter().find(|event| event.id > self.cursor) {
-                    let event = event.clone();
-                    self.cursor = event.id;
-                    return Some(event);
+                if self.cursor > 0 && state.is_cursor_evicted(self.cursor) {
+                    return None;
+                }
+                let next_id = self.cursor.saturating_add(1);
+                let offset =
+                    usize::try_from(next_id.saturating_sub(state.base_id)).unwrap_or(usize::MAX);
+                if offset < state.events.len() {
+                    let end =
+                        offset.saturating_add(SUBSCRIPTION_BATCH_SIZE).min(state.events.len());
+                    self.pending.extend(state.events.range(offset..end).cloned());
+                    if let Some(event) = self.pending.pop_front() {
+                        self.cursor = event.id;
+                        return Some(event);
+                    }
                 }
                 if state.terminal {
                     return None;
@@ -582,6 +693,12 @@ impl ResumableSubscription {
                 return None;
             }
         }
+    }
+
+    pub async fn next(&mut self) -> Option<StoredEvent> {
+        self.next_shared()
+            .await
+            .map(|event| StoredEvent { id: event.id, data: event.data.to_string() })
     }
 }
 
@@ -634,9 +751,9 @@ pub fn sse_response_until(
             let stored = tokio::select! {
                 biased;
                 _ = stop.as_mut() => return None,
-                next = subscription.next() => next?,
+                next = subscription.next_shared() => next?,
             };
-            let event = Event::default().id(stored.id.to_string()).data(stored.data);
+            let event = Event::default().id(stored.id.to_string()).data(stored.data.as_ref());
             Some((Ok::<Event, Infallible>(event), (subscription, stop)))
         });
     let mut response = Sse::new(stream).keep_alive(KeepAlive::new()).into_response();

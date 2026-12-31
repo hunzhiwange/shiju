@@ -441,6 +441,37 @@ fn collab_05_expired_resume_requires_snapshot_even_at_zero() {
 }
 
 #[test]
+fn pending_stop_matches_original_parent_and_cannot_bypass_versioned_stop() {
+    let owner = collaboration_scope("a", "p", "alice");
+    for parent in [None, Some("existing")] {
+        let store = ResumableStreamStore::new(8, Duration::from_secs(60));
+        let mut request = collaboration_request();
+        request.parent_session_id = parent.map(str::to_owned);
+        let opened = store.open_collaboration(&owner, "r", &request, None).unwrap();
+        let producer = opened.producer.unwrap();
+        for other in [
+            collaboration_scope("a", "p", "bob"),
+            collaboration_scope("a", "q", "alice"),
+            collaboration_scope("b", "p", "alice"),
+        ] {
+            assert!(!store.cancel_pending_collaboration(&other, "r", parent));
+        }
+        let wrong = if parent.is_some() { None } else { opened.chat_session_id.as_deref() };
+        assert!(!store.cancel_pending_collaboration(&owner, "r", wrong));
+        assert_eq!(opened.subscription.pending_cancellation(), Some(false));
+        assert!(store.cancel_pending_collaboration(&owner, "r", parent));
+        assert_eq!(opened.subscription.pending_cancellation(), Some(true));
+
+        let accepted = store.open_collaboration(&owner, "next", &request, None).unwrap();
+        let active = accepted.producer.unwrap();
+        assert!(active.publish("accepted", false));
+        assert!(!store.cancel_pending_collaboration(&owner, "next", parent));
+        assert_eq!(accepted.subscription.pending_cancellation(), Some(false));
+        drop(producer);
+    }
+}
+
+#[test]
 fn collab_05_stop_before_or_during_hook_install_invokes_once() {
     for early in [true, false] {
         let store = ResumableStreamStore::new(8, Duration::from_secs(60));
@@ -483,4 +514,166 @@ async fn collab_05_dropped_producer_preserves_parent_and_terminal_error() {
     assert_eq!(event.id, 1);
     assert!(event.data.contains("chat.error"));
     assert!(retry.subscription.next().await.is_none());
+}
+
+#[tokio::test]
+async fn large_stream_multi_subscriber_o1_delivery() {
+    const TOTAL_EVENTS: u64 = 20_000;
+    let store = ResumableStreamStore::new(8, Duration::from_secs(60));
+    let signature = request_signature(b"large-stream");
+    let mut opened = store
+        .open(tenant("company-a"), StreamKind::Chat, "large-req", signature.clone(), 0)
+        .expect("open large stream");
+    let producer = opened.producer.take().expect("producer");
+    let mut live_shared = store
+        .open(tenant("company-a"), StreamKind::Chat, "large-req", signature.clone(), 0)
+        .expect("second live subscriber")
+        .subscription;
+
+    let publisher = tokio::spawn(async move {
+        for id in 1..=TOTAL_EVENTS {
+            let payload = format!(r#"{{"type":"chat.delta","seq":{id}}}"#);
+            assert!(producer.publish(payload, id == TOTAL_EVENTS));
+        }
+    });
+
+    let consumer_owned = tokio::spawn(async move {
+        let mut count = 0_u64;
+        while let Some(event) = opened.subscription.next().await {
+            count += 1;
+            assert_eq!(event.id, count);
+            if count == 1 || count == TOTAL_EVENTS {
+                assert_eq!(event.data, format!(r#"{{"type":"chat.delta","seq":{count}}}"#));
+            }
+        }
+        count
+    });
+
+    let consumer_shared = tokio::spawn(async move {
+        let mut count = 0_u64;
+        let mut last_event = None;
+        while let Some(event) = live_shared.next_shared().await {
+            count += 1;
+            assert_eq!(event.id, count);
+            if count == TOTAL_EVENTS {
+                last_event = Some(event);
+            }
+        }
+        (count, last_event)
+    });
+
+    publisher.await.expect("publisher joined");
+    let owned_count = consumer_owned.await.expect("owned consumer joined");
+    let (shared_count, last_shared) = consumer_shared.await.expect("shared consumer joined");
+    assert_eq!(owned_count, TOTAL_EVENTS);
+    assert_eq!(shared_count, TOTAL_EVENTS);
+
+    let mut mid_resume = store
+        .open(tenant("company-a"), StreamKind::Chat, "large-req", signature, 10_000)
+        .expect("resume mid stream")
+        .subscription;
+    let mut expected = 10_001_u64;
+    let mut resumed_last = None;
+    while let Some(event) = mid_resume.next_shared().await {
+        assert_eq!(event.id, expected);
+        if expected == TOTAL_EVENTS {
+            resumed_last = Some(event);
+        }
+        expected += 1;
+    }
+    assert_eq!(expected, TOTAL_EVENTS + 1);
+    assert!(Arc::ptr_eq(
+        &last_shared.expect("last live shared event").data,
+        &resumed_last.expect("last resumed shared event").data,
+    ));
+}
+
+#[tokio::test]
+async fn byte_budget_eviction_advances_base_id_and_rejects_stale_cursor() {
+    let store = ResumableStreamStore::with_max_buffered_bytes(8, Duration::from_secs(60), 256);
+    let signature = request_signature(b"bounded-chat");
+    let opened = store
+        .open_chat(tenant("company-a"), "bounded-1".into(), signature.clone(), None, None)
+        .expect("open bounded chat");
+    let producer = opened.producer.expect("producer");
+
+    for seq in 1..=20_u64 {
+        let payload = format!("event-{seq:04}-payload-0123456789012");
+        assert_eq!(payload.len(), 32);
+        assert!(producer.publish(payload, seq == 20));
+    }
+
+    // 256 / 32 = 8 events retained: ids 13..=20 (base_id = 13).
+    assert_eq!(
+        store
+            .open(tenant("company-a"), StreamKind::Chat, "bounded-1", signature.clone(), 1)
+            .unwrap_err(),
+        StreamOpenError::ResumeUnavailable
+    );
+    assert_eq!(
+        store
+            .open_chat(tenant("company-a"), "bounded-1".into(), signature.clone(), Some(0), None)
+            .unwrap_err(),
+        StreamOpenError::ResumeUnavailable
+    );
+    assert_eq!(
+        store
+            .open_chat(tenant("company-a"), "bounded-1".into(), signature.clone(), Some(11), None)
+            .unwrap_err(),
+        StreamOpenError::ResumeUnavailable
+    );
+
+    let mut boundary = store
+        .open_chat(tenant("company-a"), "bounded-1".into(), signature.clone(), Some(12), None)
+        .expect("cursor at base_id - 1 resumes cleanly")
+        .subscription;
+    let mut seen = Vec::new();
+    while let Some(event) = boundary.next_shared().await {
+        seen.push(event.id);
+    }
+    assert_eq!(seen, (13..=20).collect::<Vec<_>>());
+
+    let mut tail = store
+        .open_chat(tenant("company-a"), "bounded-1".into(), signature.clone(), Some(18), None)
+        .expect("latest cursor resumes cleanly")
+        .subscription;
+    assert_eq!(tail.next().await.expect("event 19").id, 19);
+    assert_eq!(tail.next().await.expect("event 20").id, 20);
+    assert!(tail.next().await.is_none());
+
+    let mut done = store
+        .open_chat(tenant("company-a"), "bounded-1".into(), signature, Some(20), None)
+        .expect("cursor at terminal id succeeds")
+        .subscription;
+    assert!(done.next().await.is_none());
+
+    // Collaboration runs preserve cursor=0 pending_cancellation inspection after eviction,
+    // while rejecting stale positive cursors and replay-only zero cursors.
+    let owner = collaboration_scope("a", "p", "alice");
+    let request = collaboration_request();
+    let collab = store.open_collaboration(&owner, "bounded-collab", &request, None).unwrap();
+    let parent = collab.chat_session_id.unwrap();
+    let collab_producer = collab.producer.unwrap();
+    for seq in 1..=15_u64 {
+        assert!(collab_producer.publish(format!("event-{seq:04}-payload-01234567890"), false));
+    }
+    assert_eq!(
+        store.open_collaboration(&owner, "bounded-collab", &request, Some(0)).unwrap_err(),
+        StreamOpenError::ResumeUnavailable
+    );
+    assert_eq!(
+        store.subscribe_collaboration(&owner, "bounded-collab", &parent, 5).unwrap_err(),
+        StreamOpenError::ResumeUnavailable
+    );
+    let inspect = store.subscribe_collaboration(&owner, "bounded-collab", &parent, 0).unwrap();
+    assert_eq!(inspect.pending_cancellation(), Some(false));
+
+    // A single event exceeding max_buffered_bytes remains readable as the newest event.
+    let oversized = "x".repeat(512);
+    assert!(collab_producer.publish(oversized.clone(), true));
+    let mut latest = store.subscribe_collaboration(&owner, "bounded-collab", &parent, 15).unwrap();
+    let event = latest.next_shared().await.expect("oversized event preserved");
+    assert_eq!(event.id, 16);
+    assert_eq!(event.data(), oversized);
+    assert!(latest.next_shared().await.is_none());
 }

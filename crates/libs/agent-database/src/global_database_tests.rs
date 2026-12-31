@@ -1,9 +1,12 @@
+use std::collections::HashSet;
 use std::fs;
 #[cfg(unix)]
 use std::fs::OpenOptions;
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, TransactionBehavior};
@@ -41,8 +44,7 @@ async fn run_isolated_reports_worker_termination_before_result() {
 #[tokio::test]
 async fn for_home_uses_thread_local_test_home_inside_isolated_worker() -> Result<()> {
     let build_home = option_env!("HOME").context("test build HOME must be available")?;
-    let expected =
-        config_runtime_paths::global_database_path(current_test_global_database_home());
+    let expected = config_runtime_paths::global_database_path(current_test_global_database_home());
 
     let direct = GlobalDatabase::for_home(Path::new(build_home))?;
     let isolated = run_isolated(move || {
@@ -220,7 +222,6 @@ fn remove_if_exists_reports_non_file_removal_context() -> Result<()> {
     Ok(())
 }
 
-
 #[test]
 fn global_database_pins_one_backend_without_cross_backend_access_or_hot_switch() -> Result<()> {
     let home = tempfile::tempdir()?;
@@ -341,8 +342,8 @@ fn global_database_for_home_rejects_two_legacy_source_paths() -> Result<()> {
 #[test]
 fn global_database_for_home_ignores_legacy_workflow_databases() -> Result<()> {
     let home = tempfile::tempdir()?;
-    let lifecycle_path = config_runtime_paths::home_config_dir(home.path())
-        .join("task-lifecycle/workflows.sqlite");
+    let lifecycle_path =
+        config_runtime_paths::home_config_dir(home.path()).join("task-lifecycle/workflows.sqlite");
     let saved_workflow_path = home.path().join("workflow/workflows.sqlite");
     drop(create_legacy_database(&lifecycle_path, "lifecycle")?);
     drop(create_legacy_database(&saved_workflow_path, "saved-workflow")?);
@@ -382,7 +383,6 @@ fn global_database_for_home_checkpoints_wal_before_move() -> Result<()> {
     assert!(!legacy_path.with_extension("sqlite3-shm").exists());
     Ok(())
 }
-
 
 #[test]
 fn global_database_path_cutover_rejects_conflicting_source_and_target() -> Result<()> {
@@ -520,6 +520,289 @@ fn global_database_path_cutover_preserves_locked_source() -> Result<()> {
     assert!(error.to_string().contains("lock"));
     assert_eq!(read_marker(&legacy_path)?, "locked");
     assert!(!config_runtime_paths::global_database_path(home.path()).exists());
+    Ok(())
+}
+
+#[test]
+fn initialize_sqlite_schema_once_runs_once_per_key_skips_lock_on_hit_and_retries_after_error()
+-> Result<()> {
+    let temp_dir = tempfile::tempdir()?;
+    let path = temp_dir.path().join("database.sqlite3");
+    let database = GlobalDatabase::new(&path)?;
+
+    let alpha_runs = AtomicUsize::new(0);
+    database.initialize_sqlite_schema_once("schema_alpha", |connection| {
+        alpha_runs.fetch_add(1, Ordering::SeqCst);
+        connection.execute_batch("CREATE TABLE IF NOT EXISTS alpha (id INTEGER PRIMARY KEY);")?;
+        Ok(())
+    })?;
+    database.initialize_sqlite_schema_once("schema_alpha", |_| {
+        alpha_runs.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })?;
+    assert_eq!(alpha_runs.load(Ordering::SeqCst), 1);
+
+    let lock_path = path.with_extension("lock");
+    remove_if_exists(&lock_path)?;
+    fs::create_dir(&lock_path)?;
+
+    database.initialize_sqlite_schema_once("schema_alpha", |_| {
+        alpha_runs.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })?;
+    drop(database);
+
+    let reopened = GlobalDatabase::new(&path)?;
+    reopened.initialize_sqlite_schema_once("schema_alpha", |_| {
+        alpha_runs.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })?;
+    assert_eq!(alpha_runs.load(Ordering::SeqCst), 1);
+
+    fs::remove_dir(&lock_path)?;
+
+    let beta_runs = AtomicUsize::new(0);
+    reopened.initialize_sqlite_schema_once("schema_beta", |connection| {
+        beta_runs.fetch_add(1, Ordering::SeqCst);
+        connection.execute_batch("CREATE TABLE IF NOT EXISTS beta (id INTEGER PRIMARY KEY);")?;
+        Ok(())
+    })?;
+    reopened.initialize_sqlite_schema_once("schema_beta", |_| {
+        beta_runs.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })?;
+    assert_eq!(beta_runs.load(Ordering::SeqCst), 1);
+
+    let retry_runs = AtomicUsize::new(0);
+    let error = reopened
+        .initialize_sqlite_schema_once("schema_retry", |_| {
+            retry_runs.fetch_add(1, Ordering::SeqCst);
+            anyhow::bail!("transient schema failure")
+        })
+        .expect_err("failed initialization must propagate error");
+    assert!(error.to_string().contains("transient schema failure"));
+    assert_eq!(retry_runs.load(Ordering::SeqCst), 1);
+
+    reopened.initialize_sqlite_schema_once("schema_retry", |connection| {
+        retry_runs.fetch_add(1, Ordering::SeqCst);
+        connection.execute_batch("CREATE TABLE IF NOT EXISTS gamma (id INTEGER PRIMARY KEY);")?;
+        Ok(())
+    })?;
+    reopened.initialize_sqlite_schema_once("schema_retry", |_| {
+        retry_runs.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })?;
+    assert_eq!(retry_runs.load(Ordering::SeqCst), 2);
+
+    fs::remove_file(&path)?;
+    remove_if_exists(&path.with_extension("sqlite3-wal"))?;
+    remove_if_exists(&path.with_extension("sqlite3-shm"))?;
+
+    reopened.initialize_sqlite_schema_once("schema_alpha", |connection| {
+        alpha_runs.fetch_add(1, Ordering::SeqCst);
+        connection.execute_batch("CREATE TABLE IF NOT EXISTS alpha (id INTEGER PRIMARY KEY);")?;
+        Ok(())
+    })?;
+    assert_eq!(alpha_runs.load(Ordering::SeqCst), 2);
+    Ok(())
+}
+
+#[test]
+fn with_sqlite_connection_and_transaction_reuse_pooled_connection_and_apply_pragmas() -> Result<()>
+{
+    let temp_dir = tempfile::tempdir()?;
+    let path = temp_dir.path().join("pooled.sqlite3");
+    let database = GlobalDatabase::new(&path)?;
+    let second_handle = GlobalDatabase::new(&path)?;
+    assert!(database.shares_sqlite_pool_with(&second_handle));
+
+    database.initialize_sqlite_schema_once("pooled_items", |connection| {
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS pooled_items (id INTEGER PRIMARY KEY, label TEXT NOT NULL);",
+        )?;
+        Ok(())
+    })?;
+
+    database.with_sqlite_connection(|connection| {
+        let busy_timeout: i64 =
+            connection.pragma_query_value(None, "busy_timeout", |r| r.get(0))?;
+        let journal_mode: String =
+            connection.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
+        let synchronous: i64 = connection.pragma_query_value(None, "synchronous", |r| r.get(0))?;
+        let foreign_keys: i64 =
+            connection.pragma_query_value(None, "foreign_keys", |r| r.get(0))?;
+        let temp_store: i64 = connection.pragma_query_value(None, "temp_store", |r| r.get(0))?;
+        let cache_size: i64 = connection.pragma_query_value(None, "cache_size", |r| r.get(0))?;
+
+        assert_eq!(busy_timeout, 5000);
+        assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+        assert_eq!(synchronous, 1);
+        assert_eq!(foreign_keys, 1);
+        assert_eq!(temp_store, 2);
+        assert_eq!(cache_size, -8000);
+
+        connection.execute_batch(
+            "CREATE TEMP TABLE pool_reuse_probe (token TEXT NOT NULL);
+             INSERT INTO pool_reuse_probe VALUES ('reused-connection');",
+        )?;
+        let mut statement = connection.prepare_cached("SELECT token FROM pool_reuse_probe")?;
+        let token: String = statement.query_row([], |row| row.get(0))?;
+        assert_eq!(token, "reused-connection");
+        Ok(())
+    })?;
+
+    let seen_via_second_handle = second_handle.with_sqlite_connection(|connection| {
+        let mut statement = connection.prepare_cached("SELECT token FROM pool_reuse_probe")?;
+        Ok(statement.query_row([], |row| row.get::<_, String>(0))?)
+    })?;
+    assert_eq!(seen_via_second_handle, "reused-connection");
+
+    let seen_via_transaction =
+        database.with_sqlite_transaction(TransactionBehavior::Immediate, |transaction| {
+            let token: String =
+                transaction
+                    .query_row("SELECT token FROM pool_reuse_probe", [], |row| row.get(0))?;
+            transaction.execute("INSERT INTO pooled_items (label) VALUES (?1)", ["tx-item"])?;
+            Ok(token)
+        })?;
+    assert_eq!(seen_via_transaction, "reused-connection");
+
+    database.with_sqlite_connection(|connection| {
+        connection.execute_batch("BEGIN IMMEDIATE;")?;
+        Ok(())
+    })?;
+
+    let has_probe_after_dirty_eviction = database.with_sqlite_connection(|connection| {
+        assert!(connection.is_autocommit());
+        let count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM sqlite_temp_master WHERE type = 'table' AND name = 'pool_reuse_probe'",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(count > 0)
+    })?;
+    assert!(
+        !has_probe_after_dirty_eviction,
+        "connection left inside uncommitted transaction must be discarded instead of recycled"
+    );
+
+    let worker_count = 8usize;
+    let inserts_per_worker = 10usize;
+    let shared_db = Arc::new(database);
+    let mut handles = Vec::with_capacity(worker_count);
+    for worker in 0..worker_count {
+        let db = Arc::clone(&shared_db);
+        handles.push(std::thread::spawn(move || -> Result<()> {
+            for idx in 0..inserts_per_worker {
+                let label = format!("w{worker}-{idx}");
+                db.with_sqlite_transaction(TransactionBehavior::Immediate, |tx| {
+                    let mut stmt =
+                        tx.prepare_cached("INSERT INTO pooled_items (label) VALUES (?1)")?;
+                    stmt.execute([&label])?;
+                    Ok(())
+                })?;
+                let _: i64 = db.with_sqlite_connection(|conn| {
+                    let mut stmt = conn.prepare_cached("SELECT COUNT(*) FROM pooled_items")?;
+                    Ok(stmt.query_row([], |row| row.get(0))?)
+                })?;
+            }
+            Ok(())
+        }));
+    }
+    for handle in handles {
+        handle.join().expect("worker thread must not panic")?;
+    }
+
+    let total_rows = shared_db.with_sqlite_connection(|conn| {
+        Ok(conn.query_row("SELECT COUNT(*) FROM pooled_items", [], |row| row.get::<_, i64>(0))?)
+    })?;
+    assert_eq!(total_rows, 1 + (worker_count * inserts_per_worker) as i64);
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_isolated_reuses_worker_threads_and_preserves_test_home_isolation() -> Result<()> {
+    let mut thread_ids = HashSet::new();
+    for _ in 0..16 {
+        let (thread_id, thread_name, has_tokio) = run_isolated(|| {
+            (
+                std::thread::current().id(),
+                std::thread::current().name().map(str::to_owned),
+                tokio::runtime::Handle::try_current().is_ok(),
+            )
+        })
+        .await?;
+        assert_eq!(thread_name.as_deref(), Some("vibewindow-database"));
+        assert!(!has_tokio);
+        thread_ids.insert(thread_id);
+    }
+    assert!(
+        thread_ids.len() < 16,
+        "sequential run_isolated calls must reuse pooled worker threads, got {} unique threads",
+        thread_ids.len()
+    );
+
+    let build_home = option_env!("HOME").context("test build HOME must be available")?;
+    let mut handles = Vec::new();
+    for _ in 0..2 {
+        let build_home = build_home.to_string();
+        handles.push(std::thread::spawn(move || -> Result<(PathBuf, PathBuf)> {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+            let expected =
+                config_runtime_paths::global_database_path(current_test_global_database_home());
+            runtime.block_on(async move {
+                let _ = run_isolated::<()>(|| panic!("test context cleanup after panic")).await;
+                let observed = run_isolated(move || {
+                    Ok::<_, anyhow::Error>(
+                        GlobalDatabase::for_home(Path::new(&build_home))?.path().to_path_buf(),
+                    )
+                })
+                .await??;
+                Ok((expected, observed))
+            })
+        }));
+    }
+
+    let first = handles.remove(0).join().expect("first isolation thread")?;
+    let second = handles.remove(0).join().expect("second isolation thread")?;
+    assert_eq!(first.0, first.1);
+    assert_eq!(second.0, second.1);
+    assert_ne!(first.0, second.0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn for_home_cache_hit_returns_shared_backend_without_reloading_config() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let first = GlobalDatabase::for_home(home.path())?;
+
+    let config_path = config_runtime_paths::global_database_config_path(home.path());
+    fs::create_dir_all(config_path.parent().expect("database config parent"))?;
+    fs::write(&config_path, "{invalid json that would fail if reloaded")?;
+
+    let second = GlobalDatabase::for_home(home.path())?;
+
+    assert!(first.shares_backend_with(&second));
+    assert!(first.shares_sqlite_pool_with(&second));
+    assert_eq!(first.path(), second.path());
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_sync_database_supports_borrowed_data_and_recovers_from_panic_in_tokio() -> Result<()> {
+    let borrowed = String::from("scoped-borrow");
+    let (value, has_tokio) = run_sync_database(|| {
+        Ok((borrowed.as_str().to_string(), tokio::runtime::Handle::try_current().is_ok()))
+    })?;
+    assert_eq!(value, "scoped-borrow");
+    assert!(!has_tokio);
+
+    let error = run_sync_database::<()>(|| panic!("intentional sync database panic"))
+        .expect_err("panic in run_sync_database must return error");
+    assert!(error.to_string().contains("panicked"));
+
+    let recovered = run_sync_database(|| Ok(borrowed.len()))?;
+    assert_eq!(recovered, "scoped-borrow".len());
     Ok(())
 }
 

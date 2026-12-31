@@ -16,11 +16,14 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 pub mod config;
 mod postgres;
+mod sqlite;
+mod worker_pool;
 
 use config::{DatabaseConfig, DatabaseProvider};
 use postgres::{PostgresConnection, PostgresPoolSettings, PostgresProvider};
+use sqlite::SqlitePool;
 
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const LEGACY_DATABASE_DIRECTORY: &str = "agent_scheduler";
 const PREVIOUS_DATABASE_FILE: &str = "_index.sqlite3";
 
@@ -33,17 +36,13 @@ where
 {
     let (sender, receiver) = tokio::sync::oneshot::channel();
     #[cfg(any(test, feature = "test-support"))]
-    let test_global_database_home = current_test_global_database_home();
-    std::thread::Builder::new()
-        .name("vibewindow-database".to_string())
-        .spawn(move || {
-            #[cfg(any(test, feature = "test-support"))]
-            TEST_GLOBAL_DATABASE_HOME_OVERRIDE.with(|slot| {
-                *slot.borrow_mut() = Some(test_global_database_home);
-            });
-            let _ = sender.send(operation());
-        })
-        .context("spawn isolated global database thread")?;
+    let operation = inherit_test_database_context(operation);
+    worker_pool::spawn_isolated(move || {
+        if let Ok(result) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation)) {
+            let _ = sender.send(result);
+        }
+    })
+    .context("spawn isolated global database thread")?;
     receiver.await.context("isolated global database thread terminated before returning")
 }
 
@@ -56,12 +55,9 @@ where
         return operation();
     }
 
-    std::thread::scope(|scope| {
-        scope
-            .spawn(operation)
-            .join()
-            .map_err(|_| anyhow::anyhow!("isolated synchronous database thread panicked"))?
-    })
+    #[cfg(any(test, feature = "test-support"))]
+    let operation = inherit_test_database_context(operation);
+    worker_pool::run_scoped(operation)
 }
 
 #[derive(Debug, Clone)]
@@ -71,7 +67,7 @@ pub struct GlobalDatabase {
 
 #[derive(Debug)]
 enum GlobalDatabaseBackend {
-    Sqlite { path: PathBuf },
+    Sqlite { path: PathBuf, pool: Arc<SqlitePool> },
     Postgres(Arc<PostgresProvider>),
 }
 
@@ -91,9 +87,7 @@ fn current_test_global_database_home() -> PathBuf {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub fn inherit_test_database_context<T>(
-    operation: impl FnOnce() -> T,
-) -> impl FnOnce() -> T {
+pub fn inherit_test_database_context<T>(operation: impl FnOnce() -> T) -> impl FnOnce() -> T {
     let home = current_test_global_database_home();
     move || {
         struct Restore(Option<PathBuf>);
@@ -127,7 +121,7 @@ impl GlobalDatabase {
             ));
         }
 
-        run_sync_database(|| Self::for_home_with_environment(home, |key| std::env::var(key).ok()))
+        Self::for_home_with_environment(home, |key| std::env::var(key).ok())
     }
 
     pub(crate) fn for_home_with_environment(
@@ -196,12 +190,9 @@ impl GlobalDatabase {
                 let database_url = config
                     .postgres_url()
                     .context("PostgreSQL global database config has no URL")?;
-                let provider = PostgresProvider::shared(
-                    &config_path,
-                    database_url,
-                    schema,
-                    postgres_settings,
-                )?;
+                let provider = run_sync_database(|| {
+                    PostgresProvider::shared(&config_path, database_url, schema, postgres_settings)
+                })?;
                 Ok(Self { backend: Arc::new(GlobalDatabaseBackend::Postgres(provider)) })
             }
         }?;
@@ -223,7 +214,8 @@ impl GlobalDatabase {
         }
 
         create_database_file(&path)?;
-        Ok(Self { backend: Arc::new(GlobalDatabaseBackend::Sqlite { path }) })
+        let pool = SqlitePool::shared(&path);
+        Ok(Self { backend: Arc::new(GlobalDatabaseBackend::Sqlite { path, pool }) })
     }
 
     pub fn provider(&self) -> DatabaseProvider {
@@ -233,13 +225,17 @@ impl GlobalDatabase {
         }
     }
 
-    pub fn sqlite_path(&self) -> Result<&Path> {
+    fn sqlite_backend(&self) -> Result<(&Path, &Arc<SqlitePool>)> {
         match self.backend.as_ref() {
-            GlobalDatabaseBackend::Sqlite { path } => Ok(path),
+            GlobalDatabaseBackend::Sqlite { path, pool } => Ok((path.as_path(), pool)),
             GlobalDatabaseBackend::Postgres(_) => {
                 bail!("PostgreSQL global database does not expose a SQLite path")
             }
         }
+    }
+
+    pub fn sqlite_path(&self) -> Result<&Path> {
+        self.sqlite_backend().map(|(path, _)| path)
     }
 
     pub fn path(&self) -> &Path {
@@ -248,42 +244,56 @@ impl GlobalDatabase {
     }
 
     pub fn connect_sqlite(&self) -> Result<Connection> {
-        let path = self.sqlite_path()?;
-        let connection = Connection::open(path)
-            .with_context(|| format!("open SQLite global database: {}", path.display()))?;
-        connection.busy_timeout(BUSY_TIMEOUT)?;
-        connection.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
-             PRAGMA foreign_keys = ON;",
-        )?;
-        Ok(connection)
+        let (path, pool) = self.sqlite_backend()?;
+        pool.open_connection(path)
     }
 
     pub fn connect(&self) -> Result<Connection> {
         self.connect_sqlite()
     }
 
+    pub fn with_sqlite_connection<T>(
+        &self,
+        operation: impl FnOnce(&Connection) -> Result<T>,
+    ) -> Result<T> {
+        let (path, pool) = self.sqlite_backend()?;
+        pool.with_connection(path, operation)
+    }
+
+    pub fn with_sqlite_connection_mut<T>(
+        &self,
+        operation: impl FnOnce(&mut Connection) -> Result<T>,
+    ) -> Result<T> {
+        let (path, pool) = self.sqlite_backend()?;
+        pool.with_connection_mut(path, operation)
+    }
+
     pub fn connect_postgres(&self) -> Result<PostgresConnection> {
-        crate::global_database::run_sync_database(|| match self.backend.as_ref() {
+        match self.backend.as_ref() {
             GlobalDatabaseBackend::Sqlite { .. } => {
                 bail!("SQLite global database does not expose a PostgreSQL connection")
             }
-            GlobalDatabaseBackend::Postgres(provider) => provider.connect(),
-        })
+            GlobalDatabaseBackend::Postgres(provider) => {
+                crate::global_database::run_sync_database(|| provider.connect())
+            }
+        }
+    }
+
+    pub fn initialize_sqlite_schema_once(
+        &self,
+        schema_key: &'static str,
+        initialize: impl FnOnce(&Connection) -> Result<()>,
+    ) -> Result<()> {
+        let (path, pool) = self.sqlite_backend()?;
+        pool.initialize_schema_once(path, schema_key, initialize)
     }
 
     pub fn initialize_sqlite_schema(
         &self,
         initialize: impl FnOnce(&Connection) -> Result<()>,
     ) -> Result<()> {
-        let path = self.sqlite_path()?;
-        let lock_path = path.with_extension("lock");
-        let _guard = SchemaLockGuard::acquire(&lock_path).with_context(|| {
-            format!("lock SQLite global database schema: {}", lock_path.display())
-        })?;
-        let connection = self.connect_sqlite()?;
-        initialize(&connection)
+        let (path, pool) = self.sqlite_backend()?;
+        pool.initialize_schema(path, initialize)
     }
 
     pub fn initialize_schema(
@@ -297,12 +307,14 @@ impl GlobalDatabase {
         &self,
         initialize: impl FnOnce(&mut ::postgres::Transaction<'_>) -> Result<()> + Send,
     ) -> Result<()> {
-        run_sync_database(|| match self.backend.as_ref() {
+        match self.backend.as_ref() {
             GlobalDatabaseBackend::Sqlite { .. } => {
                 bail!("SQLite global database has no PostgreSQL schema transaction")
             }
-            GlobalDatabaseBackend::Postgres(provider) => provider.initialize_schema(initialize),
-        })
+            GlobalDatabaseBackend::Postgres(provider) => {
+                run_sync_database(|| provider.initialize_schema(initialize))
+            }
+        }
     }
 
     pub fn with_sqlite_transaction<T>(
@@ -310,11 +322,8 @@ impl GlobalDatabase {
         behavior: TransactionBehavior,
         operation: impl FnOnce(&Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
-        let mut connection = self.connect_sqlite()?;
-        let transaction = connection.transaction_with_behavior(behavior)?;
-        let result = operation(&transaction)?;
-        transaction.commit()?;
-        Ok(result)
+        let (path, pool) = self.sqlite_backend()?;
+        pool.with_transaction(path, behavior, operation)
     }
 
     pub fn with_transaction<T>(
@@ -323,6 +332,22 @@ impl GlobalDatabase {
         operation: impl FnOnce(&Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
         self.with_sqlite_transaction(behavior, operation)
+    }
+
+    #[cfg(test)]
+    fn shares_backend_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.backend, &other.backend)
+    }
+
+    #[cfg(test)]
+    fn shares_sqlite_pool_with(&self, other: &Self) -> bool {
+        match (self.backend.as_ref(), other.backend.as_ref()) {
+            (
+                GlobalDatabaseBackend::Sqlite { pool: left, .. },
+                GlobalDatabaseBackend::Sqlite { pool: right, .. },
+            ) => Arc::ptr_eq(left, right),
+            _ => false,
+        }
     }
 
     #[cfg(test)]
@@ -451,7 +476,7 @@ fn remove_if_exists(path: &Path) -> Result<()> {
     }
 }
 
-fn create_database_file(path: &Path) -> Result<()> {
+pub(super) fn create_database_file(path: &Path) -> Result<()> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -484,7 +509,7 @@ fn set_file_permissions(_path: &Path) -> Result<()> {
     Ok(())
 }
 
-struct SchemaLockGuard {
+pub(super) struct SchemaLockGuard {
     _file: File,
 }
 
@@ -507,7 +532,7 @@ impl MigrationLockGuard {
 }
 
 impl SchemaLockGuard {
-    fn acquire(path: &Path) -> io::Result<Self> {
+    pub(super) fn acquire(path: &Path) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
         #[cfg(unix)]

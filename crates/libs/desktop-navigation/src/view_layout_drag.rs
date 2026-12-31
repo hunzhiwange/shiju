@@ -49,7 +49,10 @@ pub struct State {
 }
 
 impl State {
-    pub fn cancel_workspace_drag(&mut self, mode: crate::components::top_bar::types::WorkspaceMode) {
+    pub fn cancel_workspace_drag(
+        &mut self,
+        mode: crate::components::top_bar::types::WorkspaceMode,
+    ) {
         use crate::components::top_bar::types::WorkspaceMode;
 
         if mode == WorkspaceMode::Code {
@@ -67,6 +70,14 @@ impl State {
         }) {
             self.horizontal_pane_drag = None;
         }
+    }
+
+    pub fn any_dragging(&self) -> bool {
+        self.dragging_file_manager
+            || self.dragging_settings
+            || self.dragging_split
+            || self.dragging_work_sidebar
+            || self.horizontal_pane_drag.is_some()
     }
 
     pub fn dragging_horizontal_pane(&self, pane: HorizontalPane) -> bool {
@@ -89,7 +100,7 @@ pub enum HorizontalPane {
 
 pub struct HorizontalPaneDrag {
     pane: HorizontalPane,
-    cursor_x: f32,
+    cursor_x: Option<f32>,
     width: f32,
     min_width: f32,
     max_width: f32,
@@ -122,8 +133,13 @@ pub fn update(
             false
         }
         Message::HorizontalPaneDragStarted { pane, cursor_x, width, min_width, max_width } => {
-            app.horizontal_pane_drag =
-                Some(HorizontalPaneDrag { pane, cursor_x, width, min_width, max_width });
+            app.horizontal_pane_drag = Some(HorizontalPaneDrag {
+                pane,
+                cursor_x: cursor_x.is_finite().then_some(cursor_x),
+                width,
+                min_width,
+                max_width,
+            });
             false
         }
         Message::SettingsDragStarted => {
@@ -211,24 +227,36 @@ pub fn update(
                 };
                 workspace.work_split_ratio = value;
             }
-            if let Some(drag) = &app.horizontal_pane_drag {
-                let delta = x - drag.cursor_x;
+            if let Some(drag) = &mut app.horizontal_pane_drag {
+                let Some(origin_x) = drag.cursor_x else {
+                    drag.cursor_x = Some(x);
+                    return false;
+                };
+                let delta = x - origin_x;
                 let delta = match drag.pane {
                     HorizontalPane::TaskBoardSidebar => delta,
                     HorizontalPane::TaskBoardProperties => -delta,
                     HorizontalPane::CodeResources
                     | HorizontalPane::WorkResources
                     | HorizontalPane::GitWorkbench => {
-                        if app.file_tree_left { delta } else { -delta }
+                        if app.file_tree_left {
+                            delta
+                        } else {
+                            -delta
+                        }
                     }
                 };
                 let width = (drag.width + delta).clamp(drag.min_width, drag.max_width);
                 match drag.pane {
                     HorizontalPane::CodeResources => app.file_manager_width = width,
                     HorizontalPane::WorkResources => app.work_file_manager_width = Some(width),
-                    HorizontalPane::GitWorkbench => app.git_workbench_file_manager_width = Some(width),
+                    HorizontalPane::GitWorkbench => {
+                        app.git_workbench_file_manager_width = Some(width)
+                    }
                     HorizontalPane::TaskBoardSidebar => app.task_board_sidebar_width = Some(width),
-                    HorizontalPane::TaskBoardProperties => app.task_board_properties_width = Some(width),
+                    HorizontalPane::TaskBoardProperties => {
+                        app.task_board_properties_width = Some(width)
+                    }
                 }
             }
             true

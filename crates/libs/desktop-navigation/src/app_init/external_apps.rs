@@ -1,5 +1,21 @@
-use std::collections::HashMap;
 use crate::components::top_bar::types::{ExternalOpenApp, RuntimePlatform};
+use std::collections::HashMap;
+
+/// Lightweight startup default that performs zero filesystem or subprocess probing.
+/// The gateway's `/v1/desktop/external-apps` response backfills the real installed apps asynchronously.
+pub fn default_external_apps(
+    cfg: &serde_json::Value,
+) -> (Option<RuntimePlatform>, HashMap<ExternalOpenApp, bool>, ExternalOpenApp) {
+    let mut open_external_exists = HashMap::new();
+    open_external_exists.insert(ExternalOpenApp::Finder, true);
+    #[cfg(windows)]
+    open_external_exists.insert(ExternalOpenApp::PowerShell, true);
+
+    let open_external_platform = RuntimePlatform::current_target();
+    let open_external_app = select_external_app(cfg, &open_external_exists, open_external_platform);
+
+    (open_external_platform, open_external_exists, open_external_app)
+}
 
 pub fn resolve_external_apps(
     cfg: &serde_json::Value,
@@ -125,9 +141,7 @@ fn configured_external_app(cfg: &serde_json::Value) -> Option<ExternalOpenApp> {
     )
 }
 
-fn priority_external_apps(
-    platform: Option<RuntimePlatform>,
-) -> &'static [ExternalOpenApp] {
+fn priority_external_apps(platform: Option<RuntimePlatform>) -> &'static [ExternalOpenApp] {
     if matches!(platform, Some(RuntimePlatform::MacOs)) {
         &[
             ExternalOpenApp::Trae,

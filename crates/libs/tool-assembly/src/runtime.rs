@@ -1,23 +1,37 @@
-use crate::{Tool, ToolSpec, ToolCallResult, ToolCallError, ExecutedToolCall};
-use crate::toolset::{boxed_registry_from_arcs, parse_tool_input, finish_tool_call, classify_message};
+use crate::agents::{agent_tool_parallel_limit, enabled_delegate_agents};
 use crate::discovery::ToolDiscoveryCatalog;
 use crate::tool_search::TOOL_SEARCH_ID;
-use crate::agents::{agent_tool_parallel_limit, enabled_delegate_agents};
+use crate::toolset::{
+    boxed_registry_from_arcs, classify_message, finish_tool_call, parse_tool_input,
+};
+use crate::{ExecutedToolCall, Tool, ToolCallError, ToolCallResult, ToolSpec};
 use agent_config::runtime_schema::Config;
-use agent_security::SecurityPolicy;
 use agent_runtime::NativeRuntime;
-use runtime_types::RuntimeAdapter;
+use agent_security::SecurityPolicy;
 use plugin_mcp::mcp_connections::McpSessionConnections;
-use tool_context::{context::ToolUseContext, host::ContextHost};
-use std::{path::Path, sync::Arc};
-use serde::{Serialize, Deserialize};
+use runtime_types::RuntimeAdapter;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub type SessionToolset = session_port::SessionToolset<tool_catalog::catalog::ToolCatalogSnapshot, McpSessionConnections>;
-pub trait RuntimeHost: crate::factory::FactoryHost + ContextHost<SecurityPolicy = SecurityPolicy> {
- fn load_project_config(tenant: &vw_api_transport::TenantScope, workspace: &Path) -> impl std::future::Future<Output = anyhow::Result<Config>> + Send;
- fn mcp_connections(session: &str, root: &Path) -> Arc<McpSessionConnections>;
- fn discovery_state(discovery: &Self::ToolDiscoverySession) -> &tool_catalog::tool_search::ToolDiscoverySession;
- fn register_app(context: &ToolRuntimeContext<Self>, name: &str, result: &mut ToolCallResult) -> anyhow::Result<()>;
+use std::{path::Path, sync::Arc};
+use tool_context::{context::ToolUseContext, host::ContextHost};
+pub type SessionToolset =
+    session_port::SessionToolset<tool_catalog::catalog::ToolCatalogSnapshot, McpSessionConnections>;
+pub trait RuntimeHost:
+    crate::factory::FactoryHost + ContextHost<SecurityPolicy = SecurityPolicy>
+{
+    fn load_project_config(
+        tenant: &vw_api_transport::TenantScope,
+        workspace: &Path,
+    ) -> impl std::future::Future<Output = anyhow::Result<Config>> + Send;
+    fn mcp_connections(session: &str, root: &Path) -> Arc<McpSessionConnections>;
+    fn discovery_state(
+        discovery: &Self::ToolDiscoverySession,
+    ) -> &tool_catalog::tool_search::ToolDiscoverySession;
+    fn register_app(
+        context: &ToolRuntimeContext<Self>,
+        name: &str,
+        result: &mut ToolCallResult,
+    ) -> anyhow::Result<()>;
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(bound = "")]
@@ -127,11 +141,9 @@ pub fn mcp_connections_for_context<H: RuntimeHost>(
     })
 }
 
-
-
-
-
-pub fn execution_tools_for_context<H: RuntimeHost>(ctx: &ToolRuntimeContext<H>) -> Vec<Box<dyn Tool>> {
+pub fn execution_tools_for_context<H: RuntimeHost>(
+    ctx: &ToolRuntimeContext<H>,
+) -> Vec<Box<dyn Tool>> {
     execution_environment_for_context(ctx).0
 }
 
@@ -188,6 +200,155 @@ pub fn execution_environment_for_config<H: RuntimeHost>(
     })
 }
 
+pub(crate) fn known_spec_id_for_tool_name(name: &str) -> Option<&'static str> {
+    match name {
+        "shell" => Some("bash"),
+        crate::ids::QUESTION_TOOL_ALIAS => Some(crate::ids::ASK_USER_QUESTION_TOOL_ID),
+        crate::ids::TODO_READ_TOOL_ALIAS => Some(crate::ids::TODO_READ_TOOL_ID),
+        crate::ids::TODO_WRITE_TOOL_ALIAS => Some(crate::ids::TODO_WRITE_TOOL_ID),
+        crate::ids::WEB_FETCH_TOOL_ALIAS => Some(crate::ids::WEB_FETCH_TOOL_ID),
+        crate::ids::WEB_SEARCH_TOOL_ALIAS => Some(crate::ids::WEB_SEARCH_TOOL_ID),
+        crate::ids::BROWSER_TOOL_ALIAS => Some(crate::ids::BROWSER_TOOL_ID),
+        crate::ids::BROWSER_OPEN_TOOL_ALIAS => Some(crate::ids::BROWSER_OPEN_TOOL_ID),
+        _ => None,
+    }
+}
+
+fn known_tool_matches_name(tool_name: &str, requested: &str) -> bool {
+    if tool_name == requested || known_spec_id_for_tool_name(tool_name) == Some(requested) {
+        return true;
+    }
+    match tool_name {
+        "file_read" => requested == "read",
+        "file_write" => requested == "write",
+        "file_edit" | "edit" => requested == "file_edit" || requested == "edit",
+        "web_fetch" => requested == "webfetch",
+        "web_search_tool" => matches!(requested, "websearch" | "web_search"),
+        "AgentTool" => matches!(requested, "Agent" | "agent_tool" | "agent"),
+        "Config" => requested == "config",
+        "Sleep" => requested == "sleep",
+        "McpStatus" => requested == "mcp_status",
+        _ => false,
+    }
+}
+
+fn discovery_authorizes_tool(
+    discovery: &tool_catalog::tool_search::ToolDiscoverySession,
+    tool: &dyn Tool,
+) -> bool {
+    let name = tool.name();
+    if discovery.authorizes(name) {
+        return true;
+    }
+    known_spec_id_for_tool_name(name).is_some_and(|spec_id| discovery.authorizes(spec_id))
+}
+
+fn is_tool_search_request(requested_name: &str) -> bool {
+    requested_name == TOOL_SEARCH_ID
+        || requested_name.strip_prefix("functions.") == Some(TOOL_SEARCH_ID)
+}
+
+fn find_session_tool_index(tools: &[Arc<dyn Tool>], requested_name: &str) -> Option<usize> {
+    let bare = requested_name.strip_prefix("functions.");
+    for (index, tool) in tools.iter().enumerate() {
+        let name = tool.name();
+        if name == TOOL_SEARCH_ID {
+            continue;
+        }
+        if known_tool_matches_name(name, requested_name) {
+            return Some(index);
+        }
+        if let Some(bare_name) = bare
+            && !name.starts_with("mcp__")
+            && known_tool_matches_name(name, bare_name)
+        {
+            return Some(index);
+        }
+    }
+    let matched = tool_types::find_registered_tool(tools, requested_name)?;
+    tools.iter().position(|tool| tool.name() != TOOL_SEARCH_ID && Arc::ptr_eq(tool, matched))
+}
+
+fn tool_use_context_for_fast_path<H: RuntimeHost>(
+    ctx: &ToolRuntimeContext<H>,
+) -> Arc<ToolUseContext<H>> {
+    let base_context = ctx.tool_use_context();
+    if base_context.security().is_some()
+        && base_context.root() == ctx.root.as_deref()
+        && base_context.delegated_security().is_none()
+    {
+        return base_context;
+    }
+    let config = runtime_config_for_context(ctx);
+    let workspace_dir = base_context.workspace_root().unwrap_or_else(|| {
+        ctx.root.as_ref().map(std::path::PathBuf::from).unwrap_or_else(|| {
+            std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
+        })
+    });
+    let security = security_for_tool_context(&config, &workspace_dir, base_context.as_ref());
+    Arc::new(base_context.as_ref().clone().with_root(ctx.root.clone()).with_security(security))
+}
+
+fn fast_path_tools_for_call<H: RuntimeHost>(
+    ctx: &ToolRuntimeContext<H>,
+    requested_name: &str,
+) -> Option<(Vec<Box<dyn Tool>>, Arc<ToolUseContext<H>>)> {
+    if is_tool_search_request(requested_name) {
+        let discovery = ctx.tool_use_context().tool_discovery()?;
+        let tool_use_context = tool_use_context_for_fast_path(ctx);
+        let state = H::discovery_state(&discovery);
+        let tools = if state.authorizes(TOOL_SEARCH_ID) {
+            boxed_registry_from_arcs(vec![H::search_tool(&ToolDiscoveryCatalog::new(
+                state.authorized_specs(),
+            ))])
+        } else {
+            Vec::new()
+        };
+        return Some((tools, tool_use_context));
+    }
+
+    if ctx.session_tools.is_empty() {
+        return None;
+    }
+    let session_tools = ctx.session_tools.tools();
+    let matched_idx = find_session_tool_index(session_tools, requested_name)?;
+    let matched = &session_tools[matched_idx];
+    let tool_use_context = tool_use_context_for_fast_path(ctx);
+    let discovery = tool_use_context.tool_discovery();
+
+    if let Some(discovery) = discovery.as_ref()
+        && !discovery_authorizes_tool(H::discovery_state(discovery), matched.as_ref())
+    {
+        return Some((Vec::new(), tool_use_context));
+    }
+
+    if tool_use_context.hook_runner().is_none() {
+        return Some((boxed_registry_from_arcs(vec![Arc::clone(matched)]), tool_use_context));
+    }
+
+    let mut ordered = Vec::with_capacity(session_tools.len());
+    ordered.push(Arc::clone(matched));
+    for (idx, tool) in session_tools.iter().enumerate() {
+        if idx == matched_idx || tool.name() == TOOL_SEARCH_ID {
+            continue;
+        }
+        if discovery
+            .as_ref()
+            .is_some_and(|d| !discovery_authorizes_tool(H::discovery_state(d), tool.as_ref()))
+        {
+            continue;
+        }
+        ordered.push(Arc::clone(tool));
+    }
+    if let Some(discovery) = discovery.as_ref() {
+        let state = H::discovery_state(discovery);
+        if state.authorizes(TOOL_SEARCH_ID) {
+            ordered.push(H::search_tool(&ToolDiscoveryCatalog::new(state.authorized_specs())));
+        }
+    }
+    Some((boxed_registry_from_arcs(ordered), tool_use_context))
+}
+
 pub fn execution_environment_for_config_inner<H: RuntimeHost>(
     ctx: &ToolRuntimeContext<H>,
     config: Arc<Config>,
@@ -222,7 +383,8 @@ pub fn execution_environment_for_config_inner<H: RuntimeHost>(
         Some(&ctx.session),
     );
 
-    if !ctx.session_tools.is_empty() {
+    let merged_session_tools = !ctx.session_tools.is_empty();
+    if merged_session_tools {
         let session_tool_names = ctx
             .session_tools
             .tools()
@@ -235,13 +397,22 @@ pub fn execution_environment_for_config_inner<H: RuntimeHost>(
         tools = scoped_tools;
     }
 
-    tools.retain(|tool| tool.name() != TOOL_SEARCH_ID);
     if let Some(discovery) = tool_use_context.tool_discovery() {
-        tools.retain(|tool| H::discovery_state(&discovery).authorizes(&tool.spec().id));
-        if H::discovery_state(&discovery).authorizes(TOOL_SEARCH_ID) {
-            tools.push(boxed_registry_from_arcs(vec![H::search_tool(&ToolDiscoveryCatalog::new(H::discovery_state(&discovery).authorized_specs()))]).remove(0));
+        let discovery_state = H::discovery_state(&discovery);
+        tools.retain(|tool| {
+            tool.name() != TOOL_SEARCH_ID
+                && discovery_authorizes_tool(discovery_state, tool.as_ref())
+        });
+        if discovery_state.authorizes(TOOL_SEARCH_ID) {
+            tools.push(
+                boxed_registry_from_arcs(vec![H::search_tool(&ToolDiscoveryCatalog::new(
+                    discovery_state.authorized_specs(),
+                ))])
+                .remove(0),
+            );
         }
-    } else {
+    } else if merged_session_tools {
+        tools.retain(|tool| tool.name() != TOOL_SEARCH_ID);
         let catalog = ToolDiscoveryCatalog::new(tools.iter().map(|tool| tool.spec()).collect());
         if catalog.has_deferred_tools() {
             tools.push(boxed_registry_from_arcs(vec![H::search_tool(&catalog)]).remove(0));
@@ -269,7 +440,12 @@ pub fn execution_environment_for_context_with_agent_callback<H: RuntimeHost>(
                 std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
             })
         });
-        tools.extend(boxed_registry_from_arcs(vec![H::agent_tool(delegate_agents, Some(ctx.session.clone()), workspace_dir, Some(callback))]));
+        tools.extend(boxed_registry_from_arcs(vec![H::agent_tool(
+            delegate_agents,
+            Some(ctx.session.clone()),
+            workspace_dir,
+            Some(callback),
+        )]));
     }
     (tools, tool_use_context)
 }
@@ -304,17 +480,27 @@ pub fn execute_tool_call<H: RuntimeHost>(
     ctx: &ToolRuntimeContext<H>,
 ) -> Result<ToolCallResult, ToolCallError> {
     let parsed = parse_tool_input(requested_name, input)?;
-    let (tools, tool_use_context) = execution_environment_for_context(ctx);
+    let (tools, tool_use_context, used_session_fast_path) =
+        if let Some((tools, tool_use_context)) = fast_path_tools_for_call(ctx, requested_name) {
+            (tools, tool_use_context, !ctx.session_tools.is_empty())
+        } else {
+            let (tools, tool_use_context) = execution_environment_for_context(ctx);
+            (tools, tool_use_context, false)
+        };
     let executed = execute_scoped(ctx, &tools, requested_name, parsed, tool_use_context.clone())?;
     let mut result = finish_tool_call(executed)?;
     if result.data.get("mcp_app").is_none() {
         return Ok(result);
     }
-    let tools = tools.into_iter().map(Arc::from).collect();
+    let session_tools = if used_session_fast_path {
+        ctx.session_tools.clone()
+    } else {
+        SessionToolset::new(tools.into_iter().map(Arc::from).collect())
+    };
     let mut app_context = ctx
         .clone()
         .with_tool_use_context((*tool_use_context).clone())
-        .with_session_tools(SessionToolset::new(tools));
+        .with_session_tools(session_tools);
     app_context.file_delta_sink = None;
     H::register_app(&app_context, requested_name, &mut result)
         .map_err(|error| classify_message(error.to_string()))?;
@@ -327,6 +513,25 @@ pub fn execute_bound_app_tool<H: RuntimeHost>(
     ctx: &ToolRuntimeContext<H>,
 ) -> Result<ToolCallResult, ToolCallError> {
     let parsed = parse_tool_input(requested_name, input)?;
+    if !ctx.session_tools.is_empty()
+        && requested_name != TOOL_SEARCH_ID
+        && let Some(tool) =
+            ctx.session_tools.tools().iter().find(|tool| tool.name() == requested_name)
+    {
+        let tool_use_context = tool_use_context_for_fast_path(ctx);
+        let authorized = tool_use_context.tool_discovery().is_none_or(|discovery| {
+            discovery_authorizes_tool(H::discovery_state(&discovery), tool.as_ref())
+        });
+        let tools =
+            if authorized { boxed_registry_from_arcs(vec![Arc::clone(tool)]) } else { Vec::new() };
+        let executed = H::block_on(execute_tool_from_registry(
+            &tools,
+            requested_name,
+            parsed,
+            tool_use_context,
+        ))?;
+        return finish_tool_call(executed);
+    }
     let (mut tools, tool_use_context) = execution_environment_for_context(ctx);
     tools.retain(|tool| tool.name() == requested_name);
     let executed =
@@ -353,13 +558,26 @@ pub async fn execute_tool_from_registry<H: RuntimeHost>(
     input: Value,
     tool_use_context: Arc<ToolUseContext<H>>,
 ) -> Result<ExecutedToolCall, ToolCallError> {
-    tool_context::executor::execute_tool_from_registry(tools, requested_name, input, tool_use_context)
-        .await
+    tool_context::executor::execute_tool_from_registry(
+        tools,
+        requested_name,
+        input,
+        tool_use_context,
+    )
+    .await
 }
-
 
 impl<H: RuntimeHost> std::fmt::Debug for ToolRuntimeContext<H> {
- fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-  f.debug_struct("ToolRuntimeContext").field("session", &self.session).field("root", &self.root).field("tool_use_context", &self.tool_use_context).field("session_tools", &self.session_tools).finish()
- }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolRuntimeContext")
+            .field("session", &self.session)
+            .field("root", &self.root)
+            .field("tool_use_context", &self.tool_use_context)
+            .field("session_tools", &self.session_tools)
+            .finish()
+    }
 }
+
+#[cfg(test)]
+#[path = "runtime_perf_tests.rs"]
+mod runtime_perf_tests;

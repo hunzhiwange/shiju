@@ -425,4 +425,65 @@ mod tests {
         assert_eq!(result.data["truncated"], json!(true));
         assert!(result.model_result.as_str().unwrap().contains("结果已截断"));
     }
+
+    #[tokio::test]
+    async fn grep_large_directory_early_stops_at_head_limit_across_modes() {
+        let dir = TempDir::new().unwrap();
+        for idx in 0..40 {
+            std::fs::write(
+                dir.path().join(format!("file_{idx:03}.txt")),
+                format!("needle line 1 in {idx}\nneedle line 2 in {idx}\n"),
+            )
+            .unwrap();
+        }
+        // Ignored directories must be pruned without scanning.
+        std::fs::create_dir_all(dir.path().join("node_modules/pkg")).unwrap();
+        std::fs::write(dir.path().join("node_modules/pkg/ignored.txt"), "ignored_only_marker\n")
+            .unwrap();
+
+        let tool = GrepTool::new(test_security(dir.path().to_path_buf()));
+
+        for mode in ["files_with_matches", "count", "content"] {
+            let result = tool
+                .call(json!({
+                    "pattern": "needle",
+                    "output_mode": mode,
+                    "head_limit": 5,
+                    "offset": 1
+                }))
+                .await
+                .unwrap();
+            assert_eq!(result.data["success"], json!(true), "mode={mode}");
+            assert_eq!(result.data["returned_count"], json!(5), "mode={mode}");
+            assert_eq!(result.data["truncated"], json!(true), "mode={mode}");
+            assert!(
+                result.data["total_count"].as_u64().unwrap() <= 7,
+                "mode={mode} should stop early instead of collecting all 40 files"
+            );
+        }
+
+        let ignored = tool
+            .call(json!({ "pattern": "ignored_only_marker", "output_mode": "files_with_matches" }))
+            .await
+            .unwrap();
+        assert_eq!(ignored.data["total_count"], json!(0));
+    }
+
+    #[tokio::test]
+    async fn grep_skips_oversized_text_files_without_oom() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("small.txt"), "oversized_test_needle\n").unwrap();
+        let mut huge = vec![b'a'; (MAX_GREP_FILE_BYTES as usize) + 128];
+        huge.extend_from_slice(b"\nonly_in_oversized_file\n");
+        std::fs::write(dir.path().join("huge.txt"), &huge).unwrap();
+
+        let tool = GrepTool::new(test_security(dir.path().to_path_buf()));
+
+        let small = tool.call(json!({ "pattern": "oversized_test_needle" })).await.unwrap();
+        assert_eq!(small.data["returned_count"], json!(1));
+
+        let skipped = tool.call(json!({ "pattern": "only_in_oversized_file" })).await.unwrap();
+        assert_eq!(skipped.data["returned_count"], json!(0));
+        assert_eq!(skipped.data["total_count"], json!(0));
+    }
 }

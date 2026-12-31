@@ -1,8 +1,9 @@
+use crate::local_sources::{LocalSkillSourceKind, discover_local_skill_source_dirs};
+use crate::{Skill, loader, types::SkillLoadMode};
+use config_skills::{SkillSecurityConfig, SkillsConfig};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use config_skills::{SkillsConfig, SkillSecurityConfig};
-use crate::{Skill, types::SkillLoadMode, loader};
-use crate::local_sources::{discover_local_skill_source_dirs, LocalSkillSourceKind};
+use std::sync::Arc;
 
 fn extend_unique_skills(
     target: &mut Vec<Skill>,
@@ -30,14 +31,42 @@ fn extend_unique_skills(
     }
 }
 
+fn extend_unique_skill_arcs(
+    target: &mut Vec<Skill>,
+    seen: &mut HashSet<(Option<String>, String)>,
+    items: Vec<Arc<Skill>>,
+) {
+    for skill in items {
+        let key = match &skill.plugin_source {
+            Some(source) => {
+                if seen.contains(&(None, skill.name.clone())) {
+                    tracing::warn!(
+                        plugin = source.plugin_id,
+                        skill = skill.name,
+                        "plugin skill shadowed by a local skill"
+                    );
+                    continue;
+                }
+                (Some(source.plugin_id.clone()), skill.name.clone())
+            }
+            None => (None, skill.name.clone()),
+        };
+        if seen.insert(key) {
+            target.push((*skill).clone());
+        }
+    }
+}
+
 fn load_workspace_skills(
     workspace_dir: &Path,
     load_mode: SkillLoadMode,
     security: &config_skills::SkillSecurityConfig,
-) -> Vec<Skill> {
+) -> Vec<Arc<Skill>> {
     discover_local_skill_source_dirs(Some(workspace_dir))
         .into_iter()
-        .flat_map(|source| loader::load_skills_from_directory(&source.path, load_mode, security))
+        .flat_map(|source| {
+            loader::load_skills_from_directory_arcs(&source.path, load_mode, security)
+        })
         .collect()
 }
 
@@ -49,16 +78,15 @@ pub fn load_project_skills_with_config(
     let mut seen = HashSet::new();
     let load_mode = SkillLoadMode::MetadataOnly;
 
-    for source in discover_local_skill_source_dirs(Some(workspace_dir))
-        .into_iter()
-        .filter(|source| {
+    for source in
+        discover_local_skill_source_dirs(Some(workspace_dir)).into_iter().filter(|source| {
             matches!(source.kind, LocalSkillSourceKind::Workspace | LocalSkillSourceKind::Ancestor)
         })
     {
-        extend_unique_skills(
+        extend_unique_skill_arcs(
             &mut skills,
             &mut seen,
-            loader::load_skills_from_directory(&source.path, load_mode, &config.security),
+            loader::load_skills_from_directory_arcs(&source.path, load_mode, &config.security),
         );
     }
 
@@ -81,16 +109,12 @@ pub fn load_skills_with_config(
     full: bool,
     plugin_skills: impl FnOnce(SkillLoadMode) -> Vec<Skill>,
 ) -> Vec<Skill> {
-    let mode = if full {
-        SkillLoadMode::Full
-    } else {
-        SkillLoadMode::MetadataOnly
-    };
+    let mode = if full { SkillLoadMode::Full } else { SkillLoadMode::MetadataOnly };
     load_catalog(workspace, mode, &config.security, plugin_skills, true)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn load_bundled_skills(mode: SkillLoadMode, security: &SkillSecurityConfig) -> Vec<Skill> {
+fn load_bundled_skills(mode: SkillLoadMode, security: &SkillSecurityConfig) -> Vec<Arc<Skill>> {
     let root = match crate::bundled::bundled_skills_root() {
         Ok(root) => root,
         Err(error) => {
@@ -99,24 +123,27 @@ fn load_bundled_skills(mode: SkillLoadMode, security: &SkillSecurityConfig) -> V
         }
     };
 
-    crate::bundled::BUNDLED_SKILLS.iter().filter_map(|(id, _)| {
-        let path = root.join(id);
-        if !crate::bundled::is_bundled_skill_file(&path.join("SKILL.md")) {
-            tracing::warn!(skill = *id, "bundled skill cache does not match the package");
-            return None;
-        }
-        match loader::load_skill_directory(&path, mode, security, true) {
-            Ok(skill) => skill,
-            Err(error) => {
-                tracing::warn!(skill = *id, %error, "could not load bundled skill");
-                None
+    crate::bundled::BUNDLED_SKILLS
+        .iter()
+        .filter_map(|(id, _)| {
+            let path = root.join(id);
+            if !crate::bundled::is_bundled_skill_file(&path.join("SKILL.md")) {
+                tracing::warn!(skill = *id, "bundled skill cache does not match the package");
+                return None;
             }
-        }
-    }).collect()
+            match loader::load_skill_directory_arc(&path, mode, security, true) {
+                Ok(skill) => skill,
+                Err(error) => {
+                    tracing::warn!(skill = *id, %error, "could not load bundled skill");
+                    None
+                }
+            }
+        })
+        .collect()
 }
 
 #[cfg(target_arch = "wasm32")]
-fn load_bundled_skills(_mode: SkillLoadMode, _security: &SkillSecurityConfig) -> Vec<Skill> {
+fn load_bundled_skills(_mode: SkillLoadMode, _security: &SkillSecurityConfig) -> Vec<Arc<Skill>> {
     Vec::new()
 }
 
@@ -129,14 +156,14 @@ fn load_catalog(
 ) -> Vec<Skill> {
     let mut skills = Vec::new();
     let mut seen = HashSet::new();
-    extend_unique_skills(
+    extend_unique_skill_arcs(
         &mut skills,
         &mut seen,
         load_workspace_skills(workspace, mode, security),
     );
     extend_unique_skills(&mut skills, &mut seen, plugin_skills(mode));
     if include_bundled {
-        extend_unique_skills(&mut skills, &mut seen, load_bundled_skills(mode, security));
+        extend_unique_skill_arcs(&mut skills, &mut seen, load_bundled_skills(mode, security));
     }
     skills
 }

@@ -1,12 +1,10 @@
-use tool_types::{Tool, ToolResult};
-use network_policy::{
-    DomainPolicy, UrlSchemePolicy, normalize_allowed_domains, validate_url,
-};
 use agent_security::SecurityPolicy;
 use async_trait::async_trait;
+use network_policy::{DomainPolicy, UrlSchemePolicy, normalize_allowed_domains, validate_url};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
+use tool_types::{Tool, ToolResult};
 
 pub struct HttpRequestTool {
     security: Arc<SecurityPolicy>,
@@ -109,25 +107,21 @@ impl HttpRequestTool {
             self.timeout_secs
         };
 
-        let builder = reqwest::Client::builder();
-
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = builder
-            .timeout(Duration::from_secs(timeout_secs))
-            .connect_timeout(Duration::from_secs(10));
-
-        let builder = builder
-            .user_agent(self.user_agent.as_str())
-            .default_headers(super::http_headers::default_headers());
-
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = builder.redirect(reqwest::redirect::Policy::none());
-
-        let builder =
-            agent_config::schema::apply_runtime_proxy_to_builder(builder, "tool.http_request");
-        let client = builder.build()?;
+        let client = crate::http_client::cached_http_client(
+            Some("tool.http_request"),
+            crate::http_client::RedirectPolicyKind::None,
+            Some(10),
+            Some(self.user_agent.as_str()),
+            true,
+        )?;
 
         let mut request = client.request(method, url);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            request = request.timeout(Duration::from_secs(timeout_secs));
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = timeout_secs;
 
         for (key, value) in headers {
             request = request.header(&key, &value);
@@ -158,10 +152,19 @@ impl HttpRequestTool {
             .collect::<Vec<_>>()
             .join(", ");
 
-        let response_text = match response.text().await {
-            Ok(text) => self.truncate_response(&text),
-            Err(e) => format!("[Failed to read response body: {e}]"),
-        };
+        let response_text =
+            match crate::http_client::read_response_text_bounded(response, self.max_response_size)
+                .await
+            {
+                Ok(body) if body.text.len() > self.max_response_size => {
+                    self.truncate_response(&body.text)
+                }
+                Ok(body) if body.truncated => {
+                    format!("{}\n\n... [Response truncated due to size limit] ...", body.text)
+                }
+                Ok(body) => body.text,
+                Err(e) => format!("[Failed to read response body: {e}]"),
+            };
 
         let output = format!(
             "Status: {} {}\nResponse Headers: {}\n\nResponse Body:\n{}",

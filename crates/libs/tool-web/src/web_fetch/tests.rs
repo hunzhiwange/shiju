@@ -4,9 +4,9 @@ use super::*;
 mod cases {
     use super::*;
 
+    use crate::{WEB_FETCH_TOOL_ALIAS, WEB_FETCH_TOOL_ID};
     use agent_security::{AutonomyLevel, SecurityPolicy};
     use network_policy::{is_private_or_local_host, normalize_domain};
-    use crate::{WEB_FETCH_TOOL_ALIAS, WEB_FETCH_TOOL_ID};
 
     fn test_tool(allowed_domains: Vec<&str>) -> WebFetchTool {
         test_tool_with_provider(allowed_domains, vec![], "fast_html2md", None, None)
@@ -531,5 +531,89 @@ mod cases {
         let tool = test_tool_with_provider(vec!["*"], vec![], "tavily", Some("single-key"), None);
         assert_eq!(tool.api_keys.len(), 1);
         assert_eq!(tool.get_next_api_key().unwrap(), "single-key");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn streaming_fetch_aborts_download_at_max_response_size() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let total_chunks: usize = 512;
+        let chunk_bytes = vec![b'x'; 64 * 1024];
+        let total_len = total_chunks * chunk_bytes.len();
+        let chunks_written = Arc::new(AtomicUsize::new(0));
+        let server_chunks = Arc::clone(&chunks_written);
+
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 1024];
+            let _ = stream.read(&mut req_buf).await;
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {total_len}\r\nConnection: close\r\n\r\n"
+            );
+            if stream.write_all(header.as_bytes()).await.is_err() {
+                return;
+            }
+            for _ in 0..total_chunks {
+                if stream.write_all(&chunk_bytes).await.is_err() {
+                    break;
+                }
+                server_chunks.fetch_add(1, Ordering::SeqCst);
+                tokio::task::yield_now().await;
+            }
+        });
+
+        let tool = WebFetchTool::new(
+            Arc::new(SecurityPolicy {
+                autonomy: AutonomyLevel::Supervised,
+                ..SecurityPolicy::default()
+            }),
+            "fast_html2md".to_string(),
+            None,
+            None,
+            vec!["*".to_string()],
+            vec![],
+            1024,
+            10,
+            "perf-web-fetch-stream-test".to_string(),
+        );
+
+        let (body, truncated) = tool
+            .fetch_with_http_provider(&format!("http://{addr}/stream"), Format::Text, Some(5))
+            .await
+            .unwrap();
+        let _ = server.await;
+
+        assert!(truncated, "oversized stream must report truncation");
+        assert_eq!(body.len(), 1024);
+        assert!(body.bytes().all(|b| b == b'x'));
+        let finalized = tool.finalize_response(&body, truncated);
+        assert!(finalized.contains("[Response truncated due to size limit]"));
+        assert!(
+            chunks_written.load(Ordering::SeqCst) < total_chunks,
+            "streaming fetch must abort early before downloading all {total_chunks} chunks"
+        );
+    }
+
+    #[test]
+    fn build_http_client_reuses_cached_entry() {
+        let tool = WebFetchTool::new(
+            Arc::new(SecurityPolicy::default()),
+            "fast_html2md".to_string(),
+            None,
+            None,
+            vec!["example.com".to_string()],
+            vec![],
+            1024,
+            30,
+            "perf-web-fetch-cache-reuse-ua".to_string(),
+        );
+        assert!(tool.build_http_client().is_ok());
+        assert!(tool.build_http_client().is_ok());
+        assert!(crate::http_client::cached_client_count() >= 1);
     }
 }

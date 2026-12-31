@@ -1,11 +1,6 @@
-use tool_types::{
-    Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec,
-};
-use network_policy::{
-    DomainPolicy, UrlSchemePolicy, normalize_allowed_domains, validate_url,
-};
 use agent_security::SecurityPolicy;
 use async_trait::async_trait;
+use network_policy::{DomainPolicy, UrlSchemePolicy, normalize_allowed_domains, validate_url};
 use pulldown_cmark::{Event, Parser};
 use reqwest::header::ACCEPT;
 use serde::Deserialize;
@@ -13,6 +8,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+use tool_types::{Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec};
 use vw_api_tools::ToolResultContentDto;
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
@@ -180,22 +176,24 @@ impl WebFetchTool {
         }
     }
 
-    fn build_http_client(&self, requested_timeout: Option<u64>) -> anyhow::Result<reqwest::Client> {
-        let builder = reqwest::Client::builder();
+    fn build_http_client(&self) -> anyhow::Result<reqwest::Client> {
+        crate::http_client::cached_http_client(
+            Some("tool.web_fetch"),
+            crate::http_client::RedirectPolicyKind::None,
+            Some(10),
+            Some(self.user_agent.as_str()),
+            true,
+        )
+    }
 
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = builder
-            .timeout(Duration::from_secs(self.effective_timeout_secs(requested_timeout)))
-            .connect_timeout(Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::none());
-
-        let builder = builder
-            .user_agent(self.user_agent.as_str())
-            .default_headers(super::http_headers::default_headers());
-
-        let builder =
-            agent_config::schema::apply_runtime_proxy_to_builder(builder, "tool.web_fetch");
-        Ok(builder.build()?)
+    fn finalize_response(&self, text: &str, stream_truncated: bool) -> String {
+        if text.len() > self.max_response_size {
+            self.truncate_response(text)
+        } else if stream_truncated {
+            format!("{text}\n\n... [Response truncated due to size limit] ...")
+        } else {
+            text.to_string()
+        }
     }
 
     fn select_accept_header(format: Format) -> &'static str {
@@ -250,11 +248,14 @@ impl WebFetchTool {
         url: &str,
         format: Format,
         timeout_secs: Option<u64>,
-    ) -> anyhow::Result<String> {
-        let client = self.build_http_client(timeout_secs)?;
+    ) -> anyhow::Result<(String, bool)> {
+        let client = self.build_http_client()?;
 
-        let response =
-            client.get(url).header(ACCEPT, Self::select_accept_header(format)).send().await?;
+        let request = client.get(url).header(ACCEPT, Self::select_accept_header(format));
+        #[cfg(not(target_arch = "wasm32"))]
+        let request =
+            request.timeout(Duration::from_secs(self.effective_timeout_secs(timeout_secs)));
+        let response = request.send().await?;
 
         if response.status().is_redirection() {
             let location = response
@@ -270,7 +271,7 @@ impl WebFetchTool {
                 .to_string();
 
             self.validate_url(&redirected_url)?;
-            return Ok(redirected_url);
+            return Ok((redirected_url, false));
         }
 
         let status = response.status();
@@ -289,21 +290,31 @@ impl WebFetchTool {
             .unwrap_or("")
             .to_lowercase();
 
-        let body = response.text().await?;
-
-        if content_type.contains("text/plain")
+        let is_html =
+            content_type.contains("text/html") || content_type.contains("application/xhtml+xml");
+        let is_supported = is_html
+            || content_type.contains("text/plain")
             || content_type.contains("text/markdown")
             || content_type.contains("application/json")
-            || content_type.contains("text/html")
-            || content_type.contains("application/xhtml+xml")
-            || content_type.is_empty()
-        {
-            return self.convert_http_output(&body, &content_type, format);
+            || content_type.is_empty();
+        if !is_supported {
+            anyhow::bail!(
+                "Unsupported content type: {content_type}. web_fetch supports text/html, application/xhtml+xml, text/plain, text/markdown, and application/json."
+            );
         }
 
-        anyhow::bail!(
-            "Unsupported content type: {content_type}. web_fetch supports text/html, application/xhtml+xml, text/plain, text/markdown, and application/json."
-        )
+        let download_limit = if is_html && !matches!(format, Format::Html) {
+            let cap = (8 * 1024 * 1024).max(self.max_response_size);
+            self.max_response_size
+                .saturating_mul(4)
+                .max(self.max_response_size.saturating_add(1))
+                .min(cap)
+        } else {
+            self.max_response_size
+        };
+        let body = crate::http_client::read_response_text_bounded(response, download_limit).await?;
+        let converted = self.convert_http_output(&body.text, &content_type, format)?;
+        Ok((converted, body.truncated))
     }
 
     #[cfg(feature = "firecrawl")]
@@ -326,8 +337,8 @@ impl WebFetchTool {
             .unwrap_or("https://api.firecrawl.dev");
         let endpoint = format!("{}/v1/scrape", api_url.trim_end_matches('/'));
 
-        let response = self
-            .build_http_client(timeout_secs)?
+        let request = self
+            .build_http_client()?
             .post(endpoint)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {auth_token}"))
             .json(&json!({
@@ -335,12 +346,16 @@ impl WebFetchTool {
                 "formats": ["markdown"],
                 "onlyMainContent": true,
                 "timeout": self.effective_timeout_secs(timeout_secs) * 1000
-            }))
-            .send()
-            .await?;
+            }));
+        #[cfg(not(target_arch = "wasm32"))]
+        let request =
+            request.timeout(Duration::from_secs(self.effective_timeout_secs(timeout_secs)));
+        let response = request.send().await?;
 
         let status = response.status();
-        let body = response.text().await?;
+        let api_cap =
+            self.max_response_size.saturating_mul(4).clamp(2 * 1024 * 1024, 16 * 1024 * 1024);
+        let body = crate::http_client::read_response_text_bounded(response, api_cap).await?.text;
 
         if !status.is_success() {
             anyhow::bail!("Firecrawl scrape failed with status {}: {}", status.as_u16(), body);
@@ -403,18 +418,19 @@ impl WebFetchTool {
 
         let endpoint = format!("{}/extract", api_url.trim_end_matches('/'));
 
-        let response = self
-            .build_http_client(timeout_secs)?
-            .post(endpoint)
-            .json(&json!({
-                "api_key": api_key,
-                "urls": [url]
-            }))
-            .send()
-            .await?;
+        let request = self.build_http_client()?.post(endpoint).json(&json!({
+            "api_key": api_key,
+            "urls": [url]
+        }));
+        #[cfg(not(target_arch = "wasm32"))]
+        let request =
+            request.timeout(Duration::from_secs(self.effective_timeout_secs(timeout_secs)));
+        let response = request.send().await?;
 
         let status = response.status();
-        let body = response.text().await?;
+        let api_cap =
+            self.max_response_size.saturating_mul(4).clamp(2 * 1024 * 1024, 16 * 1024 * 1024);
+        let body = crate::http_client::read_response_text_bounded(response, api_cap).await?.text;
 
         if !status.is_success() {
             anyhow::bail!("Tavily extract failed with status {}: {}", status.as_u16(), body);
@@ -498,21 +514,14 @@ impl Tool for WebFetchTool {
     }
 
     fn spec(&self) -> ToolSpec {
-        ToolSpec::new(
-            crate::WEB_FETCH_TOOL_ID,
-            self.description(),
-            self.parameters_schema(),
-        )
-        .with_display_name(crate::WEB_FETCH_TOOL_ID)
-        .with_aliases(vec![
-            crate::WEB_FETCH_TOOL_ALIAS.to_string(),
-            "webfetch".to_string(),
-        ])
-        .with_read_only(true)
-        .with_destructive(false)
-        .with_concurrency_safe(true)
-        .with_requires_user_interaction(false)
-        .with_strict(true)
+        ToolSpec::new(crate::WEB_FETCH_TOOL_ID, self.description(), self.parameters_schema())
+            .with_display_name(crate::WEB_FETCH_TOOL_ID)
+            .with_aliases(vec![crate::WEB_FETCH_TOOL_ALIAS.to_string(), "webfetch".to_string()])
+            .with_read_only(true)
+            .with_destructive(false)
+            .with_concurrency_safe(true)
+            .with_requires_user_interaction(false)
+            .with_strict(true)
     }
 
     async fn call(&self, input: Value) -> anyhow::Result<ToolCallResult> {
@@ -643,8 +652,10 @@ impl Tool for WebFetchTool {
             "fast_html2md" | "nanohtml2text" => {
                 self.fetch_with_http_provider(&url, args.format, args.timeout).await
             }
-            "firecrawl" => self.fetch_with_firecrawl(&url, args.timeout).await,
-            "tavily" => self.fetch_with_tavily(&url, args.timeout).await,
+            "firecrawl" => {
+                self.fetch_with_firecrawl(&url, args.timeout).await.map(|text| (text, false))
+            }
+            "tavily" => self.fetch_with_tavily(&url, args.timeout).await.map(|text| (text, false)),
             _ => Err(anyhow::anyhow!(
                 "Unknown web_fetch provider: '{}'. Set web_fetch.provider to 'fast_html2md', 'nanohtml2text', 'firecrawl', or 'tavily' in system settings",
                 self.provider
@@ -652,9 +663,9 @@ impl Tool for WebFetchTool {
         };
 
         match result {
-            Ok(output) => Ok(ToolResult {
+            Ok((output, stream_truncated)) => Ok(ToolResult {
                 success: true,
-                output: self.truncate_response(&output),
+                output: self.finalize_response(&output, stream_truncated),
                 error: None,
             }),
             Err(e) => {

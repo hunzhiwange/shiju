@@ -1,4 +1,5 @@
 pub mod codesearch;
+pub(crate) mod http_client;
 pub mod http_headers;
 pub mod http_request;
 pub mod web_fetch;

@@ -1,15 +1,24 @@
-use tool_types::{
-    Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec,
-};
 use agent_security::SecurityPolicy;
 use async_trait::async_trait;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
+use tool_types::{Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec};
 use vw_api_tools::ToolResultContentDto;
+
+static DDG_LINK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#)
+        .expect("valid DDG link regex")
+});
+static DDG_SNIPPET_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"<a class="result__snippet[^"]*"[^>]*>([\s\S]*?)</a>"#)
+        .expect("valid DDG snippet regex")
+});
+static HTML_TAG_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<[^>]+>").expect("valid HTML tag regex"));
 
 #[derive(Debug, Clone, Serialize)]
 struct SearchResultItem {
@@ -186,15 +195,13 @@ impl WebSearchTool {
     }
 
     fn build_client(&self) -> anyhow::Result<reqwest::Client> {
-        let builder = reqwest::Client::builder();
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = builder.timeout(Duration::from_secs(self.timeout_secs));
-
-        let builder = builder
-            .user_agent(self.user_agent.as_str())
-            .default_headers(super::http_headers::default_headers());
-
-        builder.build().map_err(|e| anyhow::anyhow!(e.to_string()))
+        crate::http_client::cached_http_client(
+            None,
+            crate::http_client::RedirectPolicyKind::Default,
+            None,
+            Some(self.user_agent.as_str()),
+            true,
+        )
     }
 
     async fn search_duckduckgo(&self, query: &str) -> anyhow::Result<String> {
@@ -203,15 +210,13 @@ impl WebSearchTool {
 
         let client = self.build_client()?;
 
-        let response = client
-            .get(&search_url)
-            .header(
-                reqwest::header::ACCEPT,
-                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            )
-            .send()
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+        let request = client.get(&search_url).header(
+            reqwest::header::ACCEPT,
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        );
+        #[cfg(not(target_arch = "wasm32"))]
+        let request = request.timeout(Duration::from_secs(self.timeout_secs));
+        let response = request.send().await.map_err(|e| anyhow::anyhow!(e.to_string()))?;
 
         if !response.status().is_success() {
             anyhow::bail!("DuckDuckGo search failed with status: {}", response.status());
@@ -226,17 +231,11 @@ impl WebSearchTool {
         html: &str,
         query: &str,
     ) -> anyhow::Result<String> {
-        let link_regex = Regex::new(
-            r#"<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#,
-        )?;
-
-        let snippet_regex = Regex::new(r#"<a class="result__snippet[^"]*"[^>]*>([\s\S]*?)</a>"#)?;
-
         let link_matches: Vec<_> =
-            link_regex.captures_iter(html).take(self.max_results + 2).collect();
+            DDG_LINK_REGEX.captures_iter(html).take(self.max_results + 2).collect();
 
         let snippet_matches: Vec<_> =
-            snippet_regex.captures_iter(html).take(self.max_results + 2).collect();
+            DDG_SNIPPET_REGEX.captures_iter(html).take(self.max_results + 2).collect();
 
         if link_matches.is_empty() {
             return Ok(format!("No results found for: {}", query));
@@ -279,13 +278,13 @@ impl WebSearchTool {
 
         let client = self.build_client()?;
 
-        let response = client
+        let request = client
             .get(&search_url)
             .header("Accept", "application/json")
-            .header("X-Subscription-Token", auth_token)
-            .send()
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            .header("X-Subscription-Token", auth_token);
+        #[cfg(not(target_arch = "wasm32"))]
+        let request = request.timeout(Duration::from_secs(self.timeout_secs));
+        let response = request.send().await.map_err(|e| anyhow::anyhow!(e.to_string()))?;
 
         if !response.status().is_success() {
             anyhow::bail!("Brave search failed with status: {}", response.status());
@@ -334,7 +333,7 @@ impl WebSearchTool {
 
         let endpoint = self.resolve_serper_endpoint(provider);
         let client = self.build_client()?;
-        let response = client
+        let request = client
             .post(&endpoint)
             .header("X-API-KEY", api_key)
             .header(reqwest::header::ACCEPT, "application/json, text/plain, */*")
@@ -342,10 +341,11 @@ impl WebSearchTool {
             .json(&json!({
                 "q": query,
                 "num": self.max_results,
-            }))
-            .send()
-            .await
-            .map_err(|e| anyhow::anyhow!("{} search failed: {e}", provider))?;
+            }));
+        #[cfg(not(target_arch = "wasm32"))]
+        let request = request.timeout(Duration::from_secs(self.timeout_secs));
+        let response =
+            request.send().await.map_err(|e| anyhow::anyhow!("{} search failed: {e}", provider))?;
 
         let status = response.status();
         let body = response.text().await.map_err(|e| anyhow::anyhow!(e.to_string()))?;
@@ -426,7 +426,7 @@ impl WebSearchTool {
         let endpoint = format!("{}/v1/search", api_url.trim_end_matches('/'));
         let client = self.build_client()?;
 
-        let response = client
+        let request = client
             .post(endpoint)
             .header(reqwest::header::ACCEPT, "application/json, text/plain, */*")
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {auth_token}"))
@@ -434,10 +434,11 @@ impl WebSearchTool {
                 "query": query,
                 "limit": self.max_results,
                 "timeout": self.timeout_secs * 1000,
-            }))
-            .send()
-            .await
-            .map_err(|e| anyhow::anyhow!("Firecrawl search failed: {e}"))?;
+            }));
+        #[cfg(not(target_arch = "wasm32"))]
+        let request = request.timeout(Duration::from_secs(self.timeout_secs));
+        let response =
+            request.send().await.map_err(|e| anyhow::anyhow!("Firecrawl search failed: {e}"))?;
         let status = response.status();
         let body = response.text().await.map_err(|e| anyhow::anyhow!(e.to_string()))?;
 
@@ -504,7 +505,7 @@ impl WebSearchTool {
         let endpoint = format!("{}/search", api_url.trim_end_matches('/'));
         let client = self.build_client()?;
 
-        let response = client
+        let request = client
             .post(&endpoint)
             .header(reqwest::header::ACCEPT, "application/json, text/plain, */*")
             .json(&json!({
@@ -515,10 +516,11 @@ impl WebSearchTool {
                 "include_answer": false,
                 "include_raw_content": false,
                 "include_images": false,
-            }))
-            .send()
-            .await
-            .map_err(|e| anyhow::anyhow!("Tavily search failed: {e}"))?;
+            }));
+        #[cfg(not(target_arch = "wasm32"))]
+        let request = request.timeout(Duration::from_secs(self.timeout_secs));
+        let response =
+            request.send().await.map_err(|e| anyhow::anyhow!("Tavily search failed: {e}"))?;
 
         let status = response.status();
         let body = response.text().await.map_err(|e| anyhow::anyhow!(e.to_string()))?;
@@ -575,8 +577,7 @@ pub(crate) fn decode_ddg_redirect_url(raw_url: &str) -> String {
 }
 
 pub(crate) fn strip_tags(content: &str) -> String {
-    let re = Regex::new(r"<[^>]+>").unwrap();
-    re.replace_all(content, "").to_string()
+    HTML_TAG_REGEX.replace_all(content, "").to_string()
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
@@ -616,22 +617,18 @@ impl Tool for WebSearchTool {
     }
 
     fn spec(&self) -> ToolSpec {
-        ToolSpec::new(
-            crate::WEB_SEARCH_TOOL_ID,
-            self.description(),
-            self.parameters_schema(),
-        )
-        .with_display_name(crate::WEB_SEARCH_TOOL_ID)
-        .with_aliases(vec![
-            crate::WEB_SEARCH_TOOL_ALIAS.to_string(),
-            "websearch".to_string(),
-            "web_search".to_string(),
-        ])
-        .with_read_only(true)
-        .with_destructive(false)
-        .with_concurrency_safe(true)
-        .with_requires_user_interaction(false)
-        .with_strict(true)
+        ToolSpec::new(crate::WEB_SEARCH_TOOL_ID, self.description(), self.parameters_schema())
+            .with_display_name(crate::WEB_SEARCH_TOOL_ID)
+            .with_aliases(vec![
+                crate::WEB_SEARCH_TOOL_ALIAS.to_string(),
+                "websearch".to_string(),
+                "web_search".to_string(),
+            ])
+            .with_read_only(true)
+            .with_destructive(false)
+            .with_concurrency_safe(true)
+            .with_requires_user_interaction(false)
+            .with_strict(true)
     }
 
     async fn call(&self, input: Value) -> anyhow::Result<ToolCallResult> {

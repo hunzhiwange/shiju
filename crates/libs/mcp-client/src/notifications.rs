@@ -2,11 +2,11 @@ use anyhow::{Result, bail};
 use rmcp::{Peer, RoleClient, model::Tool};
 use std::{
     future::Future,
-    time::Duration,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
+    time::Duration,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -90,6 +90,7 @@ impl<T> Catalog<T> {
 pub struct McpCatalogs {
     tool_list_timeout: Duration,
     closed: CancellationToken,
+    supports_tool_list_changed: AtomicBool,
     tools: Catalog<Tool>,
     resources: Catalog<serde_json::Value>,
     templates: Catalog<serde_json::Value>,
@@ -102,15 +103,22 @@ impl McpCatalogs {
     pub fn new(closed: CancellationToken) -> Self {
         Self::with_tool_list_timeout(closed, crate::catalog::DEFAULT_STARTUP_TIMEOUT)
     }
-    pub(crate) fn with_tool_list_timeout(closed: CancellationToken, tool_list_timeout: Duration) -> Self {
+    pub(crate) fn with_tool_list_timeout(
+        closed: CancellationToken,
+        tool_list_timeout: Duration,
+    ) -> Self {
         Self {
             tool_list_timeout,
             closed,
+            supports_tool_list_changed: AtomicBool::new(false),
             tools: Catalog::default(),
             resources: Catalog::default(),
             templates: Catalog::default(),
             prompts: Catalog::default(),
         }
+    }
+    pub fn supports_tool_list_changed(&self) -> bool {
+        self.supports_tool_list_changed.load(Ordering::Acquire)
     }
     pub fn tools_revision(&self) -> u64 {
         self.tools.revision.load(Ordering::Acquire)
@@ -137,30 +145,51 @@ impl McpCatalogs {
             .and_then(|i| i.capabilities.tools.as_ref())
             .and_then(|c| c.list_changed)
             == Some(true);
-        self.tools.list(cacheable, self.tool_list_timeout, &self.closed, || {
-            crate::catalog::list_tools_with_timeout(peer, self.tool_list_timeout)
-        }).await
+        self.supports_tool_list_changed.store(cacheable, Ordering::Release);
+        self.tools
+            .list(cacheable, self.tool_list_timeout, &self.closed, || {
+                crate::catalog::list_tools_with_timeout(peer, self.tool_list_timeout)
+            })
+            .await
     }
-    pub async fn resources<F, Fut>(&self, cacheable: bool, fetch: F) -> Result<Arc<Vec<serde_json::Value>>>
+    pub async fn resources<F, Fut>(
+        &self,
+        cacheable: bool,
+        fetch: F,
+    ) -> Result<Arc<Vec<serde_json::Value>>>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<Vec<serde_json::Value>>>,
     {
-        self.resources.list(cacheable, crate::catalog::DEFAULT_STARTUP_TIMEOUT, &self.closed, fetch).await
+        self.resources
+            .list(cacheable, crate::catalog::DEFAULT_STARTUP_TIMEOUT, &self.closed, fetch)
+            .await
     }
-    pub async fn templates<F, Fut>(&self, cacheable: bool, fetch: F) -> Result<Arc<Vec<serde_json::Value>>>
+    pub async fn templates<F, Fut>(
+        &self,
+        cacheable: bool,
+        fetch: F,
+    ) -> Result<Arc<Vec<serde_json::Value>>>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<Vec<serde_json::Value>>>,
     {
-        self.templates.list(cacheable, crate::catalog::DEFAULT_STARTUP_TIMEOUT, &self.closed, fetch).await
+        self.templates
+            .list(cacheable, crate::catalog::DEFAULT_STARTUP_TIMEOUT, &self.closed, fetch)
+            .await
     }
-    pub async fn prompts<F, Fut>(&self, cacheable: bool, fetch: F) -> Result<Arc<Vec<serde_json::Value>>>
+    pub async fn prompts<F, Fut>(
+        &self,
+        cacheable: bool,
+        fetch: F,
+    ) -> Result<Arc<Vec<serde_json::Value>>>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<Vec<serde_json::Value>>>,
     {
-        self.prompts.list(cacheable, crate::catalog::DEFAULT_STARTUP_TIMEOUT, &self.closed, fetch).await
+        self.prompts
+            .list(cacheable, crate::catalog::DEFAULT_STARTUP_TIMEOUT, &self.closed, fetch)
+            .await
     }
     pub fn binding(self: &Arc<Self>) -> Option<ToolCatalogBinding> {
         let (revision, tools) = self.tools.snapshot()?;
@@ -175,6 +204,19 @@ pub struct ToolCatalogBinding {
     tools: Arc<Vec<Tool>>,
 }
 impl ToolCatalogBinding {
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    pub fn supports_list_changed(&self) -> bool {
+        self.catalog.supports_tool_list_changed()
+    }
+    pub fn is_live_revision_unchanged(&self) -> bool {
+        !self.catalog.closed.is_cancelled()
+            && self.revision == self.catalog.tools.revision.load(Ordering::Acquire)
+    }
+    pub fn is_same_connection(&self, current: &Arc<McpCatalogs>) -> bool {
+        Arc::ptr_eq(&self.catalog, current) && !self.catalog.closed.is_cancelled()
+    }
     pub fn same_catalog(&self, other: &Self) -> bool {
         self.revision == other.revision
             && other.revision == other.catalog.tools.revision.load(Ordering::Acquire)
@@ -194,3 +236,7 @@ impl ToolCatalogBinding {
         before == after
     }
 }
+
+#[cfg(test)]
+#[path = "notifications_tests.rs"]
+mod notifications_tests;

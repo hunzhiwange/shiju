@@ -1,13 +1,11 @@
-use tool_types::{
-    Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec,
-};
-use network_policy::{DomainPolicy, UrlSchemePolicy, validate_url};
 use agent_security::SecurityPolicy;
 use async_trait::async_trait;
+use network_policy::{DomainPolicy, UrlSchemePolicy, validate_url};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
+use tool_types::{Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec};
 use vw_api_tools::ToolResultContentDto;
 
 const EXA_MCP_URL: &str = "https://mcp.exa.ai/mcp";
@@ -196,22 +194,18 @@ impl Tool for WebSearchTool {
     }
 
     fn spec(&self) -> ToolSpec {
-        ToolSpec::new(
-            crate::WEB_SEARCH_TOOL_ID,
-            self.description(),
-            self.parameters_schema(),
-        )
-        .with_display_name(crate::WEB_SEARCH_TOOL_ID)
-        .with_aliases(vec![
-            crate::WEB_SEARCH_TOOL_ALIAS.to_string(),
-            "websearch".to_string(),
-            "web_search".to_string(),
-        ])
-        .with_read_only(true)
-        .with_destructive(false)
-        .with_concurrency_safe(true)
-        .with_requires_user_interaction(false)
-        .with_strict(true)
+        ToolSpec::new(crate::WEB_SEARCH_TOOL_ID, self.description(), self.parameters_schema())
+            .with_display_name(crate::WEB_SEARCH_TOOL_ID)
+            .with_aliases(vec![
+                crate::WEB_SEARCH_TOOL_ALIAS.to_string(),
+                "websearch".to_string(),
+                "web_search".to_string(),
+            ])
+            .with_read_only(true)
+            .with_destructive(false)
+            .with_concurrency_safe(true)
+            .with_requires_user_interaction(false)
+            .with_strict(true)
     }
 
     async fn call(&self, input: Value) -> anyhow::Result<ToolCallResult> {
@@ -358,19 +352,23 @@ impl Tool for WebSearchTool {
             }
         });
 
-        let builder = reqwest::Client::builder();
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = builder.timeout(Duration::from_millis(self.timeout_ms));
-        let client = builder.build()?;
+        let client = crate::http_client::cached_http_client(
+            None,
+            crate::http_client::RedirectPolicyKind::Default,
+            None,
+            None,
+            false,
+        )?;
 
-        let response = match client
+        let request = client
             .post(&endpoint)
             .header(reqwest::header::ACCEPT, "application/json, text/event-stream")
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .json(&request_body)
-            .send()
-            .await
-        {
+            .json(&request_body);
+        #[cfg(not(target_arch = "wasm32"))]
+        let request = request.timeout(Duration::from_millis(self.timeout_ms));
+
+        let response = match request.send().await {
             Ok(resp) => resp,
             Err(e) => {
                 let is_timeout = {

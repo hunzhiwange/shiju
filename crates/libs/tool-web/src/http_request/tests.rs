@@ -1,12 +1,10 @@
-use super::{HttpRequestTool, Arc};
-use tool_types::Tool;
+use super::{Arc, HttpRequestTool};
 use agent_security::{AutonomyLevel, SecurityPolicy};
-use network_policy::{
-    is_private_or_local_host, normalize_allowed_domains, normalize_domain,
-};
+use network_policy::{is_private_or_local_host, normalize_allowed_domains, normalize_domain};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tool_types::Tool;
 
 fn test_tool(allowed_domains: Vec<&str>) -> HttpRequestTool {
     let security = Arc::new(SecurityPolicy {
@@ -701,4 +699,62 @@ async fn format_response_marks_server_error_statuses_as_failed_results() {
     assert!(result.output.contains("Status: 503 Service Unavailable"));
     assert!(result.output.contains("Response Body:\nunavailable"));
     assert!(captured_request.contains("GET / HTTP/1.1"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn format_response_aborts_streaming_download_at_max_response_size() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let total_chunks: usize = 512;
+    let chunk_bytes = vec![b'z'; 64 * 1024];
+    let total_len = total_chunks * chunk_bytes.len();
+    let chunks_written = Arc::new(AtomicUsize::new(0));
+    let server_chunks = Arc::clone(&chunks_written);
+
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut req_buf = [0u8; 1024];
+        let _ = stream.read(&mut req_buf).await;
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {total_len}\r\nConnection: close\r\n\r\n"
+        );
+        if stream.write_all(header.as_bytes()).await.is_err() {
+            return;
+        }
+        for _ in 0..total_chunks {
+            if stream.write_all(&chunk_bytes).await.is_err() {
+                break;
+            }
+            server_chunks.fetch_add(1, Ordering::SeqCst);
+            tokio::task::yield_now().await;
+        }
+    });
+
+    let tool = HttpRequestTool::new(
+        Arc::new(SecurityPolicy {
+            autonomy: AutonomyLevel::Supervised,
+            ..SecurityPolicy::default()
+        }),
+        vec!["example.com".into()],
+        512,
+        10,
+        "http-request-stream-test".to_string(),
+    );
+
+    let response = tool
+        .execute_request(&format!("http://{addr}/large"), reqwest::Method::GET, Vec::new(), None)
+        .await
+        .unwrap();
+    let result = tool.format_response(response).await;
+    let _ = server.await;
+
+    assert!(result.success);
+    assert!(result.output.contains("[Response truncated due to size limit]"));
+    assert!(
+        chunks_written.load(Ordering::SeqCst) < total_chunks,
+        "http_request must stop reading after max_response_size"
+    );
 }

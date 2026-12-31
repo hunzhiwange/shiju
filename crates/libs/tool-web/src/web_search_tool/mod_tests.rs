@@ -1,8 +1,8 @@
 use super::*;
 use agent_security::{AutonomyLevel, SecurityPolicy};
-use tool_types::Tool;
 use serde_json::json;
 use std::sync::Arc;
+use tool_types::Tool;
 
 fn tool(provider: &str, key: Option<&str>) -> WebSearchTool {
     WebSearchTool::new(
@@ -190,4 +190,23 @@ async fn execute_rejects_invalid_parameter_types_before_provider_dispatch() {
         tool("duckduckgo", None).execute(json!({"query": 7, "num": "many"})).await.unwrap_err();
 
     assert!(error.to_string().contains("Missing or invalid parameters"));
+}
+
+#[test]
+fn static_ddg_and_tag_regexes_parse_multiple_results_and_strip_tags() {
+    let html = r#"
+        <a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fone.example"><b>One</b> <i>Title</i></a>
+        <a class="result__snippet">Snippet <span>alpha</span></a>
+        <a class="result__a" href="https://two.example">Two</a>
+        <a class="result__snippet">Snippet <em>beta</em></a>
+    "#;
+    let search = tool("duckduckgo", None);
+    let parsed = search.parse_duckduckgo_results(html, "rust").unwrap();
+    assert!(parsed.contains("1. One Title"));
+    assert!(parsed.contains("https://one.example"));
+    assert!(parsed.contains("Snippet alpha"));
+    assert!(parsed.contains("2. Two"));
+    assert!(parsed.contains("https://two.example"));
+    assert!(parsed.contains("Snippet beta"));
+    assert_eq!(strip_tags("<div>hello <b>world</b></div>"), "hello world");
 }

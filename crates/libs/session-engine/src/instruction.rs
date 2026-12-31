@@ -1,13 +1,13 @@
+use crate::message;
 use agent_config::runtime as config;
-use runtime_flags as flag;
+use agent_log as log;
 use agent_project::instance;
 use agent_security::SecurityPolicy;
-use crate::message;
 use agent_util::filesystem;
-use agent_log as log;
-pub use session_instructions::{Resolved, InstructionSource, State, find};
-use session_instructions::{normalize_str, resolved_file};
+use runtime_flags as flag;
 use serde_json::{Map, Value};
+pub use session_instructions::{InstructionSource, Resolved, State, find};
+use session_instructions::{normalize_str, resolved_file};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,8 +21,33 @@ static LOGGER: LazyLock<log::Logger> = LazyLock::new(|| {
     }))
 });
 
-fn instance_state()
--> impl Fn() -> agent_project::BoxFuture<Arc<State>> + Send + Sync + 'static {
+static SYSTEM_INSTRUCTION_CACHE: LazyLock<
+    std::sync::Mutex<session_instructions::instruction_cache::InstructionCache>,
+> = LazyLock::new(|| {
+    std::sync::Mutex::new(session_instructions::instruction_cache::InstructionCache::default())
+});
+
+fn policy_cache_scope(prefix: &str, config: &config::Config) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    if let Ok(bytes) = serde_json::to_vec(&(&config.autonomy, &config.security)) {
+        bytes.hash(&mut hasher);
+    }
+    format!("{prefix}:{:016x}", hasher.finish())
+}
+
+pub(crate) fn load_cached_resolved(
+    workspace: &Path,
+    scope_key: &str,
+    filepath: &Path,
+    policy: &SecurityPolicy,
+) -> (Option<Resolved>, session_instructions::instruction_cache::LoadReason) {
+    let mut cache =
+        SYSTEM_INSTRUCTION_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache.load(workspace, scope_key, filepath, || resolved_file(filepath, policy, Vec::new()))
+}
+
+fn instance_state() -> impl Fn() -> agent_project::BoxFuture<Arc<State>> + Send + Sync + 'static {
     instance::state(
         "instruction",
         || async { State::default() },
@@ -63,11 +88,17 @@ pub async fn claim(message_id: &str, filepath: &str) {
 }
 
 pub async fn clear(message_id: &str) {
-    instance_state()().await.clear(&filesystem::normalize_path(instance::directory()), message_id).await;
+    instance_state()()
+        .await
+        .clear(&filesystem::normalize_path(instance::directory()), message_id)
+        .await;
 }
 
 pub async fn reload_after_compaction(message_id: &str) {
-    instance_state()().await.reload_after_compaction(&filesystem::normalize_path(instance::directory()), message_id).await;
+    instance_state()()
+        .await
+        .reload_after_compaction(&filesystem::normalize_path(instance::directory()), message_id)
+        .await;
 }
 
 pub async fn system_paths() -> HashSet<String> {
@@ -80,15 +111,17 @@ pub async fn system_paths() -> HashSet<String> {
 }
 
 pub async fn system_resolved() -> Vec<Resolved> {
-    let config = config::get().await;
+    let config = config::get_arc().await;
     let workspace = filesystem::normalize_path(instance::directory());
     let policy = instruction_policy(&config, &workspace);
+    let scope_key = policy_cache_scope("system", &config);
     let mut out = Vec::new();
     for source in crate::instruction_discovery::system_sources() {
         if source.kind == crate::instruction_discovery::SourceKind::Rule {
             continue;
         }
-        if let Some(resolved) = resolved_file(&source.filepath, &policy, Vec::new()) {
+        let (resolved, _) = load_cached_resolved(&workspace, &scope_key, &source.filepath, &policy);
+        if let Some(resolved) = resolved {
             out.push(resolved);
         }
     }
@@ -97,14 +130,17 @@ pub async fn system_resolved() -> Vec<Resolved> {
 }
 
 pub async fn workspace_resolved(workspace: &Path) -> Vec<Resolved> {
-    let config = config::get().await;
+    let config = config::get_arc().await;
     let workspace = filesystem::normalize_path(workspace);
     let policy = instruction_policy(&config, &workspace);
+    let scope_key = policy_cache_scope("workspace", &config);
 
     crate::instruction_discovery::workspace_sources(&workspace)
         .into_iter()
         .filter(|source| source.kind != crate::instruction_discovery::SourceKind::Rule)
-        .filter_map(|source| resolved_file(&source.filepath, &policy, Vec::new()))
+        .filter_map(|source| {
+            load_cached_resolved(&workspace, &scope_key, &source.filepath, &policy).0
+        })
         .collect()
 }
 
@@ -177,7 +213,8 @@ pub async fn resolve(
     let config = config::get().await;
     let policy = instruction_policy(&config, &root);
     let state = instance_state()().await;
-    session_instructions::resolve(&state, &system, &already, filepath, message_id, root, &policy).await
+    session_instructions::resolve(&state, &system, &already, filepath, message_id, root, &policy)
+        .await
 }
 
 #[cfg(test)]

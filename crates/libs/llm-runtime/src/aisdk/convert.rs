@@ -1,7 +1,7 @@
 #[cfg(not(target_arch = "wasm32"))]
-use model_types as provider;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::Error;
+#[cfg(not(target_arch = "wasm32"))]
+use model_types as provider;
 #[cfg(not(target_arch = "wasm32"))]
 use serde_json::Value;
 
@@ -19,18 +19,80 @@ pub struct AisdkRequestInfo {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn collect_message_capabilities(
+    messages: &[Value],
+    result: &mut Vec<provider_protocol_routes::RouteCapability>,
+) {
+    use provider_protocol_routes::RouteCapability as C;
+    fn add(result: &mut Vec<C>, capability: C) {
+        if !result.contains(&capability) {
+            result.push(capability);
+        }
+    }
+    for message in messages {
+        if message.get("tool_calls").is_some()
+            || matches!(message["role"].as_str(), Some("tool" | "function"))
+            || matches!(message["type"].as_str(), Some("function_call" | "function_call_output"))
+        {
+            add(result, C::Tools);
+        }
+        if message
+            .get("reasoning_content")
+            .is_some_and(|value| !value.is_null() && value.as_str() != Some(""))
+            || message["type"] == "reasoning"
+        {
+            add(result, C::ThinkingReplay);
+        }
+        for part in message["content"].as_array().into_iter().flatten() {
+            match part["type"].as_str() {
+                Some("thinking" | "redacted_thinking") => add(result, C::ThinkingReplay),
+                Some("tool_use" | "tool_result") => add(result, C::Tools),
+                Some("image" | "image_url" | "input_image") => add(result, C::Image),
+                Some("input_audio") => add(result, C::Audio),
+                Some("document") => add(result, C::Pdf),
+                _ => {}
+            }
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn required_capabilities_for_request(
+    options: &Value,
+    chat_messages: &[Value],
+    has_tools: bool,
+) -> Vec<provider_protocol_routes::RouteCapability> {
+    use provider_protocol_routes::RouteCapability as C;
+    let mut required = if options.get("messages").is_none() {
+        super::routing::required(options, true)
+    } else {
+        let filtered = options
+            .as_object()
+            .map(|map| {
+                map.iter()
+                    .filter(|(key, _)| key.as_str() != "messages")
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        super::routing::required(&Value::Object(filtered), true)
+    };
+    if has_tools && !required.contains(&C::Tools) {
+        required.push(C::Tools);
+    }
+    collect_message_capabilities(chat_messages, &mut required);
+    required
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn compute_request_info(
     model: &provider::Model,
     chat_messages: &Value,
     options: &Value,
     has_tools: bool,
 ) -> Result<AisdkRequestInfo, Error> {
-    let mut requirements = options.as_object().cloned().unwrap_or_default();
-    requirements.insert("messages".into(), chat_messages.clone());
-    if has_tools {
-        requirements.insert("tools".into(), serde_json::json!([{}]));
-    }
-    let required = super::routing::required(&Value::Object(requirements), true);
+    let message_slice = chat_messages.as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let required = required_capabilities_for_request(options, message_slice, has_tools);
     if model.api.protocols.is_some() {
         return catalog_request_info(model, chat_messages, &required);
     }
@@ -243,8 +305,8 @@ fn catalog_request_info(
     chat_messages: &Value,
     required: &[provider_protocol_routes::RouteCapability],
 ) -> Result<AisdkRequestInfo, Error> {
-    use model_protocols::ModelProtocol as P;
     use super::routing;
+    use model_protocols::ModelProtocol as P;
     use provider_protocol_routes::{ConversionSupport, RouteCapability as C};
     let source = routing::configured_protocol(model).unwrap_or(P::Chat);
     let capabilities = [C::Text, C::Tools, C::Streaming, C::Image];
@@ -317,15 +379,13 @@ pub(super) fn responses_request_tools(
         if !identities.insert((namespace, name)) {
             return Err(tool_request_error("duplicate tool identity"));
         }
-        let mut parameters = spec.input_schema.clone();
-        let object = parameters.as_object_mut()
-            .ok_or_else(|| tool_request_error(format!("invalid schema for tool {}", spec.id)))?;
-        object.entry("type").or_insert_with(|| "object".into());
-        if enforce_strict && spec.strict {
-            super::util::normalize_strict_object_required(&mut parameters);
-        }
-        let parameters = serde_json::from_value(parameters)
-            .map_err(|_| tool_request_error(format!("invalid schema for tool {}", spec.id)))?;
+        let parameters = (*super::stream::cached_tool_schema(
+            &spec.id,
+            &spec.input_schema,
+            enforce_strict && spec.strict,
+            true,
+        )?)
+        .clone();
         if native_search && spec.id == "tool_search" && namespace.is_none() {
             result.push(NativeToolSpec::ToolSearch {
                 execution: ToolSearchExecution::Client,

@@ -1,10 +1,10 @@
-use crate::processor_events::StreamEvent;
-use session_port::{ToolCallStatus, ToolEvent, ToolEventKind};
-use crate::processor_clock::now_ms;
 use crate::llm_stream as llm;
-use tool_types::ToolSpec;
+use crate::processor_clock::now_ms;
+use crate::processor_events::StreamEvent;
 use serde_json::Value;
+use session_port::{ToolCallStatus, ToolEvent, ToolEventKind};
 use std::time::Duration;
+use tool_types::ToolSpec;
 use web_time::Instant;
 
 const DEFAULT_LLM_STEP_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -22,7 +22,7 @@ pub use crate::recovery::is_acp_retryable_error;
 
 pub use crate::request_overflow::llm_error_message;
 pub use crate::request_overflow::{
-    is_prompt_too_long_error, input_length_range_max, is_request_too_long_error,
+    input_length_range_max, is_prompt_too_long_error, is_request_too_long_error,
 };
 
 pub fn llm_step_retry_allowed(error: &str, is_acp: bool) -> bool {
@@ -48,9 +48,248 @@ pub fn emit_stream_event(
     Err(STREAM_CONSUMER_STOPPED_ERR.to_string())
 }
 
-pub trait LlmStreamHost {
-    fn spawn(session_id: String, messages: Vec<Value>, system: Vec<String>, model: Option<String>, options: Value, tools: std::collections::HashMap<String, ToolSpec>, abort_rx: tokio::sync::watch::Receiver<bool>, tx: std::sync::mpsc::Sender<crate::llm_stream::StreamEvent>) -> std::thread::JoinHandle<()>;
+struct QueueState<T> {
+    items: std::collections::VecDeque<T>,
+    closed: bool,
+    cancelled: bool,
 }
+
+pub struct EventSignalQueue<T> {
+    state: std::sync::Mutex<QueueState<T>>,
+    cv: std::sync::Condvar,
+}
+
+impl<T> Default for EventSignalQueue<T> {
+    fn default() -> Self {
+        Self {
+            state: std::sync::Mutex::new(QueueState {
+                items: std::collections::VecDeque::new(),
+                closed: false,
+                cancelled: false,
+            }),
+            cv: std::sync::Condvar::new(),
+        }
+    }
+}
+
+impl<T> EventSignalQueue<T> {
+    pub fn push(&self, item: T) {
+        let mut guard = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.closed {
+            return;
+        }
+        guard.items.push_back(item);
+        self.cv.notify_one();
+    }
+
+    pub fn close(&self) {
+        let mut guard = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.closed = true;
+        self.cv.notify_all();
+    }
+
+    pub fn mark_cancelled(&self) {
+        let mut guard = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.cancelled = true;
+        self.cv.notify_all();
+    }
+
+    fn recv_next(&self, timeout: Option<Duration>) -> QueueRecv<T> {
+        let mut guard = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            if guard.cancelled {
+                return QueueRecv::Cancelled;
+            }
+            if let Some(item) = guard.items.pop_front() {
+                return QueueRecv::Event(item);
+            }
+            if guard.closed {
+                return QueueRecv::Disconnected;
+            }
+            match timeout {
+                Some(remaining) => {
+                    if remaining.is_zero() {
+                        return QueueRecv::Timeout;
+                    }
+                    let (next_guard, wait) = self
+                        .cv
+                        .wait_timeout(guard, remaining)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    guard = next_guard;
+                    if guard.cancelled {
+                        return QueueRecv::Cancelled;
+                    }
+                    if let Some(item) = guard.items.pop_front() {
+                        return QueueRecv::Event(item);
+                    }
+                    if guard.closed {
+                        return QueueRecv::Disconnected;
+                    }
+                    if wait.timed_out() {
+                        return QueueRecv::Timeout;
+                    }
+                }
+                None => {
+                    guard = self.cv.wait(guard).unwrap_or_else(|poisoned| poisoned.into_inner());
+                }
+            }
+        }
+    }
+}
+
+enum QueueRecv<T> {
+    Event(T),
+    Timeout,
+    Disconnected,
+    Cancelled,
+}
+
+#[derive(Clone)]
+pub struct StreamEventSender {
+    queue: std::sync::Arc<EventSignalQueue<llm::StreamEvent>>,
+}
+
+impl StreamEventSender {
+    pub fn send(&self, event: llm::StreamEvent) {
+        self.queue.push(event);
+    }
+
+    pub fn close(&self) {
+        self.queue.close();
+    }
+}
+
+pub struct StreamEventSenderGuard {
+    queue: std::sync::Arc<EventSignalQueue<llm::StreamEvent>>,
+}
+
+impl StreamEventSenderGuard {
+    pub fn sender(&self) -> StreamEventSender {
+        StreamEventSender { queue: std::sync::Arc::clone(&self.queue) }
+    }
+}
+
+impl Drop for StreamEventSenderGuard {
+    fn drop(&mut self) {
+        self.queue.close();
+    }
+}
+
+pub enum StreamTaskHandle {
+    Thread(std::thread::JoinHandle<()>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Tokio {
+        done_rx: std::sync::mpsc::Receiver<Result<(), String>>,
+    },
+}
+
+impl StreamTaskHandle {
+    pub fn join(self) -> Result<(), String> {
+        match self {
+            Self::Thread(handle) => {
+                handle.join().map_err(|_| "model stream worker crashed".to_string())
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Tokio { done_rx } => match done_rx.recv() {
+                Ok(result) => result,
+                Err(_) => Err("model stream worker crashed".to_string()),
+            },
+        }
+    }
+}
+
+pub enum SpawnedStream {
+    Mpsc { rx: std::sync::mpsc::Receiver<llm::StreamEvent>, handle: StreamTaskHandle },
+    Queued { queue: std::sync::Arc<EventSignalQueue<llm::StreamEvent>>, handle: StreamTaskHandle },
+}
+
+pub fn new_queued_stream_channel()
+-> (StreamEventSenderGuard, std::sync::Arc<EventSignalQueue<llm::StreamEvent>>) {
+    let queue = std::sync::Arc::new(EventSignalQueue::default());
+    (StreamEventSenderGuard { queue: std::sync::Arc::clone(&queue) }, queue)
+}
+
+pub trait LlmStreamHost {
+    fn spawn(
+        session_id: String,
+        messages: Vec<Value>,
+        system: Vec<String>,
+        model: Option<String>,
+        options: Value,
+        tools: std::collections::HashMap<String, ToolSpec>,
+        abort_rx: tokio::sync::watch::Receiver<bool>,
+        tx: std::sync::mpsc::Sender<crate::llm_stream::StreamEvent>,
+    ) -> std::thread::JoinHandle<()>;
+
+    fn spawn_stream(
+        session_id: String,
+        messages: Vec<Value>,
+        system: Vec<String>,
+        model: Option<String>,
+        options: Value,
+        tools: std::collections::HashMap<String, ToolSpec>,
+        abort_rx: tokio::sync::watch::Receiver<bool>,
+    ) -> SpawnedStream {
+        let (tx, rx) = std::sync::mpsc::channel::<llm::StreamEvent>();
+        let handle = Self::spawn(session_id, messages, system, model, options, tools, abort_rx, tx);
+        SpawnedStream::Mpsc { rx, handle: StreamTaskHandle::Thread(handle) }
+    }
+}
+
+enum StepEventSource {
+    Mpsc(std::sync::mpsc::Receiver<llm::StreamEvent>),
+    Queued(std::sync::Arc<EventSignalQueue<llm::StreamEvent>>),
+}
+
+struct CancelWakeupGuard {
+    done: tokio_util::sync::CancellationToken,
+}
+
+impl Drop for CancelWakeupGuard {
+    fn drop(&mut self) {
+        self.done.cancel();
+    }
+}
+
+fn attach_cancellation_wakeup(
+    queue: &std::sync::Arc<EventSignalQueue<llm::StreamEvent>>,
+    abort_tx: &tokio::sync::watch::Sender<bool>,
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
+) -> Option<CancelWakeupGuard> {
+    let token = cancellation?;
+    if token.is_cancelled() {
+        queue.mark_cancelled();
+        request_stream_abort(abort_tx);
+        return None;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let done = tokio_util::sync::CancellationToken::new();
+        let done_watch = done.clone();
+        let token = token.clone();
+        let queue = std::sync::Arc::clone(queue);
+        let abort_tx = abort_tx.clone();
+        let handle = tokio::runtime::Handle::try_current()
+            .unwrap_or_else(|_| llm_runtime::prompt::shared_runtime().handle().clone());
+        handle.spawn(async move {
+            tokio::select! {
+                biased;
+                _ = done_watch.cancelled() => {}
+                _ = token.cancelled() => {
+                    queue.mark_cancelled();
+                    request_stream_abort(&abort_tx);
+                }
+            }
+        });
+        Some(CancelWakeupGuard { done })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (queue, abort_tx);
+        None
+    }
+}
+
 pub fn collect_llm_step_from_stream(
     rx: std::sync::mpsc::Receiver<llm::StreamEvent>,
     on_event: &mut dyn FnMut(StreamEvent) -> bool,
@@ -58,11 +297,36 @@ pub fn collect_llm_step_from_stream(
     idle_timeout: std::time::Duration,
     cancellation: Option<&tokio_util::sync::CancellationToken>,
 ) -> Result<LlmStep, String> {
-    collect_llm_step(rx, on_event, abort_tx, idle_timeout, cancellation, false)
+    collect_llm_step(
+        StepEventSource::Mpsc(rx),
+        on_event,
+        abort_tx,
+        idle_timeout,
+        cancellation,
+        false,
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn collect_llm_step_from_queue(
+    queue: std::sync::Arc<EventSignalQueue<llm::StreamEvent>>,
+    on_event: &mut dyn FnMut(StreamEvent) -> bool,
+    abort_tx: &tokio::sync::watch::Sender<bool>,
+    idle_timeout: std::time::Duration,
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
+) -> Result<LlmStep, String> {
+    collect_llm_step(
+        StepEventSource::Queued(queue),
+        on_event,
+        abort_tx,
+        idle_timeout,
+        cancellation,
+        false,
+    )
 }
 
 fn collect_llm_step(
-    rx: std::sync::mpsc::Receiver<llm::StreamEvent>,
+    source: StepEventSource,
     on_event: &mut dyn FnMut(StreamEvent) -> bool,
     abort_tx: &tokio::sync::watch::Sender<bool>,
     idle_timeout: Duration,
@@ -71,6 +335,11 @@ fn collect_llm_step(
 ) -> Result<LlmStep, String> {
     const FLUSH_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(33);
     const FLUSH_MIN_CHARS: usize = 1024;
+
+    let _cancel_wakeup = match &source {
+        StepEventSource::Queued(queue) => attach_cancellation_wakeup(queue, abort_tx, cancellation),
+        StepEventSource::Mpsc(_) => None,
+    };
 
     let mut reasoning_content = String::new();
     let mut text = String::new();
@@ -98,18 +367,55 @@ fn collect_llm_step(
             request_stream_abort(abort_tx);
             return Err("执行已取消".into());
         }
-        let ev = match rx.recv_timeout(idle_timeout.min(Duration::from_millis(50))) {
-            Ok(v) => {
+        let next_event = match &source {
+            StepEventSource::Queued(queue) => {
+                let timeout = if monitor_idle {
+                    Some(idle_timeout.saturating_sub(last_event.elapsed()))
+                } else {
+                    None
+                };
+                queue.recv_next(timeout)
+            }
+            StepEventSource::Mpsc(rx) => {
+                if !monitor_idle && cancellation.is_none() {
+                    match rx.recv() {
+                        Ok(v) => QueueRecv::Event(v),
+                        Err(_) => QueueRecv::Disconnected,
+                    }
+                } else {
+                    let wait = if !monitor_idle {
+                        Duration::from_millis(50)
+                    } else if cancellation.is_none() {
+                        idle_timeout.saturating_sub(last_event.elapsed())
+                    } else {
+                        idle_timeout
+                            .saturating_sub(last_event.elapsed())
+                            .min(Duration::from_millis(50))
+                    };
+                    match rx.recv_timeout(wait) {
+                        Ok(v) => QueueRecv::Event(v),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => QueueRecv::Timeout,
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                            QueueRecv::Disconnected
+                        }
+                    }
+                }
+            }
+        };
+        let ev = match next_event {
+            QueueRecv::Cancelled => {
+                request_stream_abort(abort_tx);
+                return Err("执行已取消".into());
+            }
+            QueueRecv::Event(v) => {
                 saw_event = true;
                 last_event = Instant::now();
                 v
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                if !monitor_idle || last_event.elapsed() < idle_timeout =>
-            {
+            QueueRecv::Timeout if !monitor_idle || last_event.elapsed() < idle_timeout => {
                 continue;
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            QueueRecv::Timeout => {
                 if !pending.is_empty() {
                     let chunk = std::mem::take(&mut pending);
                     emit_stream_event(on_event, abort_tx, StreamEvent::Delta(chunk))?;
@@ -134,7 +440,7 @@ fn collect_llm_step(
                 }
                 return Err(message);
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break None,
+            QueueRecv::Disconnected => break None,
         };
 
         match ev {
@@ -312,7 +618,8 @@ fn collect_llm_step(
         return Err(serde_json::to_string(&error).expect("assistant error serializes"));
     };
 
-    if text.trim().is_empty() && tool_calls.is_empty()
+    if text.trim().is_empty()
+        && tool_calls.is_empty()
         && !(employee && finish_reason.as_deref() == Some("cancelled"))
     {
         return Err("模型未返回内容".to_string());
@@ -332,7 +639,6 @@ pub fn run_llm_step<H: LlmStreamHost>(
     on_event: &mut dyn FnMut(StreamEvent) -> bool,
     cancellation: Option<&tokio_util::sync::CancellationToken>,
 ) -> Result<LlmStep, String> {
-    let (tx, rx) = std::sync::mpsc::channel::<llm::StreamEvent>();
     let (abort_tx, abort_rx) = tokio::sync::watch::channel(false);
 
     let session_id = session_id.to_string();
@@ -348,11 +654,14 @@ pub fn run_llm_step<H: LlmStreamHost>(
         .collect::<std::collections::HashMap<_, _>>();
 
     let employee = llm_runtime::stream::requests_employee_acp(&options);
-    let stream_task =
-        H::spawn(session_id, messages, system, model, options, tools, abort_rx, tx);
+    let (source, stream_task) =
+        match H::spawn_stream(session_id, messages, system, model, options, tools, abort_rx) {
+            SpawnedStream::Mpsc { rx, handle } => (StepEventSource::Mpsc(rx), handle),
+            SpawnedStream::Queued { queue, handle } => (StepEventSource::Queued(queue), handle),
+        };
 
     let result = collect_llm_step(
-        rx,
+        source,
         on_event,
         &abort_tx,
         DEFAULT_LLM_STEP_IDLE_TIMEOUT,
@@ -362,7 +671,7 @@ pub fn run_llm_step<H: LlmStreamHost>(
     if result.is_err() {
         request_stream_abort(&abort_tx);
     }
-    stream_task.join().map_err(|_| "model stream worker crashed".to_string())?;
+    stream_task.join()?;
     result
 }
 

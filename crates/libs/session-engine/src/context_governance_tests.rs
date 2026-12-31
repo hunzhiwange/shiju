@@ -1,8 +1,8 @@
 use super::*;
-use {model_types::ModelLimit, model_state::resolve_model_limit};
-use tool_types::ToolSpec;
 use crate::session_memory::{Message, Role, Session};
 use serde_json::json;
+use tool_types::ToolSpec;
+use {model_state::resolve_model_limit, model_types::ModelLimit};
 
 fn limit(context: u64, input: Option<u64>, output: u64) -> ModelLimit {
     ModelLimit { context, input, output }
@@ -76,11 +76,7 @@ fn history_trim_preserves_system_and_recent_messages() {
 
     assert_eq!(removed, 2);
     assert_eq!(
-        session
-            .messages
-            .iter()
-            .map(|item| (item.role, item.content.as_str()))
-            .collect::<Vec<_>>(),
+        session.messages.iter().map(|item| (item.role, item.content.as_str())).collect::<Vec<_>>(),
         vec![
             (Role::System, "root rules"),
             (Role::System, "runtime notice"),
@@ -371,4 +367,71 @@ fn auto_compaction_unknown_window_uses_runtime_fallback_and_kimi_keeps_input_roo
     assert!(!should_compact(1, &kimi));
     assert!(!should_compact(943_718, &kimi));
     assert!(should_compact(943_719, &kimi));
+}
+
+#[test]
+fn zero_alloc_token_and_relay_estimates_match_reference_json_serialization() {
+    let plain_message = json!({
+        "role": "assistant",
+        "content": "hello world",
+        "tool_calls": [{ "id": "call-1", "name": "file_read", "arguments": "{\"path\":\"a.rs\"}" }]
+    });
+    let expected_plain_bytes = serde_json::to_vec(&plain_message).unwrap().len();
+    assert_eq!(serialized_json_bytes(&plain_message), Some(expected_plain_bytes));
+    assert_eq!(
+        estimate_value_tokens(&plain_message),
+        estimate_bytes_as_tokens(expected_plain_bytes)
+    );
+
+    let image_message = json!({
+        "role": "user",
+        "content": "check [IMAGE:data:image/png;base64,AAAA] and [IMAGE:/tmp/missing.png]",
+        "extra": 42
+    });
+    let mut expected_image_view = image_message.clone();
+    expected_image_view["content"] =
+        Value::String("check  and\n[image attachment]\n[IMAGE:/tmp/missing.png]".to_string());
+    let expected_image_bytes = serde_json::to_vec(&expected_image_view).unwrap().len();
+    assert_eq!(
+        estimate_value_tokens(&image_message),
+        estimate_bytes_as_tokens(expected_image_bytes) + ESTIMATED_IMAGE_TOKENS
+    );
+
+    let mut tool =
+        ToolSpec::new("grep", "search files", json!({ "type": "object", "properties": {} }));
+    tool.strict = true;
+    let reference_tool = json!({
+        "type": "function",
+        "name": tool.id,
+        "description": tool.description,
+        "parameters": tool.input_schema,
+        "strict": tool.strict,
+    });
+    let expected_tool_tokens =
+        estimate_bytes_as_tokens(serde_json::to_vec(&reference_tool).unwrap().len());
+    let system = vec!["system rules".to_string()];
+    let expected_system_tokens = estimate_bytes_as_tokens(system[0].len());
+    let expected_total =
+        estimate_value_tokens(&plain_message) + expected_system_tokens + expected_tool_tokens;
+    assert_eq!(
+        context_usage_tokens(
+            std::slice::from_ref(&plain_message),
+            &system,
+            std::slice::from_ref(&tool),
+            None
+        ),
+        expected_total
+    );
+
+    let expected_relay = (expected_system_tokens + expected_tool_tokens)
+        * ESTIMATED_CHARS_PER_TOKEN
+        + expected_plain_bytes as u64;
+    assert_eq!(
+        estimated_relay_bytes(
+            std::slice::from_ref(&plain_message),
+            &system,
+            std::slice::from_ref(&tool)
+        ),
+        expected_relay
+    );
 }

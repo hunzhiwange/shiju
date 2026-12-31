@@ -62,7 +62,25 @@ async fn do_stream_request_aisdk_with_model<
     abort: Option<&tokio::sync::watch::Receiver<bool>>,
     on_event: &mut (dyn FnMut(StreamEvent) + Send),
 ) -> Result<(), Error> {
-    super::do_stream_request_aisdk_with_model(&StreamHost, provider_id, model, request_url, enforce_strict_tool_schema, native_tool_search, messages, wire_messages, tools, temperature, top_p, max_output_tokens, merged_options, retries, abort, on_event).await
+    super::do_stream_request_aisdk_with_model(
+        &StreamHost,
+        provider_id,
+        model,
+        request_url,
+        enforce_strict_tool_schema,
+        native_tool_search,
+        messages,
+        wire_messages,
+        tools,
+        temperature,
+        top_p,
+        max_output_tokens,
+        merged_options,
+        retries,
+        abort,
+        on_event,
+    )
+    .await
 }
 
 fn spawn_openai_stream_server(
@@ -579,4 +597,48 @@ async fn latest_reported_usage_is_used_for_done_event() {
                 && usage.cached_tokens == 30
                 && usage.reasoning_tokens == 40
     ));
+}
+
+#[test]
+fn cached_tool_schema_reuses_arc_on_identical_key_and_rebuilds_on_changes() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "path": { "type": "string" }
+        }
+    });
+
+    let first = super::cached_tool_schema("cached_schema_unit_tool", &schema, false, false)
+        .expect("first schema compile");
+    let second = super::cached_tool_schema("cached_schema_unit_tool", &schema, false, false)
+        .expect("second schema compile");
+    assert!(Arc::ptr_eq(&first, &second), "identical schema key should hit cache");
+
+    let strict = super::cached_tool_schema("cached_schema_unit_tool", &schema, true, false)
+        .expect("strict schema compile");
+    assert!(!Arc::ptr_eq(&first, &strict), "strict flag change must produce distinct cache entry");
+
+    let changed = json!({
+        "type": "object",
+        "properties": {
+            "path": { "type": "string" },
+            "limit": { "type": "integer" }
+        }
+    });
+    let rebuilt = super::cached_tool_schema("cached_schema_unit_tool", &changed, false, false)
+        .expect("changed schema compile");
+    assert!(!Arc::ptr_eq(&first, &rebuilt), "changed schema content must invalidate cache");
+
+    let implicit_object = json!({ "properties": { "q": { "type": "string" } } });
+    let ensured_a =
+        super::cached_tool_schema("cached_schema_implicit_obj", &implicit_object, false, true)
+            .expect("ensure_object_type should fill type");
+    let ensured_b =
+        super::cached_tool_schema("cached_schema_implicit_obj", &implicit_object, false, true)
+            .expect("cached ensure_object_type should hit");
+    assert!(Arc::ptr_eq(&ensured_a, &ensured_b));
+    assert!(
+        super::cached_tool_schema("cached_schema_invalid_obj", &json!("not-object"), false, true)
+            .is_err()
+    );
 }

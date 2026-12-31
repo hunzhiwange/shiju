@@ -19,8 +19,8 @@ struct Deployment {
 }
 
 static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
-    provider_model_cache::bundled_models("environment_key")
-        .into_iter()
+    provider_model_cache::bundled_models_arc()
+        .iter()
         .filter_map(|(id, raw)| {
             if matches!(
                 id.as_str(),
@@ -31,55 +31,61 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
             if id == super::azure_key::PROVIDER {
                 return None;
             }
-            if let Some(variable) = super::stepfun_plan::environment_variable(&id) {
-                let endpoint = super::stepfun_plan::target(&id)?;
-                return Some((id, Deployment { variables: vec![variable.into()], endpoint }));
+            if let Some(variable) = super::stepfun_plan::environment_variable(id) {
+                let endpoint = super::stepfun_plan::target(id)?;
+                return Some((
+                    id.clone(),
+                    Deployment { variables: vec![variable.into()], endpoint },
+                ));
             }
-            if let Some(region) = model_transport::xiaomi_token::region(&id) {
-                let endpoint = super::xiaomi_token::target(&id, &raw)?;
+            if let Some(region) = model_transport::xiaomi_token::region(id) {
+                let endpoint = super::xiaomi_token::target(id, raw)?;
                 let variables = vec![region.environment_key.into()];
-                return Some((id, Deployment { variables, endpoint }));
+                return Some((id.clone(), Deployment { variables, endpoint }));
             }
-            if let Some(variable) = super::minimax_token::environment_variable(&id) {
-                let endpoint = super::minimax_token::target(&id, &raw)?;
-                return Some((id, Deployment { variables: vec![variable.into()], endpoint }));
+            if let Some(variable) = super::minimax_token::environment_variable(id) {
+                let endpoint = super::minimax_token::target(id, raw)?;
+                return Some((
+                    id.clone(),
+                    Deployment { variables: vec![variable.into()], endpoint },
+                ));
             }
             if id == super::tencent_coding::PROVIDER {
-                let endpoint = super::tencent_coding::target(&raw)?;
+                let endpoint = super::tencent_coding::target(raw)?;
                 let variables = vec![super::tencent_coding::ENVIRONMENT_KEY.into()];
-                return Some((id, Deployment { variables, endpoint }));
+                return Some((id.clone(), Deployment { variables, endpoint }));
             }
             let variables =
                 raw.env.iter().filter(|name| is_api_key(name)).cloned().collect::<Vec<_>>();
             if id == super::scnet_token::PROVIDER {
-                let endpoint = super::scnet_token::target(&raw)?;
-                return Some((id, Deployment { variables, endpoint }));
+                let endpoint = super::scnet_token::target(raw)?;
+                return Some((id.clone(), Deployment { variables, endpoint }));
             }
             if variables.is_empty() {
                 return None;
             }
             if id == super::kuae_coding::PROVIDER {
-                let endpoint = super::kuae_coding::target(&raw)?;
-                return Some((id, Deployment { variables, endpoint }));
+                let endpoint = super::kuae_coding::target(raw)?;
+                return Some((id.clone(), Deployment { variables, endpoint }));
             }
-            if super::alibaba_token::base(&id).is_some() {
-                let endpoint = super::alibaba_token::target(&id, &raw)?;
-                return Some((id, Deployment { variables, endpoint }));
+            if super::alibaba_token::base(id).is_some() {
+                let endpoint = super::alibaba_token::target(id, raw)?;
+                return Some((id.clone(), Deployment { variables, endpoint }));
             }
             if id == super::volcengine_coding::PROVIDER {
-                let endpoint = super::volcengine_coding::target(&raw)?;
-                return Some((id, Deployment { variables, endpoint }));
+                let endpoint = super::volcengine_coding::target(raw)?;
+                return Some((id.clone(), Deployment { variables, endpoint }));
             }
-            if super::alibaba_coding::base(&id).is_some() {
-                let endpoint = super::alibaba_coding::target(&id, &raw)?;
-                return Some((id, Deployment { variables, endpoint }));
+            if super::alibaba_coding::base(id).is_some() {
+                let endpoint = super::alibaba_coding::target(id, raw)?;
+                return Some((id.clone(), Deployment { variables, endpoint }));
             }
-            if super::tencent_token::base(&id).is_some() {
-                let endpoint = super::tencent_token::target(&id, &raw)?;
-                return Some((id, Deployment { variables, endpoint }));
+            if super::tencent_token::base(id).is_some() {
+                let endpoint = super::tencent_token::target(id, raw)?;
+                return Some((id.clone(), Deployment { variables, endpoint }));
             }
-            let base = raw.api.clone()?;
-            let url = reqwest::Url::parse(&base).ok()?;
+            let base = raw.api.as_deref()?;
+            let url = reqwest::Url::parse(base).ok()?;
             if url.scheme() != "https"
                 || url.host_str().is_none()
                 || url.port().is_some()
@@ -92,11 +98,12 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
                 return None;
             }
             if id == super::opencode_go::PROVIDER {
-                let endpoint = super::opencode_go::default_target(&raw)?;
-                return Some((id, Deployment { variables, endpoint }));
+                let endpoint = super::opencode_go::default_target(raw)?;
+                return Some((id.clone(), Deployment { variables, endpoint }));
             }
-            let provider = crate::provider::provider::from_models_dev_provider(raw);
-            let mut adapters = provider.models.values().map(|model| &model.api.adapter);
+            let mut adapters = raw.models.values().map(|model| {
+                crate::provider::provider::from_models_dev_model(raw, model).api.adapter
+            });
             let adapter = adapters.next()?;
             if !matches!(adapter.as_str(), "openai-compatible" | "openai-responses")
                 || adapters.any(|other| other != adapter)
@@ -106,10 +113,10 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
             let endpoint = ApiInfo {
                 id: String::new(),
                 url: base.trim_end_matches('/').to_owned(),
-                adapter: adapter.clone(),
+                adapter,
                 protocols: None,
             };
-            Some((id, Deployment { variables, endpoint }))
+            Some((id.clone(), Deployment { variables, endpoint }))
         })
         .chain([(
             super::vertex_express_key::PROVIDER.into(),

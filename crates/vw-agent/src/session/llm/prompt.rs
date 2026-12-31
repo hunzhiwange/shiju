@@ -83,6 +83,33 @@ pub fn stream_chat_with_tools_for_session(
         session_id, messages, system, model, options, tools, on_event,
     )
 }
+#[expect(clippy::too_many_arguments, reason = "Keep the existing request forwarding interface")]
+pub(crate) async fn stream_chat_with_tools_for_session_with_abort_async(
+    session_id: String,
+    messages: Vec<Value>,
+    system: Vec<String>,
+    model: Option<String>,
+    options: Value,
+    tools: HashMap<String, tools::ToolSpec>,
+    abort: Option<tokio::sync::watch::Receiver<bool>>,
+    retry_in_caller: bool,
+    on_event: impl FnMut(StreamEvent) + Send + 'static,
+) {
+    ensure_host();
+    llm_runtime::prompt::stream_chat_with_tools_for_session_with_abort_async(
+        session_id,
+        messages,
+        system,
+        model,
+        options,
+        tools,
+        abort,
+        retry_in_caller,
+        on_event,
+    )
+    .await;
+}
+
 pub(crate) fn stream_chat_with_tools_for_session_with_abort(
     session_id: &str,
     messages: Vec<Value>,

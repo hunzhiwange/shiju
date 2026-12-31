@@ -1,9 +1,17 @@
+use crate::session_memory::Session;
+use agent_project as project;
+use permission_runtime::next as permission_next;
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use crate::session_memory::Session;
-use permission_runtime::next as permission_next;
-use agent_project as project;
+use std::sync::LazyLock;
+
+static PREFETCH_PATH_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(
+        r#"(?i)(/[^ \t\r\n"'<>]+?\.[a-z0-9]{1,8}|[A-Za-z0-9_./-]{3,}?\.[A-Za-z0-9]{1,8})"#,
+    )
+    .expect("valid prefetch path regex")
+});
 
 pub trait PrefetchHost {
     type Context;
@@ -17,20 +25,7 @@ pub trait PrefetchHost {
 }
 
 pub fn block_on<F: Future>(fut: F) -> F::Output {
-    #[cfg(target_arch = "wasm32")]
-    panic!("block_on not supported on WASM");
-
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            return tokio::task::block_in_place(|| handle.block_on(fut));
-        }
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("创建 tokio 运行时")
-            .block_on(fut)
-    }
+    llm_runtime::prompt::block_on(fut)
 }
 
 pub fn prefetch_allowed<H: PrefetchHost>(permission: &str, target: &str) -> bool {
@@ -97,17 +92,11 @@ pub fn prefetch_seed_context<H: PrefetchHost>(
     let mut candidates: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
 
-    if query.to_lowercase().contains("style.css")
-        && seen.insert("style.css".to_string()) {
-            candidates.push("style.css".to_string());
-        }
+    if query.to_lowercase().contains("style.css") && seen.insert("style.css".to_string()) {
+        candidates.push("style.css".to_string());
+    }
 
-    let re = regex::Regex::new(
-        r#"(?i)(/[^ \t\r\n"'<>]+?\.[a-z0-9]{1,8}|[A-Za-z0-9_./-]{3,}?\.[A-Za-z0-9]{1,8})"#,
-    )
-    .unwrap();
-
-    for cap in re.captures_iter(query) {
+    for cap in PREFETCH_PATH_RE.captures_iter(query) {
         if let Some(m) = cap.get(1) {
             let s = m.as_str().trim();
 

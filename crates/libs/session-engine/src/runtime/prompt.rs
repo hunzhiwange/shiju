@@ -3,8 +3,8 @@ use std::sync::{Arc, mpsc};
 
 use tokio_util::sync::CancellationToken;
 
-use crate::runner_types::Request;
 use crate::processor_events::StreamEvent;
+use crate::runner_types::Request;
 use tool_context::host::ContextHost;
 
 use session_port::{PromptCancelHandle, PromptEvent, PromptTermination, PromptTurn};
@@ -15,9 +15,7 @@ fn map_non_terminal(event: StreamEvent) -> Option<PromptEvent> {
     match event {
         StreamEvent::KnowledgeSources(event) => Some(PromptEvent::KnowledgeSources(event)),
         StreamEvent::KnowledgeRetrieval(event) => Some(PromptEvent::KnowledgeRetrieval(event)),
-        StreamEvent::LlmRawArtifact(artifact) => {
-            Some(PromptEvent::LlmRawArtifact(artifact))
-        }
+        StreamEvent::LlmRawArtifact(artifact) => Some(PromptEvent::LlmRawArtifact(artifact)),
         StreamEvent::ContextLoaded { paths } => Some(PromptEvent::ContextLoaded { paths }),
         StreamEvent::Delta(text) => Some(PromptEvent::Text(text)),
         StreamEvent::Tool(event) => Some(PromptEvent::Tool(event)),
@@ -47,15 +45,18 @@ fn send_terminal(
     }
 }
 
-struct WorkerCompletion(Arc<AtomicBool>);
+struct WorkerCompletion(CancellationToken);
 
 impl Drop for WorkerCompletion {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::Release);
+        self.0.cancel();
     }
 }
 
-pub fn start_prompt_with_runner<H, R>(mut request: Request<H::ApprovalManager, H::SessionSkillSources>, runner: R) -> PromptTurn
+pub fn start_prompt_with_runner<H, R>(
+    mut request: Request<H::ApprovalManager, H::SessionSkillSources>,
+    runner: R,
+) -> PromptTurn
 where
     H: ContextHost + Send + Sync,
     tool_context::context::ToolUseContext<H>: Send + Sync,
@@ -93,19 +94,28 @@ where
         }),
     );
 
-    let finished = Arc::new(AtomicBool::new(false));
+    let done_token = CancellationToken::new();
     if let Some(external) = external {
-        let monitor = cancel.clone();
-        let finished = Arc::clone(&finished);
-        std::thread::spawn(move || {
-            while !finished.load(Ordering::Acquire) {
-                if external.is_cancelled() {
-                    monitor.cancel();
-                    return;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
+        if external.is_cancelled() {
+            cancel.cancel();
+        } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let monitor = cancel.clone();
+                let done = done_token.clone();
+                let handle = tokio::runtime::Handle::try_current()
+                    .unwrap_or_else(|_| llm_runtime::prompt::shared_runtime().handle().clone());
+                handle.spawn(async move {
+                    tokio::select! {
+                        biased;
+                        _ = done.cancelled() => {}
+                        _ = external.cancelled() => {
+                            monitor.cancel();
+                        }
+                    }
+                });
             }
-        });
+        }
     }
     let cleanup = cancel.clone();
     let delegated_context = tool_context::context::current_tool_use_context::<H>();
@@ -114,93 +124,95 @@ where
         .name("vw-prompt-worker".to_string())
         .stack_size(PROMPT_WORKER_STACK_SIZE)
         .spawn(move || {
-        let _completion = WorkerCompletion(finished);
-        #[cfg(not(target_arch = "wasm32"))]
-        let _worktree_use = match request
-            .root
-            .as_ref()
-            .map(|root| worktree_core::registry::use_lease(std::path::Path::new(root)))
-            .transpose()
-        {
-            Ok(lease) => lease,
-            Err(error) => {
+            let _completion = WorkerCompletion(done_token);
+            #[cfg(not(target_arch = "wasm32"))]
+            let _worktree_use = match request
+                .root
+                .as_ref()
+                .map(|root| worktree_core::registry::use_lease(std::path::Path::new(root)))
+                .transpose()
+            {
+                Ok(lease) => lease,
+                Err(error) => {
+                    send_terminal(
+                        &events_tx,
+                        terminal.as_ref(),
+                        PromptTermination::Failed(error.to_string()),
+                    );
+                    return Ok(());
+                }
+            };
+            let callback_events = events_tx.clone();
+            let callback_terminal = Arc::clone(&terminal);
+            let callback_token = token.clone();
+            let callback_cleanup = cleanup.clone();
+            session_store::ui_store::with_tenant_scope_sync(tenant, move || {
+                let run = || {
+                    runner(
+                        request,
+                        Box::new(move |event| {
+                            if callback_token.is_cancelled() {
+                                return false;
+                            }
+
+                            match event {
+                                StreamEvent::Done(usage) => {
+                                    callback_cleanup.finish_shell_range();
+                                    send_terminal(
+                                        &callback_events,
+                                        callback_terminal.as_ref(),
+                                        PromptTermination::Completed(usage),
+                                    );
+                                    false
+                                }
+                                StreamEvent::Error(error) => {
+                                    callback_cleanup.finish_shell_range();
+                                    send_terminal(
+                                        &callback_events,
+                                        callback_terminal.as_ref(),
+                                        PromptTermination::Failed(error),
+                                    );
+                                    false
+                                }
+                                StreamEvent::ModelToolCalls(_) => true,
+                                event => map_non_terminal(event)
+                                    .is_some_and(|event| callback_events.send(event).is_ok()),
+                            }
+                        }),
+                    )
+                };
+                match delegated_context {
+                    Some(context) => {
+                        tool_context::context::scope_tool_use_context_sync::<H, _>(context, run)
+                    }
+                    None => run(),
+                }
+            });
+            if cleanup.is_explicit()
+                && let Err(error) = cleanup.reap_shell_processes()
+            {
                 send_terminal(
                     &events_tx,
                     terminal.as_ref(),
                     PromptTermination::Failed(error.to_string()),
                 );
-                return Ok(());
+                return Err(format!("execution shutdown unconfirmed: {error}"));
             }
-        };
-        let callback_events = events_tx.clone();
-        let callback_terminal = Arc::clone(&terminal);
-        let callback_token = token.clone();
-        let callback_cleanup = cleanup.clone();
-        session_store::ui_store::with_tenant_scope_sync(tenant, move || {
-            let run = || {
-                runner(
-                    request,
-                    Box::new(move |event| {
-                        if callback_token.is_cancelled() {
-                            return false;
-                        }
 
-                        match event {
-                            StreamEvent::Done(usage) => {
-                                callback_cleanup.finish_shell_range();
-                                send_terminal(
-                                    &callback_events,
-                                    callback_terminal.as_ref(),
-                                    PromptTermination::Completed(usage),
-                                );
-                                false
-                            }
-                            StreamEvent::Error(error) => {
-                                callback_cleanup.finish_shell_range();
-                                send_terminal(
-                                    &callback_events,
-                                    callback_terminal.as_ref(),
-                                    PromptTermination::Failed(error),
-                                );
-                                false
-                            }
-                            StreamEvent::ModelToolCalls(_) => true,
-                            event => map_non_terminal(event)
-                                .is_some_and(|event| callback_events.send(event).is_ok()),
-                        }
-                    }),
-                )
-            };
-            match delegated_context {
-                Some(context) => tool_context::context::scope_tool_use_context_sync::<H, _>(context, run),
-                None => run(),
+            if token.is_cancelled() {
+                send_terminal(&events_tx, terminal.as_ref(), PromptTermination::Cancelled);
+            } else {
+                send_terminal(
+                    &events_tx,
+                    terminal.as_ref(),
+                    PromptTermination::Failed(
+                        "session processor ended without a terminal event".to_string(),
+                    ),
+                );
             }
-        });
-        if cleanup.is_explicit()
-            && let Err(error) = cleanup.reap_shell_processes()
-        {
-            send_terminal(
-                &events_tx,
-                terminal.as_ref(),
-                PromptTermination::Failed(error.to_string()),
-            );
-            return Err(format!("execution shutdown unconfirmed: {error}"));
-        }
-
-        if token.is_cancelled() {
-            send_terminal(&events_tx, terminal.as_ref(), PromptTermination::Cancelled);
-        } else {
-            send_terminal(
-                &events_tx,
-                terminal.as_ref(),
-                PromptTermination::Failed(
-                    "session processor ended without a terminal event".to_string(),
-                ),
-            );
-        }
-        Ok(())
-    })
-    .expect("failed to spawn prompt worker thread");
+            Ok(())
+        })
+        .expect("failed to spawn prompt worker thread");
 
     PromptTurn { events: events_rx, cancel, worker }
 }

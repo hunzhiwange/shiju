@@ -384,3 +384,47 @@ fn model_protocol_012_ordinary_request_rejects_unsupported_image() {
     let messages = json!([{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://example.test/image.png"}}]}]);
     assert!(compute_request_info(&model, &messages).is_err());
 }
+
+#[test]
+fn required_capabilities_for_request_matches_routing_without_cloning_messages() {
+    use provider_protocol_routes::RouteCapability as C;
+
+    let messages = vec![
+        json!({
+            "role": "assistant",
+            "reasoning_content": "thought step",
+            "tool_calls": [{ "id": "c1", "type": "function" }]
+        }),
+        json!({
+            "role": "user",
+            "content": [
+                { "type": "image_url", "image_url": { "url": "https://example.test/a.png" } },
+                { "type": "input_audio", "input_audio": { "data": "AA==" } },
+                { "type": "document", "source": { "type": "base64" } }
+            ]
+        }),
+    ];
+    let options = json!({
+        "reasoning_effort": "high",
+        "messages": [{ "role": "user", "content": "stale option messages" }]
+    });
+
+    let caps = super::required_capabilities_for_request(&options, &messages, false);
+    for expected in [
+        C::Text,
+        C::Streaming,
+        C::Thinking,
+        C::Tools,
+        C::ThinkingReplay,
+        C::Image,
+        C::Audio,
+        C::Pdf,
+    ] {
+        assert!(caps.contains(&expected), "missing capability {expected:?} in {caps:?}");
+    }
+
+    let tool_only = super::required_capabilities_for_request(&json!({}), &[], true);
+    assert!(tool_only.contains(&C::Text));
+    assert!(tool_only.contains(&C::Streaming));
+    assert!(tool_only.contains(&C::Tools));
+}

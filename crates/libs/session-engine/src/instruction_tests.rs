@@ -1,6 +1,6 @@
 use super::*;
-use std::ffi::OsString;
 use agent_project::instance;
+use std::ffi::OsString;
 
 static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -354,4 +354,35 @@ async fn resolve_rejects_empty_target_without_claiming_instructions() {
 
     assert!(resolved.is_empty());
     clear(&message_id).await;
+}
+
+#[test]
+fn load_cached_resolved_hits_cache_and_reloads_on_file_modification() {
+    use session_instructions::instruction_cache::LoadReason;
+
+    let project = tempfile::tempdir().expect("project dir");
+    let agents = project.path().join("AGENTS.md");
+    std::fs::write(&agents, "initial instruction content").expect("write v1 agents");
+    let cfg = config::Config::default();
+    let policy = instruction_policy(&cfg, project.path());
+    let scope = format!("test-{}", unique_id("instruction-cache"));
+
+    let (first, first_reason) = load_cached_resolved(project.path(), &scope, &agents, &policy);
+    assert_eq!(first_reason, LoadReason::Initial);
+    assert!(first.expect("v1 resolved").content.contains("initial instruction content"));
+
+    let (second, second_reason) = load_cached_resolved(project.path(), &scope, &agents, &policy);
+    assert_eq!(second_reason, LoadReason::CacheHit);
+    assert!(second.expect("cached resolved").content.contains("initial instruction content"));
+
+    std::fs::write(&agents, "updated instruction content with changed byte length")
+        .expect("write v2 agents");
+    let (third, third_reason) = load_cached_resolved(project.path(), &scope, &agents, &policy);
+    assert_eq!(third_reason, LoadReason::FileChanged);
+    assert!(
+        third
+            .expect("reloaded resolved")
+            .content
+            .contains("updated instruction content with changed byte length")
+    );
 }

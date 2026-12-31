@@ -261,6 +261,16 @@ fn block_on_runs_futures_without_an_existing_runtime() {
     assert_eq!(value, 42);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn shared_runtime_returns_singleton_multi_thread_runtime() {
+    let first = shared_runtime();
+    let second = shared_runtime();
+
+    assert!(std::ptr::eq(first, second));
+    assert_eq!(first.handle().runtime_flavor(), tokio::runtime::RuntimeFlavor::MultiThread);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn block_on_runs_futures_inside_a_multi_thread_runtime() {
     let value = block_on(async { "inside runtime".to_string() });

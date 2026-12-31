@@ -50,6 +50,38 @@ impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
         prompt::block_on(crate::provider::provider::list_for_execution(requested_provider))
             .map_err(crate::session::llm::catalog_error_string)
     }
+    fn resolve_execution_model(
+        provider_id: &str,
+        model_id: &str,
+    ) -> Result<Option<model_types::Model>, String> {
+        crate::provider::provider::ensure_host();
+        let snapshot = prompt::block_on(crate::provider::provider::catalog_snapshot())
+            .map_err(crate::session::llm::catalog_error_string)?;
+        snapshot
+            .check_execution_provider(provider_id)
+            .map_err(crate::session::llm::catalog_error_string)?;
+        Ok(snapshot
+            .get_filtered_provider(provider_id)
+            .and_then(|info| {
+                info.models
+                    .get(model_id)
+                    .or_else(|| info.models.values().find(|model| model.id == model_id))
+            })
+            .filter(|model| !Self::is_acp_model(model))
+            .cloned())
+    }
+    fn resolve_bare_execution_model(model_id: &str) -> Result<Vec<model_types::Model>, String> {
+        crate::provider::provider::ensure_host();
+        let snapshot = prompt::block_on(crate::provider::provider::catalog_snapshot())
+            .map_err(crate::session::llm::catalog_error_string)?;
+        Ok(snapshot
+            .filtered_providers()
+            .values()
+            .flat_map(|info| info.models.values())
+            .filter(|model| model.id == model_id && !Self::is_acp_model(model))
+            .cloned()
+            .collect())
+    }
     fn default_model() -> Result<String, String> {
         let model = prompt::block_on(crate::provider::provider::default_model())?;
         Ok(format!("{}/{}", model.provider_id, model.model_id))
@@ -263,6 +295,9 @@ impl session_engine::helpers::HelperHost for AgentRunnerHost {
 impl session_engine::artifacts::ArtifactHost for AgentRunnerHost {
     fn build_prompt(session: &Session, model: Option<&str>, root: Option<&str>) -> String {
         super::prompting::build_prompt(session, model, root, None)
+    }
+    fn build_prompt_with_system(session: &Session, base_system: &str) -> String {
+        super::prompting::build_prompt_with_system(session, base_system, None)
     }
     fn persist_ai_call_payload(session: &str, stream: u64, payload: &Value, scope: Option<&str>) {
         let _ = crate::session::ui_store::persist_ai_call_payload(session, stream, payload, scope);

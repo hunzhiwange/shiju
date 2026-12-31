@@ -1,7 +1,7 @@
-use model_types::ModelLimit;
-use tool_types::ToolSpec;
 use crate::session_memory::{Role, Session};
+use model_types::ModelLimit;
 use serde_json::Value;
+use tool_types::ToolSpec;
 
 pub const RECENT_TOOL_RESULTS_TO_KEEP: usize = 8;
 pub const STALE_TOOL_RESULT_PLACEHOLDER: &str =
@@ -22,9 +22,9 @@ pub struct ContextCompactionDecision {
     pub needs_internal_compaction: bool,
 }
 
-pub use crate::compaction_budget::{effective_input_window, should_compact};
 #[cfg(test)]
 pub use crate::compaction_budget::summary_output_budget;
+pub use crate::compaction_budget::{effective_input_window, should_compact};
 
 pub fn provider_input_window(limit: &ModelLimit) -> u64 {
     if limit.context > 0 {
@@ -40,44 +40,92 @@ pub fn provider_input_window(limit: &ModelLimit) -> u64 {
     }
 }
 
+struct CountingWriter(usize);
+
+impl std::io::Write for CountingWriter {
+    #[inline]
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len());
+        Ok(buf.len())
+    }
+
+    #[inline]
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn serialized_json_bytes<T: serde::Serialize + ?Sized>(value: &T) -> Option<usize> {
+    let mut writer = CountingWriter(0);
+    serde_json::to_writer(&mut writer, value).ok()?;
+    Some(writer.0)
+}
+
+struct MessageWithEstimatedContent<'a> {
+    map: &'a serde_json::Map<String, Value>,
+    content: &'a str,
+}
+
+impl serde::Serialize for MessageWithEstimatedContent<'_> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.map.len()))?;
+        for (key, value) in self.map {
+            if key == "content" {
+                map.serialize_entry(key, self.content)?;
+            } else {
+                map.serialize_entry(key, value)?;
+            }
+        }
+        map.end()
+    }
+}
+
+#[derive(serde::Serialize)]
+struct BorrowedToolEstimate<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    name: &'a str,
+    description: &'a str,
+    parameters: &'a Value,
+    strict: bool,
+}
+
 fn estimate_bytes_as_tokens(bytes: usize) -> u64 {
     (bytes as u64).saturating_add(ESTIMATED_CHARS_PER_TOKEN - 1) / ESTIMATED_CHARS_PER_TOKEN
 }
 
 fn estimate_value_tokens(value: &Value) -> u64 {
-    let (value, image_count) = compact_image_payload_for_estimation(value);
-    serde_json::to_vec(&value)
-        .map(|bytes| estimate_bytes_as_tokens(bytes.len()))
-        .unwrap_or(u64::MAX)
-        .saturating_add(ESTIMATED_IMAGE_TOKENS.saturating_mul(image_count as u64))
-}
-
-fn compact_image_payload_for_estimation(value: &Value) -> (Value, usize) {
-    let Some(content) = value.get("content").and_then(Value::as_str) else {
-        return (value.clone(), 0);
-    };
-    let (cleaned, image_refs) = agent_multimodal::parse_image_markers(content);
-    let image_count = image_refs.iter().filter(|image_ref| is_data_image_uri(image_ref)).count();
-    if image_count == 0 {
-        return (value.clone(), 0);
-    }
-
-    let mut estimated_content = cleaned;
-    for image_ref in image_refs {
-        if is_data_image_uri(&image_ref) {
-            estimated_content.push_str("\n[image attachment]");
-        } else {
-            estimated_content.push_str("\n[IMAGE:");
-            estimated_content.push_str(&image_ref);
-            estimated_content.push(']');
+    if let Value::Object(map) = value
+        && let Some(content) = map.get("content").and_then(Value::as_str)
+        && content.contains("[IMAGE:")
+    {
+        let (cleaned, image_refs) = agent_multimodal::parse_image_markers(content);
+        let image_count =
+            image_refs.iter().filter(|image_ref| is_data_image_uri(image_ref)).count();
+        if image_count > 0 {
+            let mut estimated_content = cleaned;
+            for image_ref in image_refs {
+                if is_data_image_uri(&image_ref) {
+                    estimated_content.push_str("\n[image attachment]");
+                } else {
+                    estimated_content.push_str("\n[IMAGE:");
+                    estimated_content.push_str(&image_ref);
+                    estimated_content.push(']');
+                }
+            }
+            let view = MessageWithEstimatedContent { map, content: &estimated_content };
+            return serialized_json_bytes(&view)
+                .map(estimate_bytes_as_tokens)
+                .unwrap_or(u64::MAX)
+                .saturating_add(ESTIMATED_IMAGE_TOKENS.saturating_mul(image_count as u64));
         }
     }
 
-    let mut estimated = value.clone();
-    if let Some(object) = estimated.as_object_mut() {
-        object.insert("content".to_string(), Value::String(estimated_content));
-    }
-    (estimated, image_count)
+    serialized_json_bytes(value).map(estimate_bytes_as_tokens).unwrap_or(u64::MAX)
 }
 
 fn is_data_image_uri(value: &str) -> bool {
@@ -96,7 +144,7 @@ pub(crate) fn estimated_relay_bytes(
     let overhead =
         estimate_context_tokens(&[], system, tools).saturating_mul(ESTIMATED_CHARS_PER_TOKEN);
     messages.iter().fold(overhead, |bytes, message| {
-        let bytes = bytes.saturating_add(message.to_string().len() as u64);
+        let bytes = bytes.saturating_add(serialized_json_bytes(message).unwrap_or(0) as u64);
         let Some(text) = message["content"].as_str() else { return bytes };
         if message["role"] != "user" || !text.contains("[IMAGE:") {
             return bytes;
@@ -130,13 +178,16 @@ fn estimate_context_tokens(messages: &[Value], system: &[String], tools: &[ToolS
         .iter()
         .fold(0_u64, |total, prompt| total.saturating_add(estimate_bytes_as_tokens(prompt.len())));
     let tool_tokens = tools.iter().fold(0_u64, |total, tool| {
-        total.saturating_add(estimate_value_tokens(&serde_json::json!({
-            "type": "function",
-            "name": tool.id,
-            "description": tool.description,
-            "parameters": tool.input_schema,
-            "strict": tool.strict,
-        })))
+        let estimate = BorrowedToolEstimate {
+            kind: "function",
+            name: &tool.id,
+            description: &tool.description,
+            parameters: &tool.input_schema,
+            strict: tool.strict,
+        };
+        total.saturating_add(
+            serialized_json_bytes(&estimate).map(estimate_bytes_as_tokens).unwrap_or(u64::MAX),
+        )
     });
 
     message_tokens.saturating_add(system_tokens).saturating_add(tool_tokens)
@@ -168,8 +219,6 @@ pub fn context_governance_decision(
         needs_internal_compaction: should_compact(input_tokens, limit),
     }
 }
-
-
 
 #[cfg(test)]
 pub use crate::invoked_skill_context::restore_invoked_skill_context;

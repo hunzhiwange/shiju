@@ -5,18 +5,7 @@ fn environment<H: PromptHost>(model: Option<&str>, root: Option<&str>) -> Vec<St
 }
 
 pub fn block_on<T>(fut: impl std::future::Future<Output = T>) -> T {
-    #[cfg(target_arch = "wasm32")]
-    panic!("Cannot block_on in wasm async context");
-
-    #[cfg(not(target_arch = "wasm32"))]
-    match tokio::runtime::Handle::try_current() {
-        Ok(h) => tokio::task::block_in_place(|| h.block_on(fut)),
-        Err(_) => tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("failed to build tokio runtime")
-            .block_on(fut),
-    }
+    llm_runtime::prompt::block_on(fut)
 }
 
 fn instruction_system<H: PromptHost>(root: Option<&str>) -> Vec<session_instructions::Resolved> {
@@ -101,7 +90,10 @@ impl SystemPrompt {
     }
 }
 
-pub fn system_with_metadata<H: PromptHost>(model: Option<&str>, root: Option<&str>) -> SystemPrompt {
+pub fn system_with_metadata<H: PromptHost>(
+    model: Option<&str>,
+    root: Option<&str>,
+) -> SystemPrompt {
     let mut parts = Vec::<String>::new();
 
     parts.extend(environment::<H>(model, root));
@@ -135,10 +127,14 @@ pub fn system<H: PromptHost>(model: Option<&str>, root: Option<&str>) -> String 
     system_with_metadata::<H>(model, root).content
 }
 
-
 pub trait PromptHost {
-    fn environment_from_ref(model: Option<&str>, root: Option<&str>) -> impl std::future::Future<Output = String>;
-    fn workspace_resolved(root: &std::path::Path) -> impl std::future::Future<Output = Vec<session_instructions::Resolved>>;
+    fn environment_from_ref(
+        model: Option<&str>,
+        root: Option<&str>,
+    ) -> impl std::future::Future<Output = String>;
+    fn workspace_resolved(
+        root: &std::path::Path,
+    ) -> impl std::future::Future<Output = Vec<session_instructions::Resolved>>;
     fn system_resolved() -> impl std::future::Future<Output = Vec<session_instructions::Resolved>>;
     fn recursive_policy() -> &'static str;
 }

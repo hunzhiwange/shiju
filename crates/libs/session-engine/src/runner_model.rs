@@ -32,8 +32,15 @@ pub(super) fn validate_native_request<H: RunnerHost>(req: &Request<H>) -> Result
         || req.model.is_some()
         || req.options["acp_model_source"] != "cli_local"
         || selection.is_some_and(|value| Some(value.backend.as_str()) != backend)
-        || ["acp_session_config", "acp_session_mode", "acp_session_model", "reasoning_effort",
-            "thought_level"].iter().any(|key| req.options.get(*key).is_some())
+        || [
+            "acp_session_config",
+            "acp_session_mode",
+            "acp_session_model",
+            "reasoning_effort",
+            "thought_level",
+        ]
+        .iter()
+        .any(|key| req.options.get(*key).is_some())
     {
         return Err("native selection conflicts with the ACP request".into());
     }
@@ -61,17 +68,6 @@ pub fn resolve_request_model<H: RunnerHost>(
         ));
     }
 
-    let requested_provider = req
-        .model
-        .as_deref()
-        .and_then(|model| model.trim().split_once('/').map(|(provider, _)| provider));
-    let providers = H::providers(requested_provider)?;
-    let candidates = providers
-        .values()
-        .flat_map(|info| info.models.values())
-        .filter(|model| !H::is_acp_model(model))
-        .cloned()
-        .collect::<Vec<_>>();
     let default;
     let requested = if model_types::uses_default_model(req.model.as_deref()) {
         default = H::default_model()?;
@@ -79,17 +75,13 @@ pub fn resolve_request_model<H: RunnerHost>(
     } else {
         req.model.as_deref().expect("explicit model request").trim()
     };
-    let selected = {
-        let matches = candidates
-            .into_iter()
-            .filter(|candidate| {
-                if let Some((provider, model)) = requested.split_once('/') {
-                    candidate.provider_id == provider && candidate.id == model
-                } else {
-                    candidate.id == requested
-                }
-            })
-            .collect::<Vec<_>>();
+    let selected = if let Some((provider_id, model_id)) = requested.split_once('/') {
+        match H::resolve_execution_model(provider_id, model_id)? {
+            Some(model) => model,
+            None => return Err(format!("未找到模型：{requested}")),
+        }
+    } else {
+        let matches = H::resolve_bare_execution_model(requested)?;
         match matches.as_slice() {
             [model] => model.clone(),
             [] => return Err(format!("未找到模型：{requested}")),
@@ -99,9 +91,7 @@ pub fn resolve_request_model<H: RunnerHost>(
 
     let model_ref = format!("{}/{}", selected.provider_id, selected.id);
     if !acp_requested && !(selected.capabilities.input.text && selected.capabilities.output.text) {
-        return Err(format!(
-            "请为当前会话选择支持文本输入和输出的模型。当前模型为 {model_ref}。"
-        ));
+        return Err(format!("请为当前会话选择支持文本输入和输出的模型。当前模型为 {model_ref}。"));
     }
     let limit = selected.limit.clone();
     let uses_relay = !acp_requested && selected.connection().is_some();

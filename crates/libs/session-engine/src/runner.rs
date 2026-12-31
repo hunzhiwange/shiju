@@ -4,8 +4,7 @@ use crate::processor_events::StreamEvent;
 use crate::runner_host::{RunnerHost, RunnerPrompt};
 use crate::runner_protocol::{
     CompactionBoundary, DesktopSessionProtocol, compact_transient_history_for_request,
-    option_string_values, prepare_context_before_llm_step,
-    provider_request_options,
+    option_string_values, prepare_context_before_llm_step, provider_request_options,
 };
 use crate::runner_types::Request as RequestData;
 use crate::runner_types::{ResolvedRequestModel, ToolSessionState};
@@ -32,6 +31,9 @@ pub use model::*;
 #[path = "runner_tools.rs"]
 mod tools;
 pub use tools::*;
+#[path = "runner_tools_parallel.rs"]
+pub mod tools_parallel;
+pub use tools_parallel::*;
 #[path = "runner_response.rs"]
 mod response;
 pub use response::*;
@@ -68,7 +70,7 @@ pub fn run<H: RunnerHost>(
         return;
     }
     let mut session = Session::new(req.session.clone());
-    let mut raw_rounds = Vec::new();
+    let mut raw_artifact_builder: Option<session_port::llm_raw::LlmRawArtifactBuilder> = None;
     let employee = llm_runtime::stream::requests_employee_acp(&req.options);
     if employee {
         req.options["acp_model_source"] = json!("cli_local");
@@ -122,7 +124,8 @@ pub fn run<H: RunnerHost>(
         .and_then(|_| req.options.get(vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION).cloned());
     #[cfg(target_arch = "wasm32")]
     let workflow_handoff: Option<Value> = None;
-    let workflow_skills = workflow_handoff.as_ref()
+    let workflow_skills = workflow_handoff
+        .as_ref()
         .filter(|handoff| handoff.get("skill_ids").is_some())
         .map(|handoff| option_string_values(handoff, "skill_ids"));
     if let Some(skills) = &workflow_skills {
@@ -238,15 +241,9 @@ pub fn run<H: RunnerHost>(
     }
 
     let turn_policy = ChatTurnPolicy::from_config(&config, agent_key.as_deref());
-    let max_parallel_subagent_calls = if turn_policy.parallel_tools {
-        turn_policy.max_parallel_subagents
-    } else {
-        1
-    };
-    let mut base_system = H::system_prompt(
-        selected_model.step_event_model(),
-        req.root.as_deref(),
-    );
+    let max_parallel_subagent_calls =
+        if turn_policy.parallel_tools { turn_policy.max_parallel_subagents } else { 1 };
+    let mut base_system = H::system_prompt(selected_model.step_event_model(), req.root.as_deref());
     let user_referenced_skills = if workflow_handoff.is_some() {
         workflow_skills.iter().flatten().cloned().collect()
     } else if ctx.tool_use_context().is_delegated() {
@@ -270,12 +267,21 @@ pub fn run<H: RunnerHost>(
             Some(ctx.tool_use_context().as_ref()),
         );
     }
+    let mut cached_skills: std::sync::Arc<[agent_skills::Skill]> =
+        std::sync::Arc::from(session_protocol.skills.as_slice());
+    let mut skill_watch = capture_skill_watch(&skill_workspace, &cached_skills);
+    let mut skills_dirty = false;
     if let Some(selected) = &workflow_skills
         && selected.iter().any(|id| {
-            !session_protocol.skills.iter().any(|skill| skill.invocation_name().eq_ignore_ascii_case(id))
+            !session_protocol
+                .skills
+                .iter()
+                .any(|skill| skill.invocation_name().eq_ignore_ascii_case(id))
         })
     {
-        on_event(StreamEvent::Error("workflow skill selection is unavailable in this scope".into()));
+        on_event(StreamEvent::Error(
+            "workflow skill selection is unavailable in this scope".into(),
+        ));
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -286,12 +292,14 @@ pub fn run<H: RunnerHost>(
         &session_protocol.skills,
         ctx.tool_use_context().as_ref(),
     );
-    if !employee && let Err(message) = session_protocol.prepare_native_skill_context::<H>(
-        &req.session,
-        &req.options,
-        &checkpoint_source,
-        &explicit_preloads,
-    ) {
+    if !employee
+        && let Err(message) = session_protocol.prepare_native_skill_context::<H>(
+            &req.session,
+            &req.options,
+            &checkpoint_source,
+            &explicit_preloads,
+        )
+    {
         on_event(StreamEvent::Error(message));
         return;
     }
@@ -328,7 +336,11 @@ pub fn run<H: RunnerHost>(
         }
     }
     if let Some(snapshot) = &catalog_snapshot {
-        ctx = crate::tools_exec::with_request_tool_catalog::<H::CtxHost>(&ctx, &req.session_tools, snapshot);
+        ctx = crate::tools_exec::with_request_tool_catalog::<H::CtxHost>(
+            &ctx,
+            &req.session_tools,
+            snapshot,
+        );
     }
     let can_delegate = !sessionless
         && config_agent::can_delegate_from_agent(agent_key.as_deref().unwrap_or("main"));
@@ -342,38 +354,46 @@ pub fn run<H: RunnerHost>(
         req.query.as_str()
     };
     let tool_security = (use_tool_catalog && !is_acp).then(|| ctx.path_security_policy());
-    let exposure = tool_assembly::exposure::TurnToolExposure::new(ctx.tool_use_context().as_ref(), query)
-        .with_media_operation(req.options[vw_api_media::MEDIA_WORKFLOW_OPERATION_OPTION].is_string())
-        .with_session_security(tool_security.as_deref());
+    let exposure =
+        tool_assembly::exposure::TurnToolExposure::new(ctx.tool_use_context().as_ref(), query)
+            .with_media_operation(
+                req.options[vw_api_media::MEDIA_WORKFLOW_OPERATION_OPTION].is_string(),
+            )
+            .with_session_security(tool_security.as_deref());
     let available_tool_specs = catalog_snapshot
         .as_ref()
         .map(|snapshot| snapshot.specs())
         .unwrap_or_else(|| if use_tool_catalog { H::tool_specs(&ctx) } else { Vec::new() });
     let resolve_tools = |mut specs: Vec<tool_types::ToolSpec>,
                          options: &Value,
-                         context: &ToolUseContext<H::CtxHost>| -> Result<_, &'static str> {
+                         context: &ToolUseContext<H::CtxHost>|
+     -> Result<_, &'static str> {
         specs.retain(|spec| {
             (can_delegate || spec.id != "AgentTool") && context.delegated_tool_is_allowed(&spec.id)
         });
         let specs = exposure.apply(specs);
         let allowed = match workflow_handoff.as_ref().filter(|_| !is_acp) {
-            Some(handoff) => crate::helpers::workflow_allowed_tool_ids(&specs, options, handoff, |spec| {
-                context.native_permission_action(&spec.id, &spec.aliases, "*")
-                    != permission_runtime::next::Action::Deny
-            })?,
+            Some(handoff) => {
+                crate::helpers::workflow_allowed_tool_ids(&specs, options, handoff, |spec| {
+                    context.native_permission_action(&spec.id, &spec.aliases, "*")
+                        != permission_runtime::next::Action::Deny
+                })?
+            }
             None => allowed_tool_ids_for_request_from_specs(&specs, options),
         };
-        let mut authorized = specs.into_iter().filter(|spec| allowed.contains(&spec.id)).collect::<Vec<_>>();
+        let mut authorized =
+            specs.into_iter().filter(|spec| allowed.contains(&spec.id)).collect::<Vec<_>>();
         exposure.defer_coding_tools(&mut authorized, context, tool_security.as_deref());
         Ok((allowed, authorized))
     };
-    let (mut allowed_tools, authorized) = match resolve_tools(available_tool_specs, &req.options, &ctx.tool_use_context()) {
-        Ok(tools) => tools,
-        Err(error) => {
-            on_event(StreamEvent::Error(error.into()));
-            return;
-        }
-    };
+    let (mut allowed_tools, authorized) =
+        match resolve_tools(available_tool_specs, &req.options, &ctx.tool_use_context()) {
+            Ok(tools) => tools,
+            Err(error) => {
+                on_event(StreamEvent::Error(error.into()));
+                return;
+            }
+        };
     let mut workflow_context = Vec::new();
     if let Some(handoff) = &workflow_handoff {
         if let Some(selected) = workflow_skills.as_ref().filter(|ids| !ids.is_empty()) {
@@ -390,7 +410,8 @@ pub fn run<H: RunnerHost>(
     ctx = ctx.clone().with_tool_use_context(
         ctx.tool_use_context().as_ref().clone().with_tool_discovery(discovery.clone()),
     );
-    let prompt_tool_ids = H::exposed_specs(&discovery).into_iter().map(|spec| spec.id).collect::<Vec<_>>();
+    let prompt_tool_ids =
+        H::exposed_specs(&discovery).into_iter().map(|spec| spec.id).collect::<Vec<_>>();
     base_system = H::runtime_prompt(
         base_system,
         selected_model.step_event_model(),
@@ -402,7 +423,8 @@ pub fn run<H: RunnerHost>(
         req.options["acp_allowed_tools"] =
             serde_json::json!(allowed_tools.iter().cloned().collect::<Vec<_>>());
     }
-    if !employee && !base_system.visible_instruction_paths().is_empty()
+    if !employee
+        && !base_system.visible_instruction_paths().is_empty()
         && !on_event(StreamEvent::ContextLoaded {
             paths: base_system.visible_instruction_paths().to_vec(),
         })
@@ -485,16 +507,22 @@ pub fn run<H: RunnerHost>(
         && allowed_tools.contains(tool_assembly::ids::MEDIA_SUBMIT_TOOL_ID);
     #[cfg(target_arch = "wasm32")]
     let can_use_media_tool = false;
-    let media_operation = req.options.get(vw_api_media::MEDIA_WORKFLOW_OPERATION_OPTION)
-        .and_then(Value::as_str);
-    let mut images_via_media_tool = can_use_media_tool
-        && matches!(media_operation, Some("image_edit" | "video_generate"));
+    let media_operation =
+        req.options.get(vw_api_media::MEDIA_WORKFLOW_OPERATION_OPTION).and_then(Value::as_str);
+    let mut images_via_media_tool =
+        can_use_media_tool && matches!(media_operation, Some("image_edit" | "video_generate"));
     let mut image_turn = if images_via_media_tool {
         None
     } else {
         match build_image_turn_context_for_request::<H>(&req, &session, &config, &mut on_event) {
             Ok(ctx) => ctx,
-            Err(_) if can_use_media_tool && !ctx.tool_use_context().abort_token().is_some_and(|token| token.is_cancelled()) => {
+            Err(_)
+                if can_use_media_tool
+                    && !ctx
+                        .tool_use_context()
+                        .abort_token()
+                        .is_some_and(|token| token.is_cancelled()) =>
+            {
                 images_via_media_tool = true;
                 None
             }
@@ -566,13 +594,14 @@ pub fn run<H: RunnerHost>(
                 .as_ref()
                 .is_none_or(|previous| !std::sync::Arc::ptr_eq(previous, &snapshot))
             {
-                let (allowed, authorized) = match resolve_tools(snapshot.specs(), &req.options, &ctx.tool_use_context()) {
-                    Ok(tools) => tools,
-                    Err(error) => {
-                        on_event(StreamEvent::Error(error.into()));
-                        return;
-                    }
-                };
+                let (allowed, authorized) =
+                    match resolve_tools(snapshot.specs(), &req.options, &ctx.tool_use_context()) {
+                        Ok(tools) => tools,
+                        Err(error) => {
+                            on_event(StreamEvent::Error(error.into()));
+                            return;
+                        }
+                    };
                 allowed_tools = allowed;
                 discovery = std::sync::Arc::new(H::rebase_discovery(&discovery, authorized));
                 catalog_snapshot = Some(snapshot);
@@ -615,6 +644,7 @@ pub fn run<H: RunnerHost>(
                     .skill_state
                     .invoked_records(&session_protocol.agent_id)
                     .is_empty())
+            && (skills_dirty || skill_watch_changed(&skill_watch))
         {
             let skills = H::load_skills(&skill_workspace, &config, &req.session_skills, false);
             let skills = match skills {
@@ -626,17 +656,19 @@ pub fn run<H: RunnerHost>(
                     return;
                 }
             };
+            #[cfg(not(target_arch = "wasm32"))]
+            let skills = H::accessible_skills(skills, Some(ctx.tool_use_context().as_ref()));
+            cached_skills = std::sync::Arc::from(skills.as_slice());
+            skill_watch = capture_skill_watch(&skill_workspace, &cached_skills);
             session_protocol.skills = skills;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            session_protocol.skills = H::accessible_skills(
-                std::mem::take(&mut session_protocol.skills),
-                Some(ctx.tool_use_context().as_ref()),
-            );
+            skills_dirty = false;
         }
         let request_ctx = if let Some(snapshot) = &catalog_snapshot {
-            crate::tools_exec::with_request_tool_catalog::<H::CtxHost>(&ctx, &req.session_tools, snapshot)
+            crate::tools_exec::with_request_tool_catalog::<H::CtxHost>(
+                &ctx,
+                &req.session_tools,
+                snapshot,
+            )
         } else {
             ctx.clone()
         };
@@ -671,9 +703,10 @@ pub fn run<H: RunnerHost>(
             .map(|text| json!({"role":"user", "content":text}))
             .collect::<Vec<_>>();
         let (mut provider_messages, message_sources) = if employee {
-            (vec![json!({"role":"user", "content":req.query})], vec![
-                llm_messages::input_source_from_options(&req.options).unwrap_or(Value::Null),
-            ])
+            (
+                vec![json!({"role":"user", "content":req.query})],
+                vec![llm_messages::input_source_from_options(&req.options).unwrap_or(Value::Null)],
+            )
         } else {
             let assembled_messages = match session_protocol.assemble(
                 &llm_messages,
@@ -916,9 +949,7 @@ pub fn run<H: RunnerHost>(
                 output
             }
             Err(message) => {
-                if !is_acp
-                    && llm_runner::is_request_too_long_error(&message, &model_messages)
-                {
+                if !is_acp && llm_runner::is_request_too_long_error(&message, &model_messages) {
                     if internal_compaction_attempted {
                         on_event(StreamEvent::Error(
                             crate::request_overflow::overflow_message(&message, true).into(),
@@ -972,13 +1003,14 @@ pub fn run<H: RunnerHost>(
             }
         };
 
-        crate::artifacts::persist_step_ai_call_payload::<H>(
+        crate::artifacts::persist_step_ai_call_payload_with_system::<H>(
             &artifact_request::<H>(&req),
             &session,
             &total_usage,
             &step_out,
             step_index,
             app_session_scope,
+            Some(base_system.content()),
         );
 
         let finished_ms = crate::processor_clock::now_ms();
@@ -1000,16 +1032,21 @@ pub fn run<H: RunnerHost>(
                 on_event(StreamEvent::Error(message.to_string()));
                 return;
             };
-            raw_rounds.push(raw_payload);
-            let raw_artifact = match session_port::llm_raw::LlmRawArtifact::from_full_raw_rounds(
-                turn_id,
-                &raw_rounds,
-            ) {
-                Ok(mut artifact) => {
-                    let round = artifact.rounds.pop().expect("raw artifact must contain its round");
-                    artifact.rounds = vec![round];
-                    artifact
-                }
+            let builder = match raw_artifact_builder.as_mut() {
+                Some(builder) => builder,
+                None => match session_port::llm_raw::LlmRawArtifactBuilder::new(turn_id) {
+                    Ok(builder) => raw_artifact_builder.insert(builder),
+                    Err(error) => {
+                        tracing::error!(target: "vw_agent", session_id = %ctx.session, step_index, error = %error, "failed to construct raw LLM artifact");
+                        on_event(StreamEvent::Error(
+                            "failed to construct raw LLM artifact".to_string(),
+                        ));
+                        return;
+                    }
+                },
+            };
+            let raw_artifact = match builder.push_raw_round_artifact(&raw_payload) {
+                Ok(artifact) => artifact,
                 Err(error) => {
                     tracing::error!(target: "vw_agent", session_id = %ctx.session, step_index, error = %error, "failed to construct raw LLM artifact");
                     on_event(StreamEvent::Error(
@@ -1052,13 +1089,14 @@ pub fn run<H: RunnerHost>(
                 return;
             }
             session.push(Role::Assistant, step_out.text.clone());
-            crate::artifacts::persist_final_ai_call_payload::<H>(
+            crate::artifacts::persist_final_ai_call_payload_with_system::<H>(
                 &artifact_request::<H>(&req),
                 &session,
                 &total_usage,
                 &step_out.text,
                 app_session_scope,
                 req.persist_app_session_artifacts,
+                Some(base_system.content()),
             );
             on_event(StreamEvent::Done(total_usage));
             return;
@@ -1112,6 +1150,9 @@ pub fn run<H: RunnerHost>(
                 ) {
                     on_event(StreamEvent::Error(error));
                     return;
+                }
+                if step_out.tool_calls.iter().any(|call| tool_may_mutate_skills(&call.name)) {
+                    skills_dirty = true;
                 }
                 if !on_event(StreamEvent::PostToolRound { step_index }) {
                     return;
@@ -1184,4 +1225,82 @@ fn artifact_request<H: RunnerHost>(req: &Request<H>) -> crate::artifacts::Artifa
         options: &req.options,
         persist_app_session_artifacts: req.persist_app_session_artifacts,
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SkillFileStamp {
+    len: u64,
+    mtime_ns: u128,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(unix)]
+    ctime: i64,
+    #[cfg(unix)]
+    ctime_nsec: i64,
+}
+
+fn read_skill_file_stamp(path: &std::path::Path) -> Option<SkillFileStamp> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    let mtime_ns = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |duration| duration.as_nanos());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(SkillFileStamp {
+            len: metadata.len(),
+            mtime_ns,
+            ino: metadata.ino(),
+            ctime: metadata.ctime(),
+            ctime_nsec: metadata.ctime_nsec(),
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        Some(SkillFileStamp { len: metadata.len(), mtime_ns })
+    }
+}
+
+fn capture_skill_watch(
+    workspace: &std::path::Path,
+    skills: &[agent_skills::Skill],
+) -> Vec<(PathBuf, Option<SkillFileStamp>)> {
+    let mut watched = Vec::with_capacity(skills.len().saturating_add(3));
+    let mut seen = HashSet::with_capacity(skills.len().saturating_add(3));
+    for skill in skills {
+        if let Some(location) = skill.location.as_ref()
+            && seen.insert(location.clone())
+        {
+            watched.push((location.clone(), read_skill_file_stamp(location)));
+        }
+    }
+    for rel in ["skills", ".agents/skills", ".claude/skills"] {
+        let dir = workspace.join(rel);
+        if seen.insert(dir.clone()) {
+            let stamp = read_skill_file_stamp(&dir);
+            if stamp.is_some() {
+                watched.push((dir, stamp));
+            }
+        }
+    }
+    watched
+}
+
+fn skill_watch_changed(watch: &[(PathBuf, Option<SkillFileStamp>)]) -> bool {
+    watch.iter().any(|(path, previous)| read_skill_file_stamp(path) != *previous)
+}
+
+fn tool_may_mutate_skills(tool_name: &str) -> bool {
+    let normalized = tool_name.trim().to_ascii_lowercase();
+    if normalized == "skill" {
+        return false;
+    }
+    normalized == "batch"
+        || normalized.contains("skill")
+        || matches!(
+            normalized.as_str(),
+            "bash" | "shell" | "write" | "file_write" | "file_edit" | "edit" | "apply_patch"
+        )
 }

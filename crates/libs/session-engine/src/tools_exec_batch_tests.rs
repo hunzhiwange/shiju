@@ -168,3 +168,73 @@ fn describe_batch_call_covers_empty_string_values_and_unmatched_grep_details() {
         "- glob {\"pattern\":\"   \"}"
     );
 }
+
+#[test]
+fn partition_tool_calls_groups_consecutive_safe_calls_with_serial_barriers() {
+    use crate::runner::{ToolExecutionBatch, partition_tool_calls};
+
+    let calls = ["r1", "r2", "w1", "r3", "r4", "r5", "w2", "r6"];
+    let batches = partition_tool_calls(&calls, |call| call.starts_with('r'));
+
+    assert_eq!(
+        batches,
+        vec![
+            ToolExecutionBatch { parallel: true, range: 0..2 },
+            ToolExecutionBatch { parallel: false, range: 2..3 },
+            ToolExecutionBatch { parallel: true, range: 3..6 },
+            ToolExecutionBatch { parallel: false, range: 6..7 },
+            ToolExecutionBatch { parallel: false, range: 7..8 },
+        ]
+    );
+}
+
+#[test]
+fn tool_spec_is_concurrency_safe_checks_readonly_safe_non_destructive_and_non_interactive() {
+    use crate::runner::tool_spec_is_concurrency_safe;
+
+    let mut spec = tool_types::ToolSpec::new("file_read", "read", json!({ "type": "object" }));
+    spec.concurrency_safe = true;
+    spec.read_only = true;
+    spec.destructive = false;
+    spec.requires_user_interaction = false;
+    assert!(tool_spec_is_concurrency_safe(&spec));
+
+    let mut not_safe = spec.clone();
+    not_safe.concurrency_safe = false;
+    assert!(!tool_spec_is_concurrency_safe(&not_safe));
+
+    let mut not_readonly = spec.clone();
+    not_readonly.read_only = false;
+    assert!(!tool_spec_is_concurrency_safe(&not_readonly));
+
+    let mut destructive = spec.clone();
+    destructive.destructive = true;
+    assert!(!tool_spec_is_concurrency_safe(&destructive));
+
+    let mut interactive = spec;
+    interactive.requires_user_interaction = true;
+    assert!(!tool_spec_is_concurrency_safe(&interactive));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn execute_concurrent_batch_with_respects_concurrency_limit_and_preserves_order() {
+    use crate::runner::execute_concurrent_batch_with;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let active = AtomicUsize::new(0);
+    let max_active = AtomicUsize::new(0);
+    let delays_ms = [90_u64, 60, 20, 10];
+
+    let outputs = execute_concurrent_batch_with(&delays_ms, 2, |index, delay| {
+        let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+        max_active.fetch_max(now, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(*delay));
+        active.fetch_sub(1, Ordering::SeqCst);
+        format!("result-{index}")
+    });
+
+    assert_eq!(max_active.load(Ordering::SeqCst), 2);
+    assert_eq!(outputs, vec!["result-0", "result-1", "result-2", "result-3"]);
+}

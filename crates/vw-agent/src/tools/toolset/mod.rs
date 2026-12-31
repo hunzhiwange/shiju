@@ -77,30 +77,33 @@ fn block_on_erased<'a, T: Send + 'a>(
                 None => fut.await,
             }
         }));
-    if tokio::runtime::Handle::try_current().is_ok() {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
         use crate::provider::connections::chatgpt;
         let fut: std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>> =
             Box::pin(chatgpt::with_local(chatgpt::local(), fut));
+        if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread {
+            return tokio::task::block_in_place(|| handle.block_on(fut));
+        }
+        let project =
+            crate::project::instance::project().map(|project| crate::project::instance::Context {
+                directory: crate::project::instance::directory(),
+                worktree: crate::project::instance::worktree(),
+                project,
+            });
+        let fut: std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>> = match project
+        {
+            Some(project) => Box::pin(crate::project::instance::provide_context(project, fut)),
+            None => fut,
+        };
         return std::thread::scope(|scope| {
             scope
-                .spawn(move || {
-                    tokio::runtime::Builder::new_multi_thread()
-                        .worker_threads(1)
-                        .enable_all()
-                        .build()
-                        .expect("failed to build tokio runtime")
-                        .block_on(fut)
-                })
+                .spawn(move || llm_runtime::prompt::shared_runtime().block_on(fut))
                 .join()
                 .expect("tokio bridge thread panicked")
         });
     }
 
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("failed to build tokio runtime")
-        .block_on(fut)
+    llm_runtime::prompt::shared_runtime().block_on(fut)
 }
 
 #[cfg(test)]

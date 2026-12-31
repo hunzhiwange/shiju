@@ -6,11 +6,7 @@ use crate::{
 use agent_config::runtime_schema::Config;
 use agent_skills::Skill;
 use serde_json::Value;
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::Arc,
-};
+use std::{collections::HashMap, path::Path, sync::Arc};
 use tool_assembly::runtime::{RuntimeHost, ToolRuntimeContext};
 use tool_catalog::catalog::{ToolCatalog, ToolCatalogSnapshot};
 use tool_context::context::ToolUseContext;
@@ -56,6 +52,30 @@ pub trait RunnerHost:
     fn providers(
         requested_provider: Option<&str>,
     ) -> Result<HashMap<String, model_types::Info>, String>;
+    fn resolve_execution_model(
+        provider_id: &str,
+        model_id: &str,
+    ) -> Result<Option<model_types::Model>, String> {
+        let providers = Self::providers(Some(provider_id))?;
+        Ok(providers
+            .get(provider_id)
+            .and_then(|info| {
+                info.models
+                    .get(model_id)
+                    .or_else(|| info.models.values().find(|model| model.id == model_id))
+            })
+            .filter(|model| !Self::is_acp_model(model))
+            .cloned())
+    }
+    fn resolve_bare_execution_model(model_id: &str) -> Result<Vec<model_types::Model>, String> {
+        let providers = Self::providers(None)?;
+        Ok(providers
+            .values()
+            .flat_map(|info| info.models.values())
+            .filter(|model| model.id == model_id && !Self::is_acp_model(model))
+            .cloned()
+            .collect())
+    }
     fn default_model() -> Result<String, String>;
     fn acp_model_source(
         options: &Value,
@@ -111,10 +131,7 @@ pub trait RunnerHost:
     fn exposed_specs(
         discovery: &<Self::CtxHost as tool_context::host::ContextHost>::ToolDiscoverySession,
     ) -> Vec<tool_types::ToolSpec>;
-    fn system_prompt(
-        model: Option<&str>,
-        root: Option<&str>,
-    ) -> Self::Prompt;
+    fn system_prompt(model: Option<&str>, root: Option<&str>) -> Self::Prompt;
     fn runtime_prompt(
         prompt: Self::Prompt,
         model: Option<&str>,
@@ -134,5 +151,4 @@ pub trait RunnerHost:
         active: bool,
         message: Option<&str>,
     ) -> anyhow::Result<plugin_hooks::hook_stop::Outcome>;
-
 }

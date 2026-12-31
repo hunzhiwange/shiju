@@ -10,10 +10,10 @@ mod types;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod acp;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use acp::controls::host as workbench_controls_host;
 #[cfg(target_os = "macos")]
 pub(crate) use acp::AcpRuntimeHost;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use acp::controls::host as workbench_controls_host;
 #[cfg(all(
     target_os = "linux",
     target_env = "gnu",
@@ -33,11 +33,14 @@ mod aisdk;
 pub use messages::has_tool_calls;
 #[cfg(test)]
 pub(crate) use prompt::model_limit_for_request;
-pub(crate) use prompt::stream_chat_with_tools_for_session_with_abort;
 pub(crate) use prompt::{acp_model_source, is_acp_model};
 pub use prompt::{
     send_prompt, stream_chat_with_tools, stream_chat_with_tools_for_session, stream_prompt,
     stream_prompt_with_tools,
+};
+pub(crate) use prompt::{
+    stream_chat_with_tools_for_session_with_abort,
+    stream_chat_with_tools_for_session_with_abort_async,
 };
 pub use stream::stream;
 pub use types::{

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use serde_json::{Map, Value, json};
 use acp_types::AcpJsonRpcMessage;
+use serde_json::{Map, Value, json};
 use vw_api_tools::{StructuredPatchHunkDto, ToolResultContentDto, ToolResultDto};
 
 use session_ui_types as ui_types;
@@ -50,7 +50,14 @@ fn token_usage_value(source: &serde_json::Map<String, Value>, keys: &[&str]) -> 
 fn session_update_payload_from_message(
     message: &AcpJsonRpcMessage,
 ) -> Option<serde_json::Map<String, Value>> {
-    serde_json::to_value(message).ok()?.get("params")?.get("update")?.as_object().cloned()
+    let mut root = serde_json::to_value(message).ok()?;
+    let Value::Object(mut params) = root.as_object_mut()?.remove("params")? else {
+        return None;
+    };
+    match params.remove("update")? {
+        Value::Object(update) => Some(update),
+        _ => None,
+    }
 }
 
 fn tool_kind_from_update(update: &Map<String, Value>) -> Option<&str> {
@@ -309,8 +316,7 @@ fn remote_tool_update_from_update(
     })
 }
 
-pub fn extract_delta_from_acp_message(message: &AcpJsonRpcMessage) -> Option<String> {
-    let update = session_update_payload_from_message(message)?;
+fn extract_delta_from_update(update: &Map<String, Value>) -> Option<String> {
     if update.get("sessionUpdate").and_then(Value::as_str) != Some("agent_message_chunk") {
         return None;
     }
@@ -323,10 +329,12 @@ pub fn extract_delta_from_acp_message(message: &AcpJsonRpcMessage) -> Option<Str
     (!text.is_empty()).then(|| text.to_string())
 }
 
-pub fn extract_reasoning_delta_from_acp_message(
-    message: &AcpJsonRpcMessage,
-) -> Option<String> {
+pub fn extract_delta_from_acp_message(message: &AcpJsonRpcMessage) -> Option<String> {
     let update = session_update_payload_from_message(message)?;
+    extract_delta_from_update(&update)
+}
+
+fn extract_reasoning_delta_from_update(update: &Map<String, Value>) -> Option<String> {
     if update.get("sessionUpdate").and_then(Value::as_str) != Some("agent_thought_chunk") {
         return None;
     }
@@ -335,8 +343,12 @@ pub fn extract_reasoning_delta_from_acp_message(
     (!text.is_empty()).then(|| text.to_string())
 }
 
-pub fn extract_tool_call_from_acp_message(message: &AcpJsonRpcMessage) -> Option<ToolCall> {
+pub fn extract_reasoning_delta_from_acp_message(message: &AcpJsonRpcMessage) -> Option<String> {
     let update = session_update_payload_from_message(message)?;
+    extract_reasoning_delta_from_update(&update)
+}
+
+fn extract_tool_call_from_update(update: &Map<String, Value>) -> Option<ToolCall> {
     let update_type = update.get("sessionUpdate").and_then(Value::as_str)?;
     if update_type != "tool_call" && update_type != "tool_call_update" {
         return None;
@@ -347,7 +359,7 @@ pub fn extract_tool_call_from_acp_message(message: &AcpJsonRpcMessage) -> Option
         return None;
     }
 
-    let name = transcript_tool_title(&update, &transcript_tool_name(&update));
+    let name = transcript_tool_title(update, &transcript_tool_name(update));
 
     let arguments = update
         .get("rawInput")
@@ -363,8 +375,12 @@ pub fn extract_tool_call_from_acp_message(message: &AcpJsonRpcMessage) -> Option
     })
 }
 
-fn extract_usage_from_acp_message(message: &AcpJsonRpcMessage) -> Option<ui_types::TokenUsage> {
+pub fn extract_tool_call_from_acp_message(message: &AcpJsonRpcMessage) -> Option<ToolCall> {
     let update = session_update_payload_from_message(message)?;
+    extract_tool_call_from_update(&update)
+}
+
+fn extract_usage_from_update(update: &Map<String, Value>) -> Option<ui_types::TokenUsage> {
     if update.get("sessionUpdate").and_then(Value::as_str) != Some("usage_update") {
         return None;
     }
@@ -373,7 +389,7 @@ fn extract_usage_from_acp_message(message: &AcpJsonRpcMessage) -> Option<ui_type
         .and_then(Value::as_object)
         .and_then(|meta| meta.get("usage"))
         .and_then(Value::as_object)
-        .unwrap_or(&update);
+        .unwrap_or(update);
     Some(ui_types::TokenUsage {
         input_tokens: token_usage_value(source, &["input_tokens", "inputTokens"]),
         output_tokens: token_usage_value(source, &["output_tokens", "outputTokens"]),
@@ -385,6 +401,65 @@ fn extract_usage_from_acp_message(message: &AcpJsonRpcMessage) -> Option<ui_type
     })
 }
 
+#[cfg(test)]
+fn extract_usage_from_acp_message(message: &AcpJsonRpcMessage) -> Option<ui_types::TokenUsage> {
+    let update = session_update_payload_from_message(message)?;
+    extract_usage_from_update(&update)
+}
+
+fn forward_acp_update(
+    update: &Map<String, Value>,
+    on_event: &mut impl FnMut(StreamEvent),
+    latest_usage: &mut ui_types::TokenUsage,
+    delta_count: &mut usize,
+    tools: &mut AcpToolUpdates,
+    tool_input_preview: fn(&str) -> String,
+) {
+    let Some(update_type) = update.get("sessionUpdate").and_then(Value::as_str) else {
+        return;
+    };
+    match update_type {
+        "agent_message_chunk" => {
+            if let Some(delta) = extract_delta_from_update(update)
+                && !delta.is_empty()
+            {
+                *delta_count = delta_count.saturating_add(1);
+                on_event(StreamEvent::Delta(delta));
+            }
+        }
+        "agent_thought_chunk" => {
+            if let Some(reasoning) = extract_reasoning_delta_from_update(update)
+                && !reasoning.is_empty()
+            {
+                on_event(StreamEvent::ReasoningDelta(reasoning));
+            }
+        }
+        "tool_call" | "tool_call_update" => {
+            if let Some(tool_update) = remote_tool_update_from_update(tools, update) {
+                *delta_count = delta_count.saturating_add(1);
+                on_event(tool_update);
+            }
+            if tracing::enabled!(target: "vw_agent", tracing::Level::INFO)
+                && let Some(tool_call) = extract_tool_call_from_update(update)
+            {
+                tracing::info!(
+                    target: "vw_agent",
+                    tool_call_id = %tool_call.id,
+                    tool_name = %tool_call.name,
+                    tool_input = %tool_input_preview(&tool_call.arguments),
+                    "received ACP remote tool update; not forwarding as local tool call"
+                );
+            }
+        }
+        "usage_update" => {
+            if let Some(usage) = extract_usage_from_update(update) {
+                *latest_usage = usage;
+            }
+        }
+        _ => {}
+    }
+}
+
 pub fn forward_acp_message(
     message: &AcpJsonRpcMessage,
     on_event: &mut impl FnMut(StreamEvent),
@@ -393,57 +468,80 @@ pub fn forward_acp_message(
     tools: &mut AcpToolUpdates,
     tool_input_preview: fn(&str) -> String,
 ) {
-    if let Some(delta) = extract_delta_from_acp_message(message)
-        && !delta.is_empty()
-    {
-        *delta_count = delta_count.saturating_add(1);
-        on_event(StreamEvent::Delta(delta));
+    let Some(update) = session_update_payload_from_message(message) else {
+        return;
+    };
+    forward_acp_update(&update, on_event, latest_usage, delta_count, tools, tool_input_preview);
+}
+
+#[allow(dead_code)]
+#[expect(clippy::too_many_arguments, reason = "Single-pass ACP message dispatcher")]
+pub(super) fn dispatch_acp_message(
+    message: &AcpJsonRpcMessage,
+    employee: bool,
+    capture_request_usage: bool,
+    request_usage: &mut HashMap<String, vw_api_usage::UsageTokens>,
+    on_event: &mut impl FnMut(StreamEvent),
+    latest_usage: &mut ui_types::TokenUsage,
+    delta_count: &mut usize,
+    tools: &mut AcpToolUpdates,
+    tool_input_preview: fn(&str) -> String,
+) {
+    let Some(update) = session_update_payload_from_message(message) else {
+        return;
+    };
+    if capture_request_usage && let Some((id, usage)) = request_usage_from_update(&update) {
+        if request_usage.len() < 4096 || request_usage.contains_key(&id) {
+            request_usage.insert(id, usage);
+        } else {
+            tracing::warn!("ACP request usage observation limit reached");
+        }
     }
-    if let Some(reasoning) = extract_reasoning_delta_from_acp_message(message)
-        && !reasoning.is_empty()
-    {
-        on_event(StreamEvent::ReasoningDelta(reasoning));
+    if employee {
+        if let Some(delta) = extract_delta_from_update(&update)
+            && !delta.is_empty()
+        {
+            *delta_count = delta_count.saturating_add(1);
+            on_event(StreamEvent::Delta(delta));
+        }
+        return;
     }
-    if let Some(tool_update) = session_update_payload_from_message(message)
-        .and_then(|update| remote_tool_update_from_update(tools, &update))
-    {
-        *delta_count = delta_count.saturating_add(1);
-        on_event(tool_update);
-    }
-    if let Some(tool_call) = extract_tool_call_from_acp_message(message) {
-        tracing::info!(
-            target: "vw_agent",
-            tool_call_id = %tool_call.id,
-            tool_name = %tool_call.name,
-            tool_input = %tool_input_preview(&tool_call.arguments),
-            "received ACP remote tool update; not forwarding as local tool call"
-        );
-    }
-    if let Some(usage) = extract_usage_from_acp_message(message) {
-        *latest_usage = usage;
-    }
+    forward_acp_update(&update, on_event, latest_usage, delta_count, tools, tool_input_preview);
 }
 #[cfg(test)]
 #[path = "updates_tests.rs"]
 mod updates_tests;
 
-pub fn request_usage(message: &AcpJsonRpcMessage) -> Option<(String, vw_api_usage::UsageTokens)> {
+fn request_usage_from_update(
+    update: &Map<String, Value>,
+) -> Option<(String, vw_api_usage::UsageTokens)> {
     use vw_api_usage::*;
-    let update = session_update_payload_from_message(message)?;
-    if update.get("sessionUpdate")?.as_str()? != "usage_update" { return None; }
+    if update.get("sessionUpdate")?.as_str()? != "usage_update" {
+        return None;
+    }
     let usage = update.get("_meta")?.get("usage")?;
     let id = usage.get("request_id").or_else(|| usage.get("requestId"))?.as_str()?;
-    if id.trim().is_empty() || id.len() > 512 || id.contains('\0') { return None; }
+    if id.trim().is_empty() || id.len() > 512 || id.contains('\0') {
+        return None;
+    }
     let read = |keys: &[&str]| keys.iter().find_map(|key| usage.get(*key).and_then(Value::as_u64));
     let tokens = UsageTokens {
         input: read(&["input_tokens", "inputTokens"]),
         output: read(&["output_tokens", "outputTokens"]),
         reasoning: read(&["reasoning_tokens", "thought_tokens"]),
         cache_read: read(&["cache_read_input_tokens", "cached_tokens"]),
-        cache_creation: read(&["cache_creation_input_tokens"]), cache_creation_1h: None,
+        cache_creation: read(&["cache_creation_input_tokens"]),
+        cache_creation_1h: None,
         input_semantics: UsageInputSemantics::Unknown,
         reasoning_semantics: UsageReasoningSemantics::Unknown,
     };
-    if tokens.input.is_none() && tokens.output.is_none() { return None; }
+    if tokens.input.is_none() && tokens.output.is_none() {
+        return None;
+    }
     Some((id.to_owned(), tokens))
+}
+
+pub fn request_usage(message: &AcpJsonRpcMessage) -> Option<(String, vw_api_usage::UsageTokens)> {
+    let update = session_update_payload_from_message(message)?;
+    request_usage_from_update(&update)
 }

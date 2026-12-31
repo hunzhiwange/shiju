@@ -1,18 +1,18 @@
 use agent_provider::provider;
 use message_types as message;
-use tool_types as tools;
-use session_ui_types as models;
 use serde_json::{Value, json};
+use session_ui_types as models;
 use std::collections::HashMap;
+use tool_types as tools;
 
 use super::types::{AgentInfo, PromptStreamEvent, StreamEvent, StreamInput};
 
 pub async fn resolve_model(model: Option<String>) -> Result<provider::Model, String> {
-    if let Some(s) = model.as_deref().map(|s| s.trim().to_string()).filter(|s| !model_types::uses_default_model(Some(s))) {
-        let providers = provider::list().await.map_err(crate::host::get().catalog_error)?;
-
+    if let Some(s) =
+        model.as_deref().map(str::trim).filter(|s| !model_types::uses_default_model(Some(s)))
+    {
         if s.contains('/') {
-            let parsed = provider::parse_model(&s);
+            let parsed = provider::parse_model(s);
 
             if parsed.provider_id.trim().is_empty() || parsed.model_id.trim().is_empty() {
                 return Err(format!("模型格式错误：{}，请使用 provider/model", s));
@@ -23,9 +23,11 @@ pub async fn resolve_model(model: Option<String>) -> Result<provider::Model, Str
                 .map_err(crate::host::get().catalog_error);
         }
 
+        let snapshot =
+            provider::catalog_snapshot().await.map_err(crate::host::get().catalog_error)?;
         let mut candidates = Vec::<String>::new();
-        for (provider_id, info) in &providers {
-            if info.models.contains_key(&s) {
+        for (provider_id, info) in snapshot.filtered_providers() {
+            if info.models.contains_key(s) {
                 candidates.push(provider_id.clone());
             }
         }
@@ -47,7 +49,7 @@ pub async fn resolve_model(model: Option<String>) -> Result<provider::Model, Str
             ));
         }
 
-        return provider::get_model(&candidates[0], &s)
+        return provider::get_model(&candidates[0], s)
             .await
             .map_err(crate::host::get().catalog_error);
     }
@@ -68,8 +70,9 @@ pub fn request_options_enable_acp(options: &Value) -> bool {
 
 pub fn uses_cli_model(options: &Value) -> bool {
     request_options_enable_acp(options)
-        && acp_model_source(options)
-            .is_ok_and(|source| source == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal)
+        && acp_model_source(options).is_ok_and(|source| {
+            source == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal
+        })
 }
 
 pub fn acp_model_source(
@@ -129,8 +132,8 @@ pub(crate) fn acp_connection_protocol(
     model: &provider::Model,
     agent: &str,
 ) -> Result<model_protocols::ModelProtocol, &'static str> {
-    use model_transport::routing_selection::{Execution, select};
     use model_protocols::ModelProtocol::{Chat, Gemini, Messages, Responses};
+    use model_transport::routing_selection::{Execution, select};
     use provider_protocol_routes::ConversionSupport;
     use provider_protocol_routes::RouteCapability::{Streaming, Text, Tools};
     use vw_api_acp_model::acp_model_source::AcpModelSourceRejectionReason as Reason;
@@ -139,18 +142,18 @@ pub(crate) fn acp_connection_protocol(
         return Err(Reason::ModelUnavailable.message());
     }
     if !model.capabilities.toolcall
-        || model.capabilities.catalog_execution.as_ref().is_some_and(|catalog| catalog.tool_calls_unsupported)
+        || model
+            .capabilities
+            .catalog_execution
+            .as_ref()
+            .is_some_and(|catalog| catalog.tool_calls_unsupported)
     {
         return Err(Reason::UnsupportedModelCapability.message());
     }
     let source = crate::acp::model_source::drivers::source_protocol(agent, &model.api)
         .map_err(|_| Reason::UnsupportedProtocol.message())?;
     let required = [Text, Streaming, Tools];
-    let responses = [ConversionSupport {
-        source,
-        target: Responses,
-        capabilities: &required,
-    }];
+    let responses = [ConversionSupport { source, target: Responses, capabilities: &required }];
     let auggie_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
         && agent == "auggie"
         && source == Chat;
@@ -158,18 +161,49 @@ pub(crate) fn acp_connection_protocol(
         && ((agent == "gemini" && cfg!(all(target_os = "macos", target_arch = "aarch64")))
             || (agent == "antigravity" && acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET));
     let openclaw_subscription = agent == "openclaw" && source == Chat;
-    let codebuddy_subscription = agent == "codebuddy" && source == Chat && model.connection().is_some();
-    let managed_messages_subscription = matches!(agent, "amp-acp" | "nova")
-        && source == Messages
-        && model.connection().is_some();
+    let codebuddy_subscription =
+        agent == "codebuddy" && source == Chat && model.connection().is_some();
+    let managed_messages_subscription =
+        matches!(agent, "amp-acp" | "nova") && source == Messages && model.connection().is_some();
     let managed_chat_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        && matches!(agent, "aionrs" | "autohand" | "corust-agent" | "cortex-code" | "deepagents" | "dimcode" | "dirac" | "droid" | "glm-acp-agent" | "goose" | "grok" | "harn" | "hermes" | "iflow" | "junie" | "kilocode" | "mimo-code" | "omp" | "poolside" | "qoder" | "qwen" | "sigit" | "stakpak" | "trae" | "vtcode")
+        && matches!(
+            agent,
+            "aionrs"
+                | "autohand"
+                | "corust-agent"
+                | "cortex-code"
+                | "deepagents"
+                | "dimcode"
+                | "dirac"
+                | "droid"
+                | "glm-acp-agent"
+                | "goose"
+                | "grok"
+                | "harn"
+                | "hermes"
+                | "iflow"
+                | "junie"
+                | "kilocode"
+                | "mimo-code"
+                | "omp"
+                | "poolside"
+                | "qoder"
+                | "qwen"
+                | "sigit"
+                | "stakpak"
+                | "trae"
+                | "vtcode"
+        )
         && source == Chat
         && model.connection().is_some();
     let conversions = if model.provider_id == "openai"
         && (matches!((agent, source), ("claude", Messages) | ("cursor", Chat))
-            || auggie_subscription || gemini_subscription || openclaw_subscription || codebuddy_subscription
-            || managed_chat_subscription || managed_messages_subscription)
+            || auggie_subscription
+            || gemini_subscription
+            || openclaw_subscription
+            || codebuddy_subscription
+            || managed_chat_subscription
+            || managed_messages_subscription)
     {
         &responses[..]
     } else {
@@ -182,7 +216,9 @@ pub(crate) fn acp_connection_protocol(
     }
     if route.conversion_required {
         let supported = match agent {
-            "claude" => crate::acp::model_source::drivers::claude::is_openai_responses_bridge(&route),
+            "claude" => {
+                crate::acp::model_source::drivers::claude::is_openai_responses_bridge(&route)
+            }
             "amp-acp" | "nova" if managed_messages_subscription => {
                 model_transport::routing_selection::is_openai_messages_token_sharing_bridge(&route)
             }
@@ -190,12 +226,17 @@ pub(crate) fn acp_connection_protocol(
             "codebuddy" if codebuddy_subscription => {
                 model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)
             }
-            "aionrs" | "autohand" | "corust-agent" | "cortex-code" | "deepagents" | "dimcode" | "dirac" | "droid" | "glm-acp-agent" | "goose" | "grok" | "harn" | "hermes" | "iflow" | "junie" | "kilocode" | "mimo-code" | "omp" | "poolside" | "qoder" | "qwen" | "sigit" | "stakpak" | "trae" | "vtcode"
+            "aionrs" | "autohand" | "corust-agent" | "cortex-code" | "deepagents" | "dimcode"
+            | "dirac" | "droid" | "glm-acp-agent" | "goose" | "grok" | "harn" | "hermes"
+            | "iflow" | "junie" | "kilocode" | "mimo-code" | "omp" | "poolside" | "qoder"
+            | "qwen" | "sigit" | "stakpak" | "trae" | "vtcode"
                 if managed_chat_subscription =>
             {
                 model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)
             }
-            "openclaw" => model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route),
+            "openclaw" => {
+                model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)
+            }
             "gemini" | "antigravity" if gemini_subscription => {
                 model_transport::routing_selection::is_openai_gemini_subscription_bridge(&route)
             }
@@ -291,10 +332,76 @@ pub fn acp_route_model(options: &Value) -> provider::Model {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct ResolvedStreamContext {
+    pub model: provider::Model,
+    pub provider_info: provider::Info,
+    pub auth_info: Option<agent_auth::Info>,
+    pub config: std::sync::Arc<agent_config::runtime::Config>,
+}
+
+#[derive(Debug, Clone)]
+struct CachedStreamResolution {
+    config_revision: u64,
+    provider_id: String,
+    model_id: String,
+    connection: Option<model_types::ModelConnectionRef>,
+    cli_local: bool,
+    context: ResolvedStreamContext,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct TurnStreamCache {
+    inner: std::sync::Arc<parking_lot::Mutex<Option<CachedStreamResolution>>>,
+}
+
+impl TurnStreamCache {
+    #[allow(dead_code)]
+    pub(crate) fn get_if_matching(
+        &self,
+        config_revision: u64,
+        provider_id: &str,
+        model_id: &str,
+        connection: Option<&model_types::ModelConnectionRef>,
+        cli_local: bool,
+    ) -> Option<ResolvedStreamContext> {
+        let guard = self.inner.lock();
+        guard.as_ref().and_then(|entry| {
+            (entry.config_revision == config_revision
+                && entry.provider_id == provider_id
+                && entry.model_id == model_id
+                && entry.connection.as_ref() == connection
+                && entry.cli_local == cli_local)
+                .then(|| entry.context.clone())
+        })
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn store(
+        &self,
+        config_revision: u64,
+        provider_id: String,
+        model_id: String,
+        connection: Option<model_types::ModelConnectionRef>,
+        cli_local: bool,
+        context: ResolvedStreamContext,
+    ) {
+        *self.inner.lock() = Some(CachedStreamResolution {
+            config_revision,
+            provider_id,
+            model_id,
+            connection,
+            cli_local,
+            context,
+        });
+    }
+}
+
 tokio::task_local! {
     pub static TURN_CONNECTION_MODELS: std::sync::Arc<
         std::sync::Mutex<HashMap<Option<String>, provider::Model>>
     >;
+    pub static TURN_STREAM_CONTEXT: TurnStreamCache;
 }
 
 pub async fn resolve_model_for_options(
@@ -309,9 +416,9 @@ pub async fn resolve_model_for_options(
         return Ok(acp_route_model(options));
     }
 
-    if let Ok(Some(pinned)) = TURN_CONNECTION_MODELS.try_with(|models| {
-        models.lock().expect("turn model lock").get(&model).cloned()
-    }) {
+    if let Ok(Some(pinned)) = TURN_CONNECTION_MODELS
+        .try_with(|models| models.lock().expect("turn model lock").get(&model).cloned())
+    {
         if acp {
             validate_acp_model_connection(&pinned, options["acp_agent"].as_str())?;
         }
@@ -327,7 +434,12 @@ pub async fn resolve_model_for_options(
     }
     if resolved.connection().is_some()
         && let Ok(pinned) = TURN_CONNECTION_MODELS.try_with(|models| {
-            models.lock().expect("turn model lock").entry(model).or_insert_with(|| resolved.clone()).clone()
+            models
+                .lock()
+                .expect("turn model lock")
+                .entry(model)
+                .or_insert_with(|| resolved.clone())
+                .clone()
         })
     {
         return Ok(pinned);
@@ -335,10 +447,7 @@ pub async fn resolve_model_for_options(
     Ok(resolved)
 }
 
-pub fn model_limit_for_request(
-    model: Option<String>,
-    options: &Value,
-) -> provider::ModelLimit {
+pub fn model_limit_for_request(model: Option<String>, options: &Value) -> provider::ModelLimit {
     block_on(async {
         resolve_model_for_options(model, options)
             .await
@@ -371,6 +480,21 @@ pub fn dummy_user(session_id: &str, model: &provider::Model) -> message::UserInf
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn shared_runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        let workers =
+            std::thread::available_parallelism().map(|count| count.get().clamp(2, 8)).unwrap_or(4);
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(workers)
+            .thread_name("shiju-shared-rt")
+            .enable_all()
+            .build()
+            .expect("failed to build shared tokio runtime")
+    })
+}
+
 pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     #[cfg(target_arch = "wasm32")]
     panic!("block_on not supported on WASM");
@@ -381,11 +505,7 @@ pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
             return tokio::task::block_in_place(|| handle.block_on(fut));
         }
 
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("failed to build tokio runtime")
-            .block_on(fut)
+        shared_runtime().block_on(fut)
     }
 }
 
@@ -458,9 +578,10 @@ pub fn stream_prompt(
         .await;
 
         if let Some(message) = missing_stream_error_message(&result)
-            && let Ok(mut on_event) = on_event.lock() {
-                (*on_event)(PromptStreamEvent::Error(message));
-            }
+            && let Ok(mut on_event) = on_event.lock()
+        {
+            (*on_event)(PromptStreamEvent::Error(message));
+        }
     });
 }
 
@@ -521,9 +642,10 @@ pub fn stream_prompt_with_tools(
         })
         .await;
         if let Some(message) = missing_stream_error_message(&result)
-            && let Ok(mut on_event) = on_event.lock() {
-                (*on_event)(StreamEvent::Error(message::AssistantError::Unknown { message }));
-            }
+            && let Ok(mut on_event) = on_event.lock()
+        {
+            (*on_event)(StreamEvent::Error(message::AssistantError::Unknown { message }));
+        }
     });
 }
 
@@ -535,15 +657,7 @@ pub fn stream_chat_with_tools(
     tools: HashMap<String, tools::ToolSpec>,
     on_event: impl FnMut(StreamEvent) + Send + 'static,
 ) {
-    stream_chat_with_tools_for_session(
-        "chat",
-        messages,
-        system,
-        model,
-        options,
-        tools,
-        on_event,
-    );
+    stream_chat_with_tools_for_session("chat", messages, system, model, options, tools, on_event);
 }
 
 pub fn stream_chat_with_tools_for_session(
@@ -556,20 +670,13 @@ pub fn stream_chat_with_tools_for_session(
     on_event: impl FnMut(StreamEvent) + Send + 'static,
 ) {
     stream_chat_with_tools_for_session_with_abort(
-        session_id,
-        messages,
-        system,
-        model,
-        options,
-        tools,
-        None,
-        false,
-        on_event,
+        session_id, messages, system, model, options, tools, None, false, on_event,
     );
 }
 
-pub fn stream_chat_with_tools_for_session_with_abort(
-    session_id: &str,
+#[expect(clippy::too_many_arguments, reason = "Keep the existing request forwarding interface")]
+pub async fn stream_chat_with_tools_for_session_with_abort_async(
+    session_id: String,
     messages: Vec<Value>,
     system: Vec<String>,
     model: Option<String>,
@@ -586,22 +693,21 @@ pub fn stream_chat_with_tools_for_session_with_abort(
         return;
     }
 
-    let session_id = session_id.to_string();
-
-    let model = match block_on(async {
-        if let Some(mut cancel) = abort.clone() {
-            if *cancel.borrow() {
-                return Err("执行已取消".to_string());
-            }
+    let resolved_model = if let Some(mut cancel) = abort.clone() {
+        if *cancel.borrow() {
+            Err("执行已取消".to_string())
+        } else {
             tokio::select! {
                 biased;
                 _ = cancel.changed() => Err("执行已取消".to_string()),
                 result = resolve_model_for_options(model, &options) => result,
             }
-        } else {
-            resolve_model_for_options(model, &options).await
         }
-    }) {
+    } else {
+        resolve_model_for_options(model, &options).await
+    };
+
+    let model = match resolved_model {
         Ok(m) => m,
         Err(e) => {
             on_event(StreamEvent::Error(
@@ -611,46 +717,70 @@ pub fn stream_chat_with_tools_for_session_with_abort(
         }
     };
 
-    block_on(async move {
-        let agent_options = options
-            .as_object()
-            .map(|obj| obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-            .unwrap_or_default();
-        let input = StreamInput {
-            user: dummy_user(&session_id, &model),
-            session_id: session_id.clone(),
-            model,
-            agent: AgentInfo {
-                name: "main".to_string(),
-                mode: "main".to_string(),
-                prompt: Some(String::new()),
-                top_p: None,
-                options: agent_options,
-                permission: Default::default(),
-            },
-            system,
-            abort,
-            messages,
-            small: false,
-            tools,
-            retries: 0,
-            retry_in_caller,
-        };
+    let agent_options = options
+        .as_object()
+        .map(|obj| obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default();
+    let input = StreamInput {
+        user: dummy_user(&session_id, &model),
+        session_id: session_id.clone(),
+        model,
+        agent: AgentInfo {
+            name: "main".to_string(),
+            mode: "main".to_string(),
+            prompt: Some(String::new()),
+            top_p: None,
+            options: agent_options,
+            permission: Default::default(),
+        },
+        system,
+        abort,
+        messages,
+        small: false,
+        tools,
+        retries: 0,
+        retry_in_caller,
+    };
 
-        let on_event = std::sync::Arc::new(std::sync::Mutex::new(on_event));
-        let stream_on_event = on_event.clone();
+    let on_event = std::sync::Arc::new(std::sync::Mutex::new(on_event));
+    let stream_on_event = on_event.clone();
 
-        let result = crate::host::stream(input, move |ev| {
-            if let Ok(mut on_event) = stream_on_event.lock() {
-                (*on_event)(ev);
-            }
-        })
-        .await;
-        if let Some(message) = missing_stream_error_message(&result)
-            && let Ok(mut on_event) = on_event.lock() {
-                (*on_event)(StreamEvent::Error(message::AssistantError::Unknown { message }));
-            }
-    });
+    let result = crate::host::stream(input, move |ev| {
+        if let Ok(mut on_event) = stream_on_event.lock() {
+            (*on_event)(ev);
+        }
+    })
+    .await;
+    if let Some(message) = missing_stream_error_message(&result)
+        && let Ok(mut on_event) = on_event.lock()
+    {
+        (*on_event)(StreamEvent::Error(message::AssistantError::Unknown { message }));
+    }
+}
+
+#[expect(clippy::too_many_arguments, reason = "Keep the existing request forwarding interface")]
+pub fn stream_chat_with_tools_for_session_with_abort(
+    session_id: &str,
+    messages: Vec<Value>,
+    system: Vec<String>,
+    model: Option<String>,
+    options: Value,
+    tools: HashMap<String, tools::ToolSpec>,
+    abort: Option<tokio::sync::watch::Receiver<bool>>,
+    retry_in_caller: bool,
+    on_event: impl FnMut(StreamEvent) + Send + 'static,
+) {
+    block_on(stream_chat_with_tools_for_session_with_abort_async(
+        session_id.to_string(),
+        messages,
+        system,
+        model,
+        options,
+        tools,
+        abort,
+        retry_in_caller,
+        on_event,
+    ));
 }
 
 pub fn send_prompt(

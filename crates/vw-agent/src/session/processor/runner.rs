@@ -97,7 +97,9 @@ fn run_in_project(
         return;
     }
     llm_runtime::prompt::TURN_CONNECTION_MODELS.sync_scope(Default::default(), || {
-        session_engine::runner::run::<AgentRunnerHost>(req, persisted_history, on_event)
+        llm_runtime::prompt::TURN_STREAM_CONTEXT.sync_scope(Default::default(), || {
+            session_engine::runner::run::<AgentRunnerHost>(req, persisted_history, on_event)
+        })
     });
 }
 

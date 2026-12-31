@@ -1,5 +1,5 @@
-use serde_json::{Map, Value, json};
 use acp_types::AcpJsonRpcMessage;
+use serde_json::{Map, Value, json};
 use vw_api_tools::{StructuredPatchHunkDto, ToolResultContentDto, ToolResultDto};
 
 use crate::StreamEvent;
@@ -7,7 +7,13 @@ use session_ui_types as ui_types;
 
 use super::*;
 
-fn forward_acp_message(message: &AcpJsonRpcMessage, on_event: &mut impl FnMut(StreamEvent), latest_usage: &mut ui_types::TokenUsage, delta_count: &mut usize, tools: &mut AcpToolUpdates) {
+fn forward_acp_message(
+    message: &AcpJsonRpcMessage,
+    on_event: &mut impl FnMut(StreamEvent),
+    latest_usage: &mut ui_types::TokenUsage,
+    delta_count: &mut usize,
+    tools: &mut AcpToolUpdates,
+) {
     super::forward_acp_message(message, on_event, latest_usage, delta_count, tools, str::to_owned);
 }
 
@@ -818,4 +824,131 @@ fn message_delta_ignores_transport_fallback_notice() {
         "content": {"type": "text", "text": "Warning: Falling back from WebSockets to HTTPS transport. stream disconnected before completion: tls handshake eof"}
     }));
     assert!(extract_delta_from_acp_message(&message).is_none());
+}
+
+#[test]
+fn dispatch_acp_message_single_pass_handles_usage_employee_and_standard_updates() {
+    let mut request_usage = std::collections::HashMap::new();
+    let mut latest_usage = ui_types::TokenUsage::default();
+    let mut delta_count = 0usize;
+    let mut tools = AcpToolUpdates::default();
+    let mut events = Vec::new();
+
+    dispatch_acp_message(
+        &update_message(json!({
+            "sessionUpdate": "usage_update",
+            "_meta": {
+                "usage": {
+                    "request_id": "req-1",
+                    "input_tokens": 15,
+                    "output_tokens": 25,
+                    "reasoning_tokens": 5,
+                    "cache_read_input_tokens": 3
+                }
+            }
+        })),
+        false,
+        true,
+        &mut request_usage,
+        &mut |event| events.push(event),
+        &mut latest_usage,
+        &mut delta_count,
+        &mut tools,
+        str::to_owned,
+    );
+    assert_eq!(request_usage.len(), 1);
+    let captured = request_usage.get("req-1").expect("request usage captured");
+    assert_eq!(captured.input, Some(15));
+    assert_eq!(captured.output, Some(25));
+    assert_eq!(captured.reasoning, Some(5));
+    assert_eq!(captured.cache_read, Some(3));
+    assert_eq!(latest_usage.input_tokens, 15);
+    assert_eq!(latest_usage.output_tokens, 25);
+
+    dispatch_acp_message(
+        &update_message(json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": "hello"
+        })),
+        false,
+        false,
+        &mut request_usage,
+        &mut |event| events.push(event),
+        &mut latest_usage,
+        &mut delta_count,
+        &mut tools,
+        str::to_owned,
+    );
+    dispatch_acp_message(
+        &update_message(json!({
+            "sessionUpdate": "agent_thought_chunk",
+            "content": "plan"
+        })),
+        false,
+        false,
+        &mut request_usage,
+        &mut |event| events.push(event),
+        &mut latest_usage,
+        &mut delta_count,
+        &mut tools,
+        str::to_owned,
+    );
+    dispatch_acp_message(
+        &update_message(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-dispatch",
+            "kind": "read",
+            "rawInput": { "path": "a.rs" }
+        })),
+        false,
+        false,
+        &mut request_usage,
+        &mut |event| events.push(event),
+        &mut latest_usage,
+        &mut delta_count,
+        &mut tools,
+        str::to_owned,
+    );
+
+    assert_eq!(delta_count, 2);
+    assert!(matches!(&events[0], StreamEvent::Delta(text) if text == "hello"));
+    assert!(matches!(&events[1], StreamEvent::ReasoningDelta(text) if text == "plan"));
+    assert!(matches!(
+        &events[2],
+        StreamEvent::RemoteToolUpdate { call_id, is_initial: true, .. } if call_id == "call-dispatch"
+    ));
+
+    let mut employee_events = Vec::new();
+    let mut employee_deltas = 0usize;
+    dispatch_acp_message(
+        &update_message(json!({
+            "sessionUpdate": "agent_thought_chunk",
+            "content": "hidden thought"
+        })),
+        true,
+        false,
+        &mut request_usage,
+        &mut |event| employee_events.push(event),
+        &mut latest_usage,
+        &mut employee_deltas,
+        &mut tools,
+        str::to_owned,
+    );
+    dispatch_acp_message(
+        &update_message(json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": "visible delta"
+        })),
+        true,
+        false,
+        &mut request_usage,
+        &mut |event| employee_events.push(event),
+        &mut latest_usage,
+        &mut employee_deltas,
+        &mut tools,
+        str::to_owned,
+    );
+
+    assert_eq!(employee_deltas, 1);
+    assert!(matches!(&employee_events[..], [StreamEvent::Delta(text)] if text == "visible delta"));
 }

@@ -1,7 +1,7 @@
 use crate::llm_step::LlmStep;
 use crate::session_memory::{Role, Session};
-use session_port::ui_types as models;
 use serde_json::{Value, json};
+use session_port::ui_types as models;
 
 pub struct ArtifactRequest<'a> {
     pub stream: u64,
@@ -13,6 +13,9 @@ pub struct ArtifactRequest<'a> {
 }
 pub trait ArtifactHost {
     fn build_prompt(session: &Session, model: Option<&str>, root: Option<&str>) -> String;
+    fn build_prompt_with_system(session: &Session, base_system: &str) -> String {
+        crate::prompting::build_prompt(session, base_system, None)
+    }
     fn persist_ai_call_payload(session: &str, stream: u64, payload: &Value, scope: Option<&str>);
 }
 
@@ -106,6 +109,26 @@ pub fn persist_step_ai_call_payload<H: ArtifactHost>(
     step_index: u32,
     app_session_scope: Option<&str>,
 ) {
+    persist_step_ai_call_payload_with_system::<H>(
+        req,
+        session,
+        total_usage,
+        step,
+        step_index,
+        app_session_scope,
+        None,
+    );
+}
+
+pub fn persist_step_ai_call_payload_with_system<H: ArtifactHost>(
+    req: &ArtifactRequest<'_>,
+    session: &Session,
+    total_usage: &models::TokenUsage,
+    step: &LlmStep,
+    step_index: u32,
+    app_session_scope: Option<&str>,
+    base_system: Option<&str>,
+) {
     if !req.persist_app_session_artifacts || req.session.is_empty() {
         return;
     }
@@ -115,6 +138,10 @@ pub fn persist_step_ai_call_payload<H: ArtifactHost>(
         output_tokens: total_usage.output_tokens + step.usage.output_tokens,
         cached_tokens: total_usage.cached_tokens + step.usage.cached_tokens,
         reasoning_tokens: total_usage.reasoning_tokens + step.usage.reasoning_tokens,
+    };
+    let prompt_text = match base_system {
+        Some(system) => H::build_prompt_with_system(session, system),
+        None => H::build_prompt(session, req.model, req.root),
     };
     let payload = json!({
         "time": { "created_ms": crate::processor_clock::now_ms() },
@@ -129,20 +156,12 @@ pub fn persist_step_ai_call_payload<H: ArtifactHost>(
             "cached_tokens": usage_now.cached_tokens,
             "reasoning_tokens": usage_now.reasoning_tokens,
         },
-        "prompt": compact_text(
-            &H::build_prompt(session, req.model, req.root),
-            COMPACT_CALL_PROMPT_BYTES,
-        ),
+        "prompt": compact_text(&prompt_text, COMPACT_CALL_PROMPT_BYTES),
         "answer": compact_text(&step.text, COMPACT_CALL_ANSWER_BYTES),
         "messages": session_messages_payload(session),
         "context_compacted": true,
     });
-    H::persist_ai_call_payload(
-        req.session,
-        req.stream,
-        &payload,
-        app_session_scope,
-    );
+    H::persist_ai_call_payload(req.session, req.stream, &payload, app_session_scope);
 }
 
 pub fn persist_llm_raw_step_payload(
@@ -206,6 +225,26 @@ pub fn persist_final_ai_call_payload<H: ArtifactHost>(
     app_session_scope: Option<&str>,
     should_persist: bool,
 ) {
+    persist_final_ai_call_payload_with_system::<H>(
+        req,
+        session,
+        total_usage,
+        answer,
+        app_session_scope,
+        should_persist,
+        None,
+    );
+}
+
+pub fn persist_final_ai_call_payload_with_system<H: ArtifactHost>(
+    req: &ArtifactRequest<'_>,
+    session: &Session,
+    total_usage: &models::TokenUsage,
+    answer: &str,
+    app_session_scope: Option<&str>,
+    should_persist: bool,
+    base_system: Option<&str>,
+) {
     if !should_persist || req.session.is_empty() {
         return;
     }
@@ -214,6 +253,10 @@ pub fn persist_final_ai_call_payload<H: ArtifactHost>(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
+    let prompt_text = match base_system {
+        Some(system) => H::build_prompt_with_system(session, system),
+        None => H::build_prompt(session, req.model, req.root),
+    };
     let payload = json!({
         "time": { "created_ms": created_ms },
         "session_id": req.session,
@@ -226,20 +269,12 @@ pub fn persist_final_ai_call_payload<H: ArtifactHost>(
             "cached_tokens": total_usage.cached_tokens,
             "reasoning_tokens": total_usage.reasoning_tokens,
         },
-        "prompt": compact_text(
-            &H::build_prompt(session, req.model, req.root),
-            COMPACT_CALL_PROMPT_BYTES,
-        ),
+        "prompt": compact_text(&prompt_text, COMPACT_CALL_PROMPT_BYTES),
         "answer": compact_text(answer, COMPACT_CALL_ANSWER_BYTES),
         "messages": session_messages_payload(session),
         "context_compacted": true,
     });
-    H::persist_ai_call_payload(
-        req.session,
-        req.stream,
-        &payload,
-        app_session_scope,
-    );
+    H::persist_ai_call_payload(req.session, req.stream, &payload, app_session_scope);
 }
 
 #[cfg(test)]

@@ -4,8 +4,8 @@ use session_port::ui_types as models;
 use std::sync::mpsc;
 use std::time::Duration;
 mod llm {
-    pub use llm_runtime::StreamEvent;
     pub use crate::processor_events::ToolCall;
+    pub use llm_runtime::StreamEvent;
 }
 use super::test_support::{collect_events, observe_first_delta_before_stream_continues, usage};
 
@@ -398,4 +398,62 @@ fn collect_stream_rejects_whitespace_only_reasoning_fallback() {
 
     assert_eq!(result.unwrap_err(), "模型未返回内容");
     assert_eq!(deltas, vec!["<think>   ", "</think>\n\n"]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn queued_stream_collects_events_and_wakes_immediately_on_cancellation() {
+    let (guard, queue) = super::new_queued_stream_channel();
+    let sender = guard.sender();
+    sender.send(llm::StreamEvent::Delta("hello ".to_string()));
+    sender.send(llm::StreamEvent::Delta("queue".to_string()));
+    sender.send(llm::StreamEvent::Done {
+        usage: usage(4, 5),
+        finish_reason: Some("stop".to_string()),
+    });
+    drop(guard);
+
+    let (abort_tx, _abort_rx) = tokio::sync::watch::channel(false);
+    let mut deltas = Vec::new();
+    let step = super::collect_llm_step_from_queue(
+        queue,
+        &mut |event| {
+            if let super::StreamEvent::Delta(text) = event {
+                deltas.push(text);
+            }
+            true
+        },
+        &abort_tx,
+        Duration::from_secs(5),
+        None,
+    )
+    .expect("queued stream should complete");
+    assert_eq!(step.text, "hello queue");
+    assert_eq!(deltas.join(""), "hello queue");
+
+    let (_keep_open, cancel_queue) = super::new_queued_stream_channel();
+    let (cancel_abort_tx, cancel_abort_rx) = tokio::sync::watch::channel(false);
+    let token = tokio_util::sync::CancellationToken::new();
+    let cancel_trigger = token.clone();
+    let canceler = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(30));
+        cancel_trigger.cancel();
+    });
+
+    let started = std::time::Instant::now();
+    let result = super::collect_llm_step_from_queue(
+        cancel_queue,
+        &mut |_| true,
+        &cancel_abort_tx,
+        Duration::from_secs(60),
+        Some(&token),
+    );
+    canceler.join().expect("canceler thread should finish");
+
+    assert_eq!(result.unwrap_err(), "执行已取消");
+    assert!(*cancel_abort_rx.borrow(), "cancellation must propagate to abort channel");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "cancellation should wake condvar immediately without waiting for idle timeout"
+    );
 }

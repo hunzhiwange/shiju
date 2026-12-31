@@ -1390,3 +1390,128 @@ fn native_tool_search_desktop_executor_requires_real_success_and_preserves_hooks
 fn native_tool_search_desktop_ordinary_approval_and_hooks_still_deny() {
     dynamic_tools_processor_catalog_preserves_approval_and_hook_denials();
 }
+
+#[test]
+fn can_run_tool_in_parallel_allows_preapproved_readonly_and_rejects_unsafe_or_last_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let session_id = unique_session("parallel-eligibility");
+    let base_ctx =
+        ctx_with_root(&session_id, dir.path()).with_test_config(crate::config::Config::default());
+    let tools: Vec<Arc<dyn crate::tools::Tool>> =
+        crate::tools::execution_tools_for_context(&base_ctx)
+            .into_iter()
+            .filter(|tool| matches!(tool.spec().id.as_str(), "file_read" | "write" | "bash"))
+            .map(Arc::from)
+            .collect();
+    let ids = tools.iter().map(|tool| tool.spec().id).collect::<Vec<_>>();
+    let catalog = crate::tools::catalog::ToolCatalog::default();
+    let snapshot = catalog.replace(tools, ids.clone()).unwrap();
+    let ctx = super::with_request_tool_catalog(
+        &base_ctx,
+        &crate::session::runtime::SessionToolset::default(),
+        &snapshot,
+    );
+    let allowed: std::collections::HashSet<String> =
+        ["file_read", "write", "bash", "todowrite", "batch", "skill", "AgentTool"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+    let make_call = |name: &str| crate::session::llm::ToolCall {
+        kind: crate::session::llm::ToolCallKind::Function,
+        namespace: None,
+        id: format!("call-{name}"),
+        name: name.to_string(),
+        arguments: "{}".to_string(),
+    };
+
+    assert!(session_engine::runner::can_run_tool_in_parallel::<
+        super::super::runner_host::AgentRunnerHost,
+    >(&make_call("file_read"), &ctx, &allowed, false));
+    assert!(!session_engine::runner::can_run_tool_in_parallel::<
+        super::super::runner_host::AgentRunnerHost,
+    >(&make_call("file_read"), &ctx, &allowed, true));
+    assert!(!session_engine::runner::can_run_tool_in_parallel::<
+        super::super::runner_host::AgentRunnerHost,
+    >(&make_call("file_read"), &ctx, &std::collections::HashSet::new(), false));
+    for forbidden in ["write", "bash", "todowrite", "batch", "skill", "AgentTool"] {
+        assert!(
+            !session_engine::runner::can_run_tool_in_parallel::<
+                super::super::runner_host::AgentRunnerHost,
+            >(&make_call(forbidden), &ctx, &allowed, false),
+            "tool {forbidden} must stay serial"
+        );
+    }
+}
+
+#[test]
+fn run_concurrent_tools_and_record_preserves_call_order_in_llm_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let file_a = dir.path().join("a.txt");
+    let file_b = dir.path().join("b.txt");
+    let file_c = dir.path().join("c.txt");
+    std::fs::write(&file_a, "ALPHA_CONTENT").unwrap();
+    std::fs::write(&file_b, "BETA_CONTENT").unwrap();
+    std::fs::write(&file_c, "GAMMA_CONTENT").unwrap();
+
+    let session_id = unique_session("parallel-order");
+    let ctx =
+        ctx_with_root(&session_id, dir.path()).with_test_config(crate::config::Config::default());
+    let calls = vec![
+        crate::session::llm::ToolCall {
+            kind: crate::session::llm::ToolCallKind::Function,
+            namespace: None,
+            id: "call-0".to_string(),
+            name: "file_read".to_string(),
+            arguments: json!({ "path": file_a }).to_string(),
+        },
+        crate::session::llm::ToolCall {
+            kind: crate::session::llm::ToolCallKind::Function,
+            namespace: None,
+            id: "call-1".to_string(),
+            name: "file_read".to_string(),
+            arguments: json!({ "path": file_b }).to_string(),
+        },
+        crate::session::llm::ToolCall {
+            kind: crate::session::llm::ToolCallKind::Function,
+            namespace: None,
+            id: "call-2".to_string(),
+            name: "file_read".to_string(),
+            arguments: json!({ "path": file_c }).to_string(),
+        },
+    ];
+
+    let mut session = Session::new(session_id);
+    let mut state = new_state();
+    let mut protocol = session_engine::runner_protocol::DesktopSessionProtocol::default();
+    let mut llm_messages = Vec::new();
+    let ctx_for_call = ctx.clone();
+
+    session_engine::runner::run_concurrent_tools_and_record::<
+        super::super::runner_host::AgentRunnerHost,
+    >(
+        &mut session,
+        &ctx,
+        &calls,
+        move |call_id| {
+            ctx_for_call.clone().with_tool_use_context(
+                ctx_for_call.tool_use_context().as_ref().clone().with_tool_call_id(call_id),
+            )
+        },
+        4,
+        true,
+        &mut |_| true,
+        &mut state,
+        &mut protocol,
+        &mut llm_messages,
+    );
+
+    assert_eq!(state.non_todo_tool_runs, 3);
+    assert_eq!(session.messages.len(), 3);
+    assert_eq!(llm_messages.len(), 3);
+    assert_eq!(llm_messages[0]["tool_call_id"], "call-0");
+    assert!(llm_messages[0]["content"].as_str().unwrap().contains("ALPHA_CONTENT"));
+    assert_eq!(llm_messages[1]["tool_call_id"], "call-1");
+    assert!(llm_messages[1]["content"].as_str().unwrap().contains("BETA_CONTENT"));
+    assert_eq!(llm_messages[2]["tool_call_id"], "call-2");
+    assert!(llm_messages[2]["content"].as_str().unwrap().contains("GAMMA_CONTENT"));
+}

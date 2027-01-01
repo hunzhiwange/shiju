@@ -7,6 +7,7 @@ use crate::app::message::chat::media_jobs::{self, AssetAction, Event, JobEntry, 
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_chat_input::input_panel::media_shortcuts::media_operation_badge;
+use desktop_chat_view::message_view::parse::hash_chat_content;
 use iced::widget::{Row, button, column, container, progress_bar, row, scrollable, svg, text, tooltip};
 use iced::{Alignment, Border, Element, Length, Padding, Theme};
 use vw_gateway_client::media::{MediaAsset, MediaAssetSource, MediaJobState};
@@ -95,14 +96,28 @@ fn job_view<'a>(
     }
     if let Some(result) = result {
         if let Some(value) = &result.text {
-            details.push(
-                row![
-                    text(value.as_str()).size(14).width(Length::Fill),
-                    action(i18n, "复制", Icon::Clipboard, Some(Message::CopyCode(value.clone()))),
-                ]
-                .spacing(8)
-                .into(),
-            );
+            let (toggle_label, toggle_icon) = if entry.text_expanded {
+                ("收起", Icon::ChevronUp)
+            } else {
+                ("展开", Icon::ChevronDown)
+            };
+            let (copy_label, copy_icon) =
+                if super::super::utils::is_recent_copy(app, hash_chat_content(value)) {
+                    ("已复制", Icon::Check)
+                } else {
+                    ("复制", Icon::Clipboard)
+                };
+            header = header
+                .push(action(
+                    i18n,
+                    toggle_label,
+                    toggle_icon,
+                    Some(media_jobs::message(Event::ToggleResultText(key.clone(), id))),
+                ))
+                .push(action(i18n, copy_label, copy_icon, Some(Message::CopyCode(value.clone()))));
+            if entry.text_expanded {
+                details.push(text(value.as_str()).size(14).width(Length::Fill).into());
+            }
         }
         let mut gallery = row![].spacing(12);
         let allow_edit = app
@@ -110,6 +125,12 @@ fn job_view<'a>(
             .is_some_and(|runtime| runtime.acp_agent.is_none() && !runtime.is_employee_chat());
         for asset in &result.assets {
             let preview = asset_preview(app, i18n, key, entry, asset);
+            #[cfg(target_os = "macos")]
+            let preview = preview.or_else(|| {
+                crate::app::chat_video::view(
+                    app, &crate::app::chat_video::Source::Asset { job: id, asset: asset.clone() },
+                )
+            });
             let actions = asset_buttons(i18n, key, entry, asset, preview.is_some(), allow_edit)
                 .wrap()
                 .vertical_spacing(4);
@@ -213,6 +234,8 @@ fn asset_buttons<'a>(
         let (label, icon) = match operation {
             AssetAction::Preview if has_preview => continue,
             AssetAction::Preview => ("预览图片", Icon::Eye),
+            #[cfg(target_os = "macos")]
+            AssetAction::Play if has_preview && asset.mime.eq_ignore_ascii_case("video/mp4") => continue,
             AssetAction::Play => ("播放", Icon::Play),
             AssetAction::Save => ("保存", Icon::Download),
             AssetAction::Reveal => {

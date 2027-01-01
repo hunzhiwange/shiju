@@ -9,6 +9,9 @@ pub(in crate::app::components::chat_panel) fn snapshot(app: &App) -> MessageView
     let seq_base = runtime.map_or(0, |runtime| runtime.stream_save.seq_base);
     let recovery = runtime.and_then(|r| r.model_recovery.as_ref()).map(|(_, event)| event);
     MessageViewSnapshot {
+        user_references: Some(Rc::new(move |idx, refs| {
+            crate::app::components::input_panel::sent_references(app, idx, refs)
+        })),
         collaboration: Some(Rc::new(move |idx| crate::app::subagents::collaboration::card(app, idx))),
         knowledge: message::chat::stream::changes::context(app).map(|ctx| (
             ctx, &app.session_state.knowledge_answers,
@@ -64,38 +67,44 @@ pub(in crate::app::components::chat_panel) fn snapshot(app: &App) -> MessageView
                 Message::CopyChatMessage { session_id, message_idx }
             }
             Action::OpenChatMessageContextMenu { target, x, y, session_id, message_idx } => {
-                Message::Chat(message::ChatMessage::OpenChatMessageContextMenu {
+                Message::Chat(Box::new(message::ChatMessage::OpenChatMessageContextMenu {
                     target,
                     x,
                     y,
                     session_id,
                     message_idx,
-                })
+                }))
             }
-            Action::Fork(idx) => Message::Chat(message::ChatMessage::OpenForkSessionDialog(
+            Action::Fork(idx) => Message::Chat(Box::new(message::ChatMessage::OpenForkSessionDialog(
                 crate::app::message::chat::fork_session_anchor_from_user_row(app, idx),
-            )),
-            Action::Reset(idx) => Message::Chat(message::ChatMessage::ToggleResetMenu(idx)),
-            Action::FileMenu(request) => Message::Chat(message::ChatMessage::OpenFileMenu(request)),
-            Action::ChangeCard(action) => Message::Chat(message::ChatMessage::ChangeCard(action)),
+            ))),
+            Action::Reset(idx) => Message::Chat(Box::new(message::ChatMessage::ToggleResetMenu(idx))),
+            Action::FileMenu(request) => Message::Chat(Box::new(message::ChatMessage::OpenFileMenu(request))),
+            Action::ChangeCard(action) => Message::Chat(Box::new(message::ChatMessage::ChangeCard(action))),
             Action::OpenThread(id) => app.session_state.active_session_id.as_deref()
                 .and_then(|parent| app.known_session_directory(parent))
                 .map_or(Message::None, |path| {
-                    Message::Project(message::ProjectMessage::OpenProjectSessionPressed(path, id))
+                    Message::Project(Box::new(message::ProjectMessage::OpenProjectSessionPressed(path, id)))
                 }),
-            Action::ToggleThreads(idx) => Message::Chat(message::ChatMessage::ToggleThreads(idx)),
+            Action::ToggleThreads(idx) => Message::Chat(Box::new(message::ChatMessage::ToggleThreads(idx))),
             Action::ToggleUserMessage(idx) => {
-                Message::Chat(message::ChatMessage::ToggleUserMessage(idx))
+                Message::Chat(Box::new(message::ChatMessage::ToggleUserMessage(idx)))
             }
-            Action::Knowledge(action) => Message::Chat(message::ChatMessage::KnowledgeDisplay(action)),
+            Action::Knowledge(action) => Message::Chat(Box::new(message::ChatMessage::KnowledgeDisplay(action))),
             Action::PermissionSelectRequest(id) => {
-                Message::Chat(message::ChatMessage::PermissionSelectRequest(id))
+                Message::Chat(Box::new(message::ChatMessage::PermissionSelectRequest(id)))
             }
             Action::Text(event) => map_text(event),
             Action::Think(event) => map_think(event),
             Action::MarkdownEditor(m, t, b, a) => {
-                Message::Chat(message::ChatMessage::MarkdownBlockEditorAction(m, t, b, a))
+                Message::Chat(Box::new(message::ChatMessage::MarkdownBlockEditorAction(m, t, b, a)))
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            Action::ExportDiagram(export) => Message::ChatImagePreview(Box::new(
+                crate::app::chat_image_preview::Event::ExportDiagram(export),
+            )),
+            #[cfg(target_arch = "wasm32")]
+            Action::ExportDiagram(_) => Message::None,
             Action::CopyCode(text) => Message::CopyCode(text),
         }),
         tools: ToolViews {
@@ -137,11 +146,28 @@ pub(crate) fn workspace_links<'a>(
 ) -> WorkspaceLinks<'a, Message> {
     let links = super::markdown_links::WorkspaceLinks::new(app, session_id);
     let open = links.clone();
+    #[cfg(target_os = "macos")]
+    let video = links.clone();
+    #[cfg(target_os = "macos")]
+    let video_enabled =
+        session_id.is_some() && session_id == app.session_state.active_session_id.as_deref();
+    #[cfg(not(target_os = "macos"))]
+    let video_enabled = false;
     #[cfg(not(target_arch = "wasm32"))]
     let thumbnail = links.clone();
     WorkspaceLinks {
         visible: Rc::new(move |target| links.visible_target(target)),
-        open: Rc::new(move |index, target| open.open(target, session_id, index.map(sequence))),
+        open: Rc::new(move |index, target| {
+            open.open(target, session_id, index.map(sequence), video_enabled)
+        }),
+        #[cfg(target_os = "macos")]
+        inline_video: if video_enabled && crate::app::chat_video::has_open_link(app) {
+            Some(Rc::new(move |index, target| video.inline_video(app, target, sequence(index))))
+        } else {
+            None
+        },
+        #[cfg(not(target_os = "macos"))]
+        inline_video: None,
         #[cfg(not(target_arch = "wasm32"))]
         thumbnail: Rc::new(move |index, target| {
             thumbnail.thumbnail(app, target, session_id, sequence(index))
@@ -175,24 +201,24 @@ pub(crate) fn attachment_view<'a>(
 
 fn map_text(message: desktop_chat_view::message_view::text::Message) -> Message {
     use desktop_chat_view::message_view::text::Message as Local;
-    Message::Chat(match message {
+    Message::Chat(Box::new(match message {
         Local::MessageEditorAction(idx, action) => {
             message::ChatMessage::MessageEditorAction(idx, action)
         }
         Local::ThinkEditorAction(msg, idx, action) => {
             message::ChatMessage::ThinkEditorAction(msg, idx, action)
         }
-    })
+    }))
 }
 
 fn map_think(event: desktop_chat_view::message_view::think_block::Message) -> Message {
     use desktop_chat_view::message_view::think_block as local;
-    Message::Chat(match event {
+    Message::Chat(Box::new(match event {
         local::Message::ThinkHover(m, i) => message::ChatMessage::ThinkHover(m, i),
         local::Message::ThinkHoverLeave => message::ChatMessage::ThinkHoverLeave,
         local::Message::ToggleThink(m, i, d) => message::ChatMessage::ToggleThink(m, i, d),
         local::Message::ThinkEditorAction(m, i, a) => {
             message::ChatMessage::ThinkEditorAction(m, i, a)
         }
-    })
+    }))
 }

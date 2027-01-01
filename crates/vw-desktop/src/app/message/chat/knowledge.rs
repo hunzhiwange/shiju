@@ -92,11 +92,11 @@ pub(super) fn update(app: &mut App, message: KnowledgeMessage) -> Task<Message> 
                     )
                 },
                 move |entries| {
-                    Message::Chat(super::ChatMessage::SessionKnowledge(KnowledgeMessage::Loaded {
+                    Message::Chat(Box::new(super::ChatMessage::SessionKnowledge(KnowledgeMessage::Loaded {
                         session: session.clone(),
                         request: request.clone(),
                         entries,
-                    }))
+                    })))
                 },
             );
         }

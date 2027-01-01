@@ -339,7 +339,7 @@ fn selected_git_commit_quick_action_requires_a_selection_before_ai_request() {
 
 
 #[test]
-fn session_agent_selection_switches_selectable_tools_to_selected_agent_range() {
+fn session_agent_selection_changes_defaults_but_keeps_the_full_picker_catalog() {
     let (mut app, _task) = crate::app::App::new();
     app.agents_settings.available_tools = vec![
         "optional_read".to_string(),
@@ -366,6 +366,10 @@ fn session_agent_selection_switches_selectable_tools_to_selected_agent_range() {
     assert_eq!(
         app.session_tool_inventory(&app.current_session_runtime()).base_tools,
         vec!["optional_shell".to_string()]
+    );
+    assert_eq!(
+        app.session_selectable_tools(&app.current_session_runtime()),
+        app.agents_settings.available_tools,
     );
 
     super::update(
@@ -415,8 +419,19 @@ fn session_mcp_inventory_ignores_global_and_obsolete_results() {
         app.session_tool_inventory(&app.current_session_runtime()).base_tools,
         ["mcp__selected__run"],
     );
+    app.agents_settings.entries.iter_mut().find(|entry| entry.key == "main").unwrap()
+        .allowed_tools = vec!["mcp__other__run".into()];
+    let runtime = app.current_session_runtime();
+    assert_eq!(app.session_selectable_tools(&runtime), ["mcp__selected__run"]);
+    assert!(app.session_tool_inventory(&runtime).base_tools.is_empty());
+    app.current_session_runtime_mut().tool_selector.toggle_manual_tool("mcp__selected__run");
+    assert_eq!(
+        app.session_allowed_tools_for_request(&app.current_session_runtime()).unwrap(),
+        ["mcp__selected__run"],
+    );
     app.current_session_runtime_mut().agent = Some("reviewer".into());
     assert!(app.session_mcp_tools(&app.current_session_runtime()).is_empty());
+    assert!(app.session_selectable_tools(&app.current_session_runtime()).is_empty());
 }
 
 #[test]
@@ -454,6 +469,7 @@ fn open_session_tool_selector_tab_selects_and_toggles_popover() {
     );
     let selector = &mut app.current_session_runtime_mut().tool_selector;
     selector.set_query("file_read".into());
+    selector.select_skill_directory_scope(desktop_settings_skills::types::SkillsDirectoryScope::Project);
     selector.toggle_manual_tool("file_read");
 
     let _ = super::update(
@@ -473,6 +489,7 @@ fn open_session_tool_selector_tab_selects_and_toggles_popover() {
     assert!(app.popover_visibility.session_tool_selector);
     let runtime = app.current_session_runtime();
     assert_eq!(runtime.tool_selector.active_tab(), SessionToolSelectorTab::Skills);
+    assert_eq!(runtime.tool_selector.skill_directory_scope(), desktop_settings_skills::types::SkillsDirectoryScope::All);
     assert!(runtime.tool_selector.query().is_empty());
     assert!(runtime.tool_selector.is_manual_tool_selected("file_read"));
 }
@@ -1033,8 +1050,8 @@ async fn start_new_workflow_saves_its_parent_draft_before_delayed_tasks() {
     let mut actions = iced_runtime::task::into_stream(task).unwrap();
     assert!(matches!(
         actions.next().await,
-        Some(Action::Output(crate::app::Message::Chat(super::ChatMessage::SessionSaveAck)))
-    ));
+        Some(Action::Output(crate::app::Message::Chat(__inner)))
+     if matches!(__inner.as_ref(), super::ChatMessage::SessionSaveAck)));
 }
 
 #[test]
@@ -1140,6 +1157,41 @@ fn send_current_session_input_starts_existing_session_with_selected_context_and_
     assert!(runtime.tool_selector.selected_manual_tools().is_empty());
     assert!(runtime.tool_selector.selected_manual_skills().is_empty());
     assert!(runtime.tool_selector.selected_shiju_skills().is_empty());
+}
+
+#[test]
+fn manual_tools_and_skills_extend_only_the_current_chat_request() {
+    let (mut app, _) = crate::app::App::new();
+    let session = "manual-context";
+    app.session_state.active_session_id = Some(session.into());
+    app.session_state.sessions = vec![session_info(session, "Manual context", "/repo")];
+    app.agents_settings.registered_tools = Some(vec![
+        "file_read".into(), "pdf_read".into(), "memo_create".into(), "sticky_create".into(),
+    ]);
+    app.agents_settings.entries.iter_mut()
+        .find(|entry| entry.key == crate::app::state::MAIN_AGENT_KEY).unwrap()
+        .allowed_tools = vec!["file_read".into()];
+    app.model_settings.catalog_directory = crate::app::message::settings::model_catalog_directory(&app);
+    app.model_settings.default_model = Some("fixture/default".into());
+    app.get_session_runtime_mut(session).input_editor =
+        iced::widget::text_editor::Content::with_text("保存结论");
+    let defaults = app.session_allowed_tools_for_request(&app.current_session_runtime());
+    for id in ["file_read", "pdf_read", "memo_create"] {
+        let _ = super::update(&mut app, super::ChatMessage::SessionManualToolSelected(id.into()));
+    }
+    let _ = super::update(&mut app, super::ChatMessage::SessionSkillSelected("summarize".into()));
+    let _ = super::send_current_session_input(&mut app);
+
+    let runtime = app.get_session_runtime(session);
+    let request = runtime.request_lifecycle.active_agent_request.as_ref().expect("request should start");
+    let tools = request.allowed_tools.as_ref().unwrap();
+    for id in ["file_read", "pdf_read", "memo_create"] {
+        assert_eq!(tools.iter().filter(|tool| tool.as_str() == id).count(), 1);
+    }
+    assert!(!tools.iter().any(|tool| tool == "sticky_create"));
+    assert!(app.chat_view.chat[0].content.contains("技能：summarize"));
+    assert!(!runtime.tool_selector.has_manual_context_selection());
+    assert_eq!(app.session_allowed_tools_for_request(&runtime), defaults);
 }
 
 #[test]
@@ -2269,7 +2321,8 @@ fn collab_29_edit_restores_tags_and_cancel_keeps_subscription_until_terminal() {
         None,
     )));
     app.navigation_tabs.project_path = Some("/other".into());
-    super::update(&mut app, super::ChatMessage::CancelPressed);
+    let stop = super::update(&mut app, super::ChatMessage::CancelPressed);
+    assert_eq!(stop.units(), 1);
     assert_eq!(
         app.get_session_runtime("s1").request_lifecycle.pending_collaboration_stop,
         Some(41)

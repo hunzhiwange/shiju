@@ -81,7 +81,7 @@ pub(super) fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     .await;
                     ChatMessage::AcpSourceLoaded { session_id, request_id, agent, result }
                 },
-                Message::Chat,
+                |msg| Message::Chat(Box::new(msg)),
             )
         }
         ChatMessage::AcpSourceLoaded { session_id, request_id, agent, result } => {
@@ -260,7 +260,7 @@ pub(super) fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     .await;
                     ChatMessage::AcpSessionRead { session_id, request_id, result }
                 },
-                Message::Chat,
+                |msg| Message::Chat(Box::new(msg)),
             )
         }
         _ => Task::none(),
@@ -325,7 +325,7 @@ pub(super) fn select_source(
                 result,
             }
         },
-        Message::Chat,
+        |msg| Message::Chat(Box::new(msg)),
     )
 }
 
@@ -382,7 +382,7 @@ pub(super) fn native(app: &mut App, id: &str, action: NativeAction) -> Task<Mess
     if options.native.native_pending() {
         app.invalidate_project_chat_preferences_read();
     }
-    task.map(|reply| Message::Chat(ChatMessage::AcpNativeLoaded(reply)))
+    task.map(|reply| Message::Chat(Box::new(ChatMessage::AcpNativeLoaded(reply))))
 }
 
 fn refresh_native(app: &mut App, id: &str) -> Task<Message> {

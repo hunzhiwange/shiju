@@ -47,24 +47,6 @@ pub fn parse_priority_or_default(priority: &str, default_priority: u32) -> u32 {
     priority.trim().parse::<u32>().ok().filter(|value| *value > 0).unwrap_or(default_priority)
 }
 
-pub fn import_demo_content(template: &str) -> Option<&'static str> {
-    match template {
-        "JSON 示例" => Some(
-            r#"[
-  {"priority": 900, "prompt": "定位登录接口 500 错误的根因，并给出修复方案"},
-  {"priority": 700, "prompt": "为登录接口补充单元测试和错误码断言"}
-]"#,
-        ),
-        "CSV 示例" => Some(
-            "priority,prompt\n900,定位登录接口 500 错误的根因，并给出修复方案\n700,为登录接口补充单元测试和错误码断言",
-        ),
-        "TSV 示例" => Some(
-            "priority\tprompt\n900\t定位登录接口 500 错误的根因，并给出修复方案\n700\t为登录接口补充单元测试和错误码断言",
-        ),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 #[path = "draft_tests.rs"]
 mod draft_tests;

@@ -397,53 +397,32 @@ async fn ui_refresh_34_preserves_values_and_disabled_states() {
 
     let mut ui = scene(super::panel_fixture::page(&app), &mut renderer, size);
     capture(&mut ui, &mut renderer, &theme, size, "import", mouse::Cursor::Unavailable);
-    let select = labels(&mut ui, &renderer).selects[0];
-    assert!(click(&mut ui, &mut renderer, select.center()).is_empty());
-    let menu = labels(&mut ui, &renderer).select_menu.expect("example menu open");
-    assert!(menu.x >= 0.0 && menu.x + menu.width <= size.width as f32);
-    assert!(menu.y >= 0.0 && menu.y + menu.height <= size.height as f32);
-    assert_eq!(menu.height, 3.0 * 36.0 + 2.0 * 2.0);
-    let json = Point::new(menu.center_x(), menu.y + 18.0);
-    let csv = Point::new(menu.center_x(), menu.y + 56.0);
-    let idle =
-        capture(&mut ui, &mut renderer, &theme, size, "examples", mouse::Cursor::Unavailable);
-    for (point, name) in [(json, "example-json"), (csv, "example-csv")] {
-        let cursor = mouse::Cursor::Available(point);
-        assert!(
-            send(
-                &mut ui,
-                &mut renderer,
-                cursor,
-                &[Event::Mouse(mouse::Event::CursorMoved { position: point })],
-            )
-            .is_empty()
-        );
-        assert!(capture(&mut ui, &mut renderer, &theme, size, name, cursor) != idle);
+    use crate::import::ExampleAction;
+    use desktop_task_model::ImportFormat;
+    assert!(labels(&mut ui, &renderer).selects.is_empty());
+    assert!(press_label(&mut ui, &mut renderer, i18n.__("填入示例")).is_empty());
+    for (name, format) in [("JSON", ImportFormat::Json), ("CSV", ImportFormat::Csv), ("TSV", ImportFormat::Tsv)] {
+        assert!(matches!(
+            press_label(&mut ui, &mut renderer, name).as_slice(),
+            [Message::TaskBoard(TaskBoardMessage::ImportExample(ExampleAction::Format(value)))] if *value == format
+        ));
     }
-    assert!(
-        send(
-            &mut ui,
-            &mut renderer,
-            mouse::Cursor::Unavailable,
-            &[Event::Mouse(mouse::Event::CursorLeft)],
-        )
-        .is_empty()
-    );
-    assert!(
-        capture(&mut ui, &mut renderer, &theme, size, "examples-idle", mouse::Cursor::Unavailable)
-            == idle
-    );
-    assert!(key(&mut ui, &mut renderer, Key::Named(Named::Escape), None).is_empty());
-    assert!(click(&mut ui, &mut renderer, select.center()).is_empty());
     assert!(matches!(
-        click(&mut ui, &mut renderer, csv).as_slice(),
-        [Message::TaskBoard(TaskBoardMessage::InsertDemoData(value))] if value == "CSV 示例"
+        press_label(&mut ui, &mut renderer, i18n.__("全选")).as_slice(),
+        [Message::TaskBoard(TaskBoardMessage::ImportExample(ExampleAction::All))]
     ));
-    assert!(click(&mut ui, &mut renderer, select.center()).is_empty());
-    assert!(key(&mut ui, &mut renderer, Key::Named(Named::End), None).is_empty());
     assert!(matches!(
-        key(&mut ui, &mut renderer, Key::Named(Named::Enter), None).as_slice(),
-        [Message::TaskBoard(TaskBoardMessage::InsertDemoData(value))] if value == "TSV 示例"
+        press_label(&mut ui, &mut renderer, i18n.__("检查内容")).as_slice(),
+        [Message::TaskBoard(TaskBoardMessage::ValidateImport)]
+    ));
+    assert!(matches!(
+        press_label(&mut ui, &mut renderer, i18n.__("复制 AI 提示词")).as_slice(),
+        [Message::Copy(prompt)] if prompt.contains("task_type") && prompt.contains("module_ids")
+            && prompt.contains("label_ids") && !prompt.contains("7,draft")
+    ));
+    assert!(matches!(
+        press_label(&mut ui, &mut renderer, i18n.__("预览示例")).as_slice(),
+        [Message::TaskBoard(TaskBoardMessage::ImportExample(ExampleAction::Preview))]
     ));
     let messages = press_label(&mut ui, &mut renderer, i18n.__("单个任务"));
     drop(ui);

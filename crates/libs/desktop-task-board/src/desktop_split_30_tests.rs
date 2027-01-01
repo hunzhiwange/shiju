@@ -401,7 +401,10 @@ fn acp_native_21_quick_create_copy_import_and_identity_guard() {
     apply_task_draft(&mut copy, &draft, 2);
     assert!(copy.acp_native_selection.is_none());
     let rows = serde_json::json!([{"prompt":"work","model":"acp://native","acp_agent":"custom","acp_native_selection":native}]);
-    let imported = tasks_from_import_content(&rows.to_string(), 10, &draft, TaskStatus::Pool).unwrap();
+    let imported = crate::import::tasks_from_import_content(
+        &rows.to_string(), crate::import::Catalog { settings: Some(&desktop_task_model::TaskBoardSettings::new()), ..Default::default() },
+        desktop_i18n::I18n::new(Default::default()),
+    ).unwrap();
     assert_eq!(imported[0].acp_native_selection, task.acp_native_selection);
     let mut different = task.clone();
     different.agent = Some("other".into());

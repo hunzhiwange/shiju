@@ -34,22 +34,6 @@ fn parse_priority_accepts_positive_values_and_rejects_invalid_boundaries() {
 }
 
 #[test]
-fn import_demo_content_returns_each_supported_format_and_rejects_unknown_names() {
-    let json = super::import_demo_content("JSON 示例").expect("JSON demo should exist");
-    assert!(json.starts_with('['));
-    assert!(json.contains("\"priority\": 900"));
-
-    let csv = super::import_demo_content("CSV 示例").expect("CSV demo should exist");
-    assert!(csv.starts_with("priority,prompt\n900,"));
-
-    let tsv = super::import_demo_content("TSV 示例").expect("TSV demo should exist");
-    assert!(tsv.starts_with("priority\tprompt\n900\t"));
-
-    assert_eq!(super::import_demo_content("YAML 示例"), None);
-}
-
-
-#[test]
 fn initial_task_status_uses_first_status_for_selected_workflow() {
     use desktop_task_model::TaskStatus;
 

@@ -172,8 +172,9 @@ pub enum ActivityTab {
     Activity,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PromptToolbarMenu {
+    Selection(iced::Point),
     TextColor,
     Heading,
     Image,

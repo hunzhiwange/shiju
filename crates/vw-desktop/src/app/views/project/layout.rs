@@ -6,6 +6,8 @@ use crate::app::{App, Message};
 
 mod bottom;
 mod chat;
+pub(super) use chat::chat_area;
+pub(crate) use chat::chat_surface;
 mod chrome;
 mod drag;
 mod main;
@@ -55,13 +57,19 @@ pub(crate) fn with_session_sidebar<'a>(
 
     if is_work {
         let divider = mouse_area(HResizeHandle)
-            .on_press(Message::View(ViewMessage::WorkSidebarDragStarted));
+            .on_press(Message::View(Box::new(ViewMessage::WorkSidebarDragStarted)));
         row![work_sidebar::view(app), divider, content].height(Length::Fill).into()
     } else {
         let width = desktop_workspace::views::project::composition::settings_panel_width(
             app.layout_drag.settings_panel_width,
         );
-        let (sidebar, divider) = sidebar_group(app, width, 56.0, 0.6, 12.0);
+        let (sidebar, divider) = sidebar_group(
+            app,
+            width,
+            desktop_workspace::views::project::components::projects_list::CODE_LEFT_RAIL_WIDTH,
+            0.6,
+            12.0,
+        );
         row![sidebar, divider, content].height(Length::Fill).into()
     }
 }
@@ -104,14 +112,14 @@ pub fn build_base_layout(
     } else {
         None
     };
-    desktop_workspace::views::project::layout::code_workspace(
+    desktop_workspace::views::project::layout::code_workspace_with_backdrop(
         left_sidebar,
         left_resize_handle,
         main_area(app, spacing, chat_content_pad, corner_radius),
         chat_panel::tool_dialog_overlay(app)
             .unwrap_or_else(|| Space::new().width(Length::Fill).height(Length::Fill).into()),
         hover_panel,
-        Message::Project(crate::app::message::ProjectMessage::RecentOverlayClosed),
+        Message::Project(Box::new(crate::app::message::ProjectMessage::RecentOverlayClosed)),
         if app.chat_interaction.chat_panel_fullscreen
             || app.git.git_diff_fullscreen
             || !crate::app::terminal::dock_visible(app)
@@ -125,6 +133,7 @@ pub fn build_base_layout(
         session_panel_width_scale,
         corner_radius,
         spacing,
+        crate::app::components::top_bar::is_panoramic_theme(app),
     )
 }
 

@@ -5,11 +5,24 @@ use crate::provider_state::{ModelCatalogEntry, ProviderSummary};
 use std::collections::HashMap;
 
 #[derive(Default)]
-struct Fixture { provider_settings: ProviderSettingsState, model_settings: crate::state::ModelSettingsState }
-fn app() -> Fixture { Fixture::default() }
+struct Fixture {
+    provider_settings: ProviderSettingsState,
+    model_settings: crate::state::ModelSettingsState,
+}
+fn app() -> Fixture {
+    Fixture::default()
+}
 fn update(app: &mut Fixture, message: SettingsMessage) -> Task<Message> {
     let endpoint = gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 8080);
-    super::update(&mut app.provider_settings, Some(&mut app.model_settings), endpoint.clone(), desktop_config::ConfigAccess::new(endpoint, None), false, message).0
+    super::update(
+        &mut app.provider_settings,
+        Some(&mut app.model_settings),
+        endpoint.clone(),
+        desktop_config::ConfigAccess::new(endpoint, None),
+        false,
+        message,
+    )
+    .0
 }
 
 fn catalog_item(provider_id: &str, provider_name: &str) -> ModelCatalogEntry {
@@ -26,7 +39,13 @@ fn loaded(
     configured: bool,
     catalog: Vec<ModelCatalogEntry>,
 ) -> ProvidersLoaded {
-    Ok((HashMap::new(), patterns.into_iter().map(str::to_string).collect(), configured, catalog, Vec::new()))
+    Ok((
+        HashMap::new(),
+        patterns.into_iter().map(str::to_string).collect(),
+        configured,
+        catalog,
+        Vec::new(),
+    ))
 }
 
 #[test]
@@ -84,11 +103,21 @@ fn remote_sync_rejects_busy_states_and_advances_through_labels() {
 
     app.provider_settings.models_sync_progress = 0.34;
     let _ = update(&mut app, SettingsMessage::ProviderModelsSyncTick);
-    assert_eq!(app.provider_settings.models_sync_label.display(config_ui::DesktopLocale::SimplifiedChinese), "正在写入本地缓存…");
+    assert_eq!(
+        app.provider_settings
+            .models_sync_label
+            .display(config_ui::DesktopLocale::SimplifiedChinese),
+        "正在写入本地缓存…"
+    );
 
     app.provider_settings.models_sync_progress = 0.69;
     let _ = update(&mut app, SettingsMessage::ProviderModelsSyncTick);
-    assert_eq!(app.provider_settings.models_sync_label.display(config_ui::DesktopLocale::SimplifiedChinese), "正在刷新提供商视图…");
+    assert_eq!(
+        app.provider_settings
+            .models_sync_label
+            .display(config_ui::DesktopLocale::SimplifiedChinese),
+        "正在刷新提供商视图…"
+    );
 
     app.provider_settings.models_sync_progress = 0.89;
     let _ = update(&mut app, SettingsMessage::ProviderModelsSyncTick);
@@ -109,11 +138,21 @@ fn remote_sync_tick_keeps_fetch_label_during_initial_phase_and_ignores_busy_requ
 
     let _ = update(&mut app, SettingsMessage::ProviderModelsSyncRemote);
     assert_eq!(app.provider_settings.models_sync_progress, 0.08);
-    assert_eq!(app.provider_settings.models_sync_label.display(config_ui::DesktopLocale::SimplifiedChinese), "starting");
+    assert_eq!(
+        app.provider_settings
+            .models_sync_label
+            .display(config_ui::DesktopLocale::SimplifiedChinese),
+        "starting"
+    );
 
     let _ = update(&mut app, SettingsMessage::ProviderModelsSyncTick);
     assert_eq!(app.provider_settings.models_sync_progress, 0.15);
-    assert_eq!(app.provider_settings.models_sync_label.display(config_ui::DesktopLocale::SimplifiedChinese), "正在从 models.dev 拉取模型目录…");
+    assert_eq!(
+        app.provider_settings
+            .models_sync_label
+            .display(config_ui::DesktopLocale::SimplifiedChinese),
+        "正在从 models.dev 拉取模型目录…"
+    );
 }
 
 #[test]
@@ -126,11 +165,10 @@ fn remote_sync_results_replace_configured_data_and_reset_progress() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::ProviderModelsSyncDone(None, loaded(
-            vec!["New"],
-            true,
-            vec![catalog_item("new", "New")],
-        )),
+        SettingsMessage::ProviderModelsSyncDone(
+            None,
+            loaded(vec!["New"], true, vec![catalog_item("new", "New")]),
+        ),
     );
 
     assert_eq!(app.provider_settings.popular_patterns, ["New"]);
@@ -217,8 +255,13 @@ fn connect_submit_validates_key_and_handles_both_results() {
     assert!(app.provider_settings.connect_modal.as_ref().unwrap().busy);
     assert!(app.provider_settings.connect_error.is_none());
 
-    let _ =
-        update(&mut app, SettingsMessage::ProviderConnection(crate::provider_message::ConnectionEvent::Started(0, Err("denied".into()))));
+    let _ = update(
+        &mut app,
+        SettingsMessage::ProviderConnection(crate::provider_message::ConnectionEvent::Started(
+            0,
+            Err("denied".into()),
+        )),
+    );
     assert!(!app.provider_settings.connect_modal.as_ref().unwrap().busy);
     assert_eq!(app.provider_settings.connect_error.as_deref(), Some("denied"));
 
@@ -242,13 +285,19 @@ fn disconnect_messages_manage_confirmation_and_result_errors() {
     let _ = update(&mut app, SettingsMessage::ProviderDisconnectCanceled);
     assert!(app.provider_settings.disconnect_confirm_provider_id.is_none());
 
-    app.provider_settings.connections = ["openai", "other"].into_iter().map(|id| model_types::ProviderConnectionSummary {
-        inference_available: None,
-        account_provider: None,
-        account_scope: None,
-        billing_unit: None,
-        connection_id: id.into(), provider_id: id.into(), method_id: "api-key".into(), selected: true,
-    }).collect();
+    app.provider_settings.connections = ["openai", "other"]
+        .into_iter()
+        .map(|id| model_types::ProviderConnectionSummary {
+            inference_available: None,
+            account_provider: None,
+            account_scope: None,
+            billing_unit: None,
+            connection_id: id.into(),
+            provider_id: id.into(),
+            method_id: "api-key".into(),
+            selected: true,
+        })
+        .collect();
     app.provider_settings.connect_error = Some(("old".to_string()).into());
     let _ = update(&mut app, SettingsMessage::ProviderDisconnectConfirmed("openai".to_string()));
     assert!(app.provider_settings.loading);
@@ -727,11 +776,10 @@ fn custom_provider_save_validates_each_boundary_and_handles_results() {
     app.provider_settings.custom_editing_provider_id = Some("custom".to_string());
     let _ = update(
         &mut app,
-        SettingsMessage::CustomProviderSaveDone(None, loaded(
-            vec!["Saved"],
-            true,
-            vec![catalog_item("saved", "Saved")],
-        )),
+        SettingsMessage::CustomProviderSaveDone(
+            None,
+            loaded(vec!["Saved"], true, vec![catalog_item("saved", "Saved")]),
+        ),
     );
     assert!(!app.provider_settings.custom_provider_modal_open);
     assert!(app.provider_settings.custom_editing_provider_id.is_none());
@@ -831,7 +879,10 @@ fn shiju_official_provider_messages_are_idempotent() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::ProvidersRefreshed(None, loaded(vec!["shiju", "openai"], true, Vec::new())),
+        SettingsMessage::ProvidersRefreshed(
+            None,
+            loaded(vec!["shiju", "openai"], true, Vec::new()),
+        ),
     );
     assert_eq!(app.provider_settings.popular_patterns, ["openai"]);
 
@@ -857,22 +908,65 @@ fn shiju_official_provider_messages_are_idempotent() {
 }
 
 #[test]
-fn shrink_model_scales_only_the_modal_until_saved() {
+fn shrink_model_scales_both_directions_and_resets_until_saved() {
+    use crate::state::ModelLimitDefaults;
+
     let mut app = app();
     app.provider_settings.custom.models = vec![CustomProviderModelDraft {
         model_id: "large".into(),
         context_limit: "1050000".into(),
         input_limit: "922000".into(),
         output_limit: "128000".into(),
+        default_limits: Some(ModelLimitDefaults {
+            context_limit: "1050000".into(),
+            input_limit: "922000".into(),
+            output_limit: "128000".into(),
+        }),
         ..Default::default()
     }];
     let _ = update(&mut app, SettingsMessage::CustomProviderModelOpen(Some(0)));
-    for target in ["", "bad", "0", "1", "1050000", "2000000", "105000"] {
-        let _ = update(&mut app, SettingsMessage::CustomProviderModelContextTargetChanged(target.into()));
+    for target in ["", "bad", "0", "1", "1050000"] {
+        let _ = update(
+            &mut app,
+            SettingsMessage::CustomProviderModelContextTargetChanged(target.into()),
+        );
         let _ = update(&mut app, SettingsMessage::CustomProviderModelShrinkContext);
         let modal = app.provider_settings.custom_model_modal.as_ref().unwrap();
-        assert_eq!(modal.context_limit, if target == "105000" { "105000" } else { "1050000" });
+        assert_eq!(modal.context_limit, "1050000");
     }
+
+    // Scale down
+    let _ =
+        update(&mut app, SettingsMessage::CustomProviderModelContextTargetChanged("105000".into()));
+    let _ = update(&mut app, SettingsMessage::CustomProviderModelShrinkContext);
+    let modal = app.provider_settings.custom_model_modal.as_ref().unwrap();
+    assert_eq!(modal.context_limit, "105000");
+    assert_eq!(modal.input_limit, "92200");
+    assert_eq!(modal.output_limit, "12800");
+
+    // Scale up
+    let _ = update(
+        &mut app,
+        SettingsMessage::CustomProviderModelContextTargetChanged("2100000".into()),
+    );
+    let _ = update(&mut app, SettingsMessage::CustomProviderModelShrinkContext);
+    let modal = app.provider_settings.custom_model_modal.as_ref().unwrap();
+    assert_eq!(modal.context_limit, "2100000");
+    assert_eq!(modal.input_limit, "1844000");
+    assert_eq!(modal.output_limit, "256000");
+
+    // Reset back to baseline defaults
+    let _ = update(&mut app, SettingsMessage::CustomProviderModelResetLimits);
+    let modal = app.provider_settings.custom_model_modal.as_ref().unwrap();
+    assert_eq!(modal.context_limit, "1050000");
+    assert_eq!(modal.input_limit, "922000");
+    assert_eq!(modal.output_limit, "128000");
+    assert!(modal.context_target.is_empty());
+
+    // Scale down again and save
+    let _ =
+        update(&mut app, SettingsMessage::CustomProviderModelContextTargetChanged("105000".into()));
+    let _ = update(&mut app, SettingsMessage::CustomProviderModelShrinkContext);
     assert_eq!(app.provider_settings.custom.models[0].context_limit, "1050000");
     let _ = update(&mut app, SettingsMessage::CustomProviderModelModalSave);
     let saved = &app.provider_settings.custom.models[0];
@@ -897,16 +991,20 @@ fn batch_shrink_keeps_smaller_models_and_persists_hidden_catalog_limits_after_di
             ..Default::default()
         })
         .collect();
-    let _ = update(&mut app, SettingsMessage::CustomProviderModelsContextTargetChanged("32000".into()));
+    let _ =
+        update(&mut app, SettingsMessage::CustomProviderModelsContextTargetChanged("32000".into()));
     let _ = update(&mut app, SettingsMessage::CustomProviderModelsShrinkContext);
     let draft = &mut app.provider_settings.custom;
     merge_discovered_model_drafts(&mut draft.models, vec!["large".into()]);
     let (_, patch) = crate::provider_models::custom_provider_patch_from_draft(draft, None).unwrap();
     let models = &patch["providers"]["test"]["models"];
     assert_eq!(models["large"]["status"], "disabled");
-    assert_eq!(models["large"]["limit"], serde_json::json!({
-        "context": 32000, "input": 32000, "output": 0
-    }));
+    assert_eq!(
+        models["large"]["limit"],
+        serde_json::json!({
+            "context": 32000, "input": 32000, "output": 0
+        })
+    );
     assert!(models.get("small").is_none());
     assert!(models.get("unknown").is_none());
 }

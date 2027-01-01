@@ -105,6 +105,13 @@ pub struct ModelCapabilityDefaults {
     pub output_modalities: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelLimitDefaults {
+    pub context_limit: String,
+    pub input_limit: String,
+    pub output_limit: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct CustomProviderModelModalState {
     pub active_tab: CustomProviderModelTab,
@@ -116,6 +123,7 @@ pub struct CustomProviderModelModalState {
     pub context_limit: String,
     pub input_limit: String,
     pub output_limit: String,
+    pub default_limits: Option<ModelLimitDefaults>,
     pub reasoning: Option<bool>,
     pub reasoning_efforts: Option<Vec<String>>,
     pub tool_call: Option<bool>,

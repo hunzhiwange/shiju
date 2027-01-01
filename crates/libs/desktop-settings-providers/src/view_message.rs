@@ -1,5 +1,5 @@
+use crate::provider_state::{CustomProviderModelFilter, CustomProviderTab};
 use crate::state::CustomProviderModelTab;
-use crate::provider_state::{CustomProviderTab, CustomProviderModelFilter};
 #[derive(Debug, Clone)]
 pub enum SettingsMessage {
     ProviderConnection(crate::provider_message::ConnectionEvent),
@@ -53,6 +53,7 @@ pub enum SettingsMessage {
     CustomProviderModelModalReasoningChanged(bool),
     CustomProviderModelModalReasoningEffortToggled(String, bool),
     CustomProviderModelShrinkContext,
+    CustomProviderModelResetLimits,
     CustomProviderModelsShrinkContext,
     CustomProviderModelModalSave,
     CustomProviderModelModalTemperatureChanged(bool),
@@ -71,4 +72,9 @@ pub enum SettingsMessage {
     ProviderModelsSetAll(String, bool),
 }
 #[derive(Debug, Clone)]
-pub enum Message { Catalog(crate::catalog_message::Event), Settings(SettingsMessage), CopyCode(String), None }
+pub enum Message {
+    Catalog(crate::catalog_message::Event),
+    Settings(SettingsMessage),
+    CopyCode(String),
+    None,
+}

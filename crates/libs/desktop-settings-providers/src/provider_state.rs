@@ -1,4 +1,6 @@
-use model_types::{ProviderConnectionChallenge, ProviderConnectionMethod, ProviderConnectionSummary};
+use model_types::{
+    ProviderConnectionChallenge, ProviderConnectionMethod, ProviderConnectionSummary,
+};
 
 pub const SHIJU_OFFICIAL_PROVIDER_ID: &str = "shiju";
 pub const SHIJU_OFFICIAL_PROVIDER_NAME: &str = "识矩";
@@ -39,7 +41,8 @@ pub struct ProviderConnectState {
 
 impl std::fmt::Debug for ProviderConnectState {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("ProviderConnectState")
+        formatter
+            .debug_struct("ProviderConnectState")
             .field("provider_id", &self.provider_id)
             .field("selected_method", &self.selected_method)
             .field("busy", &self.busy)
@@ -79,6 +82,7 @@ pub enum CustomProviderTab {
 pub use crate::state::CustomProviderModelTab;
 
 pub use crate::state::ModelCapabilityDefaults;
+pub use crate::state::ModelLimitDefaults;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CustomProviderModelFilter {
@@ -96,6 +100,7 @@ pub struct CustomProviderModelDraft {
     pub context_limit: String,
     pub input_limit: String,
     pub output_limit: String,
+    pub default_limits: Option<ModelLimitDefaults>,
     pub reasoning: Option<bool>,
     pub reasoning_efforts: Option<Vec<String>>,
     pub tool_call: Option<bool>,
@@ -120,6 +125,7 @@ impl Default for CustomProviderModelDraft {
             context_limit: String::new(),
             input_limit: String::new(),
             output_limit: String::new(),
+            default_limits: None,
             reasoning: None,
             reasoning_efforts: None,
             tool_call: None,
@@ -244,7 +250,6 @@ impl Default for ProviderSettingsState {
         }
     }
 }
-
 
 #[cfg(test)]
 #[path = "provider_state_tests.rs"]

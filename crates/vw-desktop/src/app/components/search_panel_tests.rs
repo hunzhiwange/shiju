@@ -32,8 +32,14 @@ fn view_groups_file_project_and_session_matches() {
     app.set_file_index("/repo", vec!["src/needle.rs".to_string()]);
     app.workspace_state.recent_projects = vec!["/workspace/needle-project".to_string()];
     app.session_state.sessions = vec![session("session-1", "Needle session", "/workspace/demo")];
+    app.refresh_search_panel_results_cache();
 
+    let project_recomputes = app.search.results_cache.project_recompute_count();
+    let session_recomputes = app.search.results_cache.session_recompute_count();
     assert_eq!(search_view_content_len(&app), 6);
+    assert_eq!(search_view_content_len(&app), 6);
+    assert_eq!(app.search.results_cache.project_recompute_count(), project_recomputes);
+    assert_eq!(app.search.results_cache.session_recompute_count(), session_recomputes);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -48,8 +54,7 @@ async fn search_overlay_captures_arrows_and_isolates_focused_editor() {
     use super::search_panel::{input_id, with_overlay};
     use crate::app::{Message, message::SearchMessage};
 
-    let mut renderer =
-        Renderer::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let mut renderer = Renderer::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
     let mut app = App::new().0;
     let editor_id = Id::unique();
     let content = text_editor::Content::with_text("first\nsecond");
@@ -107,8 +112,10 @@ async fn search_overlay_captures_arrows_and_isolates_focused_editor() {
             &[key(Named::PageDown), key(Named::ArrowDown), key(Named::ArrowUp)],
         )
         .as_slice(),
-        [Message::Search(SearchMessage::Navigate { down: true }),
-            Message::Search(SearchMessage::Navigate { down: false })]
+        [
+            Message::Search(SearchMessage::Navigate { down: true }),
+            Message::Search(SearchMessage::Navigate { down: false })
+        ]
     ));
 
     let cache = ui.into_cache();

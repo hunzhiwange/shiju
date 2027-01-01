@@ -9,10 +9,19 @@ fn app() -> App {
 }
 
 fn provider_summary() -> ProviderModelsSummary {
-    ProviderModelsSummary { id: "openai".into(), name: "OpenAI".into(), models: vec![ModelSummary {
-        id: "gpt-5".into(), name: "GPT-5".into(), enabled: true, toolcall: true, attachment: true,
-        context_limit: 200_000, detail: json!({"id": "gpt-5", "status": "active"}),
-    }] }
+    ProviderModelsSummary {
+        id: "openai".into(),
+        name: "OpenAI".into(),
+        models: vec![ModelSummary {
+            id: "gpt-5".into(),
+            name: "GPT-5".into(),
+            enabled: true,
+            toolcall: true,
+            attachment: true,
+            context_limit: 200_000,
+            detail: json!({"id": "gpt-5", "status": "active"}),
+        }],
+    }
 }
 
 #[test]
@@ -71,12 +80,10 @@ fn model_toggle_updates_locally_and_starts_save_without_reloading() {
     app.session_state.model = "another-model".to_string();
     app.model_settings.providers = vec![provider_summary()];
 
-
     let _ = update(
         &mut app,
         SettingsMessage::ModelToggle("openai".to_string(), "gpt-5".to_string(), false),
     );
-
 }
 
 #[test]
@@ -90,7 +97,6 @@ fn disabling_selected_model_clears_selection_after_persistence() {
         &mut app,
         SettingsMessage::ModelToggle("openai".to_string(), "gpt-5".to_string(), false),
     );
-
 
     assert!(app.model_settings.saving);
     assert_eq!(app.session_state.model, "openai/gpt-5");
@@ -205,4 +211,25 @@ fn switching_model_catalog_directory_uses_cached_providers_without_clearing_or_l
     assert_eq!(app.model_settings.providers.len(), 1);
     assert_eq!(app.model_settings.providers[0].id, "anthropic-v2");
     assert_eq!(app.model_settings.default_model.as_deref(), Some("anthropic-v2/claude-4-5"));
+}
+
+#[test]
+fn model_catalog_cache_evicts_least_recently_used_entries_at_capacity() {
+    let mut cache = ModelCatalogCache::default();
+    let total = MAX_CACHED_MODEL_CATALOGS + 4;
+    for index in 0..total {
+        let dir = Some(format!("/lru-model-dir-{index}"));
+        if index == 2 {
+            // Touch dir 0 so dir 1 becomes the least recently used entry.
+            let _ = cache.get(&Some("/lru-model-dir-0".to_string()));
+        }
+        cache.insert(
+            dir,
+            (vec![provider_summary_for("p", &format!("m-{index}"))], Some(format!("p/m-{index}"))),
+        );
+    }
+
+    assert_eq!(cache.entries.len(), MAX_CACHED_MODEL_CATALOGS);
+    assert!(cache.entries.get(&Some("/lru-model-dir-1".to_string())).is_none());
+    assert!(cache.entries.get(&Some(format!("/lru-model-dir-{}", total - 1))).is_some());
 }

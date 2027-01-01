@@ -17,7 +17,7 @@ pub(crate) fn context() -> Option<Context> {
 }
 
 pub(crate) fn message(event: FormMessage) -> Message {
-    Message::Settings(SettingsMessage::Mcp(McpMessage::ConnectionForm(event)))
+    Message::Settings(Box::new(SettingsMessage::Mcp(McpMessage::ConnectionForm(event))))
 }
 
 fn open_draft(app: &mut App, mut draft: Draft) -> Task<Message> {

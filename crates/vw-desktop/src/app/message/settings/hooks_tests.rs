@@ -61,12 +61,12 @@ async fn hooks_tab_loads_catalog_and_audit() {
     assert_eq!(messages.len(), 2);
     assert!(messages.iter().any(|message| matches!(
         message,
-        Message::Settings(SettingsMessage::Hooks(HooksMessage::CatalogRefresh))
-    )));
+        Message::Settings(__inner)
+     if matches!(__inner.as_ref(), SettingsMessage::Hooks(HooksMessage::CatalogRefresh)))));
     assert!(messages.iter().any(|message| matches!(
         message,
-        Message::Settings(SettingsMessage::Hooks(HooksMessage::AuditRefresh))
-    )));
+        Message::Settings(__inner)
+     if matches!(__inner.as_ref(), SettingsMessage::Hooks(HooksMessage::AuditRefresh)))));
 
     let catalog_task = update(&mut app, SettingsMessage::Hooks(HooksMessage::CatalogRefresh));
     assert!(has_scheduled_action(catalog_task));
@@ -128,8 +128,8 @@ async fn hook_trust_result_refreshes_and_toasts() {
     let messages = collect_task_messages(task).await;
     assert!(messages.iter().any(|message| matches!(
         message,
-        Message::Settings(SettingsMessage::Hooks(HooksMessage::CatalogRefresh))
-    )));
+        Message::Settings(__inner)
+     if matches!(__inner.as_ref(), SettingsMessage::Hooks(HooksMessage::CatalogRefresh)))));
 
     let revoke_task = update(
         &mut app,

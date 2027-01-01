@@ -8,13 +8,13 @@ use iced::Task;
 use super::messages::{HooksMessage, SettingsMessage};
 fn catalog_refresh_task() -> Task<Message> {
     Task::perform(async move { gateway_hooks_async(crate::app::config::gateway_client_endpoint()).await }, |result| {
-        Message::Settings(SettingsMessage::Hooks(HooksMessage::CatalogLoaded(result)))
+        Message::Settings(Box::new(SettingsMessage::Hooks(HooksMessage::CatalogLoaded(result))))
     })
 }
 
 fn audit_refresh_task() -> Task<Message> {
     Task::perform(async move { gateway_hook_audit_async(crate::app::config::gateway_client_endpoint()).await }, |result| {
-        Message::Settings(SettingsMessage::Hooks(HooksMessage::AuditLoaded(result)))
+        Message::Settings(Box::new(SettingsMessage::Hooks(HooksMessage::AuditLoaded(result))))
     })
 }
 
@@ -36,14 +36,14 @@ async fn open_hook_directory(path: Option<String>) -> Result<(), String> {
 
 fn trust_task(plugin_id: String, hook_hash: String) -> Task<Message> {
     Task::perform(async move { gateway_hook_trust_async(crate::app::config::gateway_client_endpoint(), &plugin_id, &hook_hash).await }, |result| {
-        Message::Settings(SettingsMessage::Hooks(HooksMessage::MutationCompleted(result)))
+        Message::Settings(Box::new(SettingsMessage::Hooks(HooksMessage::MutationCompleted(result))))
     })
 }
 
 fn revoke_task(plugin_id: String, hook_hash: String) -> Task<Message> {
     Task::perform(
         async move { gateway_hook_revoke_async(crate::app::config::gateway_client_endpoint(), &plugin_id, &hook_hash).await },
-        |result| Message::Settings(SettingsMessage::Hooks(HooksMessage::MutationCompleted(result))),
+        |result| Message::Settings(Box::new(SettingsMessage::Hooks(HooksMessage::MutationCompleted(result)))),
     )
 }
 
@@ -57,10 +57,10 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
  match hooks::update(&mut app.hooks_settings, message) {
  Effect::None => Task::none(), Effect::CatalogRefresh => catalog_refresh_task(), Effect::AuditRefresh => audit_refresh_task(),
  Effect::OpenLogDirectory => Task::perform(open_hook_directory(None), |result| {
-     Message::Settings(SettingsMessage::Hooks(HooksMessage::LogDirectoryOpenFinished(result)))
+     Message::Settings(Box::new(SettingsMessage::Hooks(HooksMessage::LogDirectoryOpenFinished(result))))
  }),
  Effect::OpenWorkingDirectory(path) => Task::perform(open_hook_directory(Some(path)), |result| {
-     Message::Settings(SettingsMessage::Hooks(HooksMessage::WorkingDirectoryOpenFinished(result)))
+     Message::Settings(Box::new(SettingsMessage::Hooks(HooksMessage::WorkingDirectoryOpenFinished(result))))
  }),
  Effect::Trust { plugin_id, hook_hash } => trust_task(plugin_id, hook_hash),
  Effect::Revoke { plugin_id, hook_hash } => revoke_task(plugin_id, hook_hash),
@@ -69,7 +69,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
  }),
  Effect::Error { source, error } => app.show_localized_toast(crate::app::state::ToastKind::Error, source, vec![error.into()]),
  Effect::MutationSucceeded { source } => Task::batch([
- Task::done(Message::Settings(SettingsMessage::Hooks(HooksMessage::CatalogRefresh))),
+ Task::done(Message::Settings(Box::new(SettingsMessage::Hooks(HooksMessage::CatalogRefresh)))),
  app.show_localized_toast(crate::app::state::ToastKind::Success, source, vec![]),
  ]),
  }

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{LazyLock, Mutex};
 
 use crate::app::components::input_panel::MODEL_POPOVER_SCROLL_ID;
@@ -11,18 +11,47 @@ use super::messages::SettingsMessage;
 
 type CachedModelCatalog = (Vec<ProviderModelsSummary>, Option<String>);
 
+const MAX_CACHED_MODEL_CATALOGS: usize = 12;
+
 #[derive(Default)]
 struct ModelCatalogCache {
     entries: HashMap<Option<String>, CachedModelCatalog>,
+    order: VecDeque<Option<String>>,
     in_flight: HashSet<Option<String>>,
+}
+
+impl ModelCatalogCache {
+    fn touch(&mut self, directory: &Option<String>) {
+        if let Some(pos) = self.order.iter().position(|item| item == directory) {
+            self.order.remove(pos);
+        }
+        self.order.push_back(directory.clone());
+    }
+
+    fn get(&mut self, directory: &Option<String>) -> Option<CachedModelCatalog> {
+        let entry = self.entries.get(directory).cloned()?;
+        self.touch(directory);
+        Some(entry)
+    }
+
+    fn insert(&mut self, directory: Option<String>, value: CachedModelCatalog) {
+        self.entries.insert(directory.clone(), value);
+        self.touch(&directory);
+        while self.entries.len() > MAX_CACHED_MODEL_CATALOGS {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            self.entries.remove(&oldest);
+        }
+    }
 }
 
 static MODEL_CATALOG_CACHE: LazyLock<Mutex<ModelCatalogCache>> =
     LazyLock::new(|| Mutex::new(ModelCatalogCache::default()));
 
 fn cached_catalog(directory: &Option<String>) -> Option<CachedModelCatalog> {
-    let cache = MODEL_CATALOG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    cache.entries.get(directory).cloned()
+    let mut cache = MODEL_CATALOG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache.get(directory)
 }
 
 fn cache_catalog(
@@ -31,7 +60,7 @@ fn cache_catalog(
     default_model: Option<String>,
 ) {
     let mut cache = MODEL_CATALOG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    cache.entries.insert(directory, (providers, default_model));
+    cache.insert(directory, (providers, default_model));
 }
 
 fn finish_in_flight(directory: &Option<String>) {
@@ -130,7 +159,7 @@ fn load_models_task(app: &mut App, refresh: bool) -> Task<Message> {
             )
             .await
         },
-        move |res| Message::Settings(SettingsMessage::ModelsRefreshed(directory.clone(), res)),
+        move |res| Message::Settings(Box::new(SettingsMessage::ModelsRefreshed(directory.clone(), res))),
     )
 }
 
@@ -233,7 +262,7 @@ fn map_model_result(
     directory: Option<String>,
 ) -> Message {
     use desktop_settings_providers::models::ModelMessage as Local;
-    Message::Settings(match message {
+    Message::Settings(Box::new(match message {
         Local::ModelStatusesSaved(changes, result) => {
             SettingsMessage::ModelStatusesSaved(changes, result)
         }
@@ -241,5 +270,5 @@ fn map_model_result(
             SettingsMessage::ProviderModelsResetCompleted(directory, changes, result)
         }
         _ => unreachable!("model persistence only returns save completion messages"),
-    })
+    }))
 }

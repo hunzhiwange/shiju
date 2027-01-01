@@ -89,9 +89,10 @@ async fn file_tree_move_drop_http_counts_requests_for_both_release_orders_and_co
             let end = bytes.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
             let header = String::from_utf8_lossy(&bytes[..end]);
             let request: serde_json::Value = serde_json::from_slice(&bytes[end + 4..]).unwrap();
-            let resolve = header.starts_with("POST /v1/projects/resolve ");
+            let resolve = header.starts_with("POST /v1/git/resolve ");
             let response = if resolve {
-                json!({"project": {"id":"project-test","name":"test","directory":server_root,"display_path":server_root,"status":"ready","created_at_ms":0,"updated_at_ms":0,"git":{"is_repo":false,"has_uncommitted_changes":false}}})
+                assert_eq!(request["directory"], server_root);
+                json!({"project_id":"project-test"})
             } else {
                 assert!(header.starts_with("POST /v1/files/move "), "{header}");
                 assert_eq!(request["overwrite"], false);
@@ -170,7 +171,10 @@ async fn file_tree_move_drop_http_counts_requests_for_both_release_orders_and_co
         assert!(messages(duplicate).await.is_empty());
         let mut replies = messages(task).await;
         assert_eq!(replies.len(), 1);
-        let Message::Project(reply @ P::FileTreeMoveCompleted { .. }) = replies.remove(0) else {
+        let Message::Project(project) = replies.remove(0) else {
+            panic!("move callback")
+        };
+        let reply @ P::FileTreeMoveCompleted { .. } = *project else {
             panic!("move callback")
         };
         let _ = super::super::handle(&mut app, reply);
@@ -217,7 +221,10 @@ async fn file_tree_move_drop_http_counts_requests_for_both_release_orders_and_co
     assert!(messages(super::super::handle(&mut app, P::FileTreeDragEnd).unwrap()).await.is_empty());
     let mut replies = messages(task).await;
     assert_eq!(replies.len(), 1);
-    let Message::Project(reply @ P::FileTreeBatchMoveCompleted { .. }) = replies.remove(0) else {
+    let Message::Project(project) = replies.remove(0) else {
+        panic!("batch move callback")
+    };
+    let reply @ P::FileTreeBatchMoveCompleted { .. } = *project else {
         panic!("batch move callback")
     };
     let P::FileTreeBatchMoveCompleted { moved_paths, errors, .. } = &reply else { unreachable!() };

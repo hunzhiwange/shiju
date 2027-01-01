@@ -98,13 +98,14 @@ async fn prepare_stream_message_ui_task_prepares_only_target() {
     ))
     .await;
 
-    let [
-        crate::app::Message::Project(crate::app::message::ProjectMessage::SessionUiPrepared {
-            session_id,
-            stream_generation,
-            phase: crate::app::session::PreparedChatUiPhase::Message(prepared),
-        }),
-    ] = messages.as_slice()
+    let [crate::app::Message::Project(project)] = messages.as_slice() else {
+        panic!("single-message task should return one prepared message")
+    };
+    let crate::app::message::ProjectMessage::SessionUiPrepared {
+        session_id,
+        stream_generation,
+        phase: crate::app::session::PreparedChatUiPhase::Message(prepared),
+    } = project.as_ref()
     else {
         panic!("single-message task should return one prepared message")
     };
@@ -126,11 +127,14 @@ async fn file_tree_empty_directory_async_refresh_retains_originating_project() {
     app.navigation_tabs.project_path = Some("/different-project".into());
     let messages = collect_task_messages(task).await;
     assert_eq!(messages.len(), 1);
-    let crate::app::Message::Project(super::ProjectMessage::FileTreeSnapshotReady {
+    let crate::app::Message::Project(project) = &messages[0] else {
+        panic!("expected scoped snapshot")
+    };
+    let super::ProjectMessage::FileTreeSnapshotReady {
         project_path,
         snapshot: Some(snapshot),
         ..
-    }) = &messages[0]
+    } = project.as_ref()
     else {
         panic!("expected scoped snapshot")
     };
@@ -160,25 +164,24 @@ async fn run_find_task_maps_request_and_localized_error_to_completion() {
         Vec::new(),
     ))
     .await;
-    let [
-        crate::app::Message::Project(
-            crate::app::message::project::ProjectMessage::FileTreeFindCompleted {
-                request_id: Some(1),
-                tab_id,
-                title,
-                scope_path,
-                query,
-                replace_text,
-                case_sensitive,
-                whole_word,
-                use_regex,
-                matches,
-                error,
-                localized_error,
-                limit_reached,
-            },
-        ),
-    ] = messages.as_slice()
+    let [crate::app::Message::Project(project)] = messages.as_slice() else {
+        panic!("expected one find completion");
+    };
+    let crate::app::message::project::ProjectMessage::FileTreeFindCompleted {
+        request_id: Some(1),
+        tab_id,
+        title,
+        scope_path,
+        query,
+        replace_text,
+        case_sensitive,
+        whole_word,
+        use_regex,
+        matches,
+        error,
+        localized_error,
+        limit_reached,
+    } = project.as_ref()
     else {
         panic!("expected one find completion");
     };

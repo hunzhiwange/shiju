@@ -65,7 +65,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         crate::app::gateway_client(), root, matches, replacement, unsaved,
                     ),
                     move |action| {
-                        Message::Project(ProjectMessage::FileTreeFindReplace(tab_id.clone(), action))
+                        Message::Project(Box::new(ProjectMessage::FileTreeFindReplace(tab_id.clone(), action)))
                     },
                 );
                 tasks.push(replace.chain(reload));
@@ -140,9 +140,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             FindEffect::Preview { path, line, column } => {
                 app.preview_state.pending_preview_goto =
                     Some((path.clone(), line.saturating_sub(1), column.saturating_sub(1)));
-                tasks.push(iced::Task::done(Message::Preview(
+                tasks.push(iced::Task::done(Message::Preview(Box::new(
                     crate::app::message::preview::PreviewMessage::Open(path),
-                )));
+                ))));
             }
         }
     }

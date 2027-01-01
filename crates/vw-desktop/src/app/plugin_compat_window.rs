@@ -36,12 +36,14 @@ impl Harness {
             Message::Opened(id) => {
                 self.window = id;
                 self.app
-                    .update(AppMessage::Settings(SettingsMessage::PluginsRefresh))
+                    .update(AppMessage::Settings(Box::new(SettingsMessage::PluginsRefresh)))
                     .map(Message::Ui)
             }
             Message::Ui(event) => {
                 let task = self.app.update(event.clone()).map(Message::Ui);
-                if let AppMessage::Settings(SettingsMessage::PluginsLoaded(result)) = &event {
+                if let AppMessage::Settings(settings) = &event
+                    && let SettingsMessage::PluginsLoaded(result) = settings.as_ref()
+                {
                     let items = result.as_ref().expect("real gateway catalog");
                     if self.mode == 55 {
                         assert_eq!(items.len(), 1);
@@ -59,12 +61,12 @@ impl Harness {
                         self.step = 1;
                         let _ = self
                             .app
-                            .update(AppMessage::Settings(SettingsMessage::PluginsInstallOpen));
-                        let _ = self.app.update(AppMessage::Settings(
+                            .update(AppMessage::Settings(Box::new(SettingsMessage::PluginsInstallOpen)));
+                        let _ = self.app.update(AppMessage::Settings(Box::new(
                             SettingsMessage::PluginsInstallSourceChanged(
                                 "/missing-plugin-package".into(),
                             ),
-                        ));
+                        )));
                         return Task::batch([
                             task,
                             self.action(SettingsMessage::PluginsInstallPrepare),
@@ -72,14 +74,14 @@ impl Harness {
                     } else if self.step == 7 {
                         assert!(items.iter().any(|p| p.id == "newcomer" && p.version == "2"));
                         self.step = 8;
-                        let _ = self.app.update(AppMessage::Settings(
+                        let _ = self.app.update(AppMessage::Settings(Box::new(
                             SettingsMessage::PluginsUpdateOpen("newcomer".into()),
-                        ));
-                        let _ = self.app.update(AppMessage::Settings(
+                        )));
+                        let _ = self.app.update(AppMessage::Settings(Box::new(
                             SettingsMessage::PluginsInstallSourceChanged(
                                 self.update_source.clone(),
                             ),
-                        ));
+                        )));
                         return Task::batch([
                             task,
                             self.action(SettingsMessage::PluginsInstallPrepare),
@@ -89,12 +91,11 @@ impl Harness {
                         self.arm("t56-success-dark");
                     }
                 }
-                if self.mode == 56 {
-                    match &event {
-                        AppMessage::Settings(SettingsMessage::PluginsInstallPrepared {
-                            result,
-                            ..
-                        }) => {
+                if self.mode == 56
+                    && let AppMessage::Settings(settings) = &event
+                {
+                    match settings.as_ref() {
+                        SettingsMessage::PluginsInstallPrepared { result, .. } => {
                             if self.step == 1 {
                                 assert!(result.is_err());
                                 self.arm("t56-error-light");
@@ -122,30 +123,25 @@ impl Harness {
                                 self.arm("t56-update-dark");
                             }
                         }
-                        AppMessage::Settings(SettingsMessage::PluginsPreviewDiscarded(result))
-                            if self.step == 4 =>
-                        {
+                        SettingsMessage::PluginsPreviewDiscarded(result) if self.step == 4 => {
                             assert!(result.is_ok());
                             assert!(!self.target.exists());
                             assert!(self.app.skills_settings.plugin_install.is_none());
                             self.step = 5;
-                            let _ = self
-                                .app
-                                .update(AppMessage::Settings(SettingsMessage::PluginsInstallOpen));
-                            let _ = self.app.update(AppMessage::Settings(
+                            let _ = self.app.update(AppMessage::Settings(Box::new(
+                                SettingsMessage::PluginsInstallOpen,
+                            )));
+                            let _ = self.app.update(AppMessage::Settings(Box::new(
                                 SettingsMessage::PluginsInstallSourceChanged(
                                     self.install_source.clone(),
                                 ),
-                            ));
+                            )));
                             return Task::batch([
                                 task,
                                 self.action(SettingsMessage::PluginsInstallPrepare),
                             ]);
                         }
-                        AppMessage::Settings(SettingsMessage::PluginsInstallCompleted {
-                            result,
-                            ..
-                        }) => {
+                        SettingsMessage::PluginsInstallCompleted { result, .. } => {
                             assert!(result.is_ok(), "{result:?}");
                             assert!(self.app.skills_settings.plugin_install.is_none());
                             assert!(self.target.is_dir());
@@ -189,11 +185,11 @@ impl Harness {
                     match self.step {
                         1 => {
                             self.step = 2;
-                            let _ = self.app.update(AppMessage::Settings(
+                            let _ = self.app.update(AppMessage::Settings(Box::new(
                                 SettingsMessage::PluginsInstallSourceChanged(
                                     self.install_source.clone(),
                                 ),
-                            ));
+                            )));
                             return self.action(SettingsMessage::PluginsInstallPrepare);
                         }
                         2 => {
@@ -231,7 +227,7 @@ impl Harness {
         }
     }
     fn action(&mut self, message: SettingsMessage) -> Task<Message> {
-        self.app.update(AppMessage::Settings(message)).map(Message::Ui)
+        self.app.update(AppMessage::Settings(Box::new(message))).map(Message::Ui)
     }
     fn arm(&mut self, name: &str) {
         self.capture_name = name.into();

@@ -15,9 +15,9 @@ pub(crate) fn install_or_sync(snapshot: NativeMenuSnapshot) {
 pub(crate) fn subscription() -> iced::Subscription<Message> {
     platform::subscription().map(|event| match event {
         platform::Event::Quit => {
-            Message::Settings(SettingsMessage::General(GeneralSettingsMessage::TrayQuit))
+            Message::Settings(Box::new(SettingsMessage::General(GeneralSettingsMessage::TrayQuit)))
         }
-        platform::Event::TabSelected(id) => Message::View(ViewMessage::TabSelected(id)),
+        platform::Event::TabSelected(id) => Message::View(Box::new(ViewMessage::TabSelected(id))),
         platform::Event::Action(action) => Message::NativeMenu(action),
     })
 }

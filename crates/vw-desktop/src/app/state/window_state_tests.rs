@@ -51,7 +51,7 @@ fn terminal_actions_target_only_the_originating_live_window() {
     app.register_primary_window(a);
     app.terminal_projects_collapsed = false;
     app.insert_secondary_window(b, MainWindowState::for_new_window(&app));
-    let toggle = || crate::app::impls::wrap_for_window(b, Message::Terminal(TerminalMessage::ToggleProjects));
+    let toggle = || crate::app::impls::wrap_for_window(b, Message::Terminal(Box::new(TerminalMessage::ToggleProjects)));
     let _ = app.update(toggle());
     assert_eq!(app.main_window_id, Some(a));
     assert!(!app.terminal_projects_collapsed);
@@ -70,6 +70,9 @@ fn switching_window_context_isolates_per_window_state() {
     app.register_primary_window(win_a);
     app.navigation_tabs.screen = Screen::Project;
     app.navigation_tabs.project_path = Some("/workspace/alpha".to_string());
+    app.workspace_state.project_id = Some("alpha".to_string());
+    app.workspace_state.project_is_git_repo = true;
+    app.workspace_state.project_updated_at_ms = Some(42);
     app.session_state.active_session_id = Some("sess-a".to_string());
 
     let mut state_b = MainWindowState::new_default();
@@ -91,12 +94,18 @@ fn switching_window_context_isolates_per_window_state() {
     assert_eq!(app.main_window_id, Some(win_b));
     assert_eq!(app.navigation_tabs.screen, Screen::TaskBoard);
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/workspace/beta"));
+    assert!(app.workspace_state.project_id.is_none());
+    assert!(!app.workspace_state.project_is_git_repo);
+    assert!(app.workspace_state.project_updated_at_ms.is_none());
     assert_eq!(app.session_state.active_session_id.as_deref(), Some("sess-b"));
 
     assert!(app.swap_in_window(win_a));
     assert_eq!(app.main_window_id, Some(win_a));
     assert_eq!(app.navigation_tabs.screen, Screen::Project);
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/workspace/alpha"));
+    assert_eq!(app.workspace_state.project_id.as_deref(), Some("alpha"));
+    assert!(app.workspace_state.project_is_git_repo);
+    assert_eq!(app.workspace_state.project_updated_at_ms, Some(42));
     assert_eq!(app.session_state.active_session_id.as_deref(), Some("sess-a"));
 }
 
@@ -112,7 +121,7 @@ fn for_window_message_routes_and_drops_closed_window_events() {
 
     let _ = app.update(Message::ForWindow(
         win_b,
-        Box::new(Message::View(ViewMessage::WindowMoved(win_b, 320.0, 240.0))),
+        Box::new(Message::View(Box::new(ViewMessage::WindowMoved(win_b, 320.0, 240.0)))),
     ));
 
     assert_eq!(app.main_windows.active_id(), Some(win_a));
@@ -121,7 +130,7 @@ fn for_window_message_routes_and_drops_closed_window_events() {
 
     let _ = app.update(Message::ForWindow(
         closed_win,
-        Box::new(Message::View(ViewMessage::WindowMoved(closed_win, 999.0, 999.0))),
+        Box::new(Message::View(Box::new(ViewMessage::WindowMoved(closed_win, 999.0, 999.0)))),
     ));
     assert_eq!(app.window_position, (0.0, 0.0));
     assert_eq!(app.window_snapshot(win_b).expect("window B").window_position, (320.0, 240.0));
@@ -171,7 +180,7 @@ fn per_window_model_agent_rename_and_git_view_state_are_isolated() {
     assert_eq!(state_b.git.selected_git_worktree_directory, None);
 
     app.insert_secondary_window(win_b, state_b);
-    let _ = app.update(Message::View(ViewMessage::WindowFocused(win_b)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::WindowFocused(win_b))));
 
     assert_eq!(app.main_window_id, Some(win_b));
     assert_eq!(app.session_state.model, "openai/gpt-5");
@@ -201,7 +210,7 @@ fn per_window_model_agent_rename_and_git_view_state_are_isolated() {
     app.git.show_git_copy_modal = false;
     app.git.git_focused_file = Some("src/b.rs".to_string());
 
-    let _ = app.update(Message::View(ViewMessage::WindowFocused(win_a)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::WindowFocused(win_a))));
     assert_eq!(app.main_window_id, Some(win_a));
     assert_eq!(app.session_state.model, "openai/gpt-5");
     assert_eq!(app.session_state.reasoning_effort, Some(ReasoningEffortDto::High));
@@ -220,7 +229,7 @@ fn per_window_model_agent_rename_and_git_view_state_are_isolated() {
     assert_eq!(app.git.selected_branch.as_deref(), Some("shiju"));
     assert_eq!(app.git.selected_git_worktree_directory.as_deref(), Some("/workspace/alpha"));
 
-    let _ = app.update(Message::View(ViewMessage::WindowFocused(win_b)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::WindowFocused(win_b))));
     assert_eq!(app.main_window_id, Some(win_b));
     assert_eq!(app.session_state.model, "anthropic/claude-sonnet");
     assert_eq!(app.session_state.reasoning_effort, Some(ReasoningEffortDto::Low));
@@ -269,7 +278,7 @@ fn sync_active_window_session_cache_updates_shared_session_after_background_stre
     state_b.chat_view.chat_message_ids = vec![Some("msg-1".to_string())];
     app.insert_secondary_window(win_b, state_b);
 
-    let _ = app.update(Message::View(ViewMessage::WindowFocused(win_b)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::WindowFocused(win_b))));
 
     let streamed_reply = ChatMessage {
         role: ChatRole::Assistant,
@@ -281,7 +290,7 @@ fn sync_active_window_session_cache_updates_shared_session_after_background_stre
     app.chat_view.chat.push(streamed_reply.clone());
     app.chat_view.chat_message_ids.push(Some("msg-2".to_string()));
 
-    let _ = app.update(Message::View(ViewMessage::WindowFocused(win_a)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::WindowFocused(win_a))));
     assert_eq!(app.chat_view.chat.len(), 2);
     assert_eq!(app.chat_view.chat[1].content, "streamed reply");
     assert_eq!(

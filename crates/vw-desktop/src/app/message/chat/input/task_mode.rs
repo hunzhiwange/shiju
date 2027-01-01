@@ -51,8 +51,14 @@ pub(super) fn handle_task_mode_executor_changed(
     executor: Option<String>,
 ) -> Task<Message> {
     app.popover_visibility.executor = false;
-    app.current_session_runtime_mut().change_task_executor(executor);
-    load_sources(app)
+    let runtime = app.current_session_runtime_mut();
+    let open = runtime.task_picker.open;
+    runtime.change_task_executor(executor);
+    if open {
+        update_picker(app, PickerEvent::Action(picker::Action::Open))
+    } else {
+        load_sources(app)
+    }
 }
 pub(super) fn handle_task_mode_reasoning_effort_changed(
     app: &mut App,
@@ -74,7 +80,7 @@ use desktop_task_board::message::TaskBoardMessage;
 use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
 
 fn emit(event: PickerEvent) -> Message {
-    Message::TaskBoard(TaskBoardMessage::TaskModePicker(event))
+    Message::TaskBoard(Box::new(TaskBoardMessage::TaskModePicker(event)))
 }
 
 pub(crate) fn profile(app: &App, backend: &str, requested: Option<&str>) -> Option<String> {
@@ -125,7 +131,6 @@ fn load_sources(app: &mut App) -> Task<Message> {
     }
     let Some(current) = current else {
         if runtime.task_mode_executor.is_some() {
-            state.open = false;
             return app.show_localized_toast(
                 crate::app::state::ToastKind::Warning,
                 "无法确认原生选项",
@@ -174,7 +179,7 @@ pub(crate) fn update_picker(app: &mut App, event: PickerEvent) -> Task<Message> 
     let origin = match &event {
         PickerEvent::Loaded(reply) => Some(&reply.scope),
         PickerEvent::Sources(scope, ..) => Some(scope),
-        PickerEvent::Action(_) => None,
+        PickerEvent::Action(_) | PickerEvent::SearchAgents(_) => None,
     };
     if let Some(origin) = origin
         && current.as_ref() != Some(origin)
@@ -199,6 +204,13 @@ pub(crate) fn update_picker(app: &mut App, event: PickerEvent) -> Task<Message> 
     let runtime = app.current_session_runtime_mut();
     let state = &mut runtime.task_picker;
     let action = match event {
+        PickerEvent::SearchAgents(query) if runtime.task_mode_enabled && state.open => {
+            state.agent_query = query;
+            return iced::widget::operation::snap_to(
+                picker::control_id(PICKER_ID, "agents"),
+                iced::widget::operation::RelativeOffset::START,
+            );
+        }
         PickerEvent::Loaded(reply) => {
             if let Some(current) = current
                 && state.scope.as_ref() == Some(&current)
@@ -216,7 +228,6 @@ pub(crate) fn update_picker(app: &mut App, event: PickerEvent) -> Task<Message> 
             }
             state.loading = None;
             let Ok(sources) = result else {
-                state.open = false;
                 return app.show_localized_toast(
                     crate::app::state::ToastKind::Warning,
                     "无法确认原生选项",
@@ -237,7 +248,12 @@ pub(crate) fn update_picker(app: &mut App, event: PickerEvent) -> Task<Message> 
             }
             picker::Action::Open
         }
-        PickerEvent::Action(action) if runtime.task_mode_enabled => action,
+        PickerEvent::Action(action) if runtime.task_mode_enabled => {
+            if action == picker::Action::Open {
+                state.agent_query.clear();
+            }
+            action
+        }
         _ => return Task::none(),
     };
     if let picker::Action::Settings(settings) = action {

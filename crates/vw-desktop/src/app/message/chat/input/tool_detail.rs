@@ -37,7 +37,7 @@ pub(super) fn handle_copy_tool_detail(app: &mut App, kind: CopyKind) -> Task<Mes
     let write = iced::clipboard::write(text).chain(Task::done(true));
 
     write.map(move |succeeded| {
-        Message::Chat(ChatMessage::ToolDetailCopyFinished(request.clone(), succeeded))
+        Message::Chat(Box::new(ChatMessage::ToolDetailCopyFinished(request.clone(), succeeded)))
     })
 }
 
@@ -60,7 +60,7 @@ pub(super) fn handle_tool_detail_copy_finished(
         dialog.copy = ToolDetailCopy::Copied(request.clone(), *kind);
         crate::app::message::after(
             std::time::Duration::from_secs(2),
-            Message::Chat(ChatMessage::ToolDetailCopyExpired(request)),
+            Message::Chat(Box::new(ChatMessage::ToolDetailCopyExpired(request))),
         )
     } else {
         dialog.copy = ToolDetailCopy::Idle;
@@ -101,7 +101,7 @@ pub(crate) fn handle_open_tool_detail(
     app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
     task.map(|message| match message {
         domain::ToolDetailMessage::EditorAction(action) => {
-            Message::Chat(ChatMessage::ToolDetailEditorAction(action))
+            Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action)))
         }
     })
 }
@@ -113,55 +113,55 @@ pub(super) fn handle_tool_detail_editor_action(
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_editor_action(&mut state , action);
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_tool_detail_undo(app: &mut App) -> Task<Message> {
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_undo(&mut state );
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_tool_detail_redo(app: &mut App) -> Task<Message> {
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_redo(&mut state );
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_tool_detail_open_context_menu(app: &mut App, x: f32, y: f32) -> Task<Message> {
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_open_context_menu(&mut state , x, y);
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_tool_detail_close_context_menu(app: &mut App) -> Task<Message> {
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_close_context_menu(&mut state );
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_tool_detail_context_menu_copy(app: &mut App) -> Task<Message> {
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_context_menu_copy(&mut state );
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_tool_detail_context_menu_cut(app: &mut App) -> Task<Message> {
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_context_menu_cut(&mut state );
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_tool_detail_context_menu_paste(app: &mut App) -> Task<Message> {
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_context_menu_paste(&mut state );
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_tool_detail_context_menu_delete(app: &mut App) -> Task<Message> {
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_context_menu_delete(&mut state );
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_tool_detail_editor_wheel_scrolled(
     app: &mut App,
@@ -171,7 +171,7 @@ pub(super) fn handle_tool_detail_editor_wheel_scrolled(
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_editor_wheel_scrolled(&mut state , delta, viewport_height);
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_tool_detail_scrollbar_changed(
     app: &mut App,
@@ -181,13 +181,13 @@ pub(super) fn handle_tool_detail_scrollbar_changed(
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_tool_detail_scrollbar_changed(&mut state , top_line, viewport_height);
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 pub(super) fn handle_close_tool_detail(app: &mut App) -> Task<Message> {
  let mut state = domain::ToolDetailState { tool_detail_dialog: app.chat_interaction.tool_detail_dialog.take(), current_line_height: app.preview_state.current_line_height };
  let task = domain::handle_close_tool_detail(&mut state );
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
- task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
+ task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(Box::new(ChatMessage::ToolDetailEditorAction(action))) })
 }
 fn tool_detail_from_raw(i18n: crate::app::i18n::I18n, raw: &str) -> Option<domain::ToolDetail> {
  domain::tool_detail_from_raw(i18n, raw, is_mcp_tool_raw(raw), workflow_node_detail_body)

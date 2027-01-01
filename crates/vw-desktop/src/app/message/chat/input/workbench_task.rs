@@ -10,34 +10,17 @@ use desktop_session::message::chat::{
 use iced::Task;
 use iced::widget::{Id, operation, scrollable::AbsoluteOffset};
 
-use crate::app::cli_workbench;
 use crate::app::i18n::I18n;
 use crate::app::message::{ChatMessage, SettingsMessage};
 use crate::app::state::ToastKind;
 use crate::app::{App, Message};
 
+use super::orchestration::WORKBENCH_SKILL;
+
 pub(super) fn set_page(app: &mut App, page: Option<Page>) -> Task<Message> {
     let popovers = &mut app.session_state.input_popovers;
     if !popovers.media_shortcuts {
         return Task::none();
-    }
-    if matches!(page, Some(Page::Collaboration)) {
-        if !matches!(popovers.workbench_task_scheduler, Some(Page::Modes)) {
-            return Task::none();
-        }
-        popovers.set_media_shortcuts(false);
-        let session = app.session_state.active_session_id.clone();
-        let directory = match session.as_deref() {
-            Some(id) => app.known_session_directory(id),
-            None => app.navigation_tabs.project_path.clone(),
-        };
-        let Some(directory) = directory.filter(|d| !d.is_empty()) else {
-            return app.show_localized_toast(ToastKind::Error, "请先打开工作台项目", vec![]);
-        };
-        // Only the visible composer. Never include history, attachments or terminal output.
-        let input = &app.current_session_runtime().input_editor;
-        let excerpt = input.selection().unwrap_or_else(|| input.text());
-        return cli_workbench::open_collaboration(app, directory, session, excerpt);
     }
     let was_searching = matches!(popovers.workbench_task_scheduler, Some(Page::Models { .. }));
     let searching = matches!(page, Some(Page::Models { .. }));
@@ -54,7 +37,7 @@ pub(super) fn set_page(app: &mut App, page: Option<Page>) -> Task<Message> {
         (false, true) => {
             let focus = operation::focus(Id::new(shortcut::SEARCH_ID));
             if app.model_settings.providers.is_empty() && !app.model_settings.loading {
-                Task::batch([focus, Task::done(Message::Settings(SettingsMessage::ModelsRefresh))])
+                Task::batch([focus, Task::done(Message::Settings(Box::new(SettingsMessage::ModelsRefresh)))])
             } else {
                 focus
             }
@@ -67,11 +50,7 @@ pub(super) fn set_page(app: &mut App, page: Option<Page>) -> Task<Message> {
 }
 
 fn task_directory(app: &App) -> Option<String> {
-    app.session_state
-        .active_session_id
-        .as_deref()
-        .and_then(|id| app.known_session_directory(id))
-        .or_else(|| app.navigation_tabs.project_path.clone())
+    super::file_search::composer_directory(app).map(str::to_owned)
 }
 
 fn load_agents(app: &App, mode: Mode, id: Id) -> Task<Message> {
@@ -81,49 +60,28 @@ fn load_agents(app: &App, mode: Mode, id: Id) -> Task<Message> {
     Task::perform(
         async move {
             let client = client.map_err(|_| ())?;
-            match mode {
-                Mode::Acp(source) => {
-                    let agents = cli_workbench::load_agent_profiles(client, directory.as_deref(), None)
-                        .await?;
-                    Ok(agents
-                        .into_iter()
-                        .filter(|agent| agent.supports(source))
-                        .filter(|agent| source != vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal
-                            || agent.matching_backend(None) != Some("employee-acp"))
-                        .map(|agent| WorkbenchTaskAgent {
-                            native_scope: agent.matching_backend(None).map(|backend| NativeScope {
-                                agent: agent.key.clone(), backend: backend.into(), ..scope.clone()
-                            }),
-                            label: agent.label().to_owned(),
-                            key: agent.key,
-                        })
-                        .collect())
-                }
-                Mode::Tui => {
-                    let Some(directory) = directory else {
-                        return Ok(Vec::new());
+            let Some(directory) = directory.filter(|d| !d.is_empty()) else {
+                return Ok(Vec::new());
+            };
+            let candidates =
+                super::file_search::workbench::profiles(&client, &directory, &[mode], &[]).await?;
+            Ok(candidates
+                .into_iter()
+                .map(|candidate| {
+                    use session_ui_types::WorkbenchRuntime;
+                    let native_scope = match candidate.target.runtime {
+                        WorkbenchRuntime::NativeAcp { backend, .. } => Some(NativeScope {
+                            agent: candidate.key.clone(),
+                            backend,
+                            ..scope.clone()
+                        }),
+                        _ => None,
                     };
-                    let project = client.cli_workbench_registered_project(&directory).await.map_err(|_| ())?;
-                    if project.is_none() {
-                        return Ok(Vec::new());
-                    }
-                    let catalog = client.cli_workbench_terminal_catalog().await.map_err(|_| ())?;
-                    let mut agents: Vec<_> = catalog.native_apps
-                        .into_iter()
-                        .filter(|app| {
-                            app.id != vw_api_types::cli_workbench::SHIJU_CLI_APP_ID
-                                && app.supports_initial_prompt
-                        })
-                        .map(|app| WorkbenchTaskAgent { native_scope: None, key: app.id, label: app.name })
-                        .collect();
-                    agents.sort_by(|left, right| {
-                        left.label.cmp(&right.label).then(left.key.cmp(&right.key))
-                    });
-                    Ok(agents)
-                }
-            }
+                    WorkbenchTaskAgent { native_scope, label: candidate.label, key: candidate.key }
+                })
+                .collect())
         },
-        move |result| Message::Chat(ChatMessage::WorkbenchTaskAgentsLoaded(id.clone(), result)),
+        move |result| Message::Chat(Box::new(ChatMessage::WorkbenchTaskAgentsLoaded(id.clone(), result))),
     )
 }
 
@@ -144,7 +102,7 @@ pub(super) fn agents_loaded(
     Task::none()
 }
 
-fn shortcut_scope(app: &App, agent: String, backend: String) -> NativeScope {
+pub(super) fn shortcut_scope(app: &App, agent: String, backend: String) -> NativeScope {
     let mut scope = NativeScope::draft(
         &crate::app::config::gateway_client_endpoint(), app.main_window_id,
         app.session_state.active_session_id.clone().unwrap_or_default(),
@@ -192,7 +150,7 @@ pub(super) fn native(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::Confirm => {
-            if !state.ready(&scope.backend) {
+            if !state.can_confirm_draft(&scope.backend) {
                 return Task::none();
             }
             use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -207,11 +165,11 @@ pub(super) fn native(app: &mut App, event: Event) -> Task<Message> {
             let Some(prompt) = shortcut::native_task_prompt(i18n, &scope.agent, encoded.as_deref()) else {
                 return app.show_localized_toast(ToastKind::Error, "无法确认原生选项", vec![]);
             };
-            return super::append_media_prompt(app, prompt, None, None);
+            return super::select_bundled_skill(app, WORKBENCH_SKILL, prompt, None);
         }
     }
     let task = state.task(scope, crate::app::gateway_client())
-        .map(|reply| Message::Chat(ChatMessage::WorkbenchTaskNative(Event::Loaded(reply))));
+        .map(|reply| Message::Chat(Box::new(ChatMessage::WorkbenchTaskNative(Event::Loaded(reply)))));
     if opening {
         Task::batch([operation::focus(Id::new(shortcut::SEARCH_ID)), task])
     } else {
@@ -234,7 +192,7 @@ pub(super) fn select_tui(app: &mut App, app_id: &str) -> Task<Message> {
     };
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let prompt = shortcut::tui_task_prompt(i18n, app_id, &directory);
-    super::append_media_prompt(app, prompt, None, None)
+    super::select_bundled_skill(app, WORKBENCH_SKILL, prompt, None)
 }
 
 pub(super) fn select_model(app: &mut App, model: Option<String>) -> Task<Message> {
@@ -263,5 +221,5 @@ pub(super) fn select_model(app: &mut App, model: Option<String>) -> Task<Message
     };
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let prompt = shortcut::acp_task_prompt(i18n, &agent.key, Some(&model));
-    super::append_media_prompt(app, prompt, None, None)
+    super::select_bundled_skill(app, WORKBENCH_SKILL, prompt, None)
 }

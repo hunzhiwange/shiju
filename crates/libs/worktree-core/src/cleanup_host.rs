@@ -1,10 +1,16 @@
 use super::{Error, cleanup, registry};
-use std::{collections::HashSet, sync::LazyLock, time::Duration};
+use std::{
+    collections::HashSet,
+    sync::{LazyLock, Mutex},
+    time::Duration,
+};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 static CREATED: LazyLock<Notify> = LazyLock::new(Notify::new);
-pub fn created() {
+static PENDING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+pub fn created(scope: &vw_api_transport::ProjectScope) {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).insert(registry::key(scope));
     CREATED.notify_one();
 }
 
@@ -43,18 +49,23 @@ impl HostCleanup {
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut next_pass = tokio::time::Instant::now();
             loop {
-                tokio::select! {
+                let periodic = tokio::select! {
                     biased;
                     _ = stopped.cancelled() => break,
-                    _ = interval.tick() => {},
-                    _ = CREATED.notified() => {},
-                }
+                    _ = interval.tick() => true,
+                    _ = CREATED.notified() => false,
+                };
                 tokio::select! {
                     biased;
                     _ = stopped.cancelled() => break,
                     _ = tokio::time::sleep_until(next_pass) => {},
                 }
-                if maintain(&stopped).await.is_err() {
+                let pending =
+                    std::mem::take(&mut *PENDING.lock().unwrap_or_else(|e| e.into_inner()));
+                if !periodic && pending.is_empty() {
+                    continue;
+                }
+                if maintain(&stopped, (!periodic).then_some(pending)).await.is_err() {
                     tracing::warn!("Managed worktree maintenance pass failed");
                 }
                 next_pass = tokio::time::Instant::now() + Duration::from_secs(60);
@@ -63,10 +74,15 @@ impl HostCleanup {
         Ok(Self { stop })
     }
 }
-async fn maintain(stop: &CancellationToken) -> Result<(), Error> {
-    let keys = crate::storage::list_strict(&["managed-worktrees"])
-        .await
-        .map_err(|e| Error::Invalid(e.to_string()))?;
+async fn maintain(stop: &CancellationToken, pending: Option<HashSet<String>>) -> Result<(), Error> {
+    let keys = match pending {
+        Some(keys) => {
+            keys.into_iter().map(|key| vec!["managed-worktrees".to_owned(), key]).collect()
+        }
+        None => crate::storage::list_strict(&["managed-worktrees"])
+            .await
+            .map_err(|e| Error::Invalid(e.to_string()))?,
+    };
     let mut visited = HashSet::new();
     let mut registry_failures = 0usize;
     let mut project_failures = 0usize;

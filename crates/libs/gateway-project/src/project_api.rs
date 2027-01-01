@@ -1,12 +1,13 @@
 use vw_api_transport::common::OperationAck;
 use vw_api_project::{
     GetProjectResponse, ListProjectChangeRecordsResponse, ListProjectsRequest,
-    ListProjectsResponse, ProjectDto, ProjectScopeDto, RegisterWorkProjectRequest, ResolveProjectRequest, ResolveProjectResponse,
+    ListProjectsResponse, ProjectDto, ProjectMetadata, ProjectMetadataResponse, ProjectScopeDto,
+    RegisterWorkProjectRequest, ResolveProjectRequest, ResolveProjectResponse,
     ProjectAccessResponse, TenantScopeDto, UpdateProjectAccessRequest, UpdateProjectRequest, WorkProjectProperties, WorkProjectPropertyChange,
 };
 use vw_api_worktree::{
     CreateWorktreeRequest, CreateWorktreeResponse, DeleteWorktreeRequest, GetWorktreeResponse,
-    ListWorktreesResponse, ResetWorktreeRequest,
+    ListWorktreesResponse, ResetWorktreeRequest, WorktreeDto,
 };
 
 use super::GatewayProjectClient;
@@ -64,6 +65,30 @@ impl GatewayProjectClient {
         self.transport.post_json("/v1/projects/resolve", &[], request).await
     }
 
+    pub async fn resolve_project_metadata(
+        &self,
+        scope: &TenantScopeDto,
+        request: &ResolveProjectRequest,
+    ) -> Result<ProjectMetadata, String> {
+        self.ensure_tenant_scope(scope)?;
+        let response: ProjectMetadataResponse = self
+            .transport
+            .post_json("/v1/projects/resolve", &[("view".into(), "metadata".into())], request)
+            .await?;
+        Ok(response.project)
+    }
+
+    pub async fn project_metadata(
+        &self,
+        scope: &ProjectScopeDto,
+    ) -> Result<ProjectMetadata, String> {
+        let response: ProjectMetadataResponse = self
+            .transport
+            .get_json(&self.project_scope_path(scope)?, &[("view".into(), "metadata".into())])
+            .await?;
+        Ok(response.project)
+    }
+
     pub async fn git_resolve(
         &self,
         scope: &TenantScopeDto,
@@ -73,6 +98,27 @@ impl GatewayProjectClient {
         let request =
             ResolveProjectRequest { directory: directory.to_owned(), create_if_missing: true };
         self.transport.post_json("/v1/git/resolve", &[], &request).await
+    }
+
+    pub async fn git_resolve_existing(
+        &self,
+        scope: &TenantScopeDto,
+        directory: &str,
+        project_id: Option<&vw_api_transport::ProjectId>,
+    ) -> Result<vw_api_git::GitRepositoryContext, String> {
+        self.ensure_tenant_scope(scope)?;
+        let mut query = Vec::new();
+        if let Some(id) = project_id {
+            query.push(("project_id".to_owned(), id.0.clone()));
+        }
+        let request =
+            ResolveProjectRequest { directory: directory.to_owned(), create_if_missing: false };
+        let context: vw_api_git::GitRepositoryContext =
+            self.transport.post_json("/v1/git/resolve", &query, &request).await?;
+        if project_id.is_some_and(|id| id != &context.project_id) {
+            return Err("worktree not found".to_owned());
+        }
+        Ok(context)
     }
 
     pub async fn project_resolve_workspace(
@@ -152,6 +198,24 @@ impl GatewayProjectClient {
         scope: &ProjectScopeDto,
     ) -> Result<ListWorktreesResponse, String> {
         self.transport.get_json(&format!("{}/worktrees", self.project_scope_path(scope)?), &[]).await
+    }
+
+    pub async fn git_worktrees_for_directory(
+        &self,
+        tenant: &TenantScopeDto,
+        directory: &str,
+    ) -> Result<(String, Vec<WorktreeDto>), String> {
+        let checkout = self.git_resolve(tenant, directory).await?;
+        let scope = ProjectScopeDto::new(tenant.clone(), checkout.project_id)
+            .map_err(|error| error.to_string())?;
+        let list = self.project_worktrees(&scope).await?;
+        // Older gateways omit the primary path and may sort linked worktrees first.
+        let primary = match list.primary_directory {
+            Some(path) => path,
+            None if checkout.worktree_id.is_none() => directory.to_owned(),
+            None => self.project_metadata(&scope).await?.directory,
+        };
+        Ok((primary, list.items))
     }
 
     pub async fn project_worktree_create(

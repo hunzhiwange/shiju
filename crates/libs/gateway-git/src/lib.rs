@@ -6,7 +6,11 @@ mod git;
 mod git_command;
 
 pub trait Host: Send + Sync {
-    fn list_directories(&self, directory: String) -> Pin<Box<dyn Future<Output = Result<Vec<String>, ApiError>> + Send + '_>>;
+    fn resolve_linked_directory(
+        &self,
+        primary: String,
+        requested: String,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<String>, ApiError>> + Send + '_>>;
 }
 #[derive(Clone)]
 pub(crate) struct WorktreeHost(pub Arc<dyn Host>);

@@ -210,6 +210,21 @@ async fn worktree_cleanup_initialization_pool_external_and_unknown_are_protected
 }
 
 #[tokio::test]
+async fn inventory_shares_repository_checks_but_revalidates_each_checkout() {
+    let f = Fixture::new();
+    let first = f.checkout("first").await;
+    let second = f.checkout("second").await;
+    let mut snapshot = f.snapshot();
+    snapshot.foreign_directories.push(f.primary.to_string_lossy().into_owned());
+    std::fs::remove_file(second.git_dir.join("shiju-managed.json")).unwrap();
+    let entries = observe_all(&f.primary, vec![first.clone(), second], Some(&snapshot));
+    assert_eq!(entries[0].reasons, [ProtectionReason::SharedRepository]);
+    assert_eq!(entries[1].reasons, [ProtectionReason::Unknown]);
+    snapshot.foreign_directories.clear();
+    assert!(observe_all(&f.primary, vec![first], Some(&snapshot))[0].reasons.is_empty());
+}
+
+#[tokio::test]
 async fn worktree_cleanup_shared_repository_fails_closed_across_tenants() {
     let f = Fixture::new();
     let record = f.checkout("owned").await;

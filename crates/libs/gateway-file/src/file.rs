@@ -839,18 +839,18 @@ async fn resolve_file_root<H: crate::Host>(
         return Ok(primary);
     }
     if matches!(info.vcs, Some(agent_project::Vcs::Git)) {
-        let directories = with_instance::<H, _>(primary, move || {
+        let target = requested_path.into_os_string().into_string()
+            .map_err(|_| ApiError::not_found("worktree not found"))?;
+        let linked = with_instance::<H, _>(primary, move || {
             Box::pin(async move {
-                worktree_core::list_directories()
+                worktree_core::registry::resolve_linked_directory(target)
                     .await
                     .map_err(|error| ApiError::bad_request(error.to_string()))
             })
         })
         .await?;
-        if directories.iter().any(|directory| {
-            std::fs::canonicalize(directory).is_ok_and(|path| path == requested_path)
-        }) {
-            return Ok(requested);
+        if let Some(directory) = linked {
+            return Ok(directory);
         }
     }
     Err(ApiError::not_found("worktree not found"))

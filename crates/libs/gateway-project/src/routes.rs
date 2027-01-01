@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::Router;
 use axum::extract::{Extension, Path, Query};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine;
 use {
@@ -36,11 +37,11 @@ where
 {
     Router::new()
         .route("/projects", get(project_list_v1))
-        .route("/projects/resolve", post(project_resolve_v1))
+        .route("/projects/resolve", post(resolve_response))
         .route("/git/resolve", post(git_resolve_v1))
         .route("/projects/register-work-project", post(project_register_work_project_v1))
         .route("/projects/resolve-workspace", post(project_resolve_workspace_v1))
-        .route("/projects/{project_id}", get(project_get_v1).patch(project_update_v1))
+        .route("/projects/{project_id}", get(get_response).patch(project_update_v1))
         .route(
             "/projects/{project_id}/work-properties",
             get(project_work_properties_v1).patch(project_update_work_properties_v1),
@@ -520,6 +521,27 @@ async fn project_resolve_workspace_v1(
     resolved_project(info, host).await
 }
 
+async fn resolve_response(
+    host: Extension<ProjectHost>,
+    tenant: Extension<TenantScope>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+    body: Json<ResolveProjectRequest>,
+) -> Result<Response, ApiError> {
+    if query.get("view").is_some_and(|view| view == "metadata") {
+        let info = resolve_project(&tenant.0, body.0, None).await?;
+        let mut project = vw_api_project::ProjectMetadata::from(project_summary(&info));
+        if project.git.is_repo {
+            let directory = project.directory.clone();
+            project.current_branch =
+                tokio::task::spawn_blocking(move || current_branch(&directory))
+                    .await
+                    .map_err(|error| ApiError::internal(error.to_string()))?;
+        }
+        return Ok(Json(vw_api_project::ProjectMetadataResponse { project }).into_response());
+    }
+    Ok(project_resolve_v1(host, tenant, body).await?.into_response())
+}
+
 pub async fn project_resolve_v1(
     Extension(host): Extension<ProjectHost>,
     Extension(tenant): Extension<TenantScope>,
@@ -532,10 +554,15 @@ pub async fn project_resolve_v1(
 async fn git_resolve_v1(
     Extension(host): Extension<ProjectHost>,
     Extension(tenant): Extension<TenantScope>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
     Json(body): Json<ResolveProjectRequest>,
 ) -> Result<Json<vw_api_git::GitRepositoryContext>, ApiError> {
     let directory = body.directory.clone();
-    let info = resolve_project(&tenant, body, None).await?;
+    let info = if let Some(id) = query.get("project_id") {
+        load_project(&project_scope(tenant, id.clone())?).await?
+    } else {
+        resolve_project(&tenant, body, None).await?
+    };
     git_checkout_context(host, &info, &directory).await.map(Json)
 }
 
@@ -546,14 +573,24 @@ pub(crate) async fn git_checkout_context(
 ) -> Result<vw_api_git::GitRepositoryContext, ApiError> {
     let normalize = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_owned();
     let requested = normalize(directory);
-    let worktree_id = if requested == normalize(&project_context_directory(info)?) {
+    let primary = project_context_directory(info)?;
+    let worktree_id = if requested == normalize(&primary) {
         None
     } else {
-        let matched = worktree_list_for_project(info, host)
-            .await?
-            .into_iter()
-            .find(|path| normalize(path) == requested)
-            .ok_or_else(|| ApiError::not_found("worktree not found"))?;
+        if !matches!(info.vcs, Some(project::Vcs::Git)) {
+            return Err(ApiError::not_found("worktree not found"));
+        }
+        let target = directory.to_owned();
+        let matched = with_instance(host, primary, move || {
+            Box::pin(async move {
+                worktree::registry::resolve_linked_directory(target)
+                    .await
+                    .map_err(|error| ApiError::bad_request(error.to_string()))
+            })
+        })
+        .await?
+        .filter(|path| normalize(path) == requested)
+        .ok_or_else(|| ApiError::not_found("worktree not found"))?;
         Some(vw_api_transport::WorktreeId(worktree_id_from_directory(&matched)))
     };
     Ok(vw_api_git::GitRepositoryContext { project_id: info.id.as_str().into(), worktree_id })
@@ -683,6 +720,20 @@ fn project_icon_settings(info: &project::Info) -> vw_api_project::IconUpdateDto 
     info.icon.as_ref().map_or_else(vw_api_project::IconUpdateDto::default, |icon| {
         vw_api_project::IconUpdateDto { override_icon: icon.override_icon.clone(), color: icon.color.clone() }
     })
+}
+
+async fn get_response(
+    host: Extension<ProjectHost>,
+    tenant: Extension<TenantScope>,
+    id: Path<String>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Result<Response, ApiError> {
+    if query.get("view").is_some_and(|view| view == "metadata") {
+        let info = load_project(&project_scope(tenant.0, id.0)?).await?;
+        let project = project_summary(&info).into();
+        return Ok(Json(vw_api_project::ProjectMetadataResponse { project }).into_response());
+    }
+    Ok(project_get_v1(host, tenant, id).await?.into_response())
 }
 
 pub async fn project_get_v1(
@@ -843,7 +894,10 @@ pub async fn project_worktrees_v1(
         .into_iter()
         .map(|directory| map_worktree(&project_id, &info, directory))
         .collect();
-    Ok(Json(ListWorktreesResponse { items }))
+    Ok(Json(ListWorktreesResponse {
+        primary_directory: Some(project_context_directory(&info)?),
+        items,
+    }))
 }
 
 pub async fn project_worktree_create_v1(

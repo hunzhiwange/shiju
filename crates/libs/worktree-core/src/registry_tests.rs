@@ -65,6 +65,20 @@ async fn worktree_registry_survives_restart() {
     assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
     assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
 }
+
+#[test]
+fn checkout_uses_the_registered_git_name_and_checks_the_backlink() {
+    let (temp, primary, secondary, _) = fixture();
+    let moved = temp.path().join("renamed");
+    git(&primary, &["worktree", "move", secondary.to_str().unwrap(), moved.to_str().unwrap()]);
+    let (path, _, git_dir, _) = registry::checkout(&primary, &moved).unwrap();
+    assert_eq!(path, moved.canonicalize().unwrap());
+    assert_ne!(git_dir.file_name(), moved.file_name());
+    let (_other_temp, other, _, _) = fixture();
+    assert!(registry::checkout(&other, &moved).is_err());
+    std::fs::write(git_dir.join("gitdir"), primary.join(".git").to_str().unwrap()).unwrap();
+    assert!(registry::checkout(&primary, &moved).is_err());
+}
 #[tokio::test]
 async fn worktree_registry_rejects_external_or_primary_delete() {
     let (temp, primary, secondary, scope) = fixture();

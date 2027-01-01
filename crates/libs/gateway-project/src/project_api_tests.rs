@@ -128,6 +128,51 @@ async fn git_resolve_returns_checkout_ids_without_loading_project_details() {
 }
 
 #[tokio::test]
+async fn existing_checkout_lookup_is_scoped_and_never_creates_a_project() {
+    let server = test_support::server(vec![
+        (200, json!({"project_id": "proj_1", "worktree_id": "wt_1"})),
+        (200, json!({"project_id": "another_project"})),
+        (200, json!({"project_id": "proj_1"})),
+    ]);
+    let id = ProjectId::from("proj_1");
+    let client = server.client();
+    let checkout =
+        client.git_resolve_existing(&tenant_scope(), "/linked", Some(&id)).await.unwrap();
+    assert_eq!(checkout.worktree_id.unwrap().0, "wt_1");
+    let request = server.take_request();
+    assert_eq!(request.path, "/v1/git/resolve?project_id=proj_1");
+    assert_eq!(request.body, json!({"directory": "/linked", "create_if_missing": false}));
+    assert!(client.git_resolve_existing(&tenant_scope(), "/other", Some(&id)).await.is_err());
+    assert_eq!(server.take_request().path, "/v1/git/resolve?project_id=proj_1");
+    let root = client.git_resolve_existing(&tenant_scope(), "/repo", None).await.unwrap();
+    assert_eq!(root.project_id, id);
+    let request = server.take_request();
+    assert_eq!(request.path, "/v1/git/resolve");
+    assert_eq!(request.body["create_if_missing"], false);
+    server.join();
+}
+
+#[tokio::test]
+async fn metadata_requests_accept_projects_without_a_git_status_scan() {
+    let mut project = project_json();
+    project["git"] = json!({"is_repo": true});
+    project["current_branch"] = json!("main");
+    let server = test_support::server(vec![
+        (200, json!({"project": project})),
+        (200, json!({"project": project_json()})),
+    ]);
+    let request = ResolveProjectRequest { directory: "/work/demo".into(), create_if_missing: true };
+    let metadata =
+        server.client().resolve_project_metadata(&tenant_scope(), &request).await.unwrap();
+    assert_eq!(metadata.current_branch.as_deref(), Some("main"));
+    assert_eq!(server.take_request().path, "/v1/projects/resolve?view=metadata");
+    let metadata = server.client().project_metadata(&project_scope("proj_1")).await.unwrap();
+    assert_eq!(metadata.directory, "/work/demo");
+    assert_eq!(server.take_request().path, "/v1/projects/proj_1?view=metadata");
+    server.join();
+}
+
+#[tokio::test]
 async fn project_resolve_posts_request_body() {
     let server = test_support::server(vec![(200, json!({"project": project_json()}))]);
 
@@ -215,6 +260,55 @@ async fn project_worktrees_lists_under_project() {
     let recorded = server.take_request();
     assert_eq!(recorded.method, "GET");
     assert_eq!(recorded.path, "/v1/projects/proj_1/worktrees");
+    server.join();
+}
+
+#[tokio::test]
+async fn git_worktrees_use_checkout_and_list_without_project_details() {
+    let mut primary = worktree_json();
+    primary["id"] = json!("wt_main");
+    primary["directory"] = json!("/work/demo");
+    primary["branch"] = json!("main");
+    let server = test_support::server(vec![
+        (200, json!({"project_id": "proj_1", "worktree_id": "wt_1"})),
+        (200, json!({"primary_directory": "/work/demo", "items": [worktree_json(), primary]})),
+    ]);
+    let (directory, items) = server
+        .client()
+        .git_worktrees_for_directory(&tenant_scope(), "/work/demo-feature")
+        .await
+        .unwrap();
+    assert_eq!(directory, "/work/demo");
+    assert_eq!(items[1].branch, "main");
+    let resolve = server.take_request();
+    assert_eq!(resolve.path, "/v1/git/resolve");
+    assert_eq!(resolve.body["directory"], "/work/demo-feature");
+    assert_eq!(server.take_request().path, "/v1/projects/proj_1/worktrees");
+    server.join();
+}
+
+#[tokio::test]
+async fn legacy_worktree_list_only_needs_project_details_for_linked_checkouts() {
+    let server = test_support::server(vec![
+        (200, json!({"project_id": "proj_1"})),
+        (200, json!({"items": []})),
+        (200, json!({"project_id": "proj_1", "worktree_id": "wt_1"})),
+        (200, json!({"items": [worktree_json()]})),
+        (200, json!({"project": project_json()})),
+    ]);
+    let client = server.client();
+    let (primary, items) =
+        client.git_worktrees_for_directory(&tenant_scope(), "/work/demo").await.unwrap();
+    assert_eq!(primary, "/work/demo");
+    assert!(items.is_empty());
+    let (linked_root, _) =
+        client.git_worktrees_for_directory(&tenant_scope(), "/work/demo-feature").await.unwrap();
+    assert_eq!(linked_root, primary);
+    for _ in 0..2 {
+        assert_eq!(server.take_request().path, "/v1/git/resolve");
+        assert_eq!(server.take_request().path, "/v1/projects/proj_1/worktrees");
+    }
+    assert_eq!(server.take_request().path, "/v1/projects/proj_1?view=metadata");
     server.join();
 }
 

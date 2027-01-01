@@ -138,7 +138,11 @@ pub async fn propose_locked(
     primary: &Path,
     settings: &WorktreeSettings,
 ) -> Result<Proposal, Error> {
-    let records = registry::records(scope).await?;
+    let mut records = registry::records(scope).await?;
+    records.retain(|record| record.scope == *scope && record.state == registry::Lifecycle::Ready);
+    if records.is_empty() {
+        return Ok(Proposal::default());
+    }
     let snapshot = crate::global_database::run_isolated({
         let scope = scope.clone();
         move || read_snapshot(&scope)
@@ -146,15 +150,50 @@ pub async fn propose_locked(
     .await
     .map_err(invalid)?
     .ok();
-    let entries =
-        records.into_iter().map(|record| observe(primary, record, snapshot.as_ref())).collect();
+    let entries = observe_all(primary, records, snapshot.as_ref());
     Ok(plan(scope, settings, entries))
 }
+
+// Share the repository check only within this locked inventory. Deletion preflight
+// always makes a fresh observation.
+pub(crate) fn observe_all(
+    primary: &Path,
+    records: Vec<Record>,
+    snapshot: Option<&ProtectionSnapshot>,
+) -> Vec<Observation> {
+    let mut shared = SharedRepositories::new();
+    records
+        .into_iter()
+        .map(|record| observe_record(primary, record, snapshot, &mut shared))
+        .collect()
+}
+
+type SharedRepositories = std::collections::HashMap<
+    (std::path::PathBuf, vw_api_transport::TenantScope),
+    Result<bool, Error>,
+>;
 
 pub fn observe(
     primary: &Path,
     record: Record,
     snapshot: Option<&ProtectionSnapshot>,
+) -> Observation {
+    observe_record(primary, record, snapshot, &mut SharedRepositories::new())
+}
+
+fn is_pool_slot(record: &Record) -> bool {
+    record
+        .directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("slot-"))
+}
+
+fn observe_record(
+    primary: &Path,
+    record: Record,
+    snapshot: Option<&ProtectionSnapshot>,
+    shared: &mut SharedRepositories,
 ) -> Observation {
     let title = record
         .directory
@@ -163,16 +202,10 @@ pub fn observe(
         .unwrap_or_else(|| record.id.clone());
     let mut entry =
         Observation { last_used_at_ms: record.last_used_at_ms, title, record, reasons: vec![] };
-    if entry
-        .record
-        .directory
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with("slot-"))
-    {
+    if is_pool_slot(&entry.record) {
         entry.reasons.push(ProtectionReason::Pool);
     }
-    if observe_protection(primary, &mut entry, snapshot).is_err() {
+    if observe_protection(primary, &mut entry, snapshot, shared).is_err() {
         entry.reasons.push(ProtectionReason::Unknown);
     }
     entry
@@ -182,6 +215,7 @@ fn observe_protection(
     primary: &Path,
     entry: &mut Observation,
     snapshot: Option<&ProtectionSnapshot>,
+    shared: &mut SharedRepositories,
 ) -> Result<(), Error> {
     registry::validate(&entry.record, &entry.record.scope, primary)?;
     match registry::ensure_not_in_use(&entry.record) {
@@ -190,12 +224,12 @@ fn observe_protection(
         Err(error) => return Err(error),
     }
     let snapshot = snapshot.ok_or_else(|| invalid("Cleanup protection metadata is unavailable"))?;
-    if repository_is_shared(
-        primary,
-        &entry.record.common_dir,
-        entry.record.scope.tenant_scope(),
-        &snapshot.foreign_directories,
-    )? {
+    let common = &entry.record.common_dir;
+    let tenant = entry.record.scope.tenant_scope();
+    let result = shared.entry((common.clone(), tenant.clone())).or_insert_with(|| {
+        repository_is_shared(primary, common, tenant, &snapshot.foreign_directories)
+    });
+    if *result.as_ref().map_err(invalid)? {
         entry.reasons.push(ProtectionReason::SharedRepository);
     }
     if matches!(
@@ -316,10 +350,23 @@ pub async fn refresh(
         .truncate(false)
         .open(root.join(format!("{}.lock", registry::key(scope))))?;
     lock.try_lock().map_err(|_| invalid("Worktree cleanup pass already running"))?;
-    let mut report =
-        FlowStatus { proposal: propose(scope, primary, settings).await?, ..Default::default() };
+    settings.validate().map_err(invalid)?;
+    let mut report = FlowStatus::default();
+    // The registry alone can rule out automatic cleanup. Recheck under the
+    // lifecycle lock before proposing or deleting anything.
+    if settings.auto_cleanup_enabled
+        && registry::records(scope)
+            .await?
+            .iter()
+            .filter(|record| record.scope == *scope && record.state == registry::Lifecycle::Ready)
+            .filter(|record| !is_pool_slot(record))
+            .count()
+            > settings.keep_count as usize
+    {
+        report.proposal = propose(scope, primary, settings).await?;
+    }
     save_status(scope, &report).await?;
-    if settings.ask_before_delete || !settings.auto_cleanup_enabled {
+    if settings.ask_before_delete || report.proposal.candidates.is_empty() {
         return Ok(report);
     }
     for candidate in report.proposal.candidates.clone() {

@@ -570,6 +570,42 @@ async fn project_change_records_rejects_blank_and_unowned_directory() {
 }
 
 #[tokio::test]
+async fn metadata_views_skip_project_status_and_session_count() {
+    let temp = TempDir::new().unwrap();
+    let repo = git2::Repository::init(temp.path()).unwrap();
+    write_file(&temp.path().join("README.md"), "initial\n");
+    commit_all(&repo, "initial");
+    write_file(&temp.path().join("README.md"), "modified\n");
+    let id = format!("metadata-{}", Uuid::new_v4());
+    let mut info = project_info(&id, temp.path().to_string_lossy().into_owned(), vec![]);
+    info.vcs = Some(project::Vcs::Git);
+    store_project(&info);
+    let app = gateway_project::router::<()>(gateway_project::ProjectHost {
+        session_count: |_| panic!("metadata must not load sessions"),
+        ..project_host()
+    })
+    .layer(default_tenant_scope());
+    let resolve = Request::post("/projects/resolve?view=metadata")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::json!({"directory": info.worktree}).to_string()))
+        .unwrap();
+    let get = Request::get(format!("/projects/{id}?view=metadata")).body(Body::empty()).unwrap();
+    for request in [resolve, get] {
+        let by_directory = request.method() == axum::http::Method::POST;
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 16384).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["project"]["id"], id);
+        assert_eq!(body["project"]["git"], serde_json::json!({"is_repo": true}));
+        if by_directory {
+            assert!(body["project"]["current_branch"].is_string());
+        }
+    }
+    remove_project(&id);
+}
+
+#[tokio::test]
 async fn project_resolve_and_change_records_handle_plain_directory() {
     let temp = TempDir::new().expect("tempdir");
 
@@ -741,6 +777,7 @@ async fn project_worktrees_return_empty_for_non_git_project() {
     .await
     .expect("worktrees should list");
 
+    assert_eq!(response.primary_directory.as_deref(), Some(info.worktree.as_str()));
     assert!(response.items.is_empty());
     remove_project(&id);
 }
@@ -764,6 +801,7 @@ async fn project_worktrees_list_git_project_primary_worktree() {
     let expected_directory =
         std::fs::canonicalize(temp.path()).expect("canonical temp").to_string_lossy().to_string();
 
+    assert_eq!(response.primary_directory.as_deref(), Some(expected_directory.as_str()));
     assert!(response.items.iter().any(|item| {
         let directory = std::fs::canonicalize(&item.directory)
             .expect("canonical worktree")

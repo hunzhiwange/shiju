@@ -48,6 +48,41 @@ pub struct ProjectDto {
 pub type ProjectSummaryDto = ProjectDto;
 pub type ListProjectsResponse = PaginatedResponse<ProjectSummaryDto>;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectMetadataResponse {
+    pub project: ProjectMetadata,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectMetadata {
+    pub id: ProjectId,
+    pub name: String,
+    pub directory: String,
+    pub created_at_ms: TimestampMs,
+    pub updated_at_ms: TimestampMs,
+    pub current_branch: Option<String>,
+    pub git: ProjectRepository,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectRepository {
+    pub is_repo: bool,
+}
+
+impl From<ProjectDto> for ProjectMetadata {
+    fn from(project: ProjectDto) -> Self {
+        Self {
+            id: project.id,
+            name: project.name,
+            directory: project.directory,
+            created_at_ms: project.created_at_ms,
+            updated_at_ms: project.updated_at_ms,
+            current_branch: project.current_branch,
+            git: ProjectRepository { is_repo: project.git.is_repo },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ListProjectsRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]

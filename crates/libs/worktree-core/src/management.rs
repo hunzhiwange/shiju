@@ -31,10 +31,10 @@ pub(super) async fn snapshot(scope: &ProjectScope) -> Result<cleanup::Protection
         .map_err(invalid)?
 }
 fn map(
-    record: registry::Record,
     observation: cleanup::Observation,
     snapshot: Option<&cleanup::ProtectionSnapshot>,
 ) -> ManagedWorktreeDto {
+    let record = observation.record;
     let directory = record.directory.to_string_lossy().into_owned();
     let status = match environment::status(&directory) {
         Ok(Some(environment::Status::Pending | environment::Status::Running)) => {
@@ -83,15 +83,16 @@ pub async fn list(
     primary: &Path,
 ) -> Result<ListManagedWorktreesResponse, Error> {
     let _lock = registry::lifecycle_lock(primary)?;
-    let snapshot = snapshot(scope).await.ok();
-    let mut items = vec![];
-    for record in registry::records(scope).await? {
-        if record.state != registry::Lifecycle::Ready {
-            continue;
-        }
-        let observation = cleanup::observe(primary, record.clone(), snapshot.as_ref());
-        items.push(map(record, observation, snapshot.as_ref()));
+    let mut records = registry::records(scope).await?;
+    records.retain(|record| record.scope == *scope && record.state == registry::Lifecycle::Ready);
+    if records.is_empty() {
+        return Ok(ListManagedWorktreesResponse { items: Vec::new() });
     }
+    let snapshot = snapshot(scope).await.ok();
+    let items = cleanup::observe_all(primary, records, snapshot.as_ref())
+        .into_iter()
+        .map(|entry| map(entry, snapshot.as_ref()))
+        .collect();
     Ok(ListManagedWorktreesResponse { items })
 }
 async fn preflight_locked(

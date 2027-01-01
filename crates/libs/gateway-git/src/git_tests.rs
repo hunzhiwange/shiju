@@ -460,13 +460,18 @@ async fn git_merge_v1_merges_registered_project_branches() {
 }
 
 #[tokio::test]
-async fn worktree_list_for_non_git_project_is_empty_without_instance_access() {
+async fn non_git_checkout_is_rejected_without_instance_access() {
     let info = test_project_info("/not/accessed", vec!["/also/not/accessed"], None);
 
-    assert_eq!(
-        worktree_list_for_project(&crate::test_support::host(), &info).await.expect("non-git worktrees"),
-        Vec::<String>::new()
-    );
+    let error = resolve_checkout(
+        &crate::test_support::host(),
+        &info,
+        info.worktree.clone(),
+        info.sandboxes[0].clone(),
+    )
+    .await
+    .expect_err("non-git worktree");
+    assert_eq!(error.status, axum::http::StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

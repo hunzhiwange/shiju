@@ -3,13 +3,14 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 struct GitHost;
 impl gateway_git::Host for GitHost {
-    fn list_directories(
+    fn resolve_linked_directory(
         &self,
-        directory: String,
-    ) -> Pin<Box<dyn Future<Output = Result<Vec<String>, ApiError>> + Send + '_>> {
-        Box::pin(with_instance(directory, || {
-            Box::pin(async {
-                crate::worktree::list_directories()
+        primary: String,
+        requested: String,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<String>, ApiError>> + Send + '_>> {
+        Box::pin(with_instance(primary, move || {
+            Box::pin(async move {
+                crate::worktree::registry::resolve_linked_directory(requested)
                     .await
                     .map_err(|error| ApiError::bad_request(error.to_string()))
             })

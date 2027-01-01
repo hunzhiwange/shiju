@@ -90,6 +90,21 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn cleanup_below_limit_skips_git_even_when_the_repository_is_locked() {
+    super::initialize_host();
+    if !isolated("cleanup_below_limit_skips_git_even_when_the_repository_is_locked") {
+        return;
+    }
+    let f = Fixture::new().await;
+    f.checkout("kept").await;
+    f.checkout("slot-1").await;
+    let _lock = registry::lifecycle_lock(&f.primary).unwrap();
+    let report = refresh(&f.scope, &f.primary, &f.settings).await.unwrap();
+    assert!(report.proposal.candidates.is_empty());
+    assert!(report.deleted.is_empty());
+}
+
+#[tokio::test]
 async fn worktree_cleanup_flow_rechecks_newly_busy_checkout() {
     super::initialize_host();
     if !isolated("worktree_cleanup_flow_rechecks_newly_busy_checkout") {

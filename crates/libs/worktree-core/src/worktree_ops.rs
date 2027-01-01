@@ -45,7 +45,7 @@ pub async fn create(input: Option<CreateInput>) -> Result<Info, Error> {
     let extra = input.and_then(|value| value.start_command).unwrap_or_default();
     prepare_checkout(&info, &project_id, &extra, &scope, &primary).await?;
     drop(lifecycle);
-    super::cleanup_host::created();
+    super::cleanup_host::created(&scope);
 
     Ok(info)
 }
@@ -112,7 +112,7 @@ pub async fn create_fork_checkout(name: Option<&str>) -> Result<Info, Error> {
     .map_err(|error| Error::Invalid(error.to_string()))?;
     prepare_checkout(&info, &project.id, "", &scope, &instance::worktree()).await?;
     drop(lifecycle);
-    super::cleanup_host::created();
+    super::cleanup_host::created(&scope);
     Ok(info)
 }
 

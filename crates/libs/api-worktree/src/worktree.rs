@@ -26,6 +26,8 @@ pub struct WorktreeDto {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ListWorktreesResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_directory: Option<String>,
     pub items: Vec<WorktreeDto>,
 }
 

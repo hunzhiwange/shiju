@@ -93,14 +93,8 @@ async fn resolve_git_directory(
         return Ok(project_directory);
     };
 
-    let requested_directory = directory_from_worktree_id(&worktree_id.0)?;
-    let allowed_directories = worktree_list_for_project(host, &info).await?;
-    let requested_norm = normalize_path(&requested_directory);
-    if allowed_directories.iter().any(|path| normalize_path(path) == requested_norm) {
-        return Ok(requested_directory);
-    }
-
-    Err(ApiError::not_found("worktree not found"))
+    let requested = directory_from_worktree_id(&worktree_id.0)?;
+    resolve_checkout(host, &info, project_directory, requested).await
 }
 
 async fn load_project(project_id: &str) -> Result<project::Info, ApiError> {
@@ -122,20 +116,23 @@ fn project_context_directory(info: &project::Info) -> Result<String, ApiError> {
         .ok_or_else(|| ApiError::bad_request("project directory missing"))
 }
 
-async fn worktree_list_for_project(host: &WorktreeHost, info: &project::Info) -> Result<Vec<String>, ApiError> {
+async fn resolve_checkout(
+    host: &WorktreeHost,
+    info: &project::Info,
+    primary: String,
+    requested: String,
+) -> Result<String, ApiError> {
     if !matches!(info.vcs, Some(project::Vcs::Git)) {
-        return Ok(Vec::new());
+        return Err(ApiError::not_found("worktree not found"));
     }
-
-    let context_directory = project_context_directory(info)?;
-    let primary = normalize_path(&context_directory);
-    let mut directories = host.0.list_directories(context_directory).await?;
-    directories.sort();
-    directories.dedup_by(|left, right| normalize_path(left) == normalize_path(right));
-    if !directories.iter().any(|path| normalize_path(path) == primary) {
-        directories.insert(0, info.worktree.clone());
+    if Path::new(&requested) == Path::new(&primary) {
+        return Ok(primary);
     }
-    Ok(directories)
+    let target = normalize_path(&requested);
+    host.0.resolve_linked_directory(primary, requested)
+        .await?
+        .filter(|directory| normalize_path(directory) == target)
+        .ok_or_else(|| ApiError::not_found("worktree not found"))
 }
 
 fn directory_from_worktree_id(worktree_id: &str) -> Result<String, ApiError> {

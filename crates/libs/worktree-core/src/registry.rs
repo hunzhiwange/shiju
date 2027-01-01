@@ -92,18 +92,34 @@ pub fn checkout(
     if std::fs::canonicalize(backlink.trim())? != std::fs::canonicalize(directory.join(".git"))? {
         return Err(invalid("Git checkout backlink mismatch"));
     }
-    for name in main.worktrees().map_err(invalid)?.iter() {
-        let Some(name) = name.map_err(invalid)? else {
-            continue;
-        };
-        let wt = main.find_worktree(name).map_err(invalid)?;
-        if std::fs::canonicalize(wt.path()).ok().as_ref() == Some(&directory)
-            && wt.validate().is_ok()
-        {
-            return Ok((directory, common, git_dir, checkout_identity));
-        }
+    // Git's administrative name can differ from the checkout directory name.
+    let name = git_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|_| git_dir.parent() == Some(common.join("worktrees").as_path()))
+        .ok_or_else(|| invalid("Checkout is not registered in Git"))?;
+    let wt = main.find_worktree(name).map_err(invalid)?;
+    wt.validate().map_err(invalid)?;
+    if std::fs::canonicalize(wt.path())? != directory {
+        return Err(invalid("Checkout is not registered in Git"));
     }
-    Err(invalid("Checkout is not registered in Git"))
+    Ok((directory, common, git_dir, checkout_identity))
+}
+
+pub async fn resolve_linked_directory(requested: String) -> Result<Option<String>, Error> {
+    super::native::ensure_git_project()?;
+    let primary = crate::project::instance::worktree();
+    if primary.trim().is_empty() {
+        return Err(Error::MissingProject("missing instance worktree".to_string()));
+    }
+    if !Path::new(&requested).is_absolute() {
+        return Ok(None);
+    }
+    Ok(tokio::task::spawn_blocking(move || {
+        let (path, ..) = checkout(Path::new(&primary), Path::new(&requested)).ok()?;
+        path.to_str().map(str::to_owned)
+    })
+    .await?)
 }
 
 fn scope_lock(scope: &ProjectScope) -> Result<std::fs::File, Error> {

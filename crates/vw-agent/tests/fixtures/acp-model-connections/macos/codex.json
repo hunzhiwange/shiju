@@ -5,9 +5,9 @@
     "aarch64-apple-darwin": {
       "runtime": {
         "discovery": "reviewed",
-        "entry": "config/acp-runtime/codex-2.13.0-model-source-v2/node_modules/.bin/codex-acp",
+        "entry": "config/acp-runtime/codex-2.13.0-model-source-v3/node_modules/.bin/codex-acp",
         "version": "2.13.0",
-        "sha256": "f2bc6a4e89284413ec19d0f606bf49fca986ed58b02280ae3a1a945a639b9a1c"
+        "sha256": "c01173750226c4714ed81db7c7c714cd8188053a90295dac4769201e17c3e6ad"
       },
       "scenario": {
         "kind": "bound",
@@ -217,9 +217,9 @@
     "x86_64-apple-darwin": {
       "runtime": {
         "discovery": "reviewed",
-        "entry": "config/acp-runtime/codex-2.13.0-model-source-v2/node_modules/.bin/codex-acp",
+        "entry": "config/acp-runtime/codex-2.13.0-model-source-v3/node_modules/.bin/codex-acp",
         "version": "2.13.0",
-        "sha256": "f2bc6a4e89284413ec19d0f606bf49fca986ed58b02280ae3a1a945a639b9a1c"
+        "sha256": "c01173750226c4714ed81db7c7c714cd8188053a90295dac4769201e17c3e6ad"
       },
       "scenario": {
         "kind": "bound",

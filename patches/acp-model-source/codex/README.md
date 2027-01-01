@@ -7,7 +7,12 @@ Fixed actual adapter-resolved engine: `@openai/codex@0.175.0`.
 Original `dist/index.js` SHA-256:
 `a1c465ed2667750c1edf30dd459889bb975f7e011a48ea5f64463687ffe4a23b`.
 Patched bundle SHA-256:
-`f2bc6a4e89284413ec19d0f606bf49fca986ed58b02280ae3a1a945a639b9a1c`.
+`c01173750226c4714ed81db7c7c714cd8188053a90295dac4769201e17c3e6ad`.
+
+The v3 installation exposes `fast-mode` as a select. It offers Standard and the
+speed tiers advertised by the current model, including Ultrafast when available.
+Standard clears the turn service tier. The gateway still recognizes the pinned
+v2 installation and its boolean speed control until the adapter is upgraded.
 
 The patch removes the adapter's fixed title model so title turns use the native
 app-server model. Upstream prompt suggestions sample the current thread. Managed

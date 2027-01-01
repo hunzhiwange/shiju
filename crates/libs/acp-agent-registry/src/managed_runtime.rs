@@ -370,7 +370,7 @@ fn runtime_revision(agent: &str, contract: &Contract) -> Result<String, String> 
         "pi" => 5,
         "vibe" | "corust-agent" | "sigit" | "snow" | "stakpak" => 4,
         "gemini" | "nova" | "glm-acp-agent" | "aionrs" | "dimcode" | "junie" | "hermes"
-        | "poolside" | "openclaw" | "qoder" => 3,
+        | "poolside" | "openclaw" | "qoder" | "codex" => 3,
         "vtcode"
             if contract
                 .files
@@ -380,7 +380,7 @@ fn runtime_revision(agent: &str, contract: &Contract) -> Result<String, String> 
             3
         }
         "auggie" | "copilot" | "goose" | "kilocode" | "opencode" | "droid" | "kiro" | "vtcode"
-        | "codebuddy" | "codex" | "dirac" | "iflow" | "qwen" => 2,
+        | "codebuddy" | "dirac" | "iflow" | "qwen" => 2,
         _ => 1,
     };
     Ok(format!("{agent}-{}-model-source-v{revision}", contract.version))
@@ -705,12 +705,30 @@ pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(Stri
     discover_reviewed_command(agent, true)
 }
 
+/// Only the new reviewed bridge accepts tier IDs before session discovery.
+pub fn codex_speed_tiers_supported(command: &str) -> bool {
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
+    let Some(contract) = contract("codex") else { return false };
+    let Ok(directory) = installed_directory("codex", &contract) else { return false };
+    reviewed_command_at("codex", &directory, &contract)
+        .is_ok_and(|(entry, _)| entry == command)
+}
+
 fn discover_reviewed_command(
     agent: &str,
     allow_missing: bool,
 ) -> Result<Option<(String, Vec<String>)>, String> {
     let Some(mut contract) = contract(agent) else { return Ok(None) };
     let mut directory = installed_directory(agent, &contract)?;
+    if agent == "codex" && cfg!(target_os = "macos") && !installed_runtime_exists(&directory)? {
+        contract.files.insert(
+            contract.bin.clone(),
+            "f2bc6a4e89284413ec19d0f606bf49fca986ed58b02280ae3a1a945a639b9a1c".into(),
+        );
+        directory = root(agent)?.join(format!("codex-{}-model-source-v2", contract.version));
+    }
     if agent == "auggie"
         && !installed_runtime_exists(&directory)?
     {

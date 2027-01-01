@@ -119,7 +119,7 @@
     "integrity": "sha512-qOQd2/H2o7vILcjkSome6njdXgBym5wg8csZCucDuPzgyuy4zkLpuGjrgM+XvpkLEt7zEizXg8bMKOhXhsV4ZQ==",
     "bin": "dist/index.js",
     "files": {
-      "dist/index.js": "f2bc6a4e89284413ec19d0f606bf49fca986ed58b02280ae3a1a945a639b9a1c"
+      "dist/index.js": "c01173750226c4714ed81db7c7c714cd8188053a90295dac4769201e17c3e6ad"
     },
     "engine": "@openai/codex",
     "engine_version": "0.175.0",

@@ -183,7 +183,78 @@
    const providerStartupConfig2 = state.providerStartupConfig ?? NO_PROVIDER_STARTUP_CONFIG;
    return { args: [...state.appServerStartupArgs ?? ["app-server"], ...providerStartupConfig2.args], env: providerStartupConfig2.env };
  }
-@@ -50883,7 +50974,6 @@
+@@ -50376,53 +50467,28 @@
+ // src/FastModeConfig.ts
+ var FAST_MODE_CONFIG_ID = "fast-mode";
+ var FAST_MODE_CATEGORY = "speed";
+-var FAST_MODE_ON = "on";
+-var FAST_MODE_OFF = "off";
+-var FAST_MODE_DESCRIPTION = "1.5x speed, increased usage";
+-function modelSupportsFast(model) {
+-  return model?.additionalSpeedTiers?.includes("fast") ?? false;
+-}
+-function serviceTierEnablesFast(serviceTier) {
+-  return serviceTier === "fast" || serviceTier === "priority";
+-}
+-function resolveFastServiceTier(fastModeEnabled, currentModelSupportsFast) {
+-  return fastModeEnabled && currentModelSupportsFast ? "fast" : null;
+-}
+ function clientSupportsBooleanConfigOptions(clientCapabilities) {
+   return clientCapabilities?.session?.configOptions?.boolean != null;
+ }
+-function createFastModeConfigOption(fastModeEnabled, useBooleanConfigOption = false) {
+-  if (useBooleanConfigOption) {
+-    return {
+-      id: FAST_MODE_CONFIG_ID,
+-      name: "Fast mode",
+-      description: FAST_MODE_DESCRIPTION,
+-      category: FAST_MODE_CATEGORY,
+-      type: "boolean",
+-      currentValue: fastModeEnabled
+-    };
++function speedChoices(model) {
++  const tiers = model?.serviceTiers?.map((tier) => tier.id) ?? [];
++  const legacy = model?.additionalSpeedTiers ?? [];
++  const options = [{ value: "standard", name: "Standard" }];
++  if (tiers.includes("priority") || tiers.includes("fast") || legacy.includes("fast")) {
++    options.push({ value: "fast", name: "Fast" });
+   }
+-  return {
+-    id: FAST_MODE_CONFIG_ID,
+-    name: "Fast mode",
+-    description: FAST_MODE_DESCRIPTION,
+-    category: FAST_MODE_CATEGORY,
+-    type: "select",
+-    currentValue: fastModeEnabled ? FAST_MODE_ON : FAST_MODE_OFF,
+-    options: [
+-      {
+-        value: FAST_MODE_OFF,
+-        name: "Off",
+-        description: "Default speed, normal usage"
+-      },
+-      {
+-        value: FAST_MODE_ON,
+-        name: "On",
+-        description: FAST_MODE_DESCRIPTION
+-      }
+-    ]
+-  };
++  if (tiers.includes("ultrafast") || legacy.includes("ultrafast")) {
++    options.push({ value: "ultrafast", name: "Ultrafast" });
++  }
++  return options;
++}
++function currentSpeed(state) {
++  return state.speedChoices.some((option) => option.value === state.speed) ? state.speed : "standard";
+ }
++function serviceTierForTurn(state) {
++  const speed = currentSpeed(state);
++  return speed === "standard" ? null : speed;
++}
+
+ // src/SteerLanding.ts
+ var SteerLanding = class {
+@@ -50883,7 +50949,6 @@
  import { randomUUID as randomUUID5 } from "node:crypto";
  
  // src/TitleGenerator.ts
@@ -191,7 +262,7 @@
  var RENAME_ECHO_TIMEOUT_MS = 5e3;
  var TITLE_SOURCE_MAX_CHARS = 4e3;
  var TITLE_OUTPUT_SCHEMA = {
-@@ -50985,8 +51075,7 @@
+@@ -50985,8 +51050,7 @@
  ${titleSource(userPromptText)}`,
          text_elements: []
        }],
@@ -201,7 +272,7 @@
      });
      const title = turnResult.turn.status === "completed" ? extractTitle(turnResult.turn) : null;
      if (title === null) throw new Error("Codex returned no usable session title");
-@@ -54141,7 +54230,8 @@
+@@ -54141,7 +54205,8 @@
          _meta: {
            // Presence means "this agent pushes `_auth/status_update`". It
            // never carries a payload, and the client never asks for one.
@@ -211,7 +282,7 @@
          }
        },
        authMethods: getCodexAuthMethods(_params.clientCapabilities),
-@@ -54175,7 +54265,8 @@
+@@ -54175,7 +54240,8 @@
            status: {},
            _meta: {
              // Presence means "this agent pushes `_auth/status_update`".
@@ -221,7 +292,105 @@
            }
          },
          providers: {},
-@@ -60227,7 +60318,10 @@
+@@ -55661,7 +55727,7 @@
+   liveSessionOptions(previous) {
+     return previous && (this.recovery === null || this.recovery.sessionIsLive(previous)) ? {
+       collaborationMode: previous.collaborationMode,
+-      currentServiceTier: previous.fastModeEnabled ? "fast" : null,
++      currentServiceTier: serviceTierForTurn(previous),
+       activePermissionProfileId: previous.agentMode.permissionProfileId
+     } : void 0;
+   }
+@@ -56357,15 +56423,11 @@
+     }
+   }
+   applyFastModeChange(sessionState, params) {
+-    const value = params.value;
+-    if (typeof value === "boolean") {
+-      sessionState.fastModeEnabled = value;
+-      return;
+-    }
+-    if (value !== FAST_MODE_ON && value !== FAST_MODE_OFF) {
++    const value = this.stringConfigValue(params);
++    if (!sessionState.speedChoices.some((option) => option.value === value)) {
+       throw RequestError.invalidParams();
+     }
+-    sessionState.fastModeEnabled = value === FAST_MODE_ON;
++    sessionState.speed = value;
+   }
+   stringConfigValue(params) {
+     if (typeof params.value !== "string") {
+@@ -56425,14 +56487,14 @@
+       const currentModel = this.findCurrentModel(resumed.models, sessionState.currentModelId);
+       sessionState.supportedReasoningEfforts = currentModel?.supportedReasoningEfforts ?? [];
+       sessionState.supportedInputModalities = currentModel?.inputModalities ?? ["text", "image"];
+-      sessionState.currentModelSupportsFast = modelSupportsFast(currentModel);
++      sessionState.speedChoices = speedChoices(currentModel);
+     });
+   }
+   applyModelAndEffort(sessionState, model, effort) {
+     sessionState.currentModelId = ModelId.fromComponents(model, effort).toString();
+     sessionState.supportedReasoningEfforts = model.supportedReasoningEfforts;
+     sessionState.supportedInputModalities = model.inputModalities;
+-    sessionState.currentModelSupportsFast = modelSupportsFast(model);
++    sessionState.speedChoices = speedChoices(model);
+   }
+   async unstable_setSessionModel(params) {
+     this.assertInstructionsReady(params.sessionId);
+@@ -56752,8 +56814,8 @@
+       agentMode: AgentMode.getInitialAgentMode(availableAgentModes, metadata.activePermissionProfileId),
+       availableAgentModes,
+       collaborationMode: metadata.collaborationMode,
+-      fastModeEnabled: serviceTierEnablesFast(metadata.currentServiceTier),
+-      currentModelSupportsFast: modelSupportsFast(model),
++      speed: metadata.currentServiceTier === "priority" ? "fast" : metadata.currentServiceTier ?? "standard",
++      speedChoices: speedChoices(model),
+       clientCapabilities: this.capabilities
+     };
+     if (previous?.localConfigOverrides) {
+@@ -56761,7 +56823,7 @@
+       const selections = [
+         { configId: MODEL_CONFIG_ID, value: model2 },
+         { configId: REASONING_EFFORT_CONFIG_ID, value: effort },
+-        { configId: FAST_MODE_CONFIG_ID, type: "boolean", value: previous.fastModeEnabled },
++        { configId: FAST_MODE_CONFIG_ID, type: "id", value: currentSpeed(previous) },
+         { configId: MODE_CONFIG_ID, value: previous.agentMode.id }
+       ];
+       for (const entry of selections) {
+@@ -56801,11 +56863,15 @@
+         )
+       );
+     }
+-    if (sessionState.currentModelSupportsFast) {
+-      configOptions.push(createFastModeConfigOption(
+-        sessionState.fastModeEnabled,
+-        this.booleanConfigOptionsSupported
+-      ));
++    if (sessionState.speedChoices.length > 1) {
++      configOptions.push({
++        id: FAST_MODE_CONFIG_ID,
++        name: "Speed",
++        category: FAST_MODE_CATEGORY,
++        type: "select",
++        currentValue: currentSpeed(sessionState),
++        options: sessionState.speedChoices
++      });
+     }
+     configOptions.push(
+       sessionState.agentMode.toConfigOption(
+@@ -58507,10 +58573,7 @@
+         throw RequestError.invalidRequest("The current model does not support image input");
+       }
+       const agentMode = sessionState.agentMode;
+-      const serviceTier = resolveFastServiceTier(
+-        sessionState.fastModeEnabled,
+-        sessionState.currentModelSupportsFast
+-      );
++      const serviceTier = serviceTierForTurn(sessionState);
+       this.beginPromptTokenUsage(sessionState);
+       ensurePendingTurnStart();
+       const priorRunningTurnId = sessionState.codexReportedRunningTurnId;
+@@ -60227,7 +60290,10 @@
    console.log(`${package_default.name} ${package_default.version}`);
    process.exit(0);
  }
@@ -233,7 +402,7 @@
    const args = process.argv.slice(3);
    runLoginCommand(args).then((success2) => process.exit(success2 ? 0 : 1)).catch((error62) => {
      console.error("Login error:", error62.message);
-@@ -60243,6 +60337,13 @@
+@@ -60243,6 +60309,13 @@
    startAcpServer();
  }
  function startAcpServer() {

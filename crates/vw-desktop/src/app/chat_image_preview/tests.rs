@@ -16,7 +16,7 @@ fn preview(app: &App) -> &Preview {
 }
 
 fn press(app: &mut App, key: Named, modifiers: Modifiers) {
-    let message = Message::View(ViewMessage::GlobalKeyPressed(Key::Named(key), modifiers));
+    let message = Message::View(Box::new(ViewMessage::GlobalKeyPressed(Key::Named(key), modifiers)));
     let _ = intercept(app, &message).expect("preview consumes global keys");
 }
 
@@ -182,21 +182,20 @@ fn task_preview_follows_body_threads_and_flat_activity_order() {
 fn note_gallery_keeps_window_and_selects_by_id_among_image_attachments() {
     use gateway_desktop_settings::note_files::Attachment;
 
-    let file = |id: &str, name: &str| Attachment {
-        id: id.repeat(32),
-        name: name.to_owned(),
-        size: 10,
-    };
+    let file =
+        |id: &str, name: &str| Attachment { id: id.repeat(32), name: name.to_owned(), size: 10 };
     let files = [file("a", "same.png"), file("b", "doc.txt"), file("c", "same.png")];
     for (kind, window) in [("memos", None), ("stickies", Some(iced::window::Id::unique()))] {
-        let mut gallery = Gallery::note(kind, &files, &files[2].id, window).unwrap();
+        let mut gallery = Gallery::note(kind, &files, &files[2].id, window, None).unwrap();
         assert_eq!(gallery.items.len(), 2);
         assert_eq!(gallery.index, 1);
         assert!(!gallery.current().can_save());
         assert_eq!(gallery.window(), window);
         gallery.index = 0;
         assert_eq!(gallery.window(), window);
-        assert!(Gallery::note(kind, &files, &files[1].id, window).is_none());
+        assert!(Gallery::note(kind, &files, &files[1].id, window, None).is_none());
+        let writable = Gallery::note(kind, &files, &files[2].id, window, Some(1)).unwrap();
+        assert!(writable.current().can_save());
     }
 }
 
@@ -211,7 +210,7 @@ fn note_preview_buttons_and_arrow_keys_navigate_from_clicked_image() {
     });
     for kind in ["memos", "stickies"] {
         let mut app = App::new().0;
-        let gallery = Gallery::note(kind, &files, &files[1].id, None).unwrap();
+        let gallery = Gallery::note(kind, &files, &files[1].id, None, Some(1)).unwrap();
         let _ = update(&mut app, Event::OpenGallery(gallery));
         assert_eq!(preview(&app).gallery.current().name(), "b.png");
         let next = preview(&app).next().unwrap();
@@ -226,4 +225,74 @@ fn note_preview_buttons_and_arrow_keys_navigate_from_clicked_image() {
         press(&mut app, Named::ArrowRight, Modifiers::empty());
         assert_eq!(preview(&app).gallery.current().name(), "b.png");
     }
+}
+
+#[test]
+fn preview_capsule_tokens_and_quiet_buttons_adapt_across_themes() {
+    use config_ui::VisualQualityMode;
+    use desktop_ui_controls::glass::resolve_glass_tokens;
+    use iced::widget::button;
+    use iced::{Color, Theme};
+
+    for theme in [Theme::Dark, Theme::Light] {
+        for mode in [
+            VisualQualityMode::Ultra,
+            VisualQualityMode::Balanced,
+            VisualQualityMode::ReducedTransparency,
+        ] {
+            let tokens = resolve_glass_tokens(&theme, None, mode, false, false);
+            let capsule = view::preview_capsule_tokens(&tokens);
+            assert!(
+                capsule.is_dark,
+                "floating preview toolbar capsule should keep dark frosted surface"
+            );
+            assert_eq!(capsule.quality_mode, mode);
+
+            let idle = view::capsule_action_style(
+                &theme,
+                button::Status::Active,
+                false,
+                capsule.text_primary,
+            );
+            let hovered = view::capsule_action_style(
+                &theme,
+                button::Status::Hovered,
+                false,
+                capsule.text_primary,
+            );
+            let selected = view::capsule_action_style(
+                &theme,
+                button::Status::Active,
+                true,
+                capsule.text_primary,
+            );
+            assert!(idle.background.is_none());
+            assert_eq!(idle.border.width, 0.0);
+            assert!(hovered.background.is_some());
+            assert!(selected.background.is_some());
+            assert_eq!(selected.border.width, 1.0);
+            assert_eq!(selected.border.radius.top_left, 999.0);
+            assert_ne!(idle.text_color, Color::TRANSPARENT);
+        }
+    }
+}
+
+#[test]
+fn with_preview_builds_dark_and_light_glass_overlays() {
+    use config_ui::VisualQualityMode;
+    use desktop_ui_controls::glass::resolve_glass_tokens;
+    use iced::Theme;
+
+    let mut app = App::new().0;
+    app.session_state.files = vec!["a.png".into(), "b.png".into()];
+    let _ = update(&mut app, Event::Open(Source::Draft("a.png".into())));
+
+    for theme in [Theme::Dark, Theme::Light] {
+        app.appearance.glass_tokens =
+            resolve_glass_tokens(&theme, None, VisualQualityMode::Ultra, false, false);
+        std::hint::black_box(view::with_preview(&app, None, iced::widget::Space::new().into()));
+    }
+
+    app.chat_image_preview.active.as_mut().unwrap().pending = Some(Destination::Close);
+    std::hint::black_box(view::with_preview(&app, None, iced::widget::Space::new().into()));
 }

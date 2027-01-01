@@ -27,7 +27,11 @@ pub(super) use view::with_preview;
 pub(crate) struct State {
     serial: u64,
     active: Option<Preview>,
+    edited_handles: std::collections::HashMap<PathBuf, Handle>,
+    edited_handle_order: std::collections::VecDeque<PathBuf>,
 }
+
+const MAX_EDITED_HANDLE_CACHE: usize = 128;
 
 impl State {
     pub(crate) fn is_open(&self) -> bool {
@@ -36,6 +40,25 @@ impl State {
 
     pub(crate) fn close(&mut self) {
         self.active = None;
+    }
+
+    fn next_serial(&mut self) -> u64 {
+        self.serial = self.serial.wrapping_add(1);
+        self.serial
+    }
+
+    fn record_edited_handle(&mut self, path: PathBuf, handle: Handle) {
+        self.edited_handles.insert(path.clone(), handle);
+        if let Some(pos) = self.edited_handle_order.iter().position(|existing| existing == &path) {
+            self.edited_handle_order.remove(pos);
+        }
+        self.edited_handle_order.push_back(path);
+        while self.edited_handles.len() > MAX_EDITED_HANDLE_CACHE {
+            let Some(oldest) = self.edited_handle_order.pop_front() else {
+                break;
+            };
+            self.edited_handles.remove(&oldest);
+        }
     }
 }
 
@@ -116,7 +139,11 @@ pub(crate) enum Event {
     Delete,
     Save,
     Saved(u64, Result<PathBuf, &'static str>),
+    NoteSaved(u64, Result<gateway_desktop_settings::note_files::Attachment, &'static str>),
+    EditedHandleCached(PathBuf, Handle),
     Download,
+    ExportDiagram(desktop_ui_controls::mermaid::Export),
+    DiagramExported(Result<Option<PathBuf>, &'static str>),
     Downloaded(u64, Result<Option<PathBuf>, &'static str>),
     Leave(Destination),
     KeepEditing,
@@ -132,12 +159,13 @@ pub(crate) fn open_note(
     files: &[gateway_desktop_settings::note_files::Attachment],
     selected: &str,
     window: Option<iced::window::Id>,
-) -> Option<Message> {
-    Gallery::note(kind, files, selected, window).map(|gallery| event(Event::OpenGallery(gallery)))
+    target: Option<u64>,
+) -> Option<Event> {
+    Gallery::note(kind, files, selected, window, target).map(Event::OpenGallery)
 }
 
 fn event(action: Event) -> Message {
-    Message::ChatImagePreview(action)
+    Message::ChatImagePreview(Box::new(action))
 }
 
 fn feedback(app: &mut App, kind: ToastKind, label: &'static str) -> Task<Message> {
@@ -177,18 +205,28 @@ fn scope_is_current(app: &App, preview: &Preview) -> bool {
 pub(super) fn intercept(app: &mut App, message: &Message) -> Option<Task<Message>> {
     let preview = app.chat_image_preview.active.as_ref()?;
     match message {
-        Message::View(ViewMessage::GlobalKeyPressed(key, modifiers)) => {
-            let action = shortcut(preview, key, *modifiers);
-            Some(action.map_or_else(Task::none, |action| update(app, action)))
+        Message::View(view) => match view.as_ref() {
+            ViewMessage::GlobalKeyPressed(key, modifiers) => {
+                let action = shortcut(preview, key, *modifiers);
+                Some(action.map_or_else(Task::none, |action| update(app, action)))
+            }
+            ViewMessage::DroppedFilePath(_) | ViewMessage::NavigateHistory(..) => {
+                Some(Task::none())
+            }
+            _ => None,
+        },
+        Message::Editor(editor)
+            if matches!(
+                editor.as_ref(),
+                EditorMessage::OpenSearch | EditorMessage::OpenReplace
+            ) =>
+        {
+            Some(Task::none())
         }
         Message::CopyShortcut
         | Message::CutShortcut
         | Message::PasteShortcut
-        | Message::ClipboardShortcutRouted { .. }
-        | Message::View(ViewMessage::DroppedFilePath(_) | ViewMessage::NavigateHistory(..))
-        | Message::Editor(EditorMessage::OpenSearch | EditorMessage::OpenReplace) => {
-            Some(Task::none())
-        }
+        | Message::ClipboardShortcutRouted { .. } => Some(Task::none()),
         _ => None,
     }
 }
@@ -259,7 +297,22 @@ pub(super) fn update(app: &mut App, action: Event) -> Task<Message> {
                 Err(label) => feedback(app, ToastKind::Error, label),
             };
         }
+        Event::ExportDiagram(export) => {
+            return Task::perform(storage::export_diagram(export), |result| {
+                event(Event::DiagramExported(result))
+            });
+        }
+        Event::DiagramExported(result) => return match result {
+            Ok(Some(_)) => feedback(app, ToastKind::Success, "图片已保存"),
+            Ok(None) => Task::none(),
+            Err(label) => feedback(app, ToastKind::Error, label),
+        },
         Event::Saved(id, result) => return finish_save(app, id, result),
+        Event::NoteSaved(id, result) => return finish_note_save(app, id, result),
+        Event::EditedHandleCached(path, handle) => {
+            app.chat_image_preview.record_edited_handle(path, handle);
+            return Task::none();
+        }
         Event::Downloaded(id, result) => return finish_download(app, id, result),
         _ => {}
     }
@@ -400,7 +453,8 @@ pub(super) fn update(app: &mut App, action: Event) -> Task<Message> {
                 return leave(app, destination);
             }
         }
-        Event::Copied(..) | Event::Loaded(..) | Event::OpenGallery(_) | Event::Open(_) | Event::Saved(..) | Event::Downloaded(..) => {}
+        Event::ExportDiagram(_) | Event::DiagramExported(..)
+        | Event::Copied(..) | Event::Loaded(..) | Event::OpenGallery(_) | Event::Open(_) | Event::Saved(..) | Event::NoteSaved(..) | Event::EditedHandleCached(..) | Event::Downloaded(..) => {}
     }
     Task::none()
 }
@@ -447,9 +501,26 @@ fn start(app: &mut App, gallery: Gallery, endpoint: GatewayEndpoint) -> Task<Mes
         saved_edits: false,
         pending: None,
     });
-    Task::perform(storage::load(source, endpoint), move |result| {
+    let edited = storage::edited_path(&source, &endpoint);
+    let load_task = Task::perform(storage::load(source, endpoint), move |result| {
         event(Event::Loaded(id, result.map(Arc::new)))
-    })
+    });
+    let Some(edited_path) = edited else {
+        return load_task;
+    };
+    let probe_task = Task::perform(
+        async move {
+            crate::app::spawn_blocking_opt(move || {
+                edited_handle(&edited_path).map(|handle| (edited_path, handle))
+            })
+            .await
+        },
+        |resolved| match resolved {
+            Some((path, handle)) => event(Event::EditedHandleCached(path, handle)),
+            None => Message::None,
+        },
+    );
+    Task::batch([load_task, probe_task])
 }
 
 fn color_hex(color: iced::Color) -> String {
@@ -480,6 +551,16 @@ fn save(app: &mut App) -> Task<Message> {
     let endpoint = preview.endpoint.clone();
     let data = Arc::clone(image);
     let editor = preview.editor.clone();
+    if let Source::NoteAttachment { kind, ref file, .. } = source {
+        let name = file.name.clone();
+        return Task::perform(
+            async move {
+                let pixels = composite(editor, data).await?;
+                storage::upload_note_image(endpoint, kind, name, pixels).await
+            },
+            move |result| event(Event::NoteSaved(id, result)),
+        );
+    }
     Task::perform(
         async move {
             let pixels = composite(editor, data).await?;
@@ -544,7 +625,18 @@ fn finish_save(app: &mut App, id: u64, result: Result<PathBuf, &'static str>) ->
         return Task::none();
     }
     preview.busy = None;
-    let outcome = result.and_then(|path| apply_saved_path(app, &mut preview, path));
+    let outcome = result.and_then(|path| {
+        let rev = app.chat_image_preview.next_serial();
+        let key = path.with_extension(format!("edit-{rev}.png"));
+        let handle = Handle::Path(Handle::from_path(key).id(), path.clone());
+        let saved_for_history = storage::edited_path(preview.gallery.current(), &preview.endpoint)
+            .is_some_and(|expected| expected == path);
+        apply_saved_path(app, &mut preview, path.clone())?;
+        if saved_for_history {
+            app.chat_image_preview.record_edited_handle(path, handle);
+        }
+        Ok(())
+    });
     if outcome.is_ok() {
         preview.editor.mark_saved();
         preview.saved_edits = true;
@@ -552,6 +644,49 @@ fn finish_save(app: &mut App, id: u64, result: Result<PathBuf, &'static str>) ->
     app.chat_image_preview.active = Some(preview);
     match outcome {
         Ok(()) => feedback(app, ToastKind::Success, "图片已保存"),
+        Err(label) => feedback(app, ToastKind::Error, label),
+    }
+}
+
+fn finish_note_save(
+    app: &mut App,
+    id: u64,
+    result: Result<gateway_desktop_settings::note_files::Attachment, &'static str>,
+) -> Task<Message> {
+    let Some(mut preview) = app.chat_image_preview.active.take() else {
+        return Task::none();
+    };
+    if preview.id != id || preview.busy != Some(Operation::Save) {
+        app.chat_image_preview.active = Some(preview);
+        return Task::none();
+    }
+    preview.busy = None;
+    let outcome = result.and_then(|replacement| {
+        let error = "无法保存附件";
+        if !scope_is_current(app, &preview) {
+            return Err(error);
+        }
+        let Source::NoteAttachment { kind, file, target: Some(target), .. } =
+            &mut preview.gallery.items[preview.gallery.index]
+        else {
+            return Err(error);
+        };
+        let task = crate::app::resource_tabs::replace_note_image(
+            app,
+            kind,
+            *target,
+            file,
+            replacement.clone(),
+        )
+        .ok_or(error)?;
+        *file = replacement;
+        preview.editor.mark_saved();
+        preview.saved_edits = true;
+        Ok(task)
+    });
+    app.chat_image_preview.active = Some(preview);
+    match outcome {
+        Ok(task) => task,
         Err(label) => feedback(app, ToastKind::Error, label),
     }
 }
@@ -605,6 +740,9 @@ fn replace_attachment(files: &mut [String], old: &str, replacement: &str) -> Opt
 }
 
 pub(crate) fn display_handle(app: &App, source: &Source) -> Option<Handle> {
+    if app.chat_image_preview.edited_handles.is_empty() {
+        return None;
+    }
     let settings = &app.gateway_client_settings;
     let server = settings.servers.iter().find(|server| server.id == settings.selected_server_id)?;
     let config = config_ui::GatewayClientSystemSettingsConfig {
@@ -614,7 +752,7 @@ pub(crate) fn display_handle(app: &App, source: &Source) -> Option<Handle> {
     };
     let endpoint = desktop_config::config_gateway::gateway_client_endpoint_from_config(&config);
     let path = storage::edited_path(source, &endpoint)?;
-    edited_handle(&path)
+    app.chat_image_preview.edited_handles.get(&path).cloned()
 }
 
 fn edited_handle(path: &Path) -> Option<Handle> {

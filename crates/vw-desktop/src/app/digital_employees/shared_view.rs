@@ -46,7 +46,7 @@ pub(super) fn view<'a>(i18n: desktop_i18n::I18n,
                     action(
                         i18n.__("登录识矩"),
                         None,
-                        Some(Message::Account(AccountMessage::StartBrowserLogin)),
+                        Some(Message::Account(Box::new(AccountMessage::StartBrowserLogin))),
                         true
                     )
                 ]

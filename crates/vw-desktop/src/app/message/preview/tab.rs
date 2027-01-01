@@ -186,7 +186,7 @@ pub(crate) struct EditorFocus {
     canvas_focused: bool,
 }
 
-pub(in crate::app::message) fn visible_editor(app: &App) -> Option<&PreviewTab> {
+pub(in crate::app) fn visible_editor(app: &App) -> Option<&PreviewTab> {
     let resource = crate::app::resource_tabs::active_file_path(app).is_some();
     if app.navigation_panels.show_system_settings
         || (!resource && app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile)
@@ -329,7 +329,7 @@ pub(super) fn file_action(app: &mut App, path: &str, action: TabFileAction) -> T
             crate::app::message::project::file_tree::reveal_file(app, &path)
         }
         TabFileAction::RevealInFinder => {
-            Task::done(Message::View(ViewMessage::OpenPathInFinder(absolute_path())))
+            Task::done(Message::View(Box::new(ViewMessage::OpenPathInFinder(absolute_path()))))
         }
         #[cfg(not(target_arch = "wasm32"))]
         TabFileAction::OpenInTerminal => {
@@ -393,18 +393,36 @@ pub(super) fn open_active_in_standalone(app: &mut App) -> Task<Message> {
 }
 
 pub(crate) fn open_resource(app: &mut App, path: String, root: Option<String>) -> Task<Message> {
+    load_resource(app, path, root, true)
+}
+
+pub(crate) fn load_background_resource(app: &mut App, path: String, root: Option<String>) -> Task<Message> {
+    load_resource(app, path, root, false)
+}
+
+fn load_resource(app: &mut App, path: String, root: Option<String>, focus: bool) -> Task<Message> {
     let appearance = appearance(app);
     let mut actions = Vec::new();
     let mut state = state_for_project(app, None).expect("standalone editor storage");
-    domain::dismiss_preview_popup_menus(&mut state);
+    let background = if focus {
+        domain::dismiss_preview_popup_menus(&mut state);
+        None
+    } else {
+        Some((state.active_preview_path.take(), state.pending_preview_goto.take()))
+    };
     let task = domain::update(&mut state, appearance, &mut actions, PreviewMessage::Open(path.clone()));
     if let Some(tab) = state.preview_tabs.iter_mut().find(|tab| tab.path == path)
         && tab.standalone_project_root.is_none()
     {
         tab.standalone_project_root = root.clone();
     }
-    app.preview_state.editor_popover = None;
-    app.focus_area = FocusArea::Preview;
+    if let Some((selected, pending)) = background {
+        *state.active_preview_path = selected;
+        *state.pending_preview_goto = pending;
+    } else {
+        app.preview_state.editor_popover = None;
+        app.focus_area = FocusArea::Preview;
+    }
     run_effects_with_root(task, None, root)
 }
 
@@ -523,15 +541,18 @@ fn update_in_surface(
         }
     }
     tasks.push(run_effects_with_root(task, project, load_root).map(move |message| match message {
-        Message::Preview(PreviewMessage::Open(path)) if opened_resource => {
-            crate::app::resource_tabs::message(crate::app::resource_tabs::Event::OpenEditorPath(path))
-        }
+        Message::Preview(preview) if opened_resource => match *preview {
+            PreviewMessage::Open(path) => {
+                crate::app::resource_tabs::message(crate::app::resource_tabs::Event::OpenEditorPath(path))
+            }
+            preview => Message::Preview(Box::new(preview)),
+        },
         message => message,
     }));
     if let Some(mode) = auto_save_mode { tasks.push(crate::app::config::update_system_settings_config_async(move |system| system.preview_auto_save = mode)); }
     if opening.is_some() {
         if in_project {
-            if reveal_work_resources { tasks.push(Task::done(Message::View(ViewMessage::WorkResourceModeSelected(WorkResourceMode::WorkspaceFiles)))); }
+            if reveal_work_resources { tasks.push(Task::done(Message::View(Box::new(ViewMessage::WorkResourceModeSelected(WorkResourceMode::WorkspaceFiles))))); }
         } else {
             ensure_standalone_tab(app);
             app.navigation_tabs.active_tab_id = Some(EDITOR_TAB_ID.to_owned());
@@ -548,9 +569,9 @@ fn run_effects(task: Task<Effect>, project_path: Option<String>) -> Task<Message
 
 fn run_effects_with_root(task: Task<Effect>, project_path: Option<String>, load_root: Option<String>) -> Task<Message> {
     task.then(move |effect| match effect {
-        Effect::Preview(message) => Task::done(Message::Preview(message)),
+        Effect::Preview(message) => Task::done(Message::Preview(Box::new(message))),
         Effect::GotoRetry(line, col) => {
-            let message = Message::Preview(PreviewMessage::EditorEvent(iced_code_editor::Message::GotoPosition(line, col)));
+            let message = Message::Preview(Box::new(PreviewMessage::EditorEvent(iced_code_editor::Message::GotoPosition(line, col))));
             Task::done(message.clone()).chain(crate::app::message::after(std::time::Duration::from_millis(24), message))
         }
         Effect::Load { path, tab_id } => {
@@ -562,11 +583,11 @@ fn run_effects_with_root(task: Task<Effect>, project_path: Option<String>, load_
                 ).await;
                 Message::PreviewIoFinished {
                     project_path,
-                    load_tab_id: Some(tab_id),
-                    message: match result {
+                    load_tab_id: Some(Box::new(tab_id)),
+                    message: Box::new(match result {
                         Ok((content, truncated)) => PreviewMessage::OpenLoaded { path, content, truncated },
                         Err(error) => PreviewMessage::OpenFailed { path, error },
-                    },
+                    }),
                 }
             })
         }
@@ -579,7 +600,7 @@ fn run_effects_with_root(task: Task<Effect>, project_path: Option<String>, load_
                 Message::PreviewIoFinished {
                     project_path,
                     load_tab_id: None,
-                    message: PreviewMessage::SaveFileFinished { path, content, notify, result },
+                    message: Box::new(PreviewMessage::SaveFileFinished { path, content, notify, result }),
                 }
             })
         }

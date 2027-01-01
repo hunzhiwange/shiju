@@ -7,7 +7,7 @@ use iced::Task;
 pub(super) fn open(app: &mut App, url: String, project: Option<String>) -> Task<Message> {
     let (path, location) = split_location(&url);
     if path.contains(':') {
-        return Task::done(Message::View(ViewMessage::OpenUrlExternal(url)));
+        return Task::done(Message::View(Box::new(ViewMessage::OpenUrlExternal(url))));
     }
     if let Some(LinkTarget::File(link)) = LinkTarget::markdown_target(path)
         && let Some(task) = open_relative(app, &link, location, project)

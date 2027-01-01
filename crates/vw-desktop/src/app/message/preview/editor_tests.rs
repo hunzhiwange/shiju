@@ -106,6 +106,41 @@ fn context_menu_open_preserves_valid_selection_and_requires_active_path() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn preview_note_actions_use_the_live_document_and_do_not_copy_or_edit() {
+    use crate::app::resource_tabs::Event;
+    use desktop_ui_controls::text_editor_context_menu::NoteTarget;
+    use iced_code_editor::Message as EditorEvent;
+
+    let mut app = test_app();
+    let path = "/workspace/draft.md";
+    let mut draft = tab(path, "saved");
+    draft.editor = Editor::new("# Draft\n\nselected word", "md");
+    app.navigation_tabs.active_preview_path = Some(path.to_string());
+    app.navigation_tabs.preview_tabs = vec![draft];
+    for (target, expected) in [
+        (NoteTarget::Memo, "# Draft\n\nselected word"),
+        (NoteTarget::Sticky, "selected"),
+    ] {
+        if target == NoteTarget::Sticky {
+            let editor = &mut app.navigation_tabs.preview_tabs[0].editor.inner;
+            editor.request_focus();
+            let _ = editor.update(&EditorEvent::CanvasFocusGained);
+            let _ = editor.update(&EditorEvent::GotoPosition(2, 2));
+            let _ = editor.update(&EditorEvent::SelectNextOccurrence);
+        }
+        let action = EditorEvent::CustomContextMenuAction(target.editor_action().to_owned());
+        let task = update(&mut app, PreviewMessage::EditorEvent(action));
+        let events = iced::futures::executor::block_on(collect_task_messages(task));
+        assert!(matches!(
+            events.as_slice(),
+            [Message::View(__inner)]
+                if matches!(__inner.as_ref(), message::ViewMessage::ResourceTab(Event::AddNote(request)) if request.target == target && request.text == expected)));
+        assert!(!app.navigation_tabs.preview_tabs[0].is_dirty);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn preview_context_menu_custom_actions_route_before_editor_update() {
     let mut app = test_app();
 
@@ -117,8 +152,8 @@ fn preview_context_menu_custom_actions_route_before_editor_update() {
     )));
     assert!(matches!(
         insert_selection.as_slice(),
-        [Message::Chat(message::ChatMessage::InsertSelected)]
-    ));
+        [Message::Chat(__inner)]
+     if matches!(__inner.as_ref(), message::ChatMessage::InsertSelected)));
 
     let insert_positions = iced::futures::executor::block_on(collect_task_messages(update(
         &mut app,
@@ -128,8 +163,8 @@ fn preview_context_menu_custom_actions_route_before_editor_update() {
     )));
     assert!(matches!(
         insert_positions.as_slice(),
-        [Message::Chat(message::ChatMessage::InsertSelectionPositions)]
-    ));
+        [Message::Chat(__inner)]
+     if matches!(__inner.as_ref(), message::ChatMessage::InsertSelectionPositions)));
 
     let unknown = iced::futures::executor::block_on(collect_task_messages(update(
         &mut app,
@@ -155,8 +190,7 @@ async fn preview_context_menu_reveal_routes_gateway_path_without_local_file_chec
     let messages = collect_task_messages(task).await;
     assert!(matches!(
         messages.as_slice(),
-        [Message::View(message::ViewMessage::OpenPathInFinder(target))] if target == &path
-    ));
+        [Message::View(__inner)] if matches!(__inner.as_ref(), message::ViewMessage::OpenPathInFinder(target) if target == &path)));
 }
 
 #[test]
@@ -241,8 +275,8 @@ async fn editor_event_completion_keyboard_navigation_returns_preview_messages() 
     let up_messages = collect_task_messages(up_task).await;
     assert!(matches!(
         up_messages.as_slice(),
-        [crate::app::Message::Preview(PreviewMessage::LspCompletionNavigateUp)]
-    ));
+        [crate::app::Message::Preview(__inner)]
+     if matches!(__inner.as_ref(), PreviewMessage::LspCompletionNavigateUp)));
 
     let down_task = update(
         &mut app,
@@ -254,16 +288,16 @@ async fn editor_event_completion_keyboard_navigation_returns_preview_messages() 
     let down_messages = collect_task_messages(down_task).await;
     assert!(matches!(
         down_messages.as_slice(),
-        [crate::app::Message::Preview(PreviewMessage::LspCompletionNavigateDown)]
-    ));
+        [crate::app::Message::Preview(__inner)]
+     if matches!(__inner.as_ref(), PreviewMessage::LspCompletionNavigateDown)));
 
     let enter_task =
         update(&mut app, PreviewMessage::EditorEvent(iced_code_editor::Message::Enter));
     let enter_messages = collect_task_messages(enter_task).await;
     assert!(matches!(
         enter_messages.as_slice(),
-        [crate::app::Message::Preview(PreviewMessage::LspCompletionConfirm)]
-    ));
+        [crate::app::Message::Preview(__inner)]
+     if matches!(__inner.as_ref(), PreviewMessage::LspCompletionConfirm)));
 }
 
 

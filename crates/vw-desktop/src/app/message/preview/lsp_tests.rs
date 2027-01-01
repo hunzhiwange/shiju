@@ -306,6 +306,50 @@ fn tick_when_enabled_processes_lsp_events() {
 }
 
 #[test]
+fn lsp_redraws_only_for_visible_changes_and_hover_expiry() {
+    use crate::app::lsp::LspEvent;
+
+    let mut app = app();
+    let id = iced::window::Id::unique();
+    app.register_primary_window(id);
+    app.work_browser.window_focused = false;
+    app.preview_state.lsp_disabled = false;
+    app.navigation_tabs.active_preview_path = Some("/tmp/main.rs".into());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.lsp_events = Some(receiver);
+
+    let _ = super::lsp::tick(&mut app);
+    assert!(app.main_windows.take_redraw_requests().is_empty());
+    for expected in [vec![id], vec![]] {
+        sender.send(LspEvent::Hover { text: "docs".into() }).unwrap();
+        let _ = super::lsp::tick(&mut app);
+        assert_eq!(app.main_windows.take_redraw_requests(), expected);
+    }
+    app.preview_state.lsp_hover_hide_deadline = Some(std::time::Instant::now());
+    let _ = super::lsp::tick(&mut app);
+    assert_eq!(app.main_windows.take_redraw_requests(), vec![id]);
+    assert!(!app.preview_state.lsp_overlay.hover_visible);
+
+    for (percentage, expected) in [(10, vec![id]), (10, vec![]), (40, vec![id])] {
+        sender
+            .send(LspEvent::Progress {
+                token: "index".into(),
+                server_key: "rust-analyzer".into(),
+                title: "Indexing".into(),
+                message: None,
+                percentage: Some(percentage),
+                done: false,
+            })
+            .unwrap();
+        let _ = super::lsp::tick(&mut app);
+        assert_eq!(app.main_windows.take_redraw_requests(), expected);
+    }
+    drop(sender);
+    let _ = super::lsp::tick(&mut app);
+    assert!(app.main_windows.take_redraw_requests().is_empty());
+}
+
+#[test]
 fn focus_and_completion_scroll_tasks_are_constructible() {
     let _focus = super::lsp::focus_hover_overlay();
     let _scroll_top = super::lsp::completion_scroll_task(0);

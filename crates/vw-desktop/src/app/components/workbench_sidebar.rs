@@ -4,7 +4,7 @@ use crate::app::workbench_projects::{self, Event, SEARCH_INPUT};
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
-use desktop_ui_controls::overlays::{BelowOverlay, PointBelowOverlay};
+use desktop_ui_controls::overlays::{BelowOverlay, PointBelowOverlay, SideOverlay};
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
@@ -14,15 +14,13 @@ use desktop_ui_controls::system_settings_common::{
 };
 use desktop_ui_controls::tooltip::{project_tooltip, tooltip_dark_style};
 use desktop_workspace::project_order::view as project_drag;
-use desktop_workspace::views::project::components::{
-    projects_list::title_tooltip, sessions_panel::project_title_label,
-};
+use desktop_workspace::views::project::components::sessions_panel::project_title_label;
 use iced::widget::{
     Column, Space, button, column, container, row, scrollable, svg, text, tooltip,
 };
 use iced::{Alignment, Color, Element, Length, Theme};
 
-const PROJECT_LOGO_SIZE: f32 = 23.0;
+const PROJECT_LOGO_SIZE: f32 = 20.0;
 const SIDEBAR_BUTTON_PADDING: [u16; 2] = [4, 6];
 
 pub(crate) fn project_avatar<'a>(
@@ -53,7 +51,7 @@ pub(crate) fn project_avatar_row<'a>(
         content = content.push(icon_svg(Icon::StarFill, 11.0).style(icon_btn_svg_style));
     }
     let drag = app.project_order.drag(list);
-    let drag_message = |event| Message::ProjectOrdering(project_order::Event::Drag(list, event));
+    let drag_message = |event| Message::ProjectOrdering(Box::new(project_order::Event::Drag(list, event)));
     let button = sidebar_button(content, action, selected).into();
     let button = if order.is_some() {
         let i18n = I18n::new(app.general_settings.desktop_locale);
@@ -73,7 +71,7 @@ pub(crate) fn project_avatar_row<'a>(
     let row = RightClickArea::new(
         button,
         Box::new(move |point| {
-            Message::WorkbenchProjects(Event::OpenMenu(list, id.map(str::to_owned), directory.to_owned(), point))
+            Message::WorkbenchProjects(Box::new(Event::OpenMenu(list, id.map(str::to_owned), directory.to_owned(), point)))
         }),
     )
     .preserve_on_right_click()
@@ -91,17 +89,17 @@ pub(crate) fn project_header<'a>(
 ) -> Element<'a, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let add = (refresh.is_some() && !app.workbench_projects.adding)
-        .then_some(Message::WorkbenchProjects(Event::Add(list)));
+        .then_some(Message::WorkbenchProjects(Box::new(Event::Add(list))));
     let search = app.workbench_projects.search(list);
     let label = i18n.__("搜索项目");
-    let close = Message::WorkbenchProjects(Event::SearchClosed(list));
+    let close = Message::WorkbenchProjects(Box::new(Event::SearchClosed(list)));
     let search_button = if search.is_some() {
         project_header_button(Icon::X, i18n.__("收起搜索"), Some(close.clone()))
     } else {
         project_header_button(
             Icon::Search,
             label,
-            Some(Message::WorkbenchProjects(Event::SearchOpened(list))),
+            Some(Message::WorkbenchProjects(Box::new(Event::SearchOpened(list)))),
         )
     };
     let sort_button = (matches!(
@@ -119,7 +117,7 @@ pub(crate) fn project_header<'a>(
             app.project_order
                 .order()
                 .is_some()
-                .then_some(Message::ProjectOrdering(project_order::Event::SortByName(list))),
+                .then_some(Message::ProjectOrdering(Box::new(project_order::Event::SortByName(list)))),
         )
     });
     let actions = row![search_button]
@@ -139,13 +137,13 @@ pub(crate) fn project_header<'a>(
     let input = settings_text_input(label, &search.query)
         .id(SEARCH_INPUT)
         .width(Length::Fill)
-        .on_input(move |query| Message::WorkbenchProjects(Event::SearchChanged(list, query)));
+        .on_input(move |query| Message::WorkbenchProjects(Box::new(Event::SearchChanged(list, query))));
     let mut controls = row![input].spacing(3).align_y(Alignment::Center);
     if !search.query.is_empty() {
         controls = controls.push(icon_btn(
             Icon::Eraser,
             i18n.__("清空"),
-            Some(Message::WorkbenchProjects(Event::SearchChanged(list, String::new()))),
+            Some(Message::WorkbenchProjects(Box::new(Event::SearchChanged(list, String::new())))),
         ));
     }
     let search_row = container(controls).padding([2, 7]).width(Length::Fill);
@@ -183,14 +181,14 @@ pub(crate) fn workspace_project_title<'a>(
     path: &str,
 ) -> Element<'a, Message> {
     if workbench_projects::workspace_picker_target(app, false) != Some(path) {
-        return title_tooltip(project_title_label(title.clone()), title, tooltip::Position::Right);
+        return project_title_label(title).into();
     }
 
     let list = ProjectList::WorkspacePicker;
     let open = workbench_projects::workspace_picker_open_at(app, false);
-    let change = |open| Message::WorkbenchProjects(Event::WorkspacePickerChanged(open));
+    let change = |open| Message::WorkbenchProjects(Box::new(Event::WorkspacePickerChanged(open)));
     let icon = if open { Icon::ChevronUp } else { Icon::ChevronDown };
-    let label: Element<'a, Message> = project_title_label(title.clone()).into();
+    let label: Element<'a, Message> = project_title_label(title).overflow_tooltip(!open).into();
     let anchor = button(
         row![
             label,
@@ -211,11 +209,11 @@ pub(crate) fn workspace_project_title<'a>(
         icon_btn_style(theme, status)
     });
     if !open {
-        return title_tooltip(anchor, title, tooltip::Position::Right);
+        return anchor.into();
     }
 
     let refresh = (!app.workbench_projects.catalog_loading)
-        .then_some(Message::WorkbenchProjects(Event::RefreshWorkspace));
+        .then_some(Message::WorkbenchProjects(Box::new(Event::RefreshWorkspace)));
     workspace_picker_popup(app, list, anchor.into(), path, refresh, change(false))
 }
 
@@ -226,7 +224,7 @@ pub(crate) fn inline_git_project_picker<'a>(
 ) -> Element<'a, Message> {
     let can_open = workbench_projects::workspace_picker_target(app, true) == Some(path);
     let open = can_open && workbench_projects::workspace_picker_open_at(app, true);
-    let change = |open| Message::WorkbenchProjects(Event::InlineProjectPickerChanged(open));
+    let change = |open| Message::WorkbenchProjects(Box::new(Event::InlineProjectPickerChanged(open)));
     let anchor = git_project_picker_anchor(
         app,
         title.clone(),
@@ -238,7 +236,7 @@ pub(crate) fn inline_git_project_picker<'a>(
         return project_tooltip(anchor, title, path, tooltip::Position::Bottom);
     }
     let refresh = (!app.workbench_projects.catalog_loading)
-        .then_some(Message::WorkbenchProjects(Event::RefreshWorkspace));
+        .then_some(Message::WorkbenchProjects(Box::new(Event::RefreshWorkspace)));
     workspace_picker_popup(app, ProjectList::WorkspacePicker, anchor, path, refresh, change(false))
 }
 
@@ -347,6 +345,25 @@ pub(in crate::app) fn reveal_workspace_project() -> iced::Task<Message> {
     )
 }
 
+pub(crate) fn rail_project_picker<'a>(
+    app: &'a App,
+    trigger: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let refresh = (!app.workbench_projects.catalog_loading)
+        .then_some(Message::WorkbenchProjects(Box::new(Event::RefreshWorkspace)));
+    let close = Message::Project(Box::new(
+        crate::app::message::ProjectMessage::CodeProjectsMenuChanged(false),
+    ));
+    workspace_picker_popup(
+        app,
+        ProjectList::WorkspacePicker,
+        trigger,
+        app.navigation_tabs.project_path.as_deref().unwrap_or_default(),
+        refresh,
+        close,
+    )
+}
+
 fn workspace_picker_popup<'a>(
     app: &'a App,
     list: ProjectList,
@@ -380,9 +397,9 @@ fn workspace_picker_popup<'a>(
             directory,
             id,
             directory == path,
-            Some(Message::WorkbenchProjects(Event::WorkspaceProjectSelected(
+            Some(Message::WorkbenchProjects(Box::new(Event::WorkspaceProjectSelected(
                 directory.to_owned(),
-            ))),
+            )))),
             tooltip::Position::Right,
         );
         rows = rows.push(if directory == path {
@@ -414,6 +431,24 @@ fn project_picker_overlay<'a>(
         .padding([6, 2])
         .style(settings_panel_style);
     let popup = with_project_menu(app, list, popup.into());
+    if list == ProjectList::WorkspacePicker && app.navigation_mode.code_projects_menu_open {
+        let editing = app.workbench_projects.search(list).is_some()
+            || app.workbench_projects.menu(list).is_some();
+        let popup = if editing {
+            popup
+        } else {
+            with_settings_modal_escape(popup, on_close.clone())
+        };
+        let overlay = SideOverlay::new(anchor, popup)
+            .show(true)
+            .gap(10.0)
+            .on_close(on_close.clone());
+        return if editing || app.project_order.drag(list).is_some() {
+            overlay.into()
+        } else {
+            overlay.on_mouse_exit(on_close).into()
+        };
+    }
     let overlay = BelowOverlay::new(anchor, popup)
         .show(true)
         .within_window()
@@ -457,9 +492,8 @@ pub(crate) fn with_project_menu<'a>(
             .show(true)
             .global_anchor(menu.point)
             .gap(3.0)
-            .close_on_target_click(true)
-            .capture_keyboard()
-            .on_close(Message::WorkbenchProjects(Event::CloseMenu))
+            .context_menu()
+            .on_close(Message::WorkbenchProjects(Box::new(Event::CloseMenu)))
             .into(),
         None => overlay.into(),
     }
@@ -477,7 +511,7 @@ fn project_menu(
         });
         sidebar_button(
             row![icon, text(label).size(13)].spacing(9).align_y(Alignment::Center),
-            Some(Message::WorkbenchProjects(event)), false,
+            Some(Message::WorkbenchProjects(Box::new(event))), false,
         )
     };
     let mut items = column![item(Icon::Pencil, i18n.__("编辑项目"), Event::Edit)].spacing(3);
@@ -510,8 +544,16 @@ pub(crate) fn sidebar_section<'a>(
     header: Element<'a, Message>,
     rows: Column<'a, Message>,
 ) -> Element<'a, Message> {
+    sidebar_section_with_style(header, rows, sidebar_surface)
+}
+
+pub(crate) fn sidebar_section_with_style<'a>(
+    header: Element<'a, Message>,
+    rows: Column<'a, Message>,
+    style: impl Fn(&Theme) -> container::Style + 'a,
+) -> Element<'a, Message> {
     container(column![header, vertical(rows).height(Length::Fill)])
-        .style(sidebar_surface)
+        .style(style)
         .padding([2, 2])
         .width(Length::Fill)
         .height(Length::Fill)

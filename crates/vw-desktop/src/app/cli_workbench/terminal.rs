@@ -15,6 +15,9 @@ use super::{
 
 const POLL_WAIT_MS: u64 = 5_000;
 const BURST_FRAME_INTERVAL: Duration = Duration::from_millis(8);
+const TERMINAL_POLL_BASE_MS: u64 = 16;
+const TERMINAL_POLL_MAX_MS: u64 = 250;
+const TERMINAL_POLL_MAX_BACKOFF_STREAK: u8 = 4;
 
 #[derive(Default)]
 pub(super) struct Attachment {
@@ -32,6 +35,7 @@ pub(super) struct Attachment {
     failures: u8,
     last_output_at: Option<Instant>,
     burst_frames: u8,
+    idle_poll_streak: u8,
     size: Option<CliWorkbenchTerminalSize>,
     size_pending: bool,
 }
@@ -45,6 +49,39 @@ impl Attachment {
         self.connected && self.view.as_ref().is_some_and(|view| view.cursor() > 0)
     }
 
+    pub(super) fn output_changes_view(
+        &self,
+        widget: &widget::Id,
+        cursor: u64,
+        result: &Result<CliWorkbenchTerminalOutput, CliWorkbenchError>,
+    ) -> bool {
+        let Some(view) = &self.view else { return false };
+        if view.widget_id() != *widget {
+            return false;
+        }
+        let Ok(output) = result else { return true };
+        // Even an empty read can flush a synchronized terminal frame or restore a connection.
+        !self.connected
+            || self.error.is_some()
+            || view.sync_timeout().is_some()
+            || !output.bytes.is_empty()
+            || output.finished
+            || output.truncated
+            || view.cursor() != cursor
+            || output.start != cursor
+            || output.next != cursor
+    }
+
+    pub(super) fn poll_interval(&self) -> Duration {
+        let shift = self.idle_poll_streak.min(TERMINAL_POLL_MAX_BACKOFF_STREAK);
+        let millis = (TERMINAL_POLL_BASE_MS << shift).min(TERMINAL_POLL_MAX_MS);
+        Duration::from_millis(millis)
+    }
+
+    pub(super) fn reset_idle_poll_backoff(&mut self) {
+        self.idle_poll_streak = 0;
+    }
+
     pub(super) fn waiting_to_retry(&self) -> bool {
         self.retry_at.is_some_and(|deadline| Instant::now() < deadline)
     }
@@ -52,6 +89,7 @@ impl Attachment {
     pub(super) fn retry_now(&mut self) {
         self.retry_at = None;
         self.failures = 0;
+        self.idle_poll_streak = 0;
     }
 
     fn schedule_retry(&mut self) {
@@ -99,6 +137,7 @@ pub(super) fn paste_prompt(
     }
     let Some(tab) = state.tab_mut(&key) else { return Task::none() };
     tab.terminal.pending_paste = Some(prompt);
+    tab.terminal.reset_idle_poll_backoff();
     state.dialog = None;
     Task::batch([focus(state), flush(state, id, key)])
 }
@@ -161,6 +200,7 @@ pub(super) fn tick(
     id: window::Id,
     theme: &Theme,
     groups: &[u64],
+    allow_focus: bool,
 ) -> Task<Message> {
     let Some(project) = state.selected.clone() else {
         return Task::none();
@@ -195,7 +235,8 @@ pub(super) fn tick(
             continue;
         }
         let terminal = &mut tab.terminal;
-        let focus_new = terminal.view.is_none()
+        let focus_new = allow_focus
+            && terminal.view.is_none()
             && !terminal.suppress_initial_focus
             && group == current.active_layout
             && focused_pane
@@ -340,10 +381,19 @@ pub(super) fn output(
                     terminal.burst_frames = 1;
                 }
                 terminal.last_output_at = Some(now);
+                terminal.idle_poll_streak = 0;
             } else {
                 terminal.burst_frames = 0;
+                if !output.finished {
+                    terminal.idle_poll_streak = terminal
+                        .idle_poll_streak
+                        .saturating_add(1)
+                        .min(TERMINAL_POLL_MAX_BACKOFF_STREAK);
+                }
             }
+            let next_idle_streak = terminal.idle_poll_streak;
             terminal.retry_now();
+            terminal.idle_poll_streak = next_idle_streak;
             terminal.connected = reply && !output.finished;
             terminal.finished = output.finished;
             terminal.truncated |= output.truncated;
@@ -360,9 +410,9 @@ pub(super) fn output(
             if cursor > 0 && error.code == Code::InvalidRequest {
                 *terminal = Attachment::default();
                 return if surface_visible {
-                    Task::done(Message::CliWorkbench(
+                    Task::done(Message::CliWorkbench(Box::new(
                         state.surface.event(super::Event::TerminalTick),
-                    ))
+                    )))
                 } else {
                     Task::none()
                 };
@@ -394,14 +444,14 @@ pub(super) fn output(
                     && client(state).is_some_and(|gateway| gateway.endpoint().is_loopback())
                     && state.projects.get(&key.project).is_some_and(|p| !p.recovery_pending)
                 {
-                    return Task::done(Message::CliWorkbench(super::Event::Recovery(
+                    return Task::done(Message::CliWorkbench(Box::new(super::Event::Recovery(
                         super::recovery::Event::Command(
                             state.surface,
                             state.scope_generation,
                             key.project,
                             vw_api_types::cli_workbench::CliWorkbenchRecoveryAction::Automatic,
                         ),
-                    )));
+                    ))));
                 }
             }
             return Task::none();
@@ -509,6 +559,7 @@ pub(super) fn event(
     }
     let project_directory = (!project.directory.is_empty()).then(|| project.directory.clone());
     let Some(tab) = project.tabs.get_mut(&key.session) else { return Task::none() };
+    tab.terminal.reset_idle_poll_backoff();
     let Some(view) = tab.terminal.view.as_mut() else { return Task::none() };
     if let iced_term::actions::Action::OpenPath(path) = view.handle(event) {
         if matches!(tab.session.target, CliWorkbenchTarget::Ssh { .. }) {
@@ -676,6 +727,7 @@ fn flush(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message
     let Some(tab) = state.tab_mut(&key) else { return Task::none() };
     tab.terminal.writing = true;
     tab.terminal.size_pending = false;
+    tab.terminal.reset_idle_poll_backoff();
     if !overflow {
         tab.terminal.error = None;
     }

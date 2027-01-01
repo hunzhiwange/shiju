@@ -82,7 +82,7 @@ pub(crate) fn terminal_launch_menu(
     let state = &app.terminal_ssh;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let new_shell = move || {
-        Message::Terminal(desktop_terminal::message::TerminalMessage::AddToPane(local_pane))
+        Message::Terminal(Box::new(desktop_terminal::message::TerminalMessage::AddToPane(local_pane)))
     };
     let gateway = state
         .terminal_ssh_project(app.terminal_project_path(), group)
@@ -94,16 +94,10 @@ pub(crate) fn terminal_launch_menu(
     let project_id = id.to_owned();
     let gateway_pane =
         project.layout_panes(group).map_or(project.panes.focused, |panes| panes.focused);
-    let launch = launch_menu(i18n, launch_choices(state, i18n), false, move |choice| match choice.target {
+    launch_menu(i18n, launch_choices(state, i18n), false, move |choice| match choice.target {
         CliWorkbenchTarget::Shell => new_shell(),
         target => ui.msg(Action::Start(project_id.clone(), group, target, gateway_pane)),
-    });
-    let local = app.terminal.group_panes(group)
-        .and_then(|panes| panes.grid.get(local_pane))
-        .and_then(|pane| pane.active_id);
-    let source = super::collaboration::Source::Local(local);
-    row![launch, super::collaboration::entry(ui, state, id, group, source)]
-        .align_y(Alignment::Center).into()
+    })
 }
 
 pub(crate) fn terminal_gateway_view(
@@ -212,6 +206,7 @@ pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
         .clone()
         .find(|tab| tab.project_path.as_ref() == current_project)
         .or_else(|| project_tabs.next())
+        .filter(|_| !crate::app::resource_tabs::apps::workbench_visible(app))
         .map(|tab| tab.id.as_str());
     responsive(move |size| {
         let selected = state
@@ -283,7 +278,7 @@ pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
             .into();
         let base = with_project_menu(
             app,
-            crate::app::project_order::ProjectList::Page(app.navigation_tabs.screen),
+            crate::app::project_order::ProjectList::Page(crate::app::Screen::CliWorkbench),
             base,
         );
         let base = with_agent_menu(ui, state, base);
@@ -348,7 +343,7 @@ fn workbench_navigation(
             Icon::ArrowLeft,
             ui.label("返回项目"),
             TOOLBAR_BUTTON_INSET,
-            Some(Message::View(crate::app::message::ViewMessage::TabSelected(id.to_owned()))),
+            Some(Message::View(Box::new(crate::app::message::ViewMessage::TabSelected(id.to_owned())))),
         )
     });
     row![]
@@ -388,7 +383,7 @@ fn sidebar_projects<'a>(
     state: &'a Workbench,
     tooltip_position: tooltip::Position,
 ) -> Element<'a, Message> {
-    let list = crate::app::project_order::ProjectList::Page(app.navigation_tabs.screen);
+    let list = crate::app::project_order::ProjectList::Page(crate::app::Screen::CliWorkbench);
     let projects_header =
         project_header(app, list, (!state.discovering).then_some(ui.msg(Action::Refresh)));
     let query = project_query(app, list);
@@ -572,10 +567,6 @@ fn agent_status_heading(
     status: AgentStatus,
     clear_project: Option<&str>,
 ) -> Element<'static, Message> {
-    let marker = container(Space::new())
-        .width(3)
-        .height(13)
-        .style(|theme: &Theme| container::Style::default().background(theme.palette().primary));
     let label =
         text(ui.label(status.label())).size(14).width(Length::Fill).style(move |theme: &Theme| {
             text::Style {
@@ -583,7 +574,8 @@ fn agent_status_heading(
                     .then(|| status.color(theme)),
             }
         });
-    let mut heading = row![marker, label].spacing(8).align_y(Alignment::Center);
+    let mut heading =
+        row![settings_heading_marker(13), label].spacing(8).align_y(Alignment::Center);
     if status == AgentStatus::Disconnected {
         let action = clear_project.map_or(Action::ClearDisconnectedAgents, |project| {
             Action::ClearProjectDisconnectedAgents(project.to_owned())
@@ -756,7 +748,7 @@ fn agent_session_item<'a>(
         None => ("SSH", Some(SessionModeIcon::Tui)),
     };
     const BADGE_GAP: f32 = 5.0;
-    let badge_space = mode_icon.map_or(0.0, |icon| icon.width() + BADGE_GAP);
+    let badge_space = mode_icon.map_or(0.0, |_| SessionModeIcon::CIRCLE_SIZE + BADGE_GAP);
     let summary = responsive(move |size| {
         let title = container(SingleLineLabel::new(label.clone(), 13.0).shrink())
             .max_width((size.width - badge_space).max(0.0))
@@ -910,8 +902,7 @@ fn with_agent_menu<'a>(
         .global_anchor(*point)
         .gap(3.0)
         .within_window()
-        .close_on_target_click(true)
-        .capture_keyboard()
+        .context_menu()
         .on_close(ui.msg(Action::CloseAgentMenu))
         .into()
 }
@@ -1109,13 +1100,15 @@ fn workspace<'a>(
                     target => ui.msg(Action::Start(project_id.into(), layout, target, pane)),
                 },
             );
-            let source = super::collaboration::Source::Gateway(
-                current.map(|tab| tab.session.id.clone()),
-            );
-            let mut controls = row![
-                launch,
-                super::collaboration::entry(ui, state, project_id, layout, source),
-            ].align_y(Alignment::Center);
+            let mut controls = row![launch].align_y(Alignment::Center);
+            if ui.surface == Surface::Workbench {
+                let source = super::collaboration::Source::Gateway(
+                    current.map(|tab| tab.session.id.clone()),
+                );
+                controls = controls.push(super::collaboration::entry(
+                    ui, state, project_id, layout, source,
+                ));
+            }
             if super::update::split_target(state, current).is_some() {
                 let split =
                     terminal_panel::split_control(panes, ui.locale, pane, TOOLBAR_BUTTON_INSET)
@@ -1155,15 +1148,15 @@ fn workspace<'a>(
                             Icon::EyeSlash,
                             ui.label("隐藏终端面板"),
                             TOOLBAR_BUTTON_INSET,
-                            Some(Message::View(
+                            Some(Message::View(Box::new(
                                 crate::app::message::ViewMessage::ToggleTerminalPanel,
-                            )),
+                            ))),
                         ))
                         .push(toolbar_icon(
                             icon,
                             label,
                             TOOLBAR_BUTTON_INSET,
-                            Some(Message::Terminal(Term::ToggleFullscreen)),
+                            Some(Message::Terminal(Box::new(Term::ToggleFullscreen))),
                         ));
                 }
             }
@@ -1335,8 +1328,7 @@ fn layout_tabs<'a>(
         .show(project.layout_menu.is_some())
         .global_anchor(point)
         .gap(2.0)
-        .close_on_target_click(true)
-        .capture_keyboard()
+        .context_menu()
         .on_close(ui.msg(Action::CloseLayoutMenu(project_id.into())))
         .into()
 }
@@ -1769,7 +1761,9 @@ fn agent_launch_dialog<'a>(
             }
             _ => None,
         });
-        if let Some(name) = name {
+        if dialog.mode == WorkbenchTaskMode::Tui
+            && let Some(name) = name
+        {
             fields = fields.push(text(name).size(14).wrapping(Wrapping::Glyph));
         }
         let modes = super::update::agent_launch_modes(
@@ -1777,42 +1771,86 @@ fn agent_launch_dialog<'a>(
             &dialog.target,
             dialog.replace_session.is_some(),
         );
-        let selected = modes.contains(&dialog.mode).then_some(dialog.mode);
-        let mode = settings_select(modes, selected, move |mode| ui.msg(Action::LaunchMode(mode)))
+        if modes.contains(&WorkbenchTaskMode::Tui) {
+            let selected = modes.contains(&dialog.mode).then_some(dialog.mode);
+            let mode = settings_select(modes.clone(), selected, move |mode| {
+                ui.msg(Action::LaunchMode(mode))
+            })
             .format_labels(move |mode| ui.label(mode.label()).into())
             .width(Length::Fill);
-        fields = fields.push(settings_field_label(ui.label("运行方式"))).push(mode);
-    }
-    if dialog.mode == WorkbenchTaskMode::NATIVE_ACP && !dialog.is_employee()
-        && let Some(backend) = agent.filter(|agent| agent.supports(AcpModelSource::CliLocal))
-            .and_then(|agent| agent.matching_backend(None))
-    {
-        fields = fields.push(settings_field_label(ui.label("模型"))).push(
-            dialog.native_picker.view(super::native::context(backend), ui.i18n, AgentLaunch::MODEL_PICKER_ID)
-                .map(move |action| ui.msg(Action::LaunchModel(action))),
-        );
-    }
-    if dialog.mode == WorkbenchTaskMode::CLIENT_ACP {
-        fields = fields.push(settings_field_label(ui.label("模型")));
-        let model: Element<'a, Message> = match &dialog.models {
-            Some(Ok(models)) if !models.is_empty() => dialog
-                .model_picker
-                .view(
-                    AgentLaunch::model_context(
-                        models,
-                        agent
-                            .and_then(|profile| profile.matching_backend(None))
-                            .unwrap_or_default(),
-                    ),
-                    ui.i18n,
-                    AgentLaunch::MODEL_PICKER_ID,
-                )
-                .map(move |action| ui.msg(Action::LaunchModel(action))),
-            Some(Ok(_)) => text(ui.label("此项目暂无可用的网关模型")).size(13).into(),
-            Some(Err(())) => settings_error_banner(ui.label("无法读取网关模型").to_owned()).into(),
-            None => text(ui.label("正在读取网关模型…")).size(13).into(),
-        };
-        fields = fields.push(model);
+            fields = fields.push(settings_field_label(ui.label("运行方式"))).push(mode);
+        }
+        if let Some(source) = dialog.mode.model_source() {
+            use desktop_chat_input::input_panel::{agent_models::Agents, execution_model_picker as models};
+            use desktop_chat_tools::tool_selector::{AgentChoice, AgentPresentation};
+            use vw_api_acp_model::acp_model_source::AcpModelSourceCapability;
+
+            let choices = state
+                .agents
+                .iter()
+                .filter(|profile| {
+                    profile.key != desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE
+                        && (profile.supports(AcpModelSource::CliLocal)
+                            || profile.supports(AcpModelSource::SessionModel))
+                })
+                .map(|profile| AgentChoice {
+                    key: profile.key.clone(),
+                    label: profile.label().into(),
+                    presentation: AgentPresentation {
+                        backend: profile.matching_backend(None).map(str::to_owned),
+                        ..Default::default()
+                    },
+                    selected: agent.is_some_and(|agent| agent.key == profile.key),
+                    on_pick: Some(ui.msg(Action::LaunchAgentSelected(profile.key.clone()))),
+                });
+            let agents = Agents::new(choices)
+                .locked(dialog.replace_session.is_some())
+                .search(&dialog.agent_query, move |query| ui.msg(Action::LaunchAgentQuery(query)));
+            let sources = modes
+                .iter()
+                .filter_map(|mode| mode.model_source())
+                .map(|source| AcpModelSourceCapability::Supported { source })
+                .collect::<Vec<_>>();
+            let context = models::Context {
+                agent: models::Agent::Acp {
+                    backend: agent
+                        .and_then(|agent| agent.matching_backend(None))
+                        .unwrap_or_default(),
+                    sources: Some(&sources),
+                },
+                catalog: AgentLaunch::catalog(&dialog.models),
+            };
+            let picker = match source {
+                AcpModelSource::CliLocal => &dialog.native_picker,
+                AcpModelSource::SessionModel => &dialog.model_picker,
+            };
+            fields = fields.push(picker.view_with_agents(
+                context,
+                ui.i18n,
+                AgentLaunch::MODEL_PICKER_ID,
+                Some(agents),
+                move |action| {
+                    ui.msg(match action {
+                        models::Action::Source(source) => {
+                            Action::LaunchMode(WorkbenchTaskMode::Acp(source))
+                        }
+                        action => Action::LaunchModel(action),
+                    })
+                },
+            ));
+            if source == AcpModelSource::SessionModel {
+                fields = match &dialog.models {
+                    Some(Ok(models)) if models.is_empty() => {
+                        fields.push(text(ui.label("此项目暂无可用的网关模型")).size(13))
+                    }
+                    Some(Err(())) => {
+                        fields.push(settings_error_banner(ui.label("无法读取网关模型").to_owned()))
+                    }
+                    None => fields.push(text(ui.label("正在读取网关模型…")).size(13)),
+                    _ => fields,
+                };
+            }
+        }
     }
     let options = super::update::agent_launch_options(state, dialog);
     if options.as_ref().is_some_and(|(target, _)| dialog.supports_auto_resume(target)) {
@@ -1925,34 +1963,6 @@ impl SessionModeIcon {
     pub(super) const HEIGHT: f32 = 12.0;
     pub(super) const CIRCLE_SIZE: f32 = 13.0;
 
-    pub(super) const fn width(self) -> f32 {
-        match self {
-            Self::AcpClient | Self::AcpNative => 21.0,
-            Self::Cli | Self::Tui => Self::CIRCLE_SIZE,
-        }
-    }
-
-    pub(super) const fn height(self) -> f32 {
-        match self {
-            Self::AcpClient | Self::AcpNative => Self::HEIGHT,
-            Self::Cli | Self::Tui => Self::CIRCLE_SIZE,
-        }
-    }
-
-    pub(super) const fn border_radius(self) -> f32 {
-        match self {
-            Self::AcpClient | Self::AcpNative => 3.0,
-            Self::Cli | Self::Tui => Self::CIRCLE_SIZE / 2.0,
-        }
-    }
-
-    const fn glyph_width(self) -> f32 {
-        match self {
-            Self::AcpClient | Self::AcpNative => 18.0,
-            Self::Cli | Self::Tui => Self::HEIGHT,
-        }
-    }
-
     pub(super) fn colors(self, theme: &Theme) -> (Color, Color) {
         let dark = is_dark_theme(theme);
         match self {
@@ -1994,15 +2004,15 @@ impl SessionModeIcon {
             Self::Tui => TUI,
         };
         let icon = svg::Svg::new(svg::Handle::from_memory(glyph))
-            .width(self.glyph_width())
+            .width(Self::HEIGHT)
             .height(Self::HEIGHT)
             .style(move |theme, _| svg::Style { color: Some(self.colors(theme).0) });
         container(icon)
-            .center_x(self.width())
-            .center_y(self.height())
+            .center_x(Self::CIRCLE_SIZE)
+            .center_y(Self::CIRCLE_SIZE)
             .style(move |theme| {
                 container::background(self.colors(theme).1)
-                    .border(Border::default().rounded(self.border_radius()))
+                    .border(Border::default().rounded(Self::CIRCLE_SIZE / 2.0))
             })
             .into()
     }

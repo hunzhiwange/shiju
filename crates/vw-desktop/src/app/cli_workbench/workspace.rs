@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -167,10 +168,11 @@ impl Store {
         id: &str,
         project: &mut Project,
         mut sessions: Vec<CliWorkbenchSession>,
-    ) {
+    ) -> bool {
         sessions.retain(|session| !self.is_dismissed(id, &session.id));
-        project.merge_sessions(sessions);
+        let changed = project.merge_sessions(sessions) || !project.layout_loaded;
         self.restore_project(id, project);
+        changed
     }
 
     pub(super) fn restore_project(&self, id: &str, project: &mut Project) {
@@ -211,25 +213,35 @@ impl Workbench {
 
     pub(in crate::app) fn checkpoint_layout(&mut self) {
         let Some(path) = &self.workspace.path else { return };
-        let mut next = self.workspace.saved.clone();
+        let mut next = Cow::Borrowed(&self.workspace.saved);
         if self.surface != Surface::Terminal
             && let Node::Split { ratio: width, .. } = self.sidebar_layout.workspace.layout()
             && let Node::Split { ratio: sections, .. } = self.sidebar_layout.sections.layout()
         {
-            next.sidebar = Some(SidebarPreferences { width: *width, sections: *sections });
+            let sidebar = Some(SidebarPreferences { width: *width, sections: *sections });
+            if next.sidebar != sidebar {
+                next.to_mut().sidebar = sidebar;
+            }
         }
-        if let Some(selected) = &self.selected {
-            next.selected = Some(selected.clone());
+        if let Some(selected) = &self.selected
+            && next.selected.as_ref() != Some(selected)
+        {
+            next.to_mut().selected = Some(selected.clone());
         }
         for (id, project) in &self.projects {
             if project.layout_loaded {
-                next.projects.insert(id.clone(), ProjectLayout::capture(project));
+                let layout = ProjectLayout::capture(project);
+                if next.projects.get(id) != Some(&layout) {
+                    next.to_mut().projects.insert(id.clone(), layout);
+                }
             }
         }
-        if self.workspace.dirty || next != self.workspace.saved {
-            match write_json(path, &next) {
+        if self.workspace.dirty || matches!(next, Cow::Owned(_)) {
+            match write_json(path, next.as_ref()) {
                 Ok(()) => {
-                    self.workspace.saved = next;
+                    if let Cow::Owned(saved) = next {
+                        self.workspace.saved = saved;
+                    }
                     self.workspace.dirty = false;
                 }
                 Err(error) => {

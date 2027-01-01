@@ -147,3 +147,43 @@ fn moving_between_bars_and_changing_gateways_never_reuses_old_resource_ids() {
     let _ = tabs::update(&mut app, Event::Close(original));
     assert_eq!(ids(&app), [fresh]);
 }
+
+#[test]
+fn board_preferences_preserve_the_project_and_restore_lazily() {
+    let mut app = project();
+    let _ = tabs::update(&mut app, Event::New);
+    let id = tabs::active_launcher(&app).unwrap();
+    let _ = tabs::update(&mut app, Event::OpenBoard(id));
+    let changes = take_changes(&mut app);
+    assert_eq!(changes[ROOT], json!([{"kind":"task_board"}]));
+
+    let mut restored = project();
+    restore(&mut restored, &json!({(KEY): changes}));
+    assert!(!restored.task_board_active());
+    let id = ids(&restored)[0];
+    let _ = restored.update(tabs::message(Event::Select(id)));
+    assert_eq!(tabs::board::active_id(&restored), Some(id));
+    assert!(restored.task_board.task_board_loading);
+    let _ = tabs::update(&mut restored, Event::Promote(id));
+    assert!(matches!(promoted_target(&restored, id), Some(Target::TaskBoard { project: None })));
+    assert!(gateway_desktop_settings::OpenTab::from_preference(
+        &json!({"resource": {"kind":"task_board"}})
+    ).is_none());
+}
+
+#[test]
+fn board_restores_an_independent_project_without_rebinding_the_workspace() {
+    let mut app = project();
+    let _ = tabs::update(&mut app, Event::New);
+    let id = tabs::active_launcher(&app).unwrap();
+    let _ = tabs::update(&mut app, Event::OpenBoard(id));
+    let _ = tabs::board::switch_project(&mut app, "/workspace/two");
+    let changes = take_changes(&mut app);
+    assert_eq!(changes[ROOT], json!([{"kind":"task_board","project":"/workspace/two"}]));
+    let mut restored = project();
+    restore(&mut restored, &json!({(KEY): changes}));
+    let id = ids(&restored)[0];
+    let _ = restored.update(tabs::message(Event::Select(id)));
+    assert_eq!(restored.board_project().as_deref(), Some("/workspace/two"));
+    assert_eq!(restored.navigation_tabs.project_path.as_deref(), Some(ROOT));
+}

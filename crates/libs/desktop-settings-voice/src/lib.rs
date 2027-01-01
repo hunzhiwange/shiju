@@ -30,6 +30,11 @@ pub struct State {
     generation: u64,
     endpoint: Option<GatewayEndpoint>,
 }
+impl State {
+    pub fn has_endpoint(&self) -> bool {
+        self.endpoint.is_some()
+    }
+}
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub config: VoiceConfig,

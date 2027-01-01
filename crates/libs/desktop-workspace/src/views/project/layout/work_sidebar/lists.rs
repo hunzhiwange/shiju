@@ -1,17 +1,19 @@
-use iced::widget::column;
 use super::*;
+use iced::widget::column;
 
 pub(super) fn space_tools_menu_action(
     i18n: desktop_i18n::I18n,
     label: &'static str,
     icon: Icon,
     message: Message,
+    tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
     const MENU_ICON_SIZE: f32 = 15.0;
+    let owned = tokens.cloned();
     button(
         row![
             container(
-                navigation_icon(icon)
+                navigation_icon_with_tokens(icon, tokens)
                     .width(Length::Fixed(MENU_ICON_SIZE))
                     .height(Length::Fixed(MENU_ICON_SIZE)),
             )
@@ -29,7 +31,13 @@ pub(super) fn space_tools_menu_action(
     ]))
     .padding([11, 12])
     .width(Length::Fill)
-    .style(navigation_button_style)
+    .style(move |theme, status| {
+        if let Some(tokens) = owned.as_ref() {
+            navigation_button_style_with_tokens(tokens, status)
+        } else {
+            navigation_button_style(theme, status)
+        }
+    })
     .into()
 }
 
@@ -37,12 +45,14 @@ pub(super) fn space_tools_menu_dynamic_action(
     label: String,
     icon: Icon,
     message: Message,
+    tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
     const MENU_ICON_SIZE: f32 = 15.0;
+    let owned = tokens.cloned();
     button(
         row![
             container(
-                navigation_icon(icon)
+                navigation_icon_with_tokens(icon, tokens)
                     .width(Length::Fixed(MENU_ICON_SIZE))
                     .height(Length::Fixed(MENU_ICON_SIZE)),
             )
@@ -60,7 +70,13 @@ pub(super) fn space_tools_menu_dynamic_action(
     ]))
     .padding([11, 12])
     .width(Length::Fill)
-    .style(navigation_button_style)
+    .style(move |theme, status| {
+        if let Some(tokens) = owned.as_ref() {
+            navigation_button_style_with_tokens(tokens, status)
+        } else {
+            navigation_button_style(theme, status)
+        }
+    })
     .into()
 }
 
@@ -68,6 +84,7 @@ pub(super) fn space_tools_menu(
     i18n: desktop_i18n::I18n,
     path: String,
     custom_sections: &CustomSectionsCatalog,
+    tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
     let current_section = custom_sections.section_id_for_project(&path);
     let mut section_actions = column![space_tools_menu_action(
@@ -75,6 +92,7 @@ pub(super) fn space_tools_menu(
         "新建分区…",
         Icon::Plus,
         Message::View(ViewMessage::CreateCustomSectionForProject(path.clone())),
+        tokens,
     )]
     .spacing(3);
     if !custom_sections.sections.is_empty() {
@@ -95,6 +113,7 @@ pub(super) fn space_tools_menu(
                 label,
                 icon,
                 Message::View(ViewMessage::AssignProjectCustomSection(path.clone(), next)),
+                tokens,
             ));
         }
         let choices_el: Element<'static, Message> = if custom_sections.sections.len() > 4 {
@@ -120,6 +139,7 @@ pub(super) fn space_tools_menu(
             "移出分区",
             Icon::X,
             Message::View(ViewMessage::AssignProjectCustomSection(path.clone(), None)),
+            tokens,
         ));
     }
 
@@ -129,16 +149,18 @@ pub(super) fn space_tools_menu(
             i18n.__("刷新任务"),
             Icon::ArrowRepeat,
             Message::Project(ProjectMessage::ProjectLoadSessions(path.clone())),
+            tokens,
         ),
         space_tools_menu_action(
             i18n,
             i18n.__("编辑项目"),
             Icon::Sliders,
             Message::Project(ProjectMessage::ProjectEditOpened(path.clone())),
+            tokens,
         ),
-        more_menu_divider(),
+        more_menu_divider_with_tokens(tokens),
         section_actions,
-        more_menu_divider(),
+        more_menu_divider_with_tokens(tokens),
     ]
     .spacing(3);
     if let Some(label) = desktop_i18n::file_manager::open_directory_label() {
@@ -147,6 +169,7 @@ pub(super) fn space_tools_menu(
             label,
             Icon::FolderOpen,
             Message::Project(ProjectMessage::RecentRevealPressed(path.clone())),
+            tokens,
         ));
     }
     if !crate::projects::is_builtin_workspace_project(&path) {
@@ -155,21 +178,31 @@ pub(super) fn space_tools_menu(
             i18n.__("从列表中移除"),
             Icon::Trash,
             Message::Project(ProjectMessage::RecentRemovePressed(path)),
+            tokens,
         ));
     }
+    let menu_tokens = tokens.cloned();
     container(menu)
         .padding([10, 12])
         .width(Length::Fixed(248.0))
-        .style(more_menu_style)
+        .style(move |theme| {
+            if let Some(tokens) = menu_tokens.as_ref() {
+                more_menu_style_with_tokens(tokens)
+            } else {
+                more_menu_style(theme)
+            }
+        })
         .into()
 }
 
-pub(super) fn space_row_style(selected: bool) -> impl Fn(&Theme) -> container::Style + Copy {
-    move |theme| container::Style {
-        background: selected.then(|| {
-            Background::Color(theme.extended_palette().background.strong.color.scale_alpha(0.72))
-        }),
-        border: Border { radius: 9.0.into(), ..Default::default() },
+pub(super) fn space_row_style_with_tokens(
+    tokens: &ResolvedGlassTokens,
+    selected: bool,
+) -> container::Style {
+    let radius = tokens.radius_md.clamp(8.0, 10.0);
+    container::Style {
+        background: selected.then_some(Background::Color(tokens.sidebar_active_pill)),
+        border: Border { color: Color::TRANSPARENT, width: 0.0, radius: radius.into() },
         ..Default::default()
     }
 }
@@ -179,48 +212,55 @@ pub(super) fn space_button(
     i18n: desktop_i18n::I18n,
     space: &WorkSpaceItem,
     icon: Element<'static, Message>,
+    tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
     const SPACE_ACTION_ICON_SIZE: f32 = 14.0;
     let action_icon = |icon| {
-        header_icon(icon)
+        header_icon_with_tokens(icon, tokens)
             .width(Length::Fixed(SPACE_ACTION_ICON_SIZE))
             .height(Length::Fixed(SPACE_ACTION_ICON_SIZE))
     };
 
+    let switch_tokens = tokens.cloned();
     let switch = button(
-        row![
-            icon,
-            text(space.label.clone()).size(14).wrapping(text::Wrapping::None),
-        ]
-        .spacing(9)
-        .align_y(iced::Alignment::Center),
+        row![icon, text(space.label.clone()).size(14).wrapping(text::Wrapping::None),]
+            .spacing(9)
+            .align_y(iced::Alignment::Center),
     )
     .on_press(space.message.clone())
     .padding([7, 5])
     .width(Length::Shrink)
-    .style(navigation_button_style);
+    .style(move |theme, status| {
+        if let Some(tokens) = switch_tokens.as_ref() {
+            navigation_button_style_with_tokens(tokens, status)
+        } else {
+            navigation_button_style(theme, status)
+        }
+    });
 
-    let toggle = header_icon_button_sized(
+    let toggle = header_icon_button_sized_with_tokens(
         i18n,
         action_icon(if space.expanded { Icon::ChevronUp } else { Icon::ChevronDown }),
         if space.expanded { i18n.__("收起任务") } else { i18n.__("展开任务") },
         space.toggle_message.clone(),
         false,
         28.0,
+        tokens,
     );
 
     let actions: Element<'static, Message> = if space.hovered || space.tools_open {
-        let tools_trigger = header_icon_button_sized(
+        let tools_trigger = header_icon_button_sized_with_tokens(
             i18n,
             action_icon(Icon::DotsThreeVertical),
             i18n.__("空间操作"),
             space.tools_message.clone(),
             space.tools_open,
             30.0,
+            tokens,
         );
         BelowOverlay::new(
             tools_trigger,
-            space_tools_menu(i18n, space.path.clone(), app.custom_sections),
+            space_tools_menu(i18n, space.path.clone(), app.custom_sections, tokens),
         )
         .show(space.tools_open)
         .gap(6.0)
@@ -231,6 +271,8 @@ pub(super) fn space_button(
     };
 
     let path = space.path.clone();
+    let row_tokens = tokens.cloned();
+    let selected = space.selected;
     mouse_area(
         container(
             row![switch, toggle, Space::new().width(Length::Fill), actions,]
@@ -239,84 +281,117 @@ pub(super) fn space_button(
                 .width(Length::Fill),
         )
         .width(Length::Fill)
-        .style(space_row_style(space.selected)),
+        .style(move |theme| {
+            let resolved = resolve_tokens(row_tokens.as_ref(), theme);
+            space_row_style_with_tokens(&resolved, selected)
+        }),
     )
     .on_enter(Message::Project(ProjectMessage::RecentHovered(Some(path))))
     .on_exit(Message::Project(ProjectMessage::RecentHovered(None)))
     .into()
 }
 
-pub(super) fn new_task_button(app: &ViewInput<'_>) -> Element<'static, Message> {
+pub(super) fn new_task_button_with_tokens(
+    app: &ViewInput<'_>,
+    tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'static, Message> {
     let (label, icon, _) = navigation_specs()[0];
-    navigation_button_maybe(
+    navigation_button_maybe_with_tokens(
         desktop_i18n::I18n::new(app.desktop_locale),
         if app.new_session_creating { "创建中..." } else { label },
         icon,
         (!app.new_session_creating).then_some(Message::View(ViewMessage::ProjectFileNewSession)),
         None,
         false,
+        tokens,
     )
 }
 
-pub(super) fn navigation_section(app: &ViewInput<'_>) -> Element<'static, Message> {
+pub(super) fn navigation_section_with_tokens(
+    app: &ViewInput<'_>,
+    tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'static, Message> {
     let specs = navigation_specs();
-    let navigation = column![new_task_button(app)]
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let navigation = column![new_task_button_with_tokens(app, tokens)]
         .spacing(2)
-        .push(navigation_button(
-            desktop_i18n::I18n::new(app.desktop_locale),
+        .push(navigation_button_with_tokens(
+            i18n,
             specs[1].0,
             specs[1].1,
             agent_settings_message(),
             specs[1].2,
             app.navigation_page == Some(NavigationPage::Agents),
+            tokens,
         ))
-        .push(project_navigation_control(app));
+        .push(project_navigation_control(app, tokens));
 
     #[cfg(not(target_arch = "wasm32"))]
     let navigation = if desktop_ui_controls::shiju_cloud_enabled() {
-        navigation.push(navigation_button(
-            desktop_i18n::I18n::new(app.desktop_locale),
-            "数字员工",
-            Icon::Person,
-            Message::DigitalEmployees,
-            None,
-            app.navigation_page == Some(NavigationPage::DigitalEmployees),
-        ))
-        .push(shiju_apps_button(
-            desktop_i18n::I18n::new(app.desktop_locale),
-            app.navigation_page == Some(NavigationPage::ShijuApps),
-        ))
-        .push(shiju_skills_button(
-            desktop_i18n::I18n::new(app.desktop_locale),
-            app.navigation_page == Some(NavigationPage::ShijuSkills),
-        ))
+        navigation
+            .push(navigation_button_with_tokens(
+                i18n,
+                "数字员工",
+                Icon::Person,
+                Message::DigitalEmployees,
+                None,
+                app.navigation_page == Some(NavigationPage::DigitalEmployees),
+                tokens,
+            ))
+            .push(navigation_button_with_tokens(
+                i18n,
+                specs[3].0,
+                specs[3].1,
+                Message::ShijuApps(ShijuAppsMessage::Open),
+                specs[3].2,
+                app.navigation_page == Some(NavigationPage::ShijuApps),
+                tokens,
+            ))
+            .push(navigation_button_with_tokens(
+                i18n,
+                specs[4].0,
+                specs[4].1,
+                Message::SkillHub(SkillHubMessage::OpenShijuSkills),
+                specs[4].2,
+                app.navigation_page == Some(NavigationPage::ShijuSkills),
+                tokens,
+            ))
     } else {
         navigation
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let navigation = navigation.push(expert_hub_button(
-            desktop_i18n::I18n::new(app.desktop_locale),
-            app.navigation_page == Some(NavigationPage::ExpertHub),
-        ));
+    let navigation = navigation.push(navigation_button_with_tokens(
+        i18n,
+        specs[5].0,
+        specs[5].1,
+        Message::SkillHub(SkillHubMessage::Open),
+        specs[5].2,
+        app.navigation_page == Some(NavigationPage::ExpertHub),
+        tokens,
+    ));
 
-    let navigation = navigation.push(navigation_button(
-        desktop_i18n::I18n::new(app.desktop_locale),
+    let navigation = navigation.push(navigation_button_with_tokens(
+        i18n,
         specs[6].0,
         specs[6].1,
         Message::View(ViewMessage::OpenCron),
         specs[6].2,
         app.navigation_page == Some(NavigationPage::Cron),
+        tokens,
     ));
     #[cfg(not(target_arch = "wasm32"))]
-    let navigation = navigation.extend(desktop_ui_controls::shiju_cloud_enabled().then(|| navigation_button(
-        desktop_i18n::I18n::new(app.desktop_locale),
-        specs[7].0,
-        specs[7].1,
-        expert_hub_message(ExpertHubSection::Knowledge),
-        specs[7].2,
-        app.navigation_page == Some(NavigationPage::Knowledge),
-    )));
-    navigation.push(more_control(app)).into()
+    let navigation = navigation.extend(desktop_ui_controls::shiju_cloud_enabled().then(|| {
+        navigation_button_with_tokens(
+            i18n,
+            specs[7].0,
+            specs[7].1,
+            expert_hub_message(ExpertHubSection::Knowledge),
+            specs[7].2,
+            app.navigation_page == Some(NavigationPage::Knowledge),
+            tokens,
+        )
+    }));
+    navigation.push(more_control_with_tokens(app, tokens)).into()
 }
 
 pub(super) fn agent_settings_message() -> Message {
@@ -331,13 +406,17 @@ pub fn project_create_message() -> Message {
     Message::View(ViewMessage::ProjectFileNewProject)
 }
 
-pub(super) fn project_navigation_control(app: &ViewInput<'_>) -> Element<'static, Message> {
+pub(super) fn project_navigation_control(
+    app: &ViewInput<'_>,
+    tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'static, Message> {
     const CREATE_CONTROL_SIZE: f32 = 30.0;
     let (_, icon, _) = navigation_specs()[2];
     let selected = app.navigation_page == Some(NavigationPage::Projects);
+    let switch_tokens = tokens.cloned();
     let switch = button(
         row![
-            container(navigation_icon(icon))
+            container(navigation_icon_with_tokens(icon, tokens))
                 .width(Length::Fixed(WORK_NAVIGATION_ICON_COLUMN_WIDTH)),
             text(desktop_i18n::I18n::new(app.desktop_locale).__("项目")).size(14),
             Space::new().width(Length::Fill),
@@ -349,15 +428,22 @@ pub(super) fn project_navigation_control(app: &ViewInput<'_>) -> Element<'static
     .on_press(project_navigation_message())
     .padding([9, 11])
     .width(Length::Fill)
-    .style(move |theme, status| navigation_selection_style(theme, status, selected));
+    .style(move |theme, status| {
+        if let Some(tokens) = switch_tokens.as_ref() {
+            navigation_selection_style_with_tokens(tokens, status, selected)
+        } else {
+            navigation_selection_style(theme, status, selected)
+        }
+    });
 
-    let create = header_icon_button_sized(
+    let create = header_icon_button_sized_with_tokens(
         desktop_i18n::I18n::new(app.desktop_locale),
-        header_icon(Icon::Plus),
+        header_icon_with_tokens(Icon::Plus, tokens),
         desktop_i18n::I18n::new(app.desktop_locale).__("新建项目"),
         project_create_message(),
         false,
         CREATE_CONTROL_SIZE,
+        tokens,
     );
 
     let content: Element<'static, Message> = if app.work_sidebar_project_nav_hovered {
@@ -387,7 +473,9 @@ pub(super) fn load_more_button(
     i18n: desktop_i18n::I18n,
     remaining: usize,
     message: Message,
+    tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
+    let owned = tokens.cloned();
     button(
         text(
             i18n.format("加载更多 · 还有 %u 条", &[remaining.into()])
@@ -400,7 +488,13 @@ pub(super) fn load_more_button(
     .on_press(message)
     .padding([8, 9])
     .width(Length::Fill)
-    .style(navigation_button_style)
+    .style(move |theme, status| {
+        if let Some(tokens) = owned.as_ref() {
+            navigation_button_style_with_tokens(tokens, status)
+        } else {
+            navigation_button_style(theme, status)
+        }
+    })
     .into()
 }
 
@@ -483,51 +577,35 @@ fn wrap_manual_section_item(
     }
     let active_drag = app
         .custom_section_drag
-        .filter(|drag| {
-            drag.scope == scope && drag.section_id == section_id && drag.kind == kind
-        })
+        .filter(|drag| drag.scope == scope && drag.section_id == section_id && drag.kind == kind)
         .map(|drag| DragView { source: &drag.source, target: drag.target.as_deref() });
 
     let scope_owned = scope.to_owned();
     let sec_owned = section_id.to_owned();
     let visible_owned = visible.to_vec();
-    let with_grip = with_handle(
-        row_el,
-        handle_size,
-        4,
-        i18n,
-        item_id,
-        active_drag.as_ref(),
-        {
-            let scope = scope_owned.clone();
-            let section_id = sec_owned.clone();
-            let visible = visible_owned.clone();
-            move |event| {
-                Message::View(ViewMessage::CustomSectionDrag {
-                    scope: scope.clone(),
-                    section_id: section_id.clone(),
-                    kind,
-                    visible: visible.clone(),
-                    event,
-                })
-            }
-        },
-    );
-    drop_target(
-        with_grip,
-        item_id,
-        active_drag.as_ref(),
-        true,
+    let with_grip = with_handle(row_el, handle_size, 4, i18n, item_id, active_drag.as_ref(), {
+        let scope = scope_owned.clone();
+        let section_id = sec_owned.clone();
+        let visible = visible_owned.clone();
         move |event| {
             Message::View(ViewMessage::CustomSectionDrag {
-                scope: scope_owned.clone(),
-                section_id: sec_owned.clone(),
+                scope: scope.clone(),
+                section_id: section_id.clone(),
                 kind,
-                visible: visible_owned.clone(),
+                visible: visible.clone(),
                 event,
             })
-        },
-    )
+        }
+    });
+    drop_target(with_grip, item_id, active_drag.as_ref(), true, move |event| {
+        Message::View(ViewMessage::CustomSectionDrag {
+            scope: scope_owned.clone(),
+            section_id: sec_owned.clone(),
+            kind,
+            visible: visible_owned.clone(),
+            event,
+        })
+    })
 }
 
 fn wrap_session_group_header_drop_target(
@@ -540,22 +618,15 @@ fn wrap_session_group_header_drop_target(
 ) -> Element<'static, Message> {
     use crate::project_order::view::{DragEvent, SectionDropZoneSpec, section_drop_zone};
 
-    let header = if is_status_group {
-        container(header).width(Length::Fill).into()
-    } else {
-        header
-    };
-    let Some(drag) = app
-        .custom_section_drag
-        .filter(|drag| drag.kind == CustomSectionItemKind::Session)
+    let header =
+        if is_status_group { container(header).width(Length::Fill).into() } else { header };
+    let Some(drag) =
+        app.custom_section_drag.filter(|drag| drag.kind == CustomSectionItemKind::Session)
     else {
         return header;
     };
-    let can_drop = app.custom_sections.can_accept_session_drop(
-        drag,
-        group_section_id,
-        Some(header_target_id),
-    );
+    let can_drop =
+        app.custom_sections.can_accept_session_drop(drag, group_section_id, Some(header_target_id));
     let highlighted = can_drop
         && (drag.target.as_deref() == Some(header_target_id)
             || (!is_status_group
@@ -618,9 +689,8 @@ fn wrap_session_item_drag_and_drop(
         DragEvent, DragView, SectionDropZoneSpec, row_drag_source, section_drop_zone, with_handle,
     };
 
-    let session_drag = app
-        .custom_section_drag
-        .filter(|drag| drag.kind == CustomSectionItemKind::Session);
+    let session_drag =
+        app.custom_section_drag.filter(|drag| drag.kind == CustomSectionItemKind::Session);
     let any_drag_active = app.custom_section_drag.is_some();
     let is_drag_source = session_drag.is_some_and(|drag| drag.source == session_id);
 
@@ -633,14 +703,8 @@ fn wrap_session_item_drag_and_drop(
         let scope_owned = scope.to_owned();
         let sec_owned = group_section_id.to_owned();
         let visible_owned = visible.to_vec();
-        row_el = with_handle(
-            row_el,
-            20.0,
-            4,
-            i18n,
-            session_id,
-            active_view.as_ref(),
-            move |event| {
+        row_el =
+            with_handle(row_el, 20.0, 4, i18n, session_id, active_view.as_ref(), move |event| {
                 Message::View(ViewMessage::CustomSectionDrag {
                     scope: scope_owned.clone(),
                     section_id: sec_owned.clone(),
@@ -648,8 +712,7 @@ fn wrap_session_item_drag_and_drop(
                     visible: visible_owned.clone(),
                     event,
                 })
-            },
-        );
+            });
     }
 
     let on_start = ((can_start_drag || is_manual_section) && !any_drag_active).then(|| {
@@ -676,11 +739,8 @@ fn wrap_session_item_drag_and_drop(
         return row_el;
     }
 
-    let can_drop = app.custom_sections.can_accept_session_drop(
-        drag,
-        group_section_id,
-        Some(session_id),
-    );
+    let can_drop =
+        app.custom_sections.can_accept_session_drop(drag, group_section_id, Some(session_id));
     let highlighted = can_drop
         && drag.target.as_deref() == Some(session_id)
         && drag.target_section_id.as_deref() == Some(group_section_id);
@@ -737,6 +797,7 @@ pub(super) fn push_grouped_tasks(
     project_path: Option<&str>,
     groups: &[WorkTaskGroup],
     render: &dyn Fn(&WorkTaskItem) -> TaskPresentation,
+    tokens: Option<&ResolvedGlassTokens>,
     toggle_status: impl Fn(TaskStatusGroup) -> Message,
     toggle_custom: impl Fn(String) -> Message,
 ) -> iced::widget::Column<'static, Message> {
@@ -745,6 +806,25 @@ pub(super) fn push_grouped_tasks(
     for (index, group) in groups.iter().enumerate() {
         if index > 0 {
             list = list.push(Space::new().height(Length::Fixed(4.0)));
+        }
+        if let TaskGroupKey::Status(
+            status @ (TaskStatusGroup::Snoozed | TaskStatusGroup::Settled),
+        ) = &group.key
+        {
+            list = list.push(
+                crate::views::project::components::task_status_group::task_status_group_header(
+                    i18n,
+                    *status,
+                    group.collapsed,
+                    toggle_status(*status),
+                ),
+            );
+            if !group.collapsed {
+                for task in &group.items {
+                    list = list.push(task_button(app, task, render, tokens));
+                }
+            }
+            continue;
         }
         let action_project_path = project_path.map(str::to_owned);
         let (group_sec_id, header_target_id, is_status_group, header) = match &group.key {
@@ -836,7 +916,7 @@ pub(super) fn push_grouped_tasks(
                 .map(|task| task.id.clone())
                 .collect();
             for task in &group.items {
-                let row_el = task_button(app, task, render);
+                let row_el = task_button(app, task, render, tokens);
                 let row_el = if task.details.pending {
                     row_el
                 } else {
@@ -858,19 +938,29 @@ pub(super) fn push_grouped_tasks(
     list
 }
 
-pub(super) fn tasks_section(
+fn empty_list_hint(
+    label: &'static str,
+    tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'static, Message> {
+    let owned = tokens.cloned();
+    container(text(label).size(12).style(move |theme: &Theme| text::Style {
+        color: Some(resolve_tokens(owned.as_ref(), theme).text_subtle),
+    }))
+    .padding([7, 9])
+    .width(Length::Fill)
+    .into()
+}
+
+pub(super) fn tasks_section_with_tokens(
     app: &ViewInput<'_>,
     model: &WorkSidebarModel,
     render: &dyn Fn(&WorkTaskItem) -> TaskPresentation,
+    tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let mut tasks = column![].spacing(3);
     if model.task_total == 0 && model.task_groups.is_empty() {
-        tasks = tasks.push(
-            container(text(i18n.__("暂无任务")).size(12))
-                .padding([7, 9])
-                .width(Length::Fill),
-        );
+        tasks = tasks.push(empty_list_hint(i18n.__("暂无任务"), tokens));
     } else {
         tasks = push_grouped_tasks(
             app,
@@ -880,40 +970,43 @@ pub(super) fn tasks_section(
             None,
             &model.task_groups,
             render,
+            tokens,
             |group| Message::View(ViewMessage::WorkTaskGroupToggled(group)),
             |sec_id| Message::View(ViewMessage::WorkCustomSectionToggled(sec_id)),
         );
         if model.task_total == 0 {
-            tasks = tasks.push(
-                container(text(i18n.__("暂无任务")).size(12))
-                    .padding([7, 9])
-                    .width(Length::Fill),
-            );
+            tasks = tasks.push(empty_list_hint(i18n.__("暂无任务"), tokens));
         } else if model.task_hidden_count > 0 {
             tasks = tasks.push(load_more_button(
                 i18n,
                 model.task_hidden_count,
                 Message::View(ViewMessage::WorkSidebarLoadMorePressed),
+                tokens,
             ));
         }
     }
-    tasks.into()
+    tasks
+        .width(Length::Fill)
+        .padding(iced::Padding {
+            top: 0.0,
+            right: WORK_SIDEBAR_SCROLLBAR_GUTTER,
+            bottom: WORK_SIDEBAR_SCROLL_BOTTOM_PADDING,
+            left: 0.0,
+        })
+        .into()
 }
 
-pub(super) fn spaces_section(
+pub(super) fn spaces_section_with_tokens(
     app: &ViewInput<'_>,
     model: &WorkSidebarModel,
     render: &dyn Fn(&WorkTaskItem) -> TaskPresentation,
     space_icon: &dyn Fn(&WorkSpaceItem) -> Element<'static, Message>,
+    tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let mut spaces = column![].spacing(2);
     if model.spaces.is_empty() && model.space_groups.is_empty() {
-        spaces = spaces.push(
-            container(text(i18n.__("暂无空间")).size(12))
-                .padding([7, 9])
-                .width(Length::Fill),
-        );
+        spaces = spaces.push(empty_list_hint(i18n.__("暂无空间"), tokens));
     } else {
         for (group_index, space_group) in model.space_groups.iter().enumerate() {
             if group_index > 0 {
@@ -1005,22 +1098,22 @@ pub(super) fn spaces_section(
             spaces = spaces.push(header);
             if !space_group.collapsed {
                 let space_sec_id = space_group.key.collapse_key();
-                let visible_paths: Vec<String> =
-                    if app.custom_sections.sort_mode(space_sec_id) == CustomSectionSortMode::Manual
-                    {
-                        space_group
-                            .spaces
-                            .iter()
-                            .filter_map(|&idx| model.spaces.get(idx).map(|s| s.path.clone()))
-                            .collect()
-                    } else {
-                        Vec::new()
-                    };
+                let visible_paths: Vec<String> = if app.custom_sections.sort_mode(space_sec_id)
+                    == CustomSectionSortMode::Manual
+                {
+                    space_group
+                        .spaces
+                        .iter()
+                        .filter_map(|&idx| model.spaces.get(idx).map(|s| s.path.clone()))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 for &space_idx in &space_group.spaces {
                     let Some(space) = model.spaces.get(space_idx) else {
                         continue;
                     };
-                    let space_row = space_button(app, i18n, space, space_icon(space));
+                    let space_row = space_button(app, i18n, space, space_icon(space), tokens);
                     let space_row = wrap_manual_section_item(
                         app,
                         i18n,
@@ -1045,6 +1138,7 @@ pub(super) fn spaces_section(
                             Some(&space.path),
                             &space.session_groups,
                             render,
+                            tokens,
                             move |group| {
                                 Message::View(ViewMessage::WorkSpaceTaskGroupToggled(
                                     space_path.clone(),
@@ -1065,6 +1159,7 @@ pub(super) fn spaces_section(
                                 Message::View(ViewMessage::WorkSidebarSpaceTasksLoadMorePressed(
                                     space.path.clone(),
                                 )),
+                                tokens,
                             ));
                         }
                     }
@@ -1072,18 +1167,23 @@ pub(super) fn spaces_section(
             }
         }
         if model.spaces.is_empty() {
-            spaces = spaces.push(
-                container(text(i18n.__("暂无空间")).size(12))
-                    .padding([7, 9])
-                    .width(Length::Fill),
-            );
+            spaces = spaces.push(empty_list_hint(i18n.__("暂无空间"), tokens));
         } else if model.spaces.len() < model.space_total {
             spaces = spaces.push(load_more_button(
                 i18n,
                 model.space_total - model.spaces.len(),
                 Message::View(ViewMessage::WorkSidebarLoadMorePressed),
+                tokens,
             ));
         }
     }
-    spaces.into()
+    spaces
+        .width(Length::Fill)
+        .padding(iced::Padding {
+            top: 0.0,
+            right: WORK_SIDEBAR_SCROLLBAR_GUTTER,
+            bottom: WORK_SIDEBAR_SCROLL_BOTTOM_PADDING,
+            left: 0.0,
+        })
+        .into()
 }

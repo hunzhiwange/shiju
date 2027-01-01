@@ -206,7 +206,7 @@ fn build_grouped_tasks<'a>(
     let classify_entry = |&((_, session), status): &(SessionRef<'a>, WorkTaskStatus)| {
         let is_pinned =
             !pinned.is_empty() && pinned.contains(&(session.project_id.clone(), session.id.clone()));
-        TaskStatusGroup::classify(is_pinned, session.is_first_response_pending(), status)
+        custom_sections.session_group(session, is_pinned, status)
     };
     let partition = partition_unified_task_groups_sorted_with_status_orders(
         sessions.into_iter().map(|entry| {

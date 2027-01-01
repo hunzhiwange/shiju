@@ -1,3 +1,4 @@
+use desktop_ui_controls::text_editor_context_menu::NoteTarget;
 use iced::{Element, Task};
 use iced_code_editor::{CodeEditor, ContextMenuEntry, i18n, theme};
 
@@ -66,6 +67,10 @@ impl Editor {
 
     pub fn content(&self) -> String {
         self.inner.content()
+    }
+
+    pub fn note_text(&self) -> String {
+        self.inner.selected_text().filter(|text| !text.is_empty()).unwrap_or_else(|| self.content())
     }
 
     pub fn supports_markdown_preview(&self) -> bool {
@@ -280,8 +285,17 @@ fn preview_context_menu_entries(
     let insert_selection = i18n.__("插入选择到聊天");
     let insert_positions = i18n.__("插入选区位置信息");
 
-    vec![
+    let mut entries = vec![
         ContextMenuEntry::item(APP_CONTEXT_MENU_INSERT_SELECTION, insert_selection),
         ContextMenuEntry::item(APP_CONTEXT_MENU_INSERT_SELECTION_POSITIONS, insert_positions),
-    ]
+    ];
+    entries.extend(note_context_menu_entries(i18n));
+    entries
+}
+
+pub fn note_context_menu_entries(i18n: desktop_i18n::I18n) -> Vec<ContextMenuEntry> {
+    NoteTarget::ALL
+        .into_iter()
+        .map(|target| ContextMenuEntry::item(target.editor_action(), target.label(i18n)))
+        .collect()
 }

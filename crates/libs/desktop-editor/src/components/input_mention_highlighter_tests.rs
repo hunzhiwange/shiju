@@ -7,7 +7,7 @@ use super::input_mention_highlighter::{
 
 #[test]
 fn highlighter_finds_mentions_with_supported_characters() {
-    let mut highlighter = MentionHighlighter::new(&Settings);
+    let mut highlighter = MentionHighlighter::new(&Settings::default());
     let ranges: Vec<_> =
         highlighter.highlight_line("hello @user/work.space-1:#tag and @second\\path!").collect();
 
@@ -20,7 +20,7 @@ fn highlighter_finds_mentions_with_supported_characters() {
 
 #[test]
 fn highlighter_accepts_every_supported_single_byte_character() {
-    let mut highlighter = MentionHighlighter::new(&Settings);
+    let mut highlighter = MentionHighlighter::new(&Settings::default());
     let ranges: Vec<_> = highlighter.highlight_line("@azAZ09/\\._-:#").collect();
 
     assert_eq!(ranges.len(), 1);
@@ -30,7 +30,7 @@ fn highlighter_accepts_every_supported_single_byte_character() {
 
 #[test]
 fn highlighter_ignores_bare_at_and_stops_on_invalid_characters() {
-    let mut highlighter = MentionHighlighter::new(&Settings);
+    let mut highlighter = MentionHighlighter::new(&Settings::default());
     let ranges: Vec<_> = highlighter.highlight_line("@ @ok, email a@b.com").collect();
 
     assert_eq!(ranges.len(), 2);
@@ -40,7 +40,7 @@ fn highlighter_ignores_bare_at_and_stops_on_invalid_characters() {
 
 #[test]
 fn highlighter_handles_adjacent_mentions_and_unicode_paths() {
-    let mut highlighter = MentionHighlighter::new(&Settings);
+    let mut highlighter = MentionHighlighter::new(&Settings::default());
     let ranges: Vec<_> = highlighter.highlight_line("@one@two @ascii中 @").collect();
 
     assert_eq!(ranges.len(), 3);
@@ -53,7 +53,7 @@ fn highlighter_handles_adjacent_mentions_and_unicode_paths() {
 
 #[test]
 fn highlighter_returns_empty_ranges_without_complete_mentions() {
-    let mut highlighter = MentionHighlighter::new(&Settings);
+    let mut highlighter = MentionHighlighter::new(&Settings::default());
 
     for line in ["", "plain text", "@", "end @", "emoji 中"] {
         let ranges: Vec<_> = highlighter.highlight_line(line).collect();
@@ -65,11 +65,11 @@ fn highlighter_returns_empty_ranges_without_complete_mentions() {
 
 #[test]
 fn line_tracking_can_change_update_and_saturate() {
-    let mut highlighter = MentionHighlighter::new(&Settings);
+    let mut highlighter = MentionHighlighter::new(&Settings::default());
     highlighter.change_line(41);
     assert_eq!(highlighter.current_line(), 41);
 
-    highlighter.update(&Settings);
+    highlighter.update(&Settings::default());
     assert_eq!(highlighter.current_line(), 0);
 
     highlighter.change_line(usize::MAX);
@@ -110,7 +110,7 @@ fn mention_formats_choose_visible_hidden_or_default_colors() {
 fn highlighter_preserves_utf8_ranges_for_chinese_and_quoted_paths() {
     let line =
         r#"看 @原始视频.mov @"已粘贴 2026-11-03 下午3.06.58.textClipping" @目录/副本.mov:10"#;
-    let mut highlighter = MentionHighlighter::new(&Settings);
+    let mut highlighter = MentionHighlighter::new(&Settings::default());
     let mentions =
         highlighter.highlight_line(line).map(|(range, _)| &line[range]).collect::<Vec<_>>();
     assert_eq!(
@@ -121,4 +121,19 @@ fn highlighter_preserves_utf8_ranges_for_chinese_and_quoted_paths() {
             "@目录/副本.mov:10"
         ]
     );
+}
+
+#[test]
+fn inline_highlights_cover_full_labels_without_changing_raw_mentions() {
+    let label = "Create Task Plans · ACP";
+    let line = format!("看 {label} @src/lib.rs");
+    let start = "看 ".len();
+    let settings =
+        Settings { inline: std::rc::Rc::new(vec![vec![], vec![start..start + label.len()]]) };
+    let mut highlighter = MentionHighlighter::new(&settings);
+    assert_eq!(highlighter.highlight_line("first").count(), 0);
+    let labels = highlighter.highlight_line(&line).map(|(r, _)| &line[r]).collect::<Vec<_>>();
+    assert_eq!(labels, [label, "@src/lib.rs"]);
+    assert_eq!(settings, settings.clone());
+    assert_ne!(settings, Settings { inline: std::rc::Rc::new((*settings.inline).clone()) });
 }

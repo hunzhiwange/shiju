@@ -447,6 +447,11 @@ where
             shell,
             &layout.bounds(),
         );
+        if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)))
+            && cursor.is_over(layout.bounds())
+        {
+            shell.capture_event();
+        }
     }
     fn mouse_interaction(
         &self,

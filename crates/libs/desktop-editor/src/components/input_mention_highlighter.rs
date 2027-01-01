@@ -1,8 +1,22 @@
 use iced::advanced::text::highlighter;
-use std::ops::Range;
+use std::{ops::Range, rc::Rc};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Settings;
+#[derive(Debug, Clone, Default)]
+pub struct Settings {
+    /// Display-buffer byte ranges, relative to each logical line.
+    pub inline: Rc<Vec<Vec<Range<usize>>>>,
+}
+
+impl PartialEq for Settings {
+    fn eq(&self, other: &Self) -> bool {
+        // Iced caches the last highlighted line in the widget tree. Each newly
+        // shaped display buffer needs a fresh pass, even for identical ranges.
+        Rc::ptr_eq(&self.inline, &other.inline)
+            || (self.inline.is_empty() && other.inline.is_empty())
+    }
+}
+
+impl Eq for Settings {}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Highlight {
@@ -11,6 +25,7 @@ pub struct Highlight {
 
 pub struct MentionHighlighter {
     current_line: usize,
+    settings: Settings,
 }
 
 pub fn is_mention_char(c: char) -> bool {
@@ -71,11 +86,12 @@ impl iced::advanced::text::highlighter::Highlighter for MentionHighlighter {
     type Highlight = Highlight;
     type Iterator<'a> = std::vec::IntoIter<(Range<usize>, Self::Highlight)>;
 
-    fn new(_settings: &Self::Settings) -> Self {
-        Self { current_line: 0 }
+    fn new(settings: &Self::Settings) -> Self {
+        Self { current_line: 0, settings: settings.clone() }
     }
 
-    fn update(&mut self, _new_settings: &Self::Settings) {
+    fn update(&mut self, settings: &Self::Settings) {
+        self.settings = settings.clone();
         self.current_line = 0;
     }
 
@@ -84,7 +100,13 @@ impl iced::advanced::text::highlighter::Highlighter for MentionHighlighter {
     }
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
-        let ranges = mention_ranges(line)
+        let mut ranges = mention_ranges(line);
+        if let Some(tags) = self.settings.inline.get(self.current_line) {
+            ranges.retain(|r| !tags.iter().any(|tag| tag.start < r.end && r.start < tag.end));
+            ranges.extend(tags.iter().cloned());
+            ranges.sort_unstable_by_key(|r| r.start);
+        }
+        let ranges = ranges
             .into_iter()
             .map(|range| (range, Highlight { is_mention: true }))
             .collect::<Vec<_>>();

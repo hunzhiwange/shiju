@@ -842,6 +842,17 @@ fn preview_overlay_closes_only_for_mouse_press_outside_its_bounds() {
         &mut shell,
     );
 
+    assert!(!shell.is_event_captured());
+    overlay.as_overlay_mut().update(
+        &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        Layout::new(&overlay_node),
+        mouse::Cursor::Available(Point::new(13.0, 25.0)),
+        &renderer,
+        &mut clipboard,
+        &mut shell,
+    );
+    assert!(shell.is_event_captured());
+
     drop(shell);
     assert_eq!(messages.len(), 1);
 }

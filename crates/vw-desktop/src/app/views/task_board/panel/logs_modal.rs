@@ -6,5 +6,5 @@ pub fn build_task_logs_modal<'a>(app: &'a App, task: &'a Task) -> iced::Element<
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
         task,
     )
-    .map(Message::TaskBoard)
+    .map(|msg| Message::TaskBoard(Box::new(msg)))
 }

@@ -7,7 +7,7 @@ fn input(app: &App) -> desktop_task_board::panel::PanelView<'_> {
     desktop_task_board::panel::PanelView {
         app_theme: &app.appearance.app_theme,
         desktop_locale: app.general_settings.desktop_locale,
-        project_path: &app.navigation_tabs.project_path,
+        project_path: app.board_project(),
         task_board_detail_tab: app.task_board.task_board_detail_tab,
         task_board_draft: &app.task_board.task_board_draft,
         task_board_viewing_logs: &app.task_board.task_board_viewing_logs,
@@ -16,6 +16,9 @@ fn input(app: &App) -> desktop_task_board::panel::PanelView<'_> {
         task_board_logs_context_menu_pos: app.task_board.task_board_logs_context_menu_pos,
         current_line_height: app.preview_state.current_line_height,
         task_board_logs_scroll_top_line: app.task_board.task_board_logs_scroll_top_line,
+        last_copied_code_hash: app.clipboard_state.last_copied_code_hash,
+        import: &app.task_board.import,
+        catalog: desktop_task_board::import::Catalog::for_board(&app.task_board),
         task_board_import_editor: &app.task_board.task_board_import_editor,
         task_board_prompt_editor: &app.task_board.task_board_prompt_editor,
         task_board_logs_editor: &app.task_board.task_board_logs_editor,
@@ -30,7 +33,7 @@ fn input(app: &App) -> desktop_task_board::panel::PanelView<'_> {
 }
 fn map(message: desktop_task_board::panel::PanelMessage) -> Message {
     match message {
-        desktop_task_board::panel::PanelMessage::TaskBoard(m) => Message::TaskBoard(m),
+        desktop_task_board::panel::PanelMessage::TaskBoard(m) => Message::TaskBoard(Box::new(m)),
         desktop_task_board::panel::PanelMessage::None => Message::None,
         desktop_task_board::panel::PanelMessage::Copy(s) => Message::CopyCode(s),
         desktop_task_board::panel::PanelMessage::Append(s) => {
@@ -48,7 +51,12 @@ fn map(message: desktop_task_board::panel::PanelMessage) -> Message {
             message_idx,
             text_idx,
             text,
-        } => Message::ChatMarkdownSelectionChanged { session_id, message_idx, text_idx, text },
+        } => Message::ChatMarkdownSelectionChanged {
+            session_id: Box::new(session_id),
+            message_idx,
+            text_idx,
+            text: text.map(Box::new),
+        },
     }
 }
 pub(super) fn build_create_panel(app: &App) -> iced::Element<'_, Message> {
@@ -99,9 +107,7 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
                         .into(),
                 );
             }
-            let personal = app
-                .navigation_tabs
-                .project_path
+            let personal = app.board_project()
                 .as_ref()
                 .and_then(|path| app.task_board.personal_tasks.get(path))
                 .is_some_and(|ids| ids.contains(&task.id));
@@ -114,9 +120,9 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
                 })))
                 .padding([8, 12])
                 .style(rounded_action_btn_style)
-                .on_press(Message::TaskBoard(
+                .on_press(Message::TaskBoard(Box::new(
                     TaskBoardMessage::TogglePersonalTask(task.id.clone())
-                )),
+                ))),
             ]
             .spacing(8);
             #[cfg(not(target_arch = "wasm32"))]
@@ -308,16 +314,33 @@ fn native_editor(app: &App, task: &desktop_task_model::Task) -> Option<iced::Ele
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let id = task.id.clone();
     let context = NativeEditor::context(&editor.scope.backend);
-    let control = editor.picker.view(context, i18n, "edit-task-native")
-        .map(move |action| Message::TaskBoard(TaskBoardMessage::EditNative(id.clone(), action)));
+    let key = &editor.scope.agent;
+    let label = app
+        .agents_settings
+        .entries
+        .iter()
+        .find(|entry| &entry.key == key)
+        .map_or(key.as_str(), |entry| entry.label.as_str());
+    let agents = desktop_chat_input::input_panel::agent_models::Agents::fixed(
+        key,
+        i18n.__(label).to_owned(),
+        Some(&editor.scope.backend),
+    );
+    let control = editor.picker.view_with_agents(
+        context,
+        i18n,
+        "edit-task-native",
+        Some(agents),
+        move |action| Message::TaskBoard(Box::new(TaskBoardMessage::EditNative(id.clone(), action))),
+    );
     let mut controls = row![control].spacing(8);
     let selected = &app.task_board.task_board_selected_tasks;
     if selected.len() > 1 && selected.contains(&task.id) {
         controls = controls.push(button(text(i18n.__("应用到已选的同执行者任务")))
             .padding([6, 10])
             .style(crate::app::components::system_settings_common::rounded_action_btn_style)
-            .on_press_maybe(editor.picker.can_submit(context).then(|| Message::TaskBoard(
-                TaskBoardMessage::ApplyNativeToSelected(task.id.clone())))));
+            .on_press_maybe(editor.picker.can_submit(context).then(|| Message::TaskBoard(Box::new(
+                TaskBoardMessage::ApplyNativeToSelected(task.id.clone()))))));
     }
     Some(controls.wrap().into())
 }

@@ -9,7 +9,7 @@ use std::time::Duration;
 fn schedule_file_manager_refresh_tick() -> iced::Task<Message> {
     crate::app::message::after(
         Duration::from_millis(90),
-        Message::Project(ProjectMessage::FileManagerRefreshAnimationTick),
+        Message::Project(Box::new(ProjectMessage::FileManagerRefreshAnimationTick)),
     )
 }
 
@@ -21,31 +21,24 @@ fn reveal_work_workspace_files(app: &mut App) -> Option<iced::Task<Message>> {
         return None;
     }
     app.navigation_workspace.show_workspace_files();
-    Some(iced::Task::done(Message::View(
+    Some(iced::Task::done(Message::View(Box::new(
         crate::app::message::ViewMessage::WorkResourceModeSelected(
             WorkResourceMode::WorkspaceFiles,
         ),
-    )))
+    ))))
 }
 
-fn ensure_file_manager_changes_expanded(
-    app: &mut App,
-    extra_paths: impl IntoIterator<Item = String>,
-) -> iced::Task<Message> {
+fn reveal_changed_file(app: &mut App, path: &str) -> iced::Task<Message> {
     app.file_manager.show_file_manager = true;
     let mut fields = Map::from_iter([("show_file_manager".into(), Value::Bool(true))]);
     if !app.file_manager.file_manager_show_changes {
         app.file_manager.file_manager_show_changes = true;
         fields.insert("file_manager_show_changes".into(), Value::Bool(true));
     }
-    let mut paths = app.git.git_changed_files.clone();
-    paths.extend(extra_paths);
-    let keys: Vec<String> = crate::app::components::file_tree::change_list_expand_keys(
-        paths.iter().map(String::as_str),
-    )
-    .into_iter()
-    .collect();
+    app.expand_change_dirs_by_default();
+    let keys = crate::app::components::file_tree::change_list_expand_keys([path]);
     for key in keys {
+        app.file_manager.collapsed_change_dirs.remove(&key);
         app.ensure_file_tree_dir_expanded(key);
     }
     fields.insert("file_tree_expanded".into(), json!(app.workspace_state.file_tree_expanded));
@@ -65,7 +58,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             desktop_workspace::basic::pick_file(),
             |opt| {
                 if let Some(path) = opt {
-                    Message::Preview(crate::app::message::PreviewMessage::Open(path))
+                    Message::Preview(Box::new(crate::app::message::PreviewMessage::Open(path)))
                 } else {
                     Message::None
                 }
@@ -111,7 +104,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             {
                 Some(iced::Task::perform(
                     desktop_workspace::basic::pick_attachments(),
-                    |picked| Message::Project(ProjectMessage::AttachmentFilesPicked(picked)),
+                    |picked| Message::Project(Box::new(ProjectMessage::AttachmentFilesPicked(picked))),
                 ))
             }
             #[cfg(target_arch = "wasm32")]
@@ -218,11 +211,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             ]);
             let reveal = if b {
                 let reveal = reveal_work_workspace_files(app);
-                for key in crate::app::components::file_tree::change_list_expand_keys(
-                    app.git.git_changed_files.iter().map(String::as_str),
-                ) {
-                    app.ensure_file_tree_dir_expanded(key);
-                }
+                app.expand_change_dirs_by_default();
                 fields.insert("file_tree_expanded".into(), json!(app.workspace_state.file_tree_expanded));
                 reveal
             } else {
@@ -244,13 +233,20 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             let Some(refresh) = app.file_manager.begin_changes_refresh(app.git.git_changed_files_loading) else {
                 return Some(iced::Task::none());
             };
-            let mut tasks = vec![iced::Task::done(Message::Git(
+            let mut tasks = vec![iced::Task::done(Message::Git(Box::new(
                 crate::app::message::GitMessage::RefreshGitPanelData,
-            ))];
+            )))];
             if refresh.schedule_tick {
                 tasks.push(schedule_file_manager_refresh_tick());
             }
             Some(iced::Task::batch(tasks))
+        }
+        ProjectMessage::FileTreeViewportChanged { project_path, offset_y, height } => {
+            if app.navigation_tabs.project_path.as_ref() == Some(&project_path) {
+                app.workspace_state.file_tree_viewport_project = Some(project_path);
+                app.workspace_state.set_file_tree_scroll(offset_y, height);
+            }
+            Some(iced::Task::none())
         }
         ProjectMessage::FileManagerRefreshFileTree => {
             let Some(refresh) = app.file_manager.begin_tree_refresh() else {
@@ -258,7 +254,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             };
             let mut tasks = vec![
                 crate::app::message::project::helpers::refresh_file_index(app),
-                iced::Task::done(Message::Git(crate::app::message::GitMessage::RefreshChangedFiles)),
+                iced::Task::done(Message::Git(Box::new(crate::app::message::GitMessage::RefreshChangedFiles))),
             ];
             if refresh.schedule_tick {
                 tasks.push(schedule_file_manager_refresh_tick());
@@ -285,10 +281,10 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 tasks.push(task);
             }
             app.project_find.active_find_results_tab_id = None;
-            tasks.push(ensure_file_manager_changes_expanded(app, std::iter::once(path.clone())));
-            tasks.push(iced::Task::done(Message::Git(crate::app::message::GitMessage::FocusFile(
+            tasks.push(reveal_changed_file(app, &path));
+            tasks.push(iced::Task::done(Message::Git(Box::new(crate::app::message::GitMessage::FocusFile(
                 path,
-            ))));
+            )))));
             Some(iced::Task::batch(tasks))
         }
         ProjectMessage::FileTreeAddToChat { path, line, column } => {
@@ -349,11 +345,11 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     })
                 },
                 |snapshot| {
-                    Message::Project(ProjectMessage::ProjectBranchesLoaded {
+                    Message::Project(Box::new(ProjectMessage::ProjectBranchesLoaded {
                         project_path: snapshot.project_path,
                         selected_branch: snapshot.selected_branch,
                         branches: snapshot.branches,
-                    })
+                    }))
                 },
             );
             #[cfg(not(target_arch = "wasm32"))]

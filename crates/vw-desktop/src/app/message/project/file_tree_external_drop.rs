@@ -27,11 +27,11 @@ pub(super) fn submit(
         },
     )
     .map(|event| {
-        Message::Project(ProjectMessage::FileTreeImportCompleted {
+        Message::Project(Box::new(ProjectMessage::FileTreeImportCompleted {
             project_path: event.project_path,
             source_path: event.source_path,
             result: event.result,
-        })
+        }))
     })
 }
 

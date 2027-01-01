@@ -52,10 +52,8 @@ async fn selected_drag_chat_delivery_contains_every_item_for_both_release_orders
         let mut stream = iced_runtime::task::into_stream(task).unwrap();
         assert!(matches!(
             stream.next().await,
-            Some(iced_runtime::Action::Output(Message::Chat(
-                crate::app::message::ChatMessage::InputAreaDragDrop
-            )))
-        ));
+            Some(iced_runtime::Action::Output(Message::Chat(__inner)))
+         if matches!(__inner.as_ref(), crate::app::message::ChatMessage::InputAreaDragDrop)));
         assert_eq!(app.file_tree_interaction.pending_drop_file_paths, ["/project/a.txt", "/project/b.txt"]);
         assert!(app.file_tree_interaction.dragging_file_paths.is_empty());
         assert!(app.file_tree_interaction.file_tree_drag_source.is_none());

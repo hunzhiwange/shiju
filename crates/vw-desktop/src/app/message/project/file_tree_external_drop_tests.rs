@@ -125,15 +125,16 @@ async fn file_tree_external_drop_tasks_keep_each_source_and_project_after_switch
             let headers = String::from_utf8_lossy(&bytes[..end]);
             let request: serde_json::Value =
                 serde_json::from_slice(&bytes[end + 4..]).unwrap_or(serde_json::Value::Null);
-            let response = if headers.starts_with("POST /v1/projects/resolve ") {
+            let response = if headers.starts_with("POST /v1/git/resolve ") {
                 assert!(
                     request["directory"] == server_root
                         || request["directory"] == format!("{server_root}/branch")
                 );
-                json!({"project":{"id":"project-test","name":"test","directory":server_root,"display_path":server_root,"status":"ready","created_at_ms":0,"updated_at_ms":0,"git":{"is_repo":false,"has_uncommitted_changes":false}}})
-            } else if headers.starts_with("GET ") {
-                assert!(headers.contains("/worktrees "));
-                json!({"items":[{"id":"worktree-test","project_id":"project-test","name":"branch","branch":"branch","directory":format!("{server_root}/branch"),"status":"ready","created_at_ms":0,"updated_at_ms":0}]})
+                if request["directory"] == server_root {
+                    json!({"project_id":"project-test"})
+                } else {
+                    json!({"project_id":"project-test","worktree_id":"worktree-test"})
+                }
             } else {
                 assert!(headers.starts_with("POST /v1/files/import-local "), "{headers}");
                 assert_eq!(request["project_id"], "project-test");
@@ -188,7 +189,10 @@ async fn file_tree_external_drop_tasks_keep_each_source_and_project_after_switch
     for task in tasks {
         let mut replies = messages(task).await;
         assert_eq!(replies.len(), 1);
-        let Message::Project(reply @ P::FileTreeImportCompleted { .. }) = replies.remove(0) else {
+        let Message::Project(project) = replies.remove(0) else {
+            panic!("import callback")
+        };
+        let reply @ P::FileTreeImportCompleted { .. } = *project else {
             panic!("import callback")
         };
         let _ = super::super::file_tree::handle(&mut app, reply);

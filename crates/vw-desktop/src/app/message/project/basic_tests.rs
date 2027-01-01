@@ -298,10 +298,10 @@ async fn file_manager_show_changes_true_in_work_mode_reveals_workspace_files() {
     assert!(collect_task_messages(task).await.iter().any(|message| {
         matches!(
             message,
-            crate::app::Message::View(crate::app::message::ViewMessage::WorkResourceModeSelected(
+            crate::app::Message::View(__inner)
+         if matches!(__inner.as_ref(), crate::app::message::ViewMessage::WorkResourceModeSelected(
                 crate::app::state::WorkResourceMode::WorkspaceFiles
-            ))
-        )
+            )))
     }));
 }
 
@@ -485,16 +485,19 @@ async fn open_changed_file_in_work_mode_reveals_workspace_changes_and_focuses_fi
     assert!(messages.iter().any(|message| {
         matches!(
             message,
-            crate::app::Message::View(crate::app::message::ViewMessage::WorkResourceModeSelected(
+            crate::app::Message::View(__inner)
+         if matches!(__inner.as_ref(), crate::app::message::ViewMessage::WorkResourceModeSelected(
                 crate::app::state::WorkResourceMode::WorkspaceFiles
-            ))
-        )
+            )))
     }));
     assert!(messages.iter().any(|message| {
         matches!(
             message,
-            crate::app::Message::Git(crate::app::message::GitMessage::FocusFile(path))
-                if path == "src/nested/lib.rs"
+            crate::app::Message::Git(git)
+                if matches!(
+                    git.as_ref(),
+                    crate::app::message::GitMessage::FocusFile(path) if path == "src/nested/lib.rs"
+                )
         )
     }));
 }
@@ -783,7 +786,7 @@ fn project_file_preferences_update_before_gateway_reply() {
             .enable_all()
             .build()
             .unwrap();
-        let update = |app: &mut crate::app::App, message| app.update(Message::Project(message));
+        let update = |app: &mut crate::app::App, message| app.update(Message::Project(Box::new(message)));
         let finish = |handle: tokio::task::JoinHandle<Vec<Message>>| {
             runtime
                 .block_on(async { tokio::time::timeout(TIMEOUT, handle).await.unwrap().unwrap() })

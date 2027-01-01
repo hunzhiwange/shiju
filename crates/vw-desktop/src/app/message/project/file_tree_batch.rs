@@ -80,7 +80,7 @@ pub(super) fn delete(app: &mut App) -> iced::Task<Message> {
     desktop_workspace::operations::tasks::delete(root, paths, execute).map(file_event)
 }
 pub(super) fn file_event(event: desktop_workspace::operations::tasks::FileEvent) -> Message {
-    Message::Project(event.into_message())
+    Message::Project(Box::new(event.into_message()))
 }
 #[cfg(test)]
 #[path = "file_tree_batch_tests.rs"]

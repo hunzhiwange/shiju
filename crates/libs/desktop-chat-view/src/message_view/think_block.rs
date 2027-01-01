@@ -1,14 +1,17 @@
 use iced::widget::svg::{self};
 use iced::widget::{Space, column, container, mouse_area, row, stack, text, text_editor};
-use iced::{Alignment, Border, Color, Element, Length, Theme};
+use iced::{Alignment, Element, Length, Shadow, Theme, Vector};
 use std::collections::HashSet;
 
 use desktop_assets::assets::Icon;
+use desktop_ui_controls::glass::{GlassElevation, ResolvedGlassTokens, glass_container_style};
 use desktop_ui_controls::text_editor_scroll_panel::pass_wheel_to_parent;
 use session_ui_types as models;
 #[derive(Debug, Clone)]
 pub enum Message {
-    ThinkHover(usize, usize), ThinkHoverLeave, ToggleThink(usize, usize, bool),
+    ThinkHover(usize, usize),
+    ThinkHoverLeave,
+    ToggleThink(usize, usize, bool),
     ThinkEditorAction(usize, usize, text_editor::Action),
 }
 pub struct ThinkBlockState<'a> {
@@ -23,27 +26,49 @@ pub struct ThinkBlockState<'a> {
 }
 fn map_text(message: super::text::Message) -> Message {
     match message {
-        super::text::Message::ThinkEditorAction(msg, idx, action) => Message::ThinkEditorAction(msg, idx, action),
-        super::text::Message::MessageEditorAction(_, _) => unreachable!("think body only emits think actions"),
+        super::text::Message::ThinkEditorAction(msg, idx, action) => {
+            Message::ThinkEditorAction(msg, idx, action)
+        }
+        super::text::Message::MessageEditorAction(_, _) => {
+            unreachable!("think body only emits think actions")
+        }
     }
 }
 
 use super::super::global_status::COMPACT_ACTIVITY_SLOT_SIZE;
 use super::super::selectable_text::{SelectableTextPolicy, selectable_text_policy};
-use desktop_chat_tools::tool_text_support::{
-    READ_ONLY_EDITOR_MAX_HEIGHT, chat_text_font, chat_text_line_height, read_only_text_style,
+use super::styles::{
+    THINK_BLOCK_CONTENT_SPACING, THINK_META_TEXT_SIZE, THINK_STATUS_TEXT_SIZE,
+    fallback_glass_tokens, think_block_text_color, thinking_status_text, tool_progress_dot_style,
 };
+use super::text::{should_segment_text_block, think_text_body};
+use super::text_normalize::normalize_display_text;
 use desktop_chat_tools::card_style::{
     chat_secondary_muted_text_color, chat_secondary_subtle_text_color, icon_svg,
 };
-use super::styles::{
-    THINK_BLOCK_CONTENT_SPACING, THINK_META_TEXT_SIZE, THINK_STATUS_TEXT_SIZE,
-    think_block_text_color, thinking_status_text,
+use desktop_chat_tools::tool_text_support::{
+    READ_ONLY_EDITOR_MAX_HEIGHT, chat_text_font, chat_text_line_height, read_only_text_style,
 };
-use super::text_normalize::normalize_display_text;
-use super::text::{should_segment_text_block, think_text_body};
 
 const THINK_HEAD_PADDING: f32 = 1.0;
+
+pub fn think_block_card_style(theme: &Theme) -> container::Style {
+    think_block_card_style_with_tokens(theme, None)
+}
+
+pub fn think_block_card_style_with_tokens(
+    theme: &Theme,
+    tokens: Option<&ResolvedGlassTokens>,
+) -> container::Style {
+    let resolved = tokens.cloned().unwrap_or_else(|| fallback_glass_tokens(theme));
+    let mut style = glass_container_style(&resolved, GlassElevation::Card, 12.0);
+    style.shadow = Shadow {
+        color: style.shadow.color.scale_alpha(0.55),
+        offset: Vector::new(0.0, 4.0),
+        blur_radius: 12.0,
+    };
+    style
+}
 
 pub(super) fn thinking_placeholder() -> Space {
     Space::new().width(Length::Fill).height(COMPACT_ACTIVITY_SLOT_SIZE + 2.0 * THINK_HEAD_PADDING)
@@ -60,28 +85,20 @@ pub fn think_block_view_with_streaming<'a>(
 ) -> Element<'a, Message> {
     let key = ((msg_idx as u64) << 32) | (think_idx as u64);
     let is_thinking = think_block_is_running(open, timing);
-    let default_expanded =
-        think_block_default_expanded(state.show_reasoning_summary, open, timing);
-    let expanded = think_block_resolved_expanded(
-        default_expanded,
-        key,
-        state.expanded,
-        state.collapsed,
-    );
+    let default_expanded = think_block_default_expanded(state.show_reasoning_summary, open, timing);
+    let expanded =
+        think_block_resolved_expanded(default_expanded, key, state.expanded, state.collapsed);
     let now_ms = state.now_ms;
 
     let (status_label, duration_label) = if let Some(timing) = timing {
         let end_ms = if is_thinking { now_ms } else { timing.end_ms.unwrap_or(now_ms) };
         let duration_secs = ((end_ms.saturating_sub(timing.start_ms)) as f64 / 1000.0) as u64;
-        let status = if is_thinking {
-            state.i18n.__("思考中")
-        } else {
-            state.i18n.__("思考")
-        };
+        let status = if is_thinking { state.i18n.__("思考中") } else { state.i18n.__("思考") };
         (
             status.to_string(),
             Some(
-                state.i18n
+                state
+                    .i18n
                     .format("%u 秒", &[duration_secs.into()])
                     .expect("valid thinking duration template"),
             ),
@@ -121,10 +138,19 @@ pub fn think_block_view_with_streaming<'a>(
             .into()
     };
 
-    let mut head_row = row![status_text]
+    let mut head_row = row![]
         .spacing(5)
         .height(Length::Fixed(COMPACT_ACTIVITY_SLOT_SIZE))
         .align_y(Alignment::Center);
+    if !is_thinking {
+        head_row = head_row.push(
+            container(Space::new())
+                .width(Length::Fixed(5.0))
+                .height(Length::Fixed(5.0))
+                .style(tool_progress_dot_style),
+        );
+    }
+    head_row = head_row.push(status_text);
 
     if let Some(duration) = duration_label {
         head_row = head_row.push(
@@ -143,11 +169,7 @@ pub fn think_block_view_with_streaming<'a>(
             .on_enter(Message::ThinkHover(msg_idx, think_idx))
             .on_exit(Message::ThinkHoverLeave);
 
-    let head = head.on_press(Message::ToggleThink(
-        msg_idx,
-        think_idx,
-        default_expanded,
-    ));
+    let head = head.on_press(Message::ToggleThink(msg_idx, think_idx, default_expanded));
 
     let head: Element<'_, Message> = if is_streaming_msg && !state.show_reasoning_summary {
         stack![thinking_placeholder(), head].into()
@@ -164,24 +186,22 @@ pub fn think_block_view_with_streaming<'a>(
             let prefer_plain_text =
                 super::text::should_prefer_plain_think_body(is_streaming_msg, is_thinking);
 
-            if use_segmented_body || prefer_plain_text {
-                think_col = think_col.push(think_text_body(
+            let body_content: Element<'a, Message> = if use_segmented_body || prefer_plain_text {
+                think_text_body(
                     state.editors,
                     msg_idx,
                     think_idx,
                     text_content.clone(),
                     prefer_plain_text,
-                ).map(map_text));
+                )
+                .map(map_text)
             } else if !prefer_plain_text
                 && selectable_text_policy(&text_content, false)
                     != SelectableTextPolicy::PreviewWithCopyFallback
             {
                 if let Some(editor_content) = state.editors.get(&scroll_key) {
-                    let on_action = move |action| {
-                        Message::ThinkEditorAction(
-                            msg_idx, think_idx, action,
-                        )
-                    };
+                    let on_action =
+                        move |action| Message::ThinkEditorAction(msg_idx, think_idx, action);
 
                     let editor = text_editor(editor_content)
                         .on_action(on_action)
@@ -196,49 +216,34 @@ pub fn think_block_view_with_streaming<'a>(
                             read_only_text_style(theme, value)
                         });
 
-                    let body = container(pass_wheel_to_parent(editor)).width(Length::Fill).style(
-                        |_theme: &Theme| iced::widget::container::Style {
-                            background: None,
-                            border: Border {
-                                width: 0.0,
-                                color: Color::TRANSPARENT,
-                                radius: 10.0.into(),
-                            },
-                            ..Default::default()
-                        },
-                    );
-                    think_col = think_col.push(body);
+                    pass_wheel_to_parent(editor)
                 } else {
-                    let body = container(
-                        text(text_content.clone())
-                            .size(14)
-                            .font(chat_text_font())
-                            .line_height(chat_text_line_height())
-                            .style(|theme: &Theme| iced::widget::text::Style {
-                                color: Some(think_block_text_color(theme)),
-                            }),
-                    )
-                    .width(Length::Fill)
-                    .style(|_theme: &Theme| iced::widget::container::Style {
-                        background: None,
-                        border: Border {
-                            width: 0.0,
-                            color: Color::TRANSPARENT,
-                            radius: 10.0.into(),
-                        },
-                        ..Default::default()
-                    });
-                    think_col = think_col.push(body);
+                    text(text_content.clone())
+                        .size(14)
+                        .font(chat_text_font())
+                        .line_height(chat_text_line_height())
+                        .style(|theme: &Theme| iced::widget::text::Style {
+                            color: Some(think_block_text_color(theme)),
+                        })
+                        .into()
                 }
             } else {
-                think_col = think_col.push(think_text_body(
+                think_text_body(
                     state.editors,
                     msg_idx,
                     think_idx,
                     text_content.clone(),
                     prefer_plain_text,
-                ).map(map_text));
-            }
+                )
+                .map(map_text)
+            };
+
+            think_col = think_col.push(
+                container(body_content)
+                    .width(Length::Fill)
+                    .padding([10, 12])
+                    .style(think_block_card_style),
+            );
         }
     }
 

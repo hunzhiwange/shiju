@@ -232,3 +232,40 @@ fn user_message_preview_respects_character_and_line_boundaries() {
         Some(twelve_lines.as_str())
     );
 }
+
+#[test]
+fn sent_tags_keep_order_across_trimmed_unicode_and_file_references() {
+    use desktop_chat_tools::state::SessionToolSelectorState;
+    let mut selector = SessionToolSelectorState::default();
+    let body = "  看 @src/main.rs  ";
+    selector.select_manual_skill("bundled:review");
+    selector.sync_context_positions(body, 0);
+    selector.toggle_manual_tool("read");
+    selector.sync_context_positions(body, "  看".len());
+    selector.select_manual_skill("edit");
+    selector.sync_context_positions(body, "  看".len());
+    let query = desktop_session::message::chat::session::compose_query_with_context(
+        body,
+        &selector.selected_manual_tools(),
+        &selector.selected_manual_skills(),
+        &[],
+        selector.context_layout(body),
+    );
+    let refs = super::text::UserReferences::parse(&query).unwrap();
+    assert_eq!(refs.body, "看 @src/main.rs");
+    assert_eq!(
+        refs.copy_text(),
+        "[[skill:bundled:review]]看[[tool:read]][[skill:edit]] @src/main.rs"
+    );
+}
+
+#[test]
+fn legacy_or_invalid_offsets_fall_back_to_leading_tags() {
+    for layout in ["", "inline: s0=1 t0=9999"] {
+        let raw = format!(
+            "正文\n\n<session_control_selection>\n工具：read\n技能：lint\n{layout}\n</session_control_selection>"
+        );
+        let refs = super::text::UserReferences::parse(&raw).unwrap();
+        assert_eq!(refs.copy_text(), "[[tool:read]][[skill:lint]]正文");
+    }
+}

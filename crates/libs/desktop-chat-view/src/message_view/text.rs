@@ -407,3 +407,101 @@ pub fn estimate_message_height_rough(raw: &str) -> f32 {
     let tool_bonus = normalized.matches("tool ").count() as f32 * 36.0;
     (line_count * 22.0 + think_bonus + tool_bonus + 56.0).clamp(64.0, 720.0)
 }
+
+use desktop_chat_tools::state::ManualContextItem;
+
+pub struct UserReferences {
+    pub body: String,
+    pub tags: Vec<(ManualContextItem, usize)>,
+    pub agent_offsets: Vec<usize>,
+}
+
+impl UserReferences {
+    pub fn parse(raw: &str) -> Option<Self> {
+        if !raw.contains(SESSION_CONTROL_OPEN) && !raw.contains('@') {
+            return None;
+        }
+        let (body, selection) = split_session_control_selection(raw);
+        let block = raw
+            .split_once(SESSION_CONTROL_OPEN)
+            .and_then(|(_, tail)| tail.split_once(SESSION_CONTROL_CLOSE))
+            .map_or("", |(block, _)| block);
+        // Main-turn orchestration records agent labels in the last line. They must
+        // never become clickable paths just because their spelling starts with @.
+        let agent_offsets = block
+            .trim_end()
+            .lines()
+            .next_back()
+            .filter(|line| line.starts_with('['))
+            .and_then(|line| serde_json::from_str::<Vec<serde_json::Value>>(line).ok())
+            .into_iter()
+            .flatten()
+            .filter_map(|target| {
+                let start = usize::try_from(target.get("start")?.as_u64()?).ok()?;
+                let label = target.get("label")?.as_str()?;
+                body.get(start..)?.starts_with(label).then_some(start)
+            })
+            .collect();
+        let Some(selection) = selection else {
+            return body.contains('@').then_some(Self { body, tags: Vec::new(), agent_offsets });
+        };
+        let layout = block.lines().find_map(|line| line.strip_prefix("inline: "));
+        let mut tags = Vec::new();
+        // Layout only locates entries from the existing selection. Invalid offsets
+        // and old messages fall back to leading tags, never a partial UTF-8 slice.
+        for part in layout.unwrap_or_default().split_whitespace() {
+            let Some((key, offset)) = part.split_once('=') else { continue };
+            let Some(at) = offset.parse::<usize>().ok().filter(|at| body.is_char_boundary(*at))
+            else {
+                continue;
+            };
+            let item = if let Some(index) = key.strip_prefix('t') {
+                index
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| selection.tools.get(i))
+                    .cloned()
+                    .map(ManualContextItem::Tool)
+            } else if let Some(index) = key.strip_prefix('s') {
+                index
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| selection.skills.get(i))
+                    .cloned()
+                    .map(ManualContextItem::Skill)
+            } else if !selection.shiju_skills.is_empty() {
+                key.strip_prefix('h').and_then(|id| id.parse().ok()).map(ManualContextItem::Shiju)
+            } else {
+                None
+            };
+            if let Some(item) = item
+                && !tags.iter().any(|(key, _)| key == &item)
+            {
+                tags.push((item, at));
+            }
+        }
+        // Legacy Shiju functions only recorded a slug. Keep their card intact.
+        if tags.iter().filter(|(item, _)| matches!(item, ManualContextItem::Shiju(_))).count()
+            != selection.shiju_skills.len()
+        {
+            return None;
+        }
+        let tools = selection.tools.into_iter().map(ManualContextItem::Tool);
+        let skills = selection
+            .skills
+            .into_iter()
+            .filter(|id| selection.shiju_skills.is_empty() || !id.eq_ignore_ascii_case("shiju"))
+            .map(ManualContextItem::Skill);
+        for item in tools.chain(skills) {
+            if !tags.iter().any(|(key, _)| key == &item) {
+                tags.push((item, 0));
+            }
+        }
+        tags.sort_by_key(|(_, at)| *at);
+        Some(Self { body, tags, agent_offsets })
+    }
+
+    pub fn copy_text(&self) -> String {
+        ManualContextItem::marked_text(&self.body, self.tags.iter().map(|(item, at)| (item, *at)))
+    }
+}

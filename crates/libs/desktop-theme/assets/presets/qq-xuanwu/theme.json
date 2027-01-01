@@ -1,0 +1,50 @@
+{
+  "id": "qq-xuanwu",
+  "name": "QQ炫舞 浪漫舞台",
+  "tagline": "梦幻樱粉水晶舞台、星光音符飘带与璀璨流光顶栏，律动青春的浪漫炫舞桌面。",
+  "palette": {
+    "background": "#fdf2f8",
+    "text": "#2b1126",
+    "primary": "#c22978",
+    "success": "#1f8f62",
+    "warning": "#d17b15",
+    "danger": "#d62f48"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#fff7fb",
+    "panel_border": "#eba4cb",
+    "input_bg": "#ffffff",
+    "input_border": "#e89ac5",
+    "input_text": "#2b1126",
+    "button_bg": "#c22978",
+    "button_text": "#ffffff",
+    "radius_px": 10,
+    "panel_alpha": 212,
+    "chat_header_alpha": 74,
+    "chat_body_alpha": 212,
+    "chat_input_alpha": 228,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 86,
+    "hairline_alpha": 12,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 154,
+    "topbar_alpha": 206,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

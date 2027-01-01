@@ -4,25 +4,25 @@ use desktop_settings_agents::autonomy_message::Message as Local;
 use desktop_settings_agents::autonomy_inputs::View;
 use iced::Element;
 fn map(message: Local) -> Message { match message {
- Local::AutonomySave => Message::Settings(SettingsMessage::AutonomySave),
-        Local::AutonomyBlockHighRiskCommandsToggled(a) => Message::Settings(SettingsMessage::AutonomyBlockHighRiskCommandsToggled(a)),
-        Local::AutonomyHelpClose => Message::Settings(SettingsMessage::AutonomyHelpClose),
-        Local::AutonomyHelpOpen => Message::Settings(SettingsMessage::AutonomyHelpOpen),
-        Local::AutonomyLevelChanged(a) => Message::Settings(SettingsMessage::AutonomyLevelChanged(a)),
-        Local::AutonomyListAdd(a) => Message::Settings(SettingsMessage::AutonomyListAdd(a)),
-        Local::AutonomyListSuggestionsToggled(kind) => Message::Settings(SettingsMessage::AutonomyListSuggestionsToggled(kind)),
-        Local::AutonomySuggestedItemAdded(kind, value) => Message::Settings(SettingsMessage::AutonomySuggestedItemAdded(kind, value)),
-        Local::AutonomyListDraftChanged(a, b) => Message::Settings(SettingsMessage::AutonomyListDraftChanged(a, b)),
-        Local::AutonomyListRemoveCanceled => Message::Settings(SettingsMessage::AutonomyListRemoveCanceled),
-        Local::AutonomyListRemoveConfirmed(a, b) => Message::Settings(SettingsMessage::AutonomyListRemoveConfirmed(a, b)),
-        Local::AutonomyListRemoveRequested(a, b) => Message::Settings(SettingsMessage::AutonomyListRemoveRequested(a, b)),
-        Local::AutonomyRequireApprovalForMediumRiskToggled(a) => Message::Settings(SettingsMessage::AutonomyRequireApprovalForMediumRiskToggled(a)),
-        Local::AutonomyShellRedirectPolicyChanged(a) => Message::Settings(SettingsMessage::AutonomyShellRedirectPolicyChanged(a)),
-        Local::AutonomyToolQueryChanged(query) => Message::Settings(SettingsMessage::AutonomyToolQueryChanged(query)),
-        Local::AutonomyToolApprovalChanged(tool, approval) => Message::Settings(SettingsMessage::AutonomyToolApprovalChanged(tool, approval)),
-        Local::AutonomyTabSelected(a) => Message::Settings(SettingsMessage::AutonomyTabSelected(a)),
-        Local::AutonomyWorkspaceOnlyToggled(a) => Message::Settings(SettingsMessage::AutonomyWorkspaceOnlyToggled(a)),
-Local::None => Message::None, Local::CopyCode(value) => Message::CopyCode(value), Local::OpenUrlExternal(value) => Message::View(crate::app::message::ViewMessage::OpenUrlExternal(value)), Local::AppendText(value) => Message::Chat(crate::app::message::ChatMessage::AppendText(value)),
+ Local::AutonomySave => Message::Settings(Box::new(SettingsMessage::AutonomySave)),
+        Local::AutonomyBlockHighRiskCommandsToggled(a) => Message::Settings(Box::new(SettingsMessage::AutonomyBlockHighRiskCommandsToggled(a))),
+        Local::AutonomyHelpClose => Message::Settings(Box::new(SettingsMessage::AutonomyHelpClose)),
+        Local::AutonomyHelpOpen => Message::Settings(Box::new(SettingsMessage::AutonomyHelpOpen)),
+        Local::AutonomyLevelChanged(a) => Message::Settings(Box::new(SettingsMessage::AutonomyLevelChanged(a))),
+        Local::AutonomyListAdd(a) => Message::Settings(Box::new(SettingsMessage::AutonomyListAdd(a))),
+        Local::AutonomyListSuggestionsToggled(kind) => Message::Settings(Box::new(SettingsMessage::AutonomyListSuggestionsToggled(kind))),
+        Local::AutonomySuggestedItemAdded(kind, value) => Message::Settings(Box::new(SettingsMessage::AutonomySuggestedItemAdded(kind, value))),
+        Local::AutonomyListDraftChanged(a, b) => Message::Settings(Box::new(SettingsMessage::AutonomyListDraftChanged(a, b))),
+        Local::AutonomyListRemoveCanceled => Message::Settings(Box::new(SettingsMessage::AutonomyListRemoveCanceled)),
+        Local::AutonomyListRemoveConfirmed(a, b) => Message::Settings(Box::new(SettingsMessage::AutonomyListRemoveConfirmed(a, b))),
+        Local::AutonomyListRemoveRequested(a, b) => Message::Settings(Box::new(SettingsMessage::AutonomyListRemoveRequested(a, b))),
+        Local::AutonomyRequireApprovalForMediumRiskToggled(a) => Message::Settings(Box::new(SettingsMessage::AutonomyRequireApprovalForMediumRiskToggled(a))),
+        Local::AutonomyShellRedirectPolicyChanged(a) => Message::Settings(Box::new(SettingsMessage::AutonomyShellRedirectPolicyChanged(a))),
+        Local::AutonomyToolQueryChanged(query) => Message::Settings(Box::new(SettingsMessage::AutonomyToolQueryChanged(query))),
+        Local::AutonomyToolApprovalChanged(tool, approval) => Message::Settings(Box::new(SettingsMessage::AutonomyToolApprovalChanged(tool, approval))),
+        Local::AutonomyTabSelected(a) => Message::Settings(Box::new(SettingsMessage::AutonomyTabSelected(a))),
+        Local::AutonomyWorkspaceOnlyToggled(a) => Message::Settings(Box::new(SettingsMessage::AutonomyWorkspaceOnlyToggled(a))),
+Local::None => Message::None, Local::CopyCode(value) => Message::CopyCode(value), Local::OpenUrlExternal(value) => Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(value))), Local::AppendText(value) => Message::Chat(Box::new(crate::app::message::ChatMessage::AppendText(value))),
 }}
 fn inputs(app: &App) -> View<'_> {
     View {
@@ -40,12 +40,16 @@ fn inputs(app: &App) -> View<'_> {
             )
             .map(|message| match message {
                 Message::CopyCode(text) => Local::CopyCode(text),
-                Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url)) => {
-                    Local::OpenUrlExternal(url)
-                }
-                Message::Chat(crate::app::message::ChatMessage::AppendText(text)) => {
-                    Local::AppendText(text)
-                }
+                Message::View(view) => match *view {
+                    crate::app::message::ViewMessage::OpenUrlExternal(url) => {
+                        Local::OpenUrlExternal(url)
+                    }
+                    _ => Local::None,
+                },
+                Message::Chat(chat) => match *chat {
+                    crate::app::message::ChatMessage::AppendText(text) => Local::AppendText(text),
+                    _ => Local::None,
+                },
                 _ => Local::None,
             })
         },

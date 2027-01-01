@@ -60,12 +60,12 @@ async fn settings_tabs_capabilities_appearance_profile() {
                 matches!(&identity, SettingsMessage::Agents(AgentsMessage::DetailTabSelected(key))
                 if key == AGENT_DETAIL_IDENTITY_TAB)
             );
-            let _ = app.update(Message::Settings(identity));
+            let _ = app.update(Message::Settings(Box::new(identity)));
             assert_eq!(app.agents_settings.active_detail_tab, AGENT_DETAIL_IDENTITY_TAB);
             scene.check_modal_scroll(view(app), tr("智能体配置"), tr("保存配置"));
 
             let basic = scene.click(view(app), tr("基础参数"));
-            let _ = app.update(Message::Settings(basic));
+            let _ = app.update(Message::Settings(Box::new(basic)));
             assert_eq!(app.agents_settings.active_detail_tab, AGENT_DETAIL_BASIC_TAB);
             assert_eq!(app.agents_settings.profile_modal.as_ref().unwrap().label, draft_name);
 
@@ -73,7 +73,7 @@ async fn settings_tabs_capabilities_appearance_profile() {
             let acp_tabs = ["基础参数", "系统提示词", "技能", "MCP"].map(tr);
             assert!(!scene.labels(view(app)).contains(tr("工具")));
             let skills = scene.check(app, view(app), &acp_tabs, 2);
-            let _ = app.update(Message::Settings(skills));
+            let _ = app.update(Message::Settings(Box::new(skills)));
             assert_eq!(
                 app.agents_settings.active_detail_tab,
                 crate::app::state::AGENT_DETAIL_SKILLS_TAB

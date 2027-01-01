@@ -235,37 +235,53 @@ fn geometry(ui: &mut Ui<'_>, renderer: &Renderer) -> Geometry {
 
 #[test]
 fn ui_refresh_22_tool_menu_hover_scroll_and_add_keep_original_ids() {
-    assert!(
-        matches!(map(Local::AutonomyListDraftChanged(AutonomyListKind::AutoApprove, "fixture_tool_27".into())),
-        Message::Settings(message::SettingsMessage::AutonomyListDraftChanged(AutonomyListKind::AutoApprove, id)) if id == "fixture_tool_27")
-    );
+    assert!(matches!(
+        map(Local::AutonomyListDraftChanged(
+            AutonomyListKind::AutoApprove,
+            "fixture_tool_27".into(),
+        )),
+        Message::Settings(settings)
+            if matches!(
+                settings.as_ref(),
+                message::SettingsMessage::AutonomyListDraftChanged(
+                    AutonomyListKind::AutoApprove,
+                    id,
+                ) if id == "fixture_tool_27"
+            )
+    ));
     assert!(matches!(
         map(Local::AutonomyListAdd(AutonomyListKind::AutoApprove)),
-        Message::Settings(message::SettingsMessage::AutonomyListAdd(AutonomyListKind::AutoApprove))
-    ));
+        Message::Settings(__inner)
+     if matches!(__inner.as_ref(), message::SettingsMessage::AutonomyListAdd(AutonomyListKind::AutoApprove))));
 }
 
 #[test]
 fn settings_help_gap_11_permissions_explanations() {
     use crate::app::message::SettingsMessage;
     for level in [AutonomyLevel::ReadOnly, AutonomyLevel::Supervised, AutonomyLevel::Full] {
-        assert!(matches!(map(Local::AutonomyLevelChanged(level)),
-            Message::Settings(SettingsMessage::AutonomyLevelChanged(value)) if value == level));
+        assert!(matches!(
+            map(Local::AutonomyLevelChanged(level)),
+            Message::Settings(settings)
+                if matches!(
+                    settings.as_ref(),
+                    SettingsMessage::AutonomyLevelChanged(value) if *value == level
+                )
+        ));
     }
     assert!(matches!(
         map(Local::AutonomyRequireApprovalForMediumRiskToggled(true)),
-        Message::Settings(SettingsMessage::AutonomyRequireApprovalForMediumRiskToggled(true))
-    ));
+        Message::Settings(__inner)
+     if matches!(__inner.as_ref(), SettingsMessage::AutonomyRequireApprovalForMediumRiskToggled(true))));
     assert!(matches!(
         map(Local::AutonomyBlockHighRiskCommandsToggled(true)),
-        Message::Settings(SettingsMessage::AutonomyBlockHighRiskCommandsToggled(true))
-    ));
+        Message::Settings(__inner)
+     if matches!(__inner.as_ref(), SettingsMessage::AutonomyBlockHighRiskCommandsToggled(true))));
     assert!(matches!(
         map(Local::AutonomyShellRedirectPolicyChanged(ShellRedirectPolicy::Strip)),
-        Message::Settings(SettingsMessage::AutonomyShellRedirectPolicyChanged(
+        Message::Settings(__inner)
+     if matches!(__inner.as_ref(), SettingsMessage::AutonomyShellRedirectPolicyChanged(
             ShellRedirectPolicy::Strip
-        ))
-    ));
+        ))));
     assert!(
         matches!(map(Local::CopyCode("fixture help".into())), Message::CopyCode(value) if value == "fixture help")
     );
@@ -275,15 +291,15 @@ fn settings_help_gap_11_permissions_explanations() {
 fn settings_help_gap_11_list_editor_explanations() {
     assert!(matches!(
         map(Local::AutonomyListAdd(AutonomyListKind::AllowedCommands)),
-        Message::Settings(message::SettingsMessage::AutonomyListAdd(
+        Message::Settings(__inner)
+     if matches!(__inner.as_ref(), message::SettingsMessage::AutonomyListAdd(
             AutonomyListKind::AllowedCommands
-        ))
-    ));
+        ))));
     assert!(matches!(
         map(Local::AutonomyListRemoveConfirmed(AutonomyListKind::AllowedCommands, 0)),
-        Message::Settings(message::SettingsMessage::AutonomyListRemoveConfirmed(
+        Message::Settings(__inner)
+     if matches!(__inner.as_ref(), message::SettingsMessage::AutonomyListRemoveConfirmed(
             AutonomyListKind::AllowedCommands,
             0
-        ))
-    ));
+        ))));
 }

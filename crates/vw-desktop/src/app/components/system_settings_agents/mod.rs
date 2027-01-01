@@ -106,9 +106,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .map(|descriptor| {
             let label = tr(app.general_settings.desktop_locale, descriptor.label);
             let selected = descriptor.tab == active_tab;
-            let on_press = Message::Settings(SettingsMessage::AgentConfigTab(
+            let on_press = Message::Settings(Box::new(SettingsMessage::AgentConfigTab(
                 AgentConfigTabMessage::Selected(descriptor.tab),
-            ));
+            )));
             if selected && let Some(help) = tab_help(app, descriptor.tab, label) {
                 return settings_tab_button_with_trailing(label, help, true, on_press).into();
             }
@@ -149,7 +149,7 @@ pub(crate) fn visible_page(app: &App) -> Option<AgentManagementPage> {
     {
         return None;
     }
-    match app.navigation_tabs.screen {
+    match crate::app::resource_tabs::apps::content_screen(app) {
         Screen::AgentManagement(page) => Some(page),
         _ => None,
     }
@@ -159,7 +159,7 @@ pub(crate) fn management_view(app: &App, page: AgentManagementPage) -> Element<'
     let locale = app.general_settings.desktop_locale;
     let tabs = settings_tab_row(AgentManagementPage::ALL.map(|tab| {
         let label = tr(locale, tab.label());
-        let on_press = Message::View(ViewMessage::OpenAgentManagement(Some(tab)));
+        let on_press = Message::View(Box::new(ViewMessage::OpenAgentManagement(Some(tab))));
         if tab == page && let Some(help) = management_tab_help(app, tab, label) {
             return settings_tab_button_with_trailing(label, help, true, on_press).into();
         }
@@ -206,9 +206,9 @@ fn management_tab_help(
         AgentManagementPage::Channels => {
             let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
             let summary = tab_description(app, label, "管理外部消息通道及其连接。");
-            let details = Message::Settings(SettingsMessage::SystemHelpOpen(
+            let details = Message::Settings(Box::new(SettingsMessage::SystemHelpOpen(
                 super::system_settings::SystemTab::Channels,
-            ));
+            )));
             return Some(settings_help_with_details(summary, i18n, details));
         }
     };

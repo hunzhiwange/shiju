@@ -46,6 +46,7 @@ pub struct TaskPicker {
     pub native: Native,
     pub open: bool,
     pub query: String,
+    pub agent_query: String,
     pub collapsed: std::collections::BTreeSet<String>,
     pub scope: Option<NativeScope>,
     pub sources: Option<Vec<AcpModelSourceCapability>>,

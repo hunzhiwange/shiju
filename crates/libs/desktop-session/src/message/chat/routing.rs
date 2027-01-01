@@ -281,6 +281,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::SessionToolToggled(_)
             | ChatMessage::SessionManualToolSelected(_)
             | ChatMessage::SessionSkillSelected(_)
+            | ChatMessage::SessionManualContextRemoved(_)
             | ChatMessage::SessionManualContextCleared
             | ChatMessage::SessionKnowledge(_)
             | ChatMessage::SessionToolSelectorReset

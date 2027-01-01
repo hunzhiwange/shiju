@@ -1,6 +1,6 @@
 use super::request::{ChatSendBehavior, QueueItem};
 use super::session::{
-    InlineModeCommand, compose_query_with_attachments, compose_query_with_session_context,
+    InlineModeCommand, compose_query_with_attachments, compose_query_with_context,
     parse_inline_mode_command, request_delegate_agent,
 };
 use crate::session::agent::SessionRuntimeState;
@@ -43,6 +43,13 @@ pub fn collaboration_mode<R>(
     let explicit = super::input::slash_palette::collaboration_command(draft.body());
     if !explicit && draft.mentions().is_empty() {
         return Ok(None);
+    }
+    if !draft.workbench().is_empty()
+        && (explicit
+            || cfg!(target_arch = "wasm32")
+            || super::session::normalize_delegate_agent(runtime.agent.clone()).is_some())
+    {
+        return Err("mode_conflict");
     }
     if runtime.is_employee_chat()
         || runtime.acp_agent.is_some()
@@ -87,6 +94,9 @@ pub fn prepare_send_input<R>(
         Ok(mode) => mode,
         Err(code) => return SendInputEffect::Rejected(code),
     };
+    if !runtime.collaboration.workbench().is_empty() && runtime.collaboration.body().contains('\0') {
+        return SendInputEffect::Rejected("invalid_input");
+    }
     let mut query = runtime.input_editor.text().to_string();
     if runtime.is_employee_chat() {
         if query.trim().is_empty() {
@@ -193,6 +203,7 @@ pub fn prepare_send_input<R>(
         draft: runtime.collaboration.snapshot(),
         mode,
         attachments: attachments.clone(),
+        layout: runtime.tool_selector.context_layout(&query),
         tools: selected_tools.clone(),
         skills: selected_skills.clone(),
         shiju_skills: selected_shiju_skills.clone(),
@@ -225,11 +236,12 @@ pub fn prepare_send_input<R>(
     }) {
         query
     } else {
-        compose_query_with_session_context(
+        compose_query_with_context(
             &query,
             &selected_tools,
             &selected_skills,
             &selected_shiju_skills,
+            runtime.tool_selector.context_layout(&query),
         )
     };
     runtime.tool_selector.clear_manual_context_selection();

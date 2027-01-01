@@ -253,7 +253,7 @@ impl List {
 }
 
 pub(super) fn message(event: ListEvent) -> Message {
-    Message::DigitalEmployees(Event::Assistants(event))
+    Message::DigitalEmployees(Box::new(Event::Assistants(event)))
 }
 
 pub(super) fn update(app: &mut App, event: ListEvent) -> Task<Message> {

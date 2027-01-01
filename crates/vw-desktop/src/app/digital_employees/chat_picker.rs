@@ -38,7 +38,7 @@ pub(crate) enum Event {
 }
 
 fn message(event: Event) -> Message {
-    Message::DigitalEmployees(EmployeesEvent::ChatPicker(event))
+    Message::DigitalEmployees(Box::new(EmployeesEvent::ChatPicker(event)))
 }
 
 pub(crate) fn employee_locked(app: &App) -> bool {

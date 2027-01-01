@@ -616,7 +616,7 @@ fn inspector<'a>(i18n: desktop_i18n::I18n, board: &'a Board, data: &'a Snapshot,
     body = body.push(action(
         i18n.__("查看员工资料 ↗"),
         None,
-        Some(Message::View(ViewMessage::OpenUrlExternal(employee_config_url(&person.employee_id)))),
+        Some(Message::View(Box::new(ViewMessage::OpenUrlExternal(employee_config_url(&person.employee_id))))),
         false,
     ));
     column![header, body].spacing(16).padding(18).width(Length::Fill).into()

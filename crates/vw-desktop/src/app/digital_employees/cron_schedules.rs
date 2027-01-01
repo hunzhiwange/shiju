@@ -76,7 +76,7 @@ pub(crate) enum Event {
 }
 
 fn message(event: Event) -> Message {
-    Message::DigitalEmployees(super::Event::CronSchedules(event))
+    Message::DigitalEmployees(Box::new(super::Event::CronSchedules(event)))
 }
 
 pub(crate) fn refresh(app: &mut App) -> Task<Message> {
@@ -244,10 +244,10 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             if from_cron_form && system_settings_cron::visible(app) {
                 return Task::batch([
                     toast,
-                    Task::done(Message::Settings(SettingsMessage::CronJobEditCanceled)),
-                    Task::done(Message::Settings(SettingsMessage::CronTabSelected(
+                    Task::done(Message::Settings(Box::new(SettingsMessage::CronJobEditCanceled))),
+                    Task::done(Message::Settings(Box::new(SettingsMessage::CronTabSelected(
                         CronSettingsTab::Employee,
-                    ))),
+                    )))),
                 ]);
             }
             return Task::batch([toast, refresh(app)]);
@@ -669,6 +669,9 @@ pub(crate) fn with_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
         if can_edit {
             prompt = prompt.on_action(|action| message(Event::Prompt(action)));
         }
+        let prompt = desktop_ui_controls::selectable_text::with_text_area_menu(
+            i18n, &editor.draft.prompt, prompt,
+        );
         fields = fields.push(prompt);
         let current = editor.draft.trigger;
         fields = fields.push(

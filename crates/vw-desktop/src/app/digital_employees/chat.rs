@@ -93,7 +93,7 @@ pub(crate) fn refresh_history_label(app: &mut App, session_id: &str) -> Task<Mes
                 EmployeeAppearance { name: name.to_owned(), portrait }
             })
         },
-        move |name| Message::DigitalEmployees(Event::HistoryLabelLoaded(request, name)),
+        move |name| Message::DigitalEmployees(Box::new(Event::HistoryLabelLoaded(request, name))),
     )
 }
 
@@ -158,7 +158,7 @@ pub(crate) fn credential(app: &App, endpoint: &GatewayEndpoint) -> Option<ShijuC
 
 pub(super) fn select(app: &mut App, page: Page, selection: Option<Selection>) -> Task<Message> {
     if app.digital_employees.page != page
-        || app.navigation_tabs.screen != crate::app::Screen::DigitalEmployees
+        || crate::app::resource_tabs::apps::content_screen(app) != crate::app::Screen::DigitalEmployees
     {
         return Task::none();
     }
@@ -224,7 +224,7 @@ pub(crate) fn check_scope(app: &mut App, selection: Option<ChatIntent>) -> Task<
             })
         },
         move |result| {
-            Message::DigitalEmployees(Event::ChatScopeChecked(request, result, selection))
+            Message::DigitalEmployees(Box::new(Event::ChatScopeChecked(request, result, selection)))
         },
     )
 }
@@ -274,7 +274,7 @@ pub(super) fn scope_checked(
         EmployeeKind::Shared => Page::Shared,
     };
     if app.digital_employees.page != page
-        || app.navigation_tabs.screen != crate::app::Screen::DigitalEmployees
+        || crate::app::resource_tabs::apps::content_screen(app) != crate::app::Screen::DigitalEmployees
     {
         return Task::none();
     }

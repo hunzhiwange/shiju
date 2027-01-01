@@ -44,6 +44,7 @@ open = "5"
 open = { version = "5", features = ["shellexecute-on-windows"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+gateway-desktop-settings = { path = "../gateway-desktop-settings" }
 dispatch2 = "0.3"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["libc", "std", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSRunningApplication", "NSWindow", "NSView"] }

@@ -202,7 +202,12 @@ fn browser_view<'a>(
         } else {
             controls
         };
-        controls.push(toolbar_icon_button(Icon::Download, i18n.__("下载记录"), Some(Message::OpenDownloads)))
+        let bookmark = state.navigation_url().and_then(normalize_tab_address)
+            .map(|url| Message::Bookmark(url, state.title.clone().or_else(|| state.page_host()).unwrap_or_default()));
+        controls.push(toolbar_icon_button(Icon::Star, i18n.__("收藏当前网页"), bookmark))
+            .push(toolbar_icon_button(Icon::FolderOpen, i18n.__("收藏夹"), Some(Message::OpenBookmarks)))
+            .push(toolbar_icon_button(Icon::ShieldLock, i18n.__("密码和自动填充"), Some(Message::OpenPasswords)))
+            .push(toolbar_icon_button(Icon::Download, i18n.__("下载记录"), Some(Message::OpenDownloads)))
     };
     let controls = if show_close {
         controls.push(toolbar_icon_button(
@@ -253,8 +258,15 @@ pub enum Message {
     WorkBrowserViewportChanged(iced::Rectangle),
     OpenUrlExternal(String),
     OpenDownloads,
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenPasswords,
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenBookmarks,
+    #[cfg(not(target_arch = "wasm32"))]
+    Bookmark(String, String),
 }
 pub struct Placement {
+    pub browser_group_focused: bool,
     pub project_screen: bool, pub work_mode: bool, pub browser_resource: bool,
     pub resources_visible: bool, pub system_settings_open: bool,
     pub chat_fullscreen: bool, pub chat_half_fullscreen: bool,
@@ -318,12 +330,19 @@ pub fn update(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] 
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub struct RuntimeChanges {
+    pub navigated: bool,
+    pub needs_redraw: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn poll_runtime_events(
     state: &mut WorkBrowserState,
     controller: &mut crate::webview_runtime::WorkBrowserController,
-) -> bool {
+) -> RuntimeChanges {
     let page = controller.take_page_update();
     let navigated = page.address.is_some() && page.address != state.navigation_url;
+    let mut needs_redraw = navigated;
     if let Some(address) = page.address {
         if state.navigation_url.as_ref().is_none_or(|loaded| loaded == &state.address) {
             state.address.clone_from(&address);
@@ -331,14 +350,18 @@ pub fn poll_runtime_events(
         state.navigation_url = Some(address);
     }
     if let Some(title) = page.title {
-        state.title = (!title.is_empty()).then_some(title);
+        let title = (!title.is_empty()).then_some(title);
+        needs_redraw |= state.title != title;
+        state.title = title;
     }
     if let Some(success) = page.download_finished {
+        needs_redraw |= state.download_feedback.is_none_or(|(previous, _)| previous != success);
         state.download_feedback = Some((success, std::time::Instant::now()));
     } else if state.download_feedback.is_some_and(|(_, started)| started.elapsed().as_millis() >= 4500) {
         state.download_feedback = None;
+        needs_redraw = true;
     }
-    navigated
+    RuntimeChanges { navigated, needs_redraw }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -421,7 +444,10 @@ fn close_current(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32")
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn sync_lifecycle_result(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] controller: &mut crate::webview_runtime::WorkBrowserController, placement: &Placement) -> Result<bool, String> {
-    if !placement.surface_visible() || !controller.can_show(state.window_focused) {
+    // Focus can move directly between native browser windows. Keep every
+    // visible surface in the group, but grant activation only from the host.
+    let foreground = state.window_focused || placement.browser_group_focused;
+    if !placement.surface_visible() || !controller.can_show(foreground) {
         controller.hide()?;
         return Ok(false);
     }
@@ -449,7 +475,7 @@ pub fn sync_lifecycle_result(state: &mut WorkBrowserState, #[cfg(not(target_arch
     let target = state.navigation_url.as_deref().unwrap_or(&state.address);
     let started = controller.ensure_started(target, bounds)?;
     controller.sync_bounds(bounds)?;
-    controller.set_always_on_top(state.window_focused)?;
+    controller.set_always_on_top(foreground)?;
     controller.set_visible(true)?;
     #[cfg(target_os = "macos")]
     controller.activate_if_requested(state.window_focused);

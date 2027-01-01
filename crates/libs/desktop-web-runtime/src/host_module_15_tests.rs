@@ -21,6 +21,7 @@ fn visible_work_browser_app() -> BrowserFixture {
 }
 fn placement() -> domain::Placement {
     domain::Placement {
+        browser_group_focused: false,
         project_screen: true,
         work_mode: true,
         browser_resource: true,
@@ -167,6 +168,38 @@ fn work_browser_runtime_tick_updates_address_from_webview_navigation() {
     let _ = std::hint::black_box(update(&mut app, ViewMessage::WorkBrowserRuntimeTick));
 
     assert_eq!(app.work_browser.address, "https://example.com/docs/next?tab=api#response");
+}
+
+#[test]
+fn browser_poll_only_requests_redraw_for_changed_page_content() {
+    let mut app = BrowserFixture::default();
+    let process = NavigationProcess::default();
+    let events = Arc::clone(&process.events);
+    app.work_browser_controller
+        .ensure_started_with(
+            "https://example.com/",
+            WebviewBounds { x: 0, y: 0, width: 800, height: 600 },
+            |_| Ok(Box::new(process)),
+        )
+        .unwrap();
+    let poll = |app: &mut BrowserFixture| {
+        domain::poll_runtime_events(&mut app.work_browser, &mut app.work_browser_controller)
+    };
+    assert!(!poll(&mut app).needs_redraw);
+    let title = WorkBrowserEvent::DocumentTitleChanged("Docs".into());
+    events.lock().unwrap().push(title.clone());
+    let change = poll(&mut app);
+    assert!(change.needs_redraw && !change.navigated);
+    events.lock().unwrap().push(title);
+    assert!(!poll(&mut app).needs_redraw);
+
+    events.lock().unwrap().push(WorkBrowserEvent::DownloadFinished(true));
+    assert!(poll(&mut app).needs_redraw);
+    assert!(!poll(&mut app).needs_redraw);
+    let (_, started) = app.work_browser.download_feedback.as_mut().unwrap();
+    *started -= std::time::Duration::from_secs(5);
+    assert!(poll(&mut app).needs_redraw);
+    assert!(!poll(&mut app).needs_redraw);
 }
 
 #[tokio::test(flavor = "multi_thread")]

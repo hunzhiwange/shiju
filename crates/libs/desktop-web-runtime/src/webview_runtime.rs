@@ -77,6 +77,10 @@ pub struct EmbeddedWebviewFocus {
 }
 
 impl EmbeddedWebviewFocus {
+    pub fn helper_focused(&self) -> bool {
+        self.helper_focused
+    }
+
     pub fn set_helper_focused(&mut self, focused: bool) {
         self.helper_focused = focused;
         #[cfg(target_os = "macos")]
@@ -120,20 +124,22 @@ pub trait BrowserProcess: Send {
 }
 
 struct ChildBrowserProcess {
-    child: Child,
-    stdin: ChildStdin,
+    child: Option<Child>,
+    reap: mpsc::Sender<Child>,
+    stdin: std::sync::Arc<std::sync::Mutex<ChildStdin>>,
     events: Receiver<WorkBrowserEvent>,
 }
 
 impl BrowserProcess for ChildBrowserProcess {
     #[cfg(target_os = "macos")]
     fn pid(&self) -> Option<u32> {
-        Some(self.child.id())
+        self.child.as_ref().map(Child::id)
     }
 
     fn write_protocol(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.stdin.write_all(bytes)?;
-        self.stdin.flush()
+        let mut pipe = self.stdin.lock().map_err(|_| io::Error::other("browser pipe unavailable"))?;
+        pipe.write_all(bytes)?;
+        pipe.flush()
     }
 
     fn take_events(&mut self) -> Vec<WorkBrowserEvent> {
@@ -141,28 +147,39 @@ impl BrowserProcess for ChildBrowserProcess {
     }
 
     fn is_running(&mut self) -> io::Result<bool> {
-        self.child.try_wait().map(|status| status.is_none())
+        let Some(child) = self.child.as_mut() else { return Ok(false) };
+        child.try_wait().map(|status| status.is_none())
     }
 
     fn terminate(&mut self) -> io::Result<()> {
-        if self.child.try_wait()?.is_none() {
-            self.child.kill()?;
+        let Some(child) = self.child.as_mut() else { return Ok(()) };
+        if child.try_wait()?.is_none() {
+            child.kill()?;
         }
-        let _ = self.child.wait();
+        let _ = child.wait();
         Ok(())
     }
 
     fn terminate_now(&mut self) -> io::Result<()> {
-        if self.child.try_wait()?.is_none() {
-            self.child.kill()?;
-        }
-        Ok(())
+        let Some(mut child) = self.child.take() else { return Ok(()) };
+        let result = match child.try_wait() {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => child.kill(),
+            Err(error) => Err(error),
+        };
+        // Shutdown must not wait on the UI thread or write to a blocked pipe.
+        let _ = self.reap.send(child);
+        result
     }
 }
 
 #[derive(Default)]
 pub struct WorkBrowserController {
+    #[cfg(target_os = "macos")]
+    pub gateway: Option<crate::browser_vault::Gateway>,
     process: Option<Box<dyn BrowserProcess>>,
+    #[cfg(target_os = "macos")]
+    browser_group: Vec<u32>,
     last_bounds: Option<WebviewBounds>,
     visible: bool,
     always_on_top: bool,
@@ -204,7 +221,11 @@ impl WorkBrowserController {
 
     pub fn ensure_started(&mut self, target: &str, bounds: WebviewBounds) -> Result<bool, String> {
         let locale = self.locale;
-        self.ensure_started_with(target, bounds, |launch| spawn_embedded_webview(launch, locale))
+        #[cfg(target_os = "macos")]
+        let gateway = self.gateway;
+        self.ensure_started_with(target, bounds, |launch| spawn_embedded_webview(launch, locale,
+            #[cfg(target_os = "macos")] gateway,
+        ))
     }
 
     pub fn ensure_started_with<F>(
@@ -226,6 +247,8 @@ impl WorkBrowserController {
         let target = normalize_navigation_url(target)?;
         let launch = WorkBrowserLaunch { target, bounds };
         self.process = Some(spawn(&launch)?);
+        #[cfg(target_os = "macos")]
+        self.browser_group.clear();
         self.last_bounds = Some(bounds);
         self.always_on_top = true;
         Ok(true)
@@ -279,7 +302,9 @@ impl WorkBrowserController {
                 }
                 WorkBrowserEvent::DocumentTitleChanged(title) => latest.title = Some(title),
                 WorkBrowserEvent::DownloadFinished(success) => latest.download_finished = Some(success),
-                WorkBrowserEvent::Focused(focused) => self.focus.set_helper_focused(focused),
+                WorkBrowserEvent::Focused(focused) => {
+                    self.focus.set_helper_focused(self.visible && focused);
+                }
                 #[cfg(target_os = "macos")]
                 WorkBrowserEvent::FocusRequested => {
                     if self.visible {
@@ -293,6 +318,25 @@ impl WorkBrowserController {
 
     pub fn is_visible(&self) -> bool {
         self.visible
+    }
+
+    pub fn is_focused(&self) -> bool {
+        self.visible && self.focus.helper_focused
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn visible_pid(&self) -> Option<u32> {
+        self.process.as_ref().filter(|_| self.visible)?.pid()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn sync_browser_group(&mut self, pids: &[u32]) -> Result<(), String> {
+        if !self.visible || self.browser_group == pids {
+            return Ok(());
+        }
+        self.send_command(&browser_group_command(pids))?;
+        self.browser_group = pids.to_vec();
+        Ok(())
     }
 
     pub fn can_show(&mut self, main_focused: bool) -> bool {
@@ -327,6 +371,8 @@ impl WorkBrowserController {
         self.visible = visible;
         if !visible {
             self.focus = EmbeddedWebviewFocus::default();
+            #[cfg(target_os = "macos")]
+            self.browser_group.clear();
         }
         Ok(())
     }
@@ -390,6 +436,16 @@ impl Drop for WorkBrowserController {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+#[cfg(target_os = "macos")]
+pub fn browser_group_command(pids: &[u32]) -> String {
+    let mut command = String::from("browser-group");
+    for pid in pids {
+        command.push(' ');
+        command.push_str(&pid.to_string());
+    }
+    command
 }
 
 #[cfg(target_os = "macos")]
@@ -547,6 +603,7 @@ fn embedded_launch_args(launch: &WorkBrowserLaunch) -> Vec<String> {
 fn spawn_embedded_webview(
     launch: &WorkBrowserLaunch,
     locale: config_ui::DesktopLocale,
+    #[cfg(target_os = "macos")] gateway: Option<crate::browser_vault::Gateway>,
 ) -> Result<Box<dyn BrowserProcess>, String> {
     let mut args = embedded_launch_args(launch);
     args.push(format!("--locale={}", locale_code(locale)));
@@ -568,16 +625,32 @@ fn spawn_embedded_webview(
                     failures.push(format!("{}: 无法获取标准输出", candidate.display()));
                     continue;
                 };
+                let stdin = std::sync::Arc::new(std::sync::Mutex::new(stdin));
+                #[cfg(target_os = "macos")]
+                let vault = crate::browser_vault::start(gateway, stdin.clone());
                 let (event_tx, event_rx) = mpsc::channel();
+                let (reap, killed) = mpsc::channel::<Child>();
                 let reader =
                     thread::Builder::new().name("vw-webview-events".to_string()).spawn(move || {
                         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                            #[cfg(target_os = "macos")]
+                            if let Some(request) = line.strip_prefix("browser-vault ") {
+                                if let Some(vault) = &vault {
+                                    let _ = vault.try_send(request.to_owned());
+                                }
+                                continue;
+                            }
                             let Some(event) = parse_webview_event(&line) else {
                                 continue;
                             };
                             if event_tx.send(event).is_err() {
                                 break;
                             }
+                        }
+                        // Forced shutdown hands us the process after signaling it.
+                        // A normal close waits synchronously and drops the sender.
+                        if let Ok(mut child) = killed.recv() {
+                            let _ = child.wait();
                         }
                     });
                 if let Err(error) = reader {
@@ -587,7 +660,12 @@ fn spawn_embedded_webview(
                         .push(format!("{}: 无法启动事件读取线程: {error}", candidate.display()));
                     continue;
                 }
-                return Ok(Box::new(ChildBrowserProcess { child, stdin, events: event_rx }));
+                return Ok(Box::new(ChildBrowserProcess {
+                    child: Some(child),
+                    reap,
+                    stdin,
+                    events: event_rx,
+                }));
             }
             Err(error) => failures.push(format!("{}: {error}", candidate.display())),
         }

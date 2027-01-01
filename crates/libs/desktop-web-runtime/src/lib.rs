@@ -6,6 +6,8 @@ pub mod mcp_app_bridge;
 pub mod mcp_app_download;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod webview_runtime;
+#[cfg(target_os = "macos")]
+pub mod browser_vault;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_app_panel;

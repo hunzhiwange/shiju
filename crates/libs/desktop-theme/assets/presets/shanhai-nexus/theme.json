@@ -13,14 +13,37 @@
   "assets": {
     "cover": "cover.webp",
     "background": "background.webp",
-    "chat_header": "chat_header.webp"
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
   },
   "appearance": {
-    "panel_bg": "#0b1c22",
-    "input_bg": "#091820",
+    "panel_bg": "#0c1e26",
+    "panel_border": "#1d3d4a",
+    "input_bg": "#0f242e",
+    "input_border": "#244a59",
+    "input_text": "#e9e0c9",
     "button_bg": "#2cb7a4",
-    "button_text": "#f8fafc",
-    "radius_px": 6,
-    "panel_alpha": 184
+    "button_text": "#061715",
+    "radius_px": 10,
+    "panel_alpha": 206,
+    "chat_header_alpha": 188,
+    "chat_body_alpha": 198,
+    "chat_input_alpha": 216,
+    "glass_style": "liquid",
+    "blur_radius_px": 24,
+    "specular_intensity": 78,
+    "hairline_alpha": 9,
+    "ambient_glow": "aurora",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 200,
+    "topbar_alpha": 190,
+    "modal_alpha": 236,
+    "sidebar_fade_px": 38,
+    "chrome_density": "balanced"
+  },
+  "icons": {
+    "family": "shiju-glass",
+    "stroke_style": "regular",
+    "tint_mode": "adaptive_glass"
   }
 }

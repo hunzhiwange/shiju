@@ -396,20 +396,23 @@ pub fn diff_comment_submit(
     Effect::AppendChat(out)
 }
 
-pub fn copy_diff_selection(
-    git_diff_context_menu: &mut Option<GitDiffContextMenuState>,
-    git_diff_selected_lines: &mut Vec<GitDiffSelectedLine>,
-) -> Effect {
-    (*git_diff_context_menu) = None;
-    let mut selected = (*git_diff_selected_lines).clone();
+pub(super) fn selection_text(lines: &[GitDiffSelectedLine]) -> String {
+    let mut selected = lines.iter().collect::<Vec<_>>();
     selected.sort_by(|left, right| {
         left.file
             .cmp(&right.file)
             .then(left.is_old.cmp(&right.is_old))
             .then(left.line.cmp(&right.line))
     });
-    let content =
-        selected.into_iter().map(|entry| entry.text).collect::<Vec<_>>().join("\n");
+    selected.into_iter().map(|entry| entry.text.as_str()).collect::<Vec<_>>().join("\n")
+}
+
+pub fn copy_diff_selection(
+    git_diff_context_menu: &mut Option<GitDiffContextMenuState>,
+    git_diff_selected_lines: &mut Vec<GitDiffSelectedLine>,
+) -> Effect {
+    (*git_diff_context_menu) = None;
+    let content = selection_text(git_diff_selected_lines);
     if content.trim().is_empty() {
         Effect::None
     } else {

@@ -69,14 +69,14 @@ pub fn open_copy_modal_with_text(
     editor: &mut iced::widget::text_editor::Content,
     code_editor: &mut iced_code_editor::CodeEditor,
     text: String, theme: iced::Theme, font_size: f32, line_height: f32,
-    language: iced_code_editor::i18n::Language,
+    locale: config_ui::DesktopLocale,
 ) {
     *show = true;
     *use_color = !super::shared::text_too_large_for_code_editor(&text);
     *editor = iced::widget::text_editor::Content::with_text(&text);
     if *use_color {
         *code_editor = iced_code_editor::CodeEditor::new(&text, "diff");
-        super::shared::configure_git_code_editor(theme, font_size.clamp(10.0, 30.0), line_height.clamp(10.0, 60.0), language, code_editor);
+        super::shared::configure_git_code_editor(theme, font_size.clamp(10.0, 30.0), line_height.clamp(10.0, 60.0), locale, code_editor);
     }
 }
 
@@ -85,7 +85,7 @@ pub fn toggle_copy_modal_colored(
     editor: &mut iced::widget::text_editor::Content,
     code_editor: &mut iced_code_editor::CodeEditor,
     enabled: bool, theme: iced::Theme, font_size: f32, line_height: f32,
-    language: iced_code_editor::i18n::Language,
+    locale: config_ui::DesktopLocale,
 ) {
     *use_color = enabled;
     if enabled {
@@ -95,7 +95,7 @@ pub fn toggle_copy_modal_colored(
             return;
         }
         *code_editor = iced_code_editor::CodeEditor::new(&text, "diff");
-        super::shared::configure_git_code_editor(theme, font_size.clamp(10.0, 30.0), line_height.clamp(10.0, 60.0), language, code_editor);
+        super::shared::configure_git_code_editor(theme, font_size.clamp(10.0, 30.0), line_height.clamp(10.0, 60.0), locale, code_editor);
     } else {
         *editor = iced::widget::text_editor::Content::with_text(&code_editor.content());
     }

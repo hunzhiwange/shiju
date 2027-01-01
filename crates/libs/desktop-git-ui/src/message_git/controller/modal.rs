@@ -16,7 +16,7 @@ fn open_copy_modal_with_text(app: &mut State, ctx: &Context, text: String) {
         theme,
         ctx.font_size,
         ctx.line_height,
-        ctx.language,
+        ctx.locale,
     );
 }
 
@@ -148,7 +148,7 @@ pub fn update(
                 theme,
                 ctx.font_size,
                 ctx.line_height,
-                ctx.language,
+                ctx.locale,
             );
             Task::none()
         }
@@ -157,6 +157,13 @@ pub fn update(
                 &mut app.git_copy_modal_editor,
                 action,
             );
+            Task::none()
+        }
+        GitMessage::CopyModalCodeEditorEvent(iced_code_editor::Message::CustomContextMenuAction(id)) => {
+            if let Some(target) = desktop_ui_controls::text_editor_context_menu::NoteTarget::from_editor_action(&id) {
+                let editor = &app.git_copy_modal_code_editor;
+                target.submit(editor.selected_text().filter(|text| !text.is_empty()).unwrap_or_else(|| editor.content()));
+            }
             Task::none()
         }
         GitMessage::CopyModalCodeEditorEvent(event) => app

@@ -76,10 +76,14 @@ pub fn update(
             refresh_task()
         }
         GitMessage::ToggleGitWorktreeMenu(open) => {
+            let opening = open && !app.git_worktree_menu_open;
             crate::message_git::refresh::toggle_git_worktree_menu(
                 &mut app.git_worktree_menu_open,
                 open,
             );
+            if opening && !app.git_worktree_options_loading {
+                return Task::done(GitMessage::RefreshWorktreeOptions);
+            }
             Task::none()
         }
         GitMessage::RefreshChangedFiles => {

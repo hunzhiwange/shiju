@@ -249,6 +249,11 @@ pub fn update(
             );
             apply_effect(effects, effect)
         }
+        GitMessage::AddDiffToNote(target) => {
+            app.git_diff_context_menu = None;
+            target.submit(crate::message_git::diff::selection_text(&app.git_diff_selected_lines));
+            Task::none()
+        }
         GitMessage::CopyDiffSelection => {
             let effect = crate::message_git::diff::copy_diff_selection(
                 &mut app.git_diff_context_menu,

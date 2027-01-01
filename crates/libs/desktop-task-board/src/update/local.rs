@@ -24,7 +24,6 @@ pub struct LocalState<'a> {
     pub edit_submit_success: &'a mut bool,
     pub filter_priority: &'a mut Option<(u32, u32)>,
     pub filter_status: &'a mut Option<desktop_task_model::TaskStatus>,
-    pub import_editor: &'a mut text_editor::Content,
     pub is_import_mode: &'a mut bool,
     pub logs_context_menu_open: &'a mut bool,
     pub logs_context_menu_pos: &'a mut Option<(f32, f32)>,
@@ -44,8 +43,6 @@ pub enum LocalEffect {
     Persist(desktop_task_model::Task, Option<Option<desktop_task_model::AcpNativeSelection>>),
     OpenSession(String),
     SyncLogs,
-    Import(Result<Vec<desktop_task_model::Task>, String>),
-    ImportLoaded(Result<(), String>),
     Preference(&'static str, bool),
 
     Create(desktop_task_model::Task),
@@ -117,20 +114,6 @@ pub fn update_local(
             *state.close_after_edit = value;
             return Ok(LocalEffect::Preference("task_board_close_after_edit", value));
         }
-        TaskBoardMessage::ImportFileLoaded(result) => {
-            return Ok(LocalEffect::ImportLoaded(result.map(|content| {
-                *state.import_editor = text_editor::Content::with_text(&content);
-            })));
-        }
-        TaskBoardMessage::ImportTasksSubmitted => {
-            return Ok(LocalEffect::Import(crate::update::forms::tasks_from_import_content(
-                &state.import_editor.text(),
-                state.settings.default_priority,
-                state.draft,
-                crate::draft::initial_task_status_for_workflow_id(&state.settings.workflow_id),
-            )));
-        }
-
         TaskBoardMessage::TaskCreated { project_path, task } => {
             if !crate::update::projection::task_board_project_matches(
                 state.project_path,
@@ -243,11 +226,6 @@ pub fn update_local(
             }
             crate::bulk::prune_bulk_selection(state.tasks, state.selected_tasks);
         }
-        TaskBoardMessage::InsertDemoData(template) => {
-            if let Some(content) = crate::draft::import_demo_content(&template) {
-                *state.import_editor = text_editor::Content::with_text(content);
-            }
-        }
         TaskBoardMessage::CardReleased { task_id } => {
             if state.dragging.is_some() {
                 *state.dragging = None;
@@ -357,12 +335,6 @@ pub fn update_local(
         }
         TaskBoardMessage::ToggleImportMode(enabled) => {
             (*state.is_import_mode) = enabled;
-        }
-        TaskBoardMessage::ImportEditorAction(action) => {
-            (*state.import_editor).perform(action);
-        }
-        TaskBoardMessage::ClearImportEditor => {
-            (*state.import_editor) = iced::widget::text_editor::Content::new();
         }
         TaskBoardMessage::SelectAllTasksInStatus(status) => {
             for task_id in crate::bulk::visible_task_ids_for_status(state.tasks, status) {

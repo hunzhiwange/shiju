@@ -6,7 +6,7 @@ use crate::app::i18n::I18n;
 use crate::app::message::ViewMessage;
 use crate::app::message::task_quick_actions::{self as domain, Origin};
 use crate::app::views::task_board::style::{muted_icon, quiet_action};
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_chat_input::input_panel::quick_actions::task_quick_action_draft;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
@@ -86,11 +86,11 @@ struct Context {
 }
 
 fn message(event: Event) -> Message {
-    Message::TaskQuickActions(domain::Event::Board(event))
+    Message::TaskQuickActions(Box::new(domain::Event::Board(event)))
 }
 
 fn detail_open(app: &App, task_id: &str) -> bool {
-    app.navigation_tabs.screen == Screen::TaskBoard
+    app.task_board_active()
         && !app.navigation_panels.show_system_settings
         && !app.task_board.task_board_create_modal_open
         && !app.task_board.task_board_settings_modal_open
@@ -99,7 +99,7 @@ fn detail_open(app: &App, task_id: &str) -> bool {
 
 fn current(dialog: &Dialog, app: &App) -> bool {
     detail_open(app, &dialog.task_id)
-        && dialog.origin.matches(app, app.navigation_tabs.project_path.as_deref())
+        && dialog.origin.matches(app, app.resource_tabs.boards.project(&app.navigation_tabs).as_deref())
 }
 
 async fn task_context(
@@ -129,12 +129,12 @@ async fn task_context(
 
 pub(crate) fn load_sidebar(app: &mut App) -> Task<Message> {
     let (Some(project_path), Some(task)) = (
-        app.navigation_tabs.project_path.as_deref(),
+        app.resource_tabs.boards.project(&app.navigation_tabs).as_deref(),
         app.task_board.task_board_viewing_logs.as_ref(),
     ) else {
         return Task::none();
     };
-    if app.navigation_tabs.screen != Screen::TaskBoard {
+    if !app.task_board_active() {
         return Task::none();
     }
     let origin = Origin::new(app, project_path);
@@ -327,7 +327,7 @@ pub(crate) fn entry<'a>(app: &App, task_id: &str) -> Option<Element<'a, Message>
     if !detail_open(app, task_id) {
         return None;
     }
-    let project_path = app.navigation_tabs.project_path.clone()?;
+    let project_path = app.resource_tabs.boards.project(&app.navigation_tabs).clone()?;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     Some(
         button(text(i18n.__(TITLE)).size(13))
@@ -367,7 +367,7 @@ fn catalog_entries<'a>(
     let sidebar = app.task_quick_actions.board.sidebar.as_ref().filter(|sidebar| {
         sidebar.task_id == task_id
             && sidebar.gateway_user_generation == app.session_state.gateway_user_generation
-            && sidebar.origin.visible_in(app, app.navigation_tabs.project_path.as_deref())
+            && sidebar.origin.visible_in(app, app.resource_tabs.boards.project(&app.navigation_tabs).as_deref())
     });
     let Some(sidebar) = sidebar else {
         return (None, entry(app, task_id));
@@ -405,9 +405,9 @@ fn catalog_entries<'a>(
             sidebar_action(
                 Icon::Gear,
                 i18n.__("管理快捷操作"),
-                Message::View(ViewMessage::OpenSystemSettingsTab(
+                Message::View(Box::new(ViewMessage::OpenSystemSettingsTab(
                     desktop_settings_shell::SystemTab::TaskQuickActions,
-                )),
+                ))),
             ),
         ),
         Some(Ok(actions)) => {
@@ -450,7 +450,7 @@ pub(crate) fn view_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
         return base;
     };
     if !detail_open(app, &dialog.task_id)
-        || !dialog.origin.visible_in(app, app.navigation_tabs.project_path.as_deref())
+        || !dialog.origin.visible_in(app, app.resource_tabs.boards.project(&app.navigation_tabs).as_deref())
     {
         return base;
     }

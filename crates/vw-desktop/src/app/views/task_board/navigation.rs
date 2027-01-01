@@ -20,7 +20,7 @@ pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Mess
     let configuring = task_settings::active_tab(app).is_some();
     let navigate = |message| {
         if configuring {
-            Message::Batch(vec![Message::View(ViewMessage::ToggleSystemSettings), message])
+            Message::Batch(vec![Message::View(Box::new(ViewMessage::ToggleSystemSettings)), message])
         } else {
             message
         }
@@ -37,21 +37,21 @@ pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Mess
     };
     let create_task = project.map(|path| TaskBoardMessage::CreateTaskInProject(path.to_owned()));
     let create_task = create_task.or_else(|| {
-        (app.navigation_tabs.project_path.is_some()
+        (app.board_project().is_some()
             || !app.workspace_state.recent_projects.is_empty())
         .then_some(TaskBoardMessage::CreateTask)
     });
     let create = entry(
         Icon::Plus,
         i18n.__("新建"),
-        create_task.map(Message::TaskBoard).map(navigate),
+        create_task.map(|msg| Message::TaskBoard(Box::new(msg))).map(navigate),
         false,
         true,
     );
     let toggle = TaskBoardMessage::SetWorkSidebarVisible(!sidebar_visible).into();
     #[cfg(not(target_arch = "wasm32"))]
     let toggle = if configuring {
-        Message::WorkbenchProjects(crate::app::workbench_projects::Event::ToggleTaskSettingsSidebar)
+        Message::WorkbenchProjects(Box::new(crate::app::workbench_projects::Event::ToggleTaskSettingsSidebar))
     } else {
         toggle
     };
@@ -69,7 +69,7 @@ pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Mess
             Icon::Clipboard,
             i18n.__("工作"),
             Some(if configuring {
-                Message::View(ViewMessage::ToggleSystemSettings)
+                Message::View(Box::new(ViewMessage::ToggleSystemSettings))
             } else if app.task_board.task_board_worktree_pixel_office {
                 TaskBoardMessage::ToggleWorktreePixelOffice(false).into()
             } else if app.task_board.work_log.is_some() {
@@ -87,23 +87,23 @@ pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Mess
         entry(
             Icon::Clock,
             i18n.__("自动化"),
-            Some(navigate(Message::View(ViewMessage::OpenCron))),
+            Some(navigate(Message::View(Box::new(ViewMessage::OpenCron)))),
             false,
             false,
         ),
         entry(
             Icon::Robot,
             i18n.__("团队"),
-            Some(navigate(Message::View(ViewMessage::OpenAgentManagement(None)))),
+            Some(navigate(Message::View(Box::new(ViewMessage::OpenAgentManagement(None))))),
             false,
             false,
         ),
         entry(
             Icon::Gear,
             i18n.__("配置"),
-            (!configuring).then_some(Message::View(ViewMessage::OpenSystemSettingsTab(
+            (!configuring).then_some(Message::View(Box::new(ViewMessage::OpenSystemSettingsTab(
                 desktop_settings_shell::SystemTab::TaskWorkflow,
-            ))),
+            )))),
             configuring,
             false,
         ),
@@ -111,6 +111,7 @@ pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Mess
             i18n,
             board.scheduler_dispatch_enabled,
             board.scheduler_dispatch_request.is_some(),
+            has_running_scheduler_tasks(board),
         ),
         Space::new().height(Length::Fill),
         sidebar_toggle(i18n, sidebar_visible, toggle),
@@ -132,7 +133,25 @@ pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Mess
     .into()
 }
 
-fn scheduler_status(i18n: I18n, enabled: Option<bool>, pending: bool) -> Element<'static, Message> {
+fn has_running_scheduler_tasks(board: &desktop_task_board::state::State) -> bool {
+    !board.task_board_executor.running_tasks.is_empty()
+        || board
+            .task_board_tasks
+            .iter()
+            .any(|task| task.status == desktop_task_model::TaskStatus::Running)
+        || board
+            .execution_sessions
+            .runs
+            .iter()
+            .any(desktop_task_board::execution_sessions::is_active)
+}
+
+fn scheduler_status(
+    i18n: I18n,
+    enabled: Option<bool>,
+    pending: bool,
+    has_running_tasks: bool,
+) -> Element<'static, Message> {
     let (status, action, message) = match (enabled, pending) {
         (_, true) => ("正在同步全局任务调度", None, None),
         (Some(true), false) => {
@@ -143,7 +162,7 @@ fn scheduler_status(i18n: I18n, enabled: Option<bool>, pending: bool) -> Element
         }
         (None, false) => ("无法获取全局任务调度状态", None, None),
     };
-    let control = button(activity_orb(enabled == Some(true)))
+    let control = button(activity_orb(enabled == Some(true) && has_running_tasks))
         .padding(4)
         .style(|theme, status| {
             let mut style = super::style::quiet_action(theme, status);
@@ -176,14 +195,14 @@ fn sidebar_toggle(i18n: I18n, visible: bool, toggle: Message) -> Element<'static
 }
 
 fn open_chat(app: &App) -> Message {
-    let Some(path) = app.navigation_tabs.project_path.as_deref() else {
-        return Message::View(ViewMessage::GoHome);
+    let Some(path) = app.board_project().as_deref() else {
+        return Message::View(Box::new(ViewMessage::GoHome));
     };
     let (tab_id, _) = desktop_workspace::projects::project_tab(path);
     if app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == tab_id) {
-        Message::View(ViewMessage::TabSelected(tab_id))
+        Message::View(Box::new(ViewMessage::TabSelected(tab_id)))
     } else {
-        Message::Project(ProjectMessage::OpenRecentPressed(path.to_owned()))
+        Message::Project(Box::new(ProjectMessage::OpenRecentPressed(path.to_owned())))
     }
 }
 

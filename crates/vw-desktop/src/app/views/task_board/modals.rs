@@ -19,7 +19,7 @@ pub fn build_task_settings_modal(app: &App) -> iced::Element<'_, Message> {
             desktop_locale: app.general_settings.desktop_locale,
             app_theme: &app.appearance.app_theme,
         },
-        Message::TaskBoard,
+        |msg| Message::TaskBoard(Box::new(msg)),
         |i18n, theme, title, description| {
             crate::app::components::system_settings_common::settings_group_heading_with_help(
                 i18n,
@@ -34,7 +34,7 @@ pub fn build_context_menu(
     i18n: crate::app::i18n::I18n,
     task: Task,
 ) -> iced::Element<'static, Message> {
-    desktop_task_board::modals::build_context_menu(i18n, task).map(Message::TaskBoard)
+    desktop_task_board::modals::build_context_menu(i18n, task).map(|msg| Message::TaskBoard(Box::new(msg)))
 }
 #[cfg(test)]
 #[path = "modals_tests.rs"]

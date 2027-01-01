@@ -38,7 +38,7 @@ pub(crate) fn map(message: desktop_file_tree::Message) -> Message {
     use desktop_file_tree::ProjectMessage as Local;
     match message {
         desktop_file_tree::Message::None => Message::None,
-        desktop_file_tree::Message::Project(message) => Message::Project(match message {
+        desktop_file_tree::Message::Project(message) => Message::Project(Box::new(match message {
         Local::FileTreeDragCancel => ProjectMessage::FileTreeDragCancel,
         Local::FileTreeDropTargetChanged(value) => ProjectMessage::FileTreeDropTargetChanged(value),
         Local::FileTreeDropTargetReleased { project_path, target_directory } => ProjectMessage::FileTreeDropTargetReleased { project_path, target_directory },
@@ -50,6 +50,9 @@ pub(crate) fn map(message: desktop_file_tree::Message) -> Message {
         Local::FileManagerShowChanges(value) => ProjectMessage::FileManagerShowChanges(value),
         Local::FileManagerFilterChanged(value) => ProjectMessage::FileManagerFilterChanged(value),
         Local::FileManagerRefreshChanges => ProjectMessage::FileManagerRefreshChanges,
+        Local::FileTreeViewportChanged { project_path, offset_y, height } => {
+            ProjectMessage::FileTreeViewportChanged { project_path, offset_y, height }
+        }
         Local::FileManagerRefreshFileTree => ProjectMessage::FileManagerRefreshFileTree,
         Local::FileTreeRightClicked(v0, v1, v2, v3) => ProjectMessage::FileTreeRightClicked(v0, v1, v2, v3),
         Local::FileTreeMenuClose => ProjectMessage::FileTreeMenuClose,
@@ -83,6 +86,6 @@ pub(crate) fn map(message: desktop_file_tree::Message) -> Message {
         Local::FileTreeFindTabMenuCloseAll => ProjectMessage::FileTreeFindTabMenuCloseAll,
         Local::FileTreeDragStart(v0, v1) => ProjectMessage::FileTreeDragStart(v0, v1),
         Local::FileTreeDragEnd => ProjectMessage::FileTreeDragEnd,
-        }),
+        })),
     }
 }

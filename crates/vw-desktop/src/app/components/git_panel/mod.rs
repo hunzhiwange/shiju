@@ -5,13 +5,14 @@ pub use desktop_git_ui::git_panel::ops::{
 };
 use desktop_git_ui::page;
 fn input(app: &App) -> page::ViewContext<'_> {
+    let context_path = crate::app::message::git::git_context_path_for_app(app);
     page::ViewContext {
         git: &app.git,
         app_theme: &app.appearance.app_theme,
         desktop_locale: app.general_settings.desktop_locale,
         project_path: &app.navigation_tabs.project_path,
-        repo_path: git_repo_path_for_app(app),
-        context_path: crate::app::message::git::git_context_path_for_app(app),
+        repo_path: repo_for_display(app, context_path.as_deref()).map(str::to_owned),
+        context_path,
         code_mode: false,
         refresh_frame: app.file_manager.file_manager_refresh_frame,
         last_copied_code_hash: app.clipboard_state.last_copied_code_hash,
@@ -19,18 +20,18 @@ fn input(app: &App) -> page::ViewContext<'_> {
 }
 fn map(message: page::Message) -> Message {
     match message {
-        page::Message::Git(value) => Message::Git(value),
+        page::Message::Git(value) => Message::Git(Box::new(value)),
         page::Message::None => Message::None,
         #[cfg(not(target_arch = "wasm32"))]
         page::Message::OpenTerminal => {
-            Message::GitWorkbench(crate::app::git_workbench::Event::ToggleBottomTerminal(None))
+            Message::GitWorkbench(Box::new(crate::app::git_workbench::Event::ToggleBottomTerminal(None)))
         }
         #[cfg(target_arch = "wasm32")]
-        page::Message::OpenTerminal => Message::View(message::ViewMessage::ToggleTerminalPanel),
-        page::Message::ToggleSummary => Message::View(message::ViewMessage::ToggleGitDiffSummary),
+        page::Message::OpenTerminal => Message::View(Box::new(message::ViewMessage::ToggleTerminalPanel)),
+        page::Message::ToggleSummary => Message::View(Box::new(message::ViewMessage::ToggleGitDiffSummary)),
         page::Message::CopyCode(text) => Message::CopyCode(text),
-        page::Message::AppendChat(text) => Message::Chat(message::ChatMessage::AppendText(text)),
-        page::Message::OpenUrl(url) => Message::View(message::ViewMessage::OpenUrlExternal(url)),
+        page::Message::AppendChat(text) => Message::Chat(Box::new(message::ChatMessage::AppendText(text))),
+        page::Message::OpenUrl(url) => Message::View(Box::new(message::ViewMessage::OpenUrlExternal(url))),
     }
 }
 pub fn view(app: &App) -> iced::Element<'_, Message> {
@@ -56,7 +57,7 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
             &app.appearance.app_theme,
             panel,
             turns,
-            diff::has_git(app, &ctx),
+            diff::repo_matches_context(displayed_repo_path(app).as_deref(), &ctx),
             details,
         ).map(move |action| diff::message(epoch, action));
     }
@@ -69,16 +70,20 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
 fn git_view(app: &App) -> iced::Element<'_, Message> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let leading = crate::app::git_workbench::inline_header_leading(app);
-        return page::view_with_project_picker(&input(app), leading, map);
+        let input = input(app);
+        let leading =
+            crate::app::git_workbench::inline_header_leading(app, input.repo_path.as_deref());
+        return page::view_with_project_picker(&input, leading, map);
     }
     #[cfg(target_arch = "wasm32")]
     page::view(&input(app)).map(map)
 }
 pub(crate) fn diff_comment_modal(app: &App) -> Option<iced::Element<'_, Message>> {
+    app.git.git_diff_comment_draft.as_ref()?;
     page::diff_comment_modal(&input(app)).map(|element| element.map(map))
 }
 pub(crate) fn discard_file_modal(app: &App) -> Option<iced::Element<'_, Message>> {
+    app.git.file_to_discard.as_ref()?;
     page::discard_file_modal(&input(app)).map(|element| element.map(map))
 }
 pub fn embedded_custom_text_diff_view(
@@ -104,6 +109,33 @@ pub fn changed_files_in_repo(path: &str) -> Vec<String> {
 pub fn changed_files(app: &App) -> Vec<String> {
     app.navigation_tabs.project_path.as_deref().map(changed_files_in_repo).unwrap_or_default()
 }
+// Rendering only needs the last known repository. Commands still validate the
+// checkout with git_repo_path_for_app before reading or changing files.
+pub(crate) fn displayed_repo_path(app: &App) -> Option<String> {
+    let context = crate::app::message::git::git_context_path_for_app(app);
+    repo_for_display(app, context.as_deref()).map(str::to_owned)
+}
+
+fn repo_for_display<'a>(app: &'a App, context: Option<&'a str>) -> Option<&'a str> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let project = app.navigation_tabs.project_path.as_deref();
+    let known = |path: &str| {
+        (app.workspace_state.project_is_git_repo && project == Some(path))
+            || app.git.git_changed_files_repo_path.as_deref() == Some(path)
+            || app.git.git_diff_file_metas_repo_path.as_deref() == Some(path)
+            || app.git.git_repository.repo_path.as_deref() == Some(path)
+            || (app.git.git_worktree_options_project_path.as_deref() == project
+                && app.git.git_worktree_options.iter().any(|tree| tree.directory == path))
+    };
+    if let Some(selected) = app.git.selected_git_worktree_directory.as_deref() {
+        let selected = selected.trim();
+        return (!selected.is_empty() && known(selected)).then_some(selected);
+    }
+    context.filter(|path| known(path)).or_else(|| project.filter(|path| known(path)))
+}
+
 pub(crate) fn git_repo_path_for_app(app: &App) -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {

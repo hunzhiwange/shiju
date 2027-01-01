@@ -1,4 +1,20 @@
 #[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn display_uses_loaded_checkout_and_never_substitutes_another_selected_worktree() {
+    let mut app = crate::app::App::new().0;
+    app.navigation_tabs.project_path = Some("/project".into());
+    app.workspace_state.project_is_git_repo = true;
+    assert_eq!(super::displayed_repo_path(&app).as_deref(), Some("/project"));
+    app.git.selected_git_worktree_directory = Some("/other".into());
+    assert_eq!(super::displayed_repo_path(&app), None);
+    app.git.git_diff_file_metas_repo_path = Some("/other".into());
+    assert_eq!(super::displayed_repo_path(&app).as_deref(), Some("/other"));
+    app.git.selected_git_worktree_directory = None;
+    app.workspace_state.project_is_git_repo = false;
+    assert_eq!(super::displayed_repo_path(&app), None);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn repository_snapshot_preview_renders_chinese_in_both_themes() {
     use super::repository_ops::*;
@@ -109,7 +125,7 @@ async fn repository_snapshot_preview_renders_chinese_in_both_themes() {
             while let Some(action) = stream.next().await {
                 if let iced_runtime::Action::Output(crate::app::Message::Preview(message)) = action
                 {
-                    let _ = crate::app::message::preview::update(&mut app, message);
+                    let _ = crate::app::message::preview::update(&mut app, *message);
                 }
             }
             assert!(!app.git.show_git_copy_modal);

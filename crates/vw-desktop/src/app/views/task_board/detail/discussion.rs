@@ -219,6 +219,7 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
             },
             move |point| event(Event::OpenCommentEditorMenu(open_target.clone(), point)),
             TextEditorContextMenuMessages {
+                editor: &draft.body,
                 close: close_menu,
                 undo: None,
                 redo: None,
@@ -1018,7 +1019,10 @@ fn edit_comment<'a>(
         i18n.__("保存"),
         can_save.then(|| event(Event::SaveCommentEdit)),
     );
-    let mut composer = Composer::new(field.view(input.into()), appearance);
+    let input = desktop_ui_controls::selectable_text::with_text_area_menu(
+        i18n, &draft.editor, field.view(input.into()),
+    );
+    let mut composer = Composer::new(input, appearance);
     composer.toolbar = Toolbar::desktop(None, [], [cancel.into(), save]);
     composer.context.extend(notice.map(|notice| muted(notice).into()));
     composer.view().into()
@@ -1108,7 +1112,7 @@ fn link_button<'a>(link: &'a String, selection: &TextBlock) -> Element<'a, Messa
     .width(Length::Fill)
     .padding([4, 6])
     .style(quiet_action)
-    .on_press(Message::View(ViewMessage::OpenUrlExternal(link.clone())))
+    .on_press(Message::View(Box::new(ViewMessage::OpenUrlExternal(link.clone()))))
     .into()
 }
 

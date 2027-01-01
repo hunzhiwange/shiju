@@ -2,8 +2,10 @@ use super::{CommentDraft, CommentTarget, I18n, Message, comment_execution, event
 use crate::app::App;
 use crate::app::views::task_board::{agent_choices, configure_composer_agent};
 use desktop_chat_input::input_panel::{
+    agent_models::Agents,
     attachment::{menu_row, reference_trigger, selection_menu},
     composer::{Picker, focusable_trigger},
+    execution_model_picker::Action as ModelAction,
     panel::{
         AgentPickerAction, selected_context_card, selected_context_summary, session_tool_tab_picker,
     },
@@ -154,7 +156,14 @@ pub(super) fn controls<'a>(
             .into(),
         );
     }
-    if let Some(directory) = reply.directory.as_ref().filter(|_| !comment_only) {
+    if loading && reply.model.open && !comment_only {
+        let label = agent.map_or_else(
+            || i18n.__("任务默认智能体").to_owned(),
+            |agent| comment_execution::agent_label(i18n, agent),
+        );
+        controls.model =
+            Some(Agents::loading(i18n, &id, label, action(Action::Model(ModelAction::Close))));
+    } else if let Some(directory) = reply.directory.as_ref().filter(|_| !comment_only) {
         let default =
             AiAgent { id: String::new(), label: i18n.__("任务默认智能体").to_owned() };
         let current = reply
@@ -164,50 +173,61 @@ pub(super) fn controls<'a>(
             .filter(|id| directory.agents.iter().any(|agent| agent.id == *id))
             .unwrap_or_default();
         let agents = std::iter::once(default).chain(directory.agents.iter().cloned());
-        let configure =
-            configure_composer_agent(action(Action::AgentPicker(AgentPickerAction::Close)));
+        let choices = agent_choices(app, i18n, agents, current, |id| {
+            action(Action::PickAgent((!id.is_empty()).then_some(id)))
+        });
         let picker = action.clone();
-        controls.tools.push(reply.agent_picker.view(
-            i18n,
-            &id,
-            agent_choices(app, i18n, agents, current, |id| {
-                action(Action::PickAgent((!id.is_empty()).then_some(id)))
-            }),
-            !pending && !loading && !live,
-            move |event| picker(Action::AgentPicker(event)),
-            configure,
-        ));
-        if reply.loaded_agent.as_deref() == agent && !pending && !loading {
-            if let Some(execution) = &directory.execution {
-                let picker = if live {
-                    reply.model.session_view(i18n, &id, editable)
-                } else {
-                    if let Some(turn) = resume.filter(|_| reply.supports_native()) {
-                        controls.context.push(
-                            control(
-                                i18n.__("恢复会话"),
-                                (editable && !reply.model.native_pending())
-                                    .then(|| action(Action::Resume(turn.session_id.clone()))),
-                            )
-                            .into(),
-                        );
-                    }
-                    reply.model.view(execution.model_context(), i18n, &id)
-                };
-                controls.model = Some(picker.map({
-                    let action = action.clone();
-                    move |value| action(Action::Model(value))
-                }));
-                if !live
-                    && execution.acp_backend.is_some()
-                    && (reply.model.model.is_some() || reply.model.reasoning_effort.is_some())
-                {
+        let model_available = reply.loaded_agent.as_deref() == agent && !pending && !loading;
+        if let Some(execution) = directory.execution.as_ref().filter(|_| model_available) {
+            let agents = Agents::new(choices)
+                .locked(live)
+                .search(&reply.agent_picker.query, move |query| {
+                    picker(Action::AgentPicker(AgentPickerAction::Search(query)))
+                })
+                .configure(configure_composer_agent(action(Action::Model(ModelAction::Close))));
+            let model = action.clone();
+            let emit = move |value| model(Action::Model(value));
+            controls.model = Some(if live {
+                reply.model.session_view(i18n, &id, editable, agents, emit)
+            } else {
+                if let Some(turn) = resume.filter(|_| reply.supports_native()) {
                     controls.context.push(
-                        control(i18n.__("使用智能体默认设置"), Some(action(Action::InheritModel)))
-                            .into(),
+                        control(
+                            i18n.__("恢复会话"),
+                            (editable && !reply.model.native_pending())
+                                .then(|| action(Action::Resume(turn.session_id.clone()))),
+                        )
+                        .into(),
                     );
                 }
-            } else if let Some(agent) = agent {
+                reply.model.view_with_agents(
+                    execution.model_context(),
+                    i18n,
+                    &id,
+                    Some(agents),
+                    emit,
+                )
+            });
+            if !live
+                && execution.acp_backend.is_some()
+                && (reply.model.model.is_some() || reply.model.reasoning_effort.is_some())
+            {
+                controls.context.push(
+                    control(i18n.__("使用智能体默认设置"), Some(action(Action::InheritModel)))
+                        .into(),
+                );
+            }
+        } else {
+            // A default task without an executor needs an agent before a catalog exists.
+            controls.model = Some(reply.agent_picker.view(
+                i18n,
+                &id,
+                choices,
+                !pending && !loading && !live,
+                move |event| picker(Action::AgentPicker(event)),
+                configure_composer_agent(action(Action::AgentPicker(AgentPickerAction::Close))),
+            ));
+            if let Some(agent) = agent.filter(|_| model_available) {
                 controls.context.push(muted(comment_execution::agent_label(i18n, agent)).into());
             }
         }

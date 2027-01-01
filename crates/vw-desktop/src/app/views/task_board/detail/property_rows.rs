@@ -1,8 +1,8 @@
 use super::{TextRow, discussion, display_author, event, muted, muted_icon, quiet_action};
 use crate::app::components::system_settings::task_settings::catalog;
 use crate::app::components::system_settings_common::{
-    icon_svg, settings_divider, settings_muted_text_style, settings_panel_style, settings_select,
-    settings_text_input, settings_text_input_style,
+    icon_svg, settings_muted_text_style, settings_select, settings_text_input,
+    settings_text_input_style,
 };
 use crate::app::i18n::{I18n, tasks::status_label};
 use crate::app::message::ViewMessage;
@@ -16,11 +16,17 @@ use desktop_task_board::detail::{Event, Field, PROPERTY_INPUT_ID};
 use desktop_task_board::task_type;
 use desktop_task_board::work_views::{TaskFlag, TaskFlagValue, WorkPriorityLevel};
 use desktop_task_model::{StatusRole, Task, TaskStatus, TaskVersionField, TaskWorkflow};
+use desktop_ui_controls::glass::{
+    GlassElevation, GlassSurfaceConfig, ResolvedGlassTokens, VisualQualityMode,
+    glass_container_style, glass_surface, resolve_glass_tokens,
+};
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::{agent_icons, system_settings_common::settings_icon_tile_style};
-use iced::widget::{Column, Space, button, column, container, row, scrollable, stack, text};
-use iced::{Alignment, Color, Element, Length, Theme};
+use iced::widget::{
+    Column, Space, button, column, container, opaque, row, scrollable, stack, text,
+};
+use iced::{Alignment, Background, Color, Element, Length, Padding, Theme};
 use vw_api_agent_scheduler::{AgentSchedulerTaskLabelDto, AgentSchedulerTaskType};
 
 pub(in crate::app::views::task_board) fn task_flag_select<'a>(
@@ -138,6 +144,22 @@ pub(super) fn popup<'a>(
     picker_popup(trigger, body, width, event(Event::EditField(None)), false)
 }
 
+fn popup_with_glass<'a>(
+    trigger: Element<'a, Message>,
+    body: impl Into<Element<'a, Message>>,
+    width: f32,
+    tokens: &ResolvedGlassTokens,
+) -> Element<'a, Message> {
+    BelowOverlay::new(trigger, picker_panel_with_glass(body, width, tokens))
+        .show(true)
+        .within_window()
+        .align_right(true)
+        .gap(4.0)
+        .dismiss_on_escape()
+        .on_close(event(Event::EditField(None)))
+        .into()
+}
+
 pub(in crate::app::views::task_board) fn picker_popup<'a>(
     trigger: Element<'a, Message>,
     body: impl Into<Element<'a, Message>>,
@@ -155,20 +177,51 @@ pub(in crate::app::views::task_board) fn picker_popup<'a>(
     if prefer_above { popup.prefer_above().into() } else { popup.into() }
 }
 
+pub(in crate::app::views::task_board) fn picker_panel_glass_style(
+    tokens: &ResolvedGlassTokens,
+) -> container::Style {
+    glass_container_style(tokens, GlassElevation::Elevated, tokens.radius_md.clamp(10.0, 14.0))
+}
+
+pub(in crate::app::views::task_board) fn picker_panel_style(theme: &Theme) -> container::Style {
+    let tokens = resolve_glass_tokens(theme, None, VisualQualityMode::Balanced, false, false);
+    picker_panel_glass_style(&tokens)
+}
+
 pub(in crate::app::views::task_board) fn picker_panel<'a>(
     body: impl Into<Element<'a, Message>>,
     width: f32,
 ) -> iced::widget::Container<'a, Message> {
-    container(body).width(width).padding(6).style(|theme| {
-        let mut style = settings_panel_style(theme);
-        style.border.radius = 10.0.into();
-        style.shadow = iced::Shadow {
-            color: Color::BLACK.scale_alpha(0.17),
-            offset: iced::Vector::new(0.0, 6.0),
-            blur_radius: 18.0,
-        };
-        style
-    })
+    container(opaque(body.into())).width(width).padding(6).style(picker_panel_style)
+}
+
+fn picker_panel_with_glass<'a>(
+    body: impl Into<Element<'a, Message>>,
+    width: f32,
+    tokens: &ResolvedGlassTokens,
+) -> Element<'a, Message> {
+    let config = GlassSurfaceConfig {
+        elevation: GlassElevation::Elevated,
+        radius: tokens.radius_md.clamp(10.0, 14.0),
+        show_top_specular: true,
+        padding: Padding::from(6),
+        ..Default::default()
+    };
+    let surface = glass_surface(container(body.into()).width(Length::Fill).into(), tokens, config);
+    opaque(container(surface).width(width))
+}
+
+fn hairline_divider(tokens: Option<&ResolvedGlassTokens>) -> Element<'static, Message> {
+    let color = tokens.map(|tokens| tokens.hairline);
+    container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
+        .style(move |theme: &Theme| container::Style {
+            background: Some(Background::Color(color.unwrap_or_else(|| {
+                resolve_glass_tokens(theme, None, VisualQualityMode::Balanced, false, false)
+                    .hairline
+            }))),
+            ..Default::default()
+        })
+        .into()
 }
 
 pub(in crate::app::views::task_board) fn choice<'a>(
@@ -211,7 +264,11 @@ pub(super) fn editor<'a>(
     let open = state.editor == Some(target) && state.toolbar.is_none();
     let anchor =
         trigger(content, enabled.then(|| event(Event::EditField((!open).then_some(target)))), open);
-    if open { popup(anchor, body(), popup_width) } else { anchor }
+    if open {
+        popup_with_glass(anchor, body(), popup_width, &app.appearance.glass_tokens)
+    } else {
+        anchor
+    }
 }
 
 pub(super) fn search<'a>(placeholder: &str, query: &str) -> iced::widget::TextInput<'a, Message> {
@@ -450,7 +507,7 @@ pub(super) fn assignee_picker<'a>(
     );
     let input = assignee_search(i18n, input).on_input(|text| event(Event::FieldInput(text)));
     let input = if editable { input.on_submit(event(Event::SaveField)) } else { input };
-    column![input, settings_divider(), choices].spacing(5).into()
+    column![input, hairline_divider(Some(&app.appearance.glass_tokens)), choices].spacing(5).into()
 }
 
 pub(in crate::app::views::task_board) fn assignee_search<'a>(
@@ -622,7 +679,7 @@ pub(super) fn priority_picker<'a>(
     priority_options(i18n, Some(current), |rank| {
         editable.then(|| event(Event::PickField(Field::Priority, rank.to_string())))
     })
-    .push(settings_divider())
+    .push(hairline_divider(Some(&app.appearance.glass_tokens)))
     .push(input)
     .into()
 }
@@ -715,7 +772,7 @@ pub(in crate::app::views::task_board) fn calendar_picker_for_selection<'a>(
             common_date == Some(None),
             clear
         ),
-        settings_divider(),
+        hairline_divider(None),
         calendar_month(
             i18n,
             month,
@@ -826,7 +883,7 @@ pub(in crate::app::views::task_board) fn date_shortcut_options<'a>(
         shortcuts
     };
     shortcuts
-        .push(settings_divider())
+        .push(hairline_divider(None))
         .push(shortcut("清除日期", if allow_clear { on_pick(None) } else { None }))
 }
 
@@ -1022,15 +1079,15 @@ pub(super) fn catalog_field_with_selection<'a>(
         column![search(i18n.__(search_text), input).on_submit_maybe(add)]
             .extend(tabs)
             .push(options(items, 245.0))
-            .push(settings_divider())
+            .push(hairline_divider(Some(&app.appearance.glass_tokens)))
             .push(choice(
                 value(mark(Icon::Sliders), i18n.__(manage_text), false),
                 false,
-                Some(Message::View(ViewMessage::OpenSystemSettingsTab(tab))),
+                Some(Message::View(Box::new(ViewMessage::OpenSystemSettingsTab(tab)))),
             ))
             .spacing(5)
     };
-    popup(anchor, body, 248.0)
+    popup_with_glass(anchor, body, 248.0, &app.appearance.glass_tokens)
 }
 
 pub(in crate::app::views::task_board) fn can_create_label<'a>(
@@ -1070,3 +1127,7 @@ pub(in crate::app::views::task_board) fn label_choices<'a, 'catalog>(
         column(choices).spacing(2)
     }
 }
+
+#[cfg(test)]
+#[path = "property_rows_tests.rs"]
+mod property_rows_tests;

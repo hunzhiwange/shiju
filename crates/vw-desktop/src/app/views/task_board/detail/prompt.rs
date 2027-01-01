@@ -106,7 +106,7 @@ pub(in crate::app::views::task_board) fn form_editor<'a>(
         let matching_detail = board.task_board_viewing_logs.as_ref().filter(|task| {
             board.task_board_editing_task_id.as_deref() == Some(task.id.as_str())
                 && board.detail.task_id == task.id
-                && app.navigation_tabs.project_path.as_deref()
+                && app.board_project().as_deref()
                     == Some(board.detail.project.as_str())
         });
         let i18n = I18n::new(app.general_settings.desktop_locale);
@@ -158,7 +158,7 @@ fn form_editor_parts<'a>(
     let detail = current
         .filter(|task| {
             board.detail.task_id == task.id
-                && app.navigation_tabs.project_path.as_deref()
+                && app.board_project().as_deref()
                     == Some(board.detail.project.as_str())
         })
         .map(|_| &board.detail);
@@ -222,9 +222,9 @@ fn form_editor_parts<'a>(
             draft_files: if edit { &[] } else { board.create.attachments.as_slice() },
             prompt_images,
             project: if edit {
-                app.navigation_tabs.project_path.as_deref()
+                app.board_project().as_deref()
             } else {
-                board.create.project_path.as_deref().or(app.navigation_tabs.project_path.as_deref())
+                board.create.project_path.as_deref().or(app.board_project().as_deref())
             },
             id: FORM_PROMPT_EDITOR_ID,
             placeholder,
@@ -432,12 +432,13 @@ fn editor_parts<'a>(
             input.into()
         };
         if field.enabled {
-            wrap_with_context_menu(
+            let input = wrap_with_context_menu(
                 i18n,
                 input,
                 field.context_menu,
                 move |point| context_menu(PromptContextMenuEvent::Open(point)),
                 TextEditorContextMenuMessages {
+                    editor: field.body,
                     close: context_menu(PromptContextMenuEvent::Close),
                     undo: Some(context_menu(PromptContextMenuEvent::Undo)),
                     redo: Some(context_menu(PromptContextMenuEvent::Redo)),
@@ -446,6 +447,17 @@ fn editor_parts<'a>(
                     paste: context_menu(PromptContextMenuEvent::Paste),
                     delete: context_menu(PromptContextMenuEvent::Delete),
                 },
+            );
+            let anchor = match field.menu {
+                Some(PromptToolbarMenu::Selection(point)) => Some(point),
+                _ => None,
+            };
+            markdown_editor::selection_bar(
+                input,
+                anchor,
+                false,
+                || selection_tools(i18n, send),
+                move |point| send(PromptEditorEvent::SetMenu(point.map(PromptToolbarMenu::Selection))),
             )
         } else {
             input
@@ -485,6 +497,28 @@ fn editor_scroll<'a>(
     scrollable(content).direction(scrollable::Direction::Vertical(
         scrollable::Scrollbar::new().width(4).scroller_width(4),
     ))
+}
+
+fn selection_tools(i18n: I18n, send: EditorMessage) -> Element<'static, Message> {
+    use MarkdownFormat::*;
+    let actions = [
+        (Heading(HeadingLevel::H2), Icon::Type, "二级标题"),
+        (Bold, Icon::TypeBold, "加粗"),
+        (Italic, Icon::TypeItalic, "斜体"),
+        (Underline, Icon::TypeUnderline, "下划线"),
+        (Strikethrough, Icon::TypeStrikethrough, "删除线"),
+        (Highlight, Icon::PaintBucket, "高亮"),
+        (TaskList, Icon::ListTask, "任务列表"),
+        (Link, Icon::Link45Deg, "链接"),
+    ];
+    row(actions.into_iter().map(|(format, glyph, label)| {
+        let control = tool_button(glyph, false)
+            .padding(6)
+            .on_press(send(PromptEditorEvent::Format(format)));
+        format_tooltip(control, i18n.__(label))
+    }))
+    .wrap()
+    .into()
 }
 
 fn format_toolbar<'a>(
@@ -863,9 +897,9 @@ fn render<'a>(
             Some(id) => prompt_images.map_or(Message::None, |(_, load)| load(id.to_owned())),
             None => match project {
                 Some(root) => {
-                    Message::Preview(PreviewMessage::ProjectLink { root: root.to_owned(), url })
+                    Message::Preview(Box::new(PreviewMessage::ProjectLink { root: root.to_owned(), url }))
                 }
-                None => Message::View(ViewMessage::OpenUrlExternal(url)),
+                None => Message::View(Box::new(ViewMessage::OpenUrlExternal(url))),
             },
         },
         crate::app::message::preview::open_markdown_path,

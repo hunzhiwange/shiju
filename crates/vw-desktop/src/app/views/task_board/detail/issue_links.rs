@@ -432,6 +432,9 @@ fn web_form<'a>(i18n: I18n, draft: &'a Draft, editable: bool) -> Element<'a, Mes
         title = title.on_input(|value| message(Event::Title(value)));
         note = note.on_action(|action| message(Event::Note(action)));
     }
+    let note = desktop_ui_controls::selectable_text::with_text_area_menu(
+        i18n, &draft.note, note,
+    );
     column![
         form_row(settings_field_label(i18n.__("网址")), url),
         form_row(settings_field_label(i18n.__("链接文字")), title),

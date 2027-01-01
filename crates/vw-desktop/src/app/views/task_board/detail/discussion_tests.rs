@@ -74,8 +74,12 @@ fn comment_execution_opens_the_log_panel_and_clears_on_close() {
     assert!(execution::view(&app).is_some());
     assert!(matches!(
         execution::chat_link(&app),
-        Some(Message::Project(ProjectMessage::OpenProjectSessionPressed(path, session)))
-            if path == "/project" && session == "reply-1"
+        Some(Message::Project(project))
+            if matches!(
+                project.as_ref(),
+                ProjectMessage::OpenProjectSessionPressed(path, session)
+                    if path == "/project" && session == "reply-1"
+            )
     ));
     let _ = task_board::update(&mut app, TaskBoardMessage::ExecutionSessions(ExecutionEvent::Back));
     assert_eq!(app.task_board.task_board_detail_tab, TaskBoardDetailTab::Logs);
@@ -303,9 +307,8 @@ async fn note_and_reply_expose_attachment_actions_when_collapsed_and_with_refere
             }
             assert!(matches!(
                 click(&mut ui, &mut renderer, bounds.center()).as_slice(),
-                [Message::TaskBoard(TaskBoardMessage::Detail(Event::PickAttachment(Some(actual))))]
-                    if actual == &target
-            ));
+                [Message::TaskBoard(__inner)]
+                    if matches!(__inner.as_ref(), TaskBoardMessage::Detail(Event::PickAttachment(Some(actual))) if actual == &target)));
         }
     }
 }

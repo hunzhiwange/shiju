@@ -1035,20 +1035,23 @@ fn property_options<'a>(app: &'a App, i18n: I18n, selected: &[&'a Task]) -> Elem
 
 fn property_message(message: Message) -> Message {
     match message {
-        Message::TaskBoard(TaskBoardMessage::Detail(action)) => match action {
-            DetailEvent::PickProperty { field_id, value } => {
-                apply(Change::Property { field_id, value })
+        Message::TaskBoard(board_msg) => match *board_msg {
+            TaskBoardMessage::Detail(action) => match action {
+                DetailEvent::PickProperty { field_id, value } => {
+                    apply(Change::Property { field_id, value })
+                }
+                DetailEvent::FieldInput(value) => event(Event::Input(value)),
+                DetailEvent::ShiftCalendar(step) => event(Event::ShiftCalendar(step)),
+                DetailEvent::SubmitPropertyInput(_) => event(Event::SubmitProperty),
+                DetailEvent::EditPropertyText(action) => event(Event::EditText(action)),
+                DetailEvent::AppendPropertyItem(item) => event(Event::AppendPropertyItem(item)),
+                action => detail_event(action),
+            },
+            TaskBoardMessage::EditingTaskPropertyChanged { value, .. } => {
+                event(Event::PropertyDraft(value))
             }
-            DetailEvent::FieldInput(value) => event(Event::Input(value)),
-            DetailEvent::ShiftCalendar(step) => event(Event::ShiftCalendar(step)),
-            DetailEvent::SubmitPropertyInput(_) => event(Event::SubmitProperty),
-            DetailEvent::EditPropertyText(action) => event(Event::EditText(action)),
-            DetailEvent::AppendPropertyItem(item) => event(Event::AppendPropertyItem(item)),
-            action => detail_event(action),
+            other => Message::TaskBoard(Box::new(other)),
         },
-        Message::TaskBoard(TaskBoardMessage::EditingTaskPropertyChanged { value, .. }) => {
-            event(Event::PropertyDraft(value))
-        }
         message => message,
     }
 }

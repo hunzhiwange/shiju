@@ -39,6 +39,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     let connection_changed = !same_connection(&old_endpoint, &endpoint);
     let old_scope = crate::app::config::preferences_scope(&old_endpoint);
     let leave_project = if old_scope != crate::app::config::preferences_scope(&endpoint) {
+        crate::app::session_actions::reset_scope(app);
         app.session_state.session_knowledge.clear();
         for runtime in app.session_state.session_runtime_states.values_mut() {
             runtime.tool_selector.knowledge = Default::default();
@@ -48,6 +49,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.desktop_preferences_persistence.edited_desktop_fields.get_mut(&old_scope)
         {
             fields.remove(gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY);
+            fields.remove(gateway_desktop_settings::OPEN_TAB_LAYOUT_PREF_KEY);
         }
         let removed_resource = crate::app::resource_tabs::clear_for_gateway_change(app);
         if app.clear_main_tabs() || removed_resource {
@@ -83,7 +85,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         app.reset_draft_full_access();
         let worktrees = crate::app::message::project_worktrees::gateway_changed(app);
         let task_board = if app.navigation_tabs.screen == crate::app::Screen::TaskBoard {
-            Task::done(Message::TaskBoard(crate::app::message::TaskBoardMessage::LoadTasks))
+            Task::done(Message::TaskBoard(Box::new(crate::app::message::TaskBoardMessage::LoadTasks)))
         } else {
             Task::none()
         };
@@ -142,6 +144,8 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     let media = if connection_changed || user_changed {
         app.chat_image_preview.close();
+        #[cfg(target_os = "macos")]
+        crate::app::chat_video::close(app);
         Task::batch([
             crate::app::message::chat::media_jobs::gateway_changed(app),
             super::multimodal::gateway_changed(app),

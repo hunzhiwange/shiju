@@ -12,7 +12,9 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
 
     match message {
         GeneralSettingsMessage::ShijuCloudToggled(enabled) => {
-            if app.general_settings.shiju_cloud_saving || enabled == desktop_ui_controls::shiju_cloud_enabled() {
+            if app.general_settings.shiju_cloud_saving
+                || enabled == desktop_ui_controls::shiju_cloud_enabled()
+            {
                 return Task::none();
             }
             app.general_settings.shiju_cloud_saving = true;
@@ -20,9 +22,11 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.note_startup_setting_edit("shiju_cloud_enabled");
             return Task::perform(
                 domain::save_shiju_cloud(config_access(), enabled),
-                move |result| Message::Settings(SettingsMessage::General(
-                    GeneralSettingsMessage::ShijuCloudSaved(enabled, result),
-                )),
+                move |result| {
+                    Message::Settings(Box::new(SettingsMessage::General(
+                        GeneralSettingsMessage::ShijuCloudSaved(enabled, result),
+                    )))
+                },
             );
         }
         GeneralSettingsMessage::ShijuCloudSaved(enabled, result) => {
@@ -60,9 +64,9 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     }
                 },
                 |result| {
-                    Message::Settings(SettingsMessage::General(
+                    Message::Settings(Box::new(SettingsMessage::General(
                         GeneralSettingsMessage::LaunchAtLoginSaved(result),
-                    ))
+                    )))
                 },
             );
         }
@@ -96,9 +100,9 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                             }
                         },
                         |result| {
-                            Message::Settings(SettingsMessage::General(
+                            Message::Settings(Box::new(SettingsMessage::General(
                                 GeneralSettingsMessage::LaunchAtLoginRefreshed(result),
-                            ))
+                            )))
                         },
                     );
                     return Task::batch([toast, refresh]);
@@ -206,6 +210,16 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 Vec::new()
             };
             let mut tasks = Vec::new();
+            #[cfg(target_os = "macos")]
+            if app.startup_state == crate::app::state::NativeStartupState::Ready
+                && let Ok(links) = crate::app::deep_links::pending()
+                && let Some((link_id, target)) = links.iter().find_map(|link| {
+                    desktop_platform::session_link_id(&link.url).map(|id| (link.id, id))
+                })
+                && crate::app::deep_links::acknowledge(link_id).is_ok()
+            {
+                tasks.push(crate::app::session_actions::open_link(app, target.to_owned()));
+            }
             for req in &window_requests {
                 tasks.push(app.open_new_main_window(req.project.clone(), req.session.clone()));
             }
@@ -213,7 +227,9 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 tasks.push(app.reopen_main_window());
             }
             for path in files {
-                if let Some(open) = crate::app::workbench_projects::open_dropped_directory(app, &path) {
+                if let Some(open) =
+                    crate::app::workbench_projects::open_dropped_directory(app, &path)
+                {
                     tasks.push(open);
                     continue;
                 }
@@ -234,6 +250,11 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     "已唤醒主窗口；当前尚不支持启动参数",
                     vec![],
                 ));
+            }
+            if !tasks.is_empty() {
+                app.session_ui_projection
+                    .prepare(desktop_session::session::ui_projection::ProjectionChange::All);
+                app.request_window_redraw();
             }
             return Task::batch(tasks);
         }
@@ -266,14 +287,16 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 app.shutdown_requested,
                 cfg!(target_os = "macos") && app.main_window_id.is_none(),
             );
-            return Task::batch(events.into_iter().map(|message| {
-                Task::done(Message::Settings(SettingsMessage::General(message)))
-            }));
+            return Task::batch(
+                events.into_iter().map(|message| {
+                    Task::done(Message::Settings(Box::new(SettingsMessage::General(message))))
+                }),
+            );
         }
         GeneralSettingsMessage::TrayNewChat => {
             return open_tray_shortcut(
                 app,
-                Message::View(crate::app::message::ViewMessage::ProjectFileNewSession),
+                Message::View(Box::new(crate::app::message::ViewMessage::ProjectFileNewSession)),
                 true,
             );
         }
@@ -291,8 +314,10 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             {
                 return open_tray_shortcut(
                     app,
-                    Message::Project(crate::app::message::ProjectMessage::OpenProjectSessionPressed(
-                        directory, id,
+                    Message::Project(Box::new(
+                        crate::app::message::ProjectMessage::OpenProjectSessionPressed(
+                            directory, id,
+                        ),
                     )),
                     true,
                 );
@@ -303,7 +328,7 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         GeneralSettingsMessage::TrayCheckUpdate => {
             return open_tray_shortcut(
                 app,
-                Message::View(crate::app::message::ViewMessage::OpenAppUpdateModal),
+                Message::View(Box::new(crate::app::message::ViewMessage::OpenAppUpdateModal)),
                 false,
             );
         }
@@ -312,13 +337,18 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 return Task::none();
             }
             use desktop_settings_agents::acp::{native_cli_app_id, third_party_agents};
-            let key = third_party_agents(&app.acp_settings).into_iter()
+            let key = third_party_agents(&app.acp_settings)
+                .into_iter()
                 .find(|key| native_cli_app_id(key) == Some(id))
                 .map(str::to_owned);
             app.apps_catalog.selected_acp = key;
-            app.apps_catalog.third_party_page = desktop_ui_controls::settings_navigation::ThirdPartyPage::Agents;
+            app.apps_catalog.third_party_page =
+                desktop_ui_controls::settings_navigation::ThirdPartyPage::Agents;
             app.usage_center.close();
-            let page = crate::app::message::view::update(app, crate::app::message::ViewMessage::OpenThirdPartyAgents);
+            let page = crate::app::message::view::update(
+                app,
+                crate::app::message::ViewMessage::OpenThirdPartyAgents,
+            );
             return Task::batch([app.reopen_main_window(), page]);
         }
         GeneralSettingsMessage::TrayShow => {
@@ -350,7 +380,9 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             desktop_apps_ui::web::refresh_locale(&mut app.web_navigation, locale);
             #[cfg(not(target_arch = "wasm32"))]
             for runtime in app.session_state.session_runtime_states.values() {
-                for panel in &runtime.mcp_app_panels { panel.set_locale(locale); }
+                for panel in &runtime.mcp_app_panels {
+                    panel.set_locale(locale);
+                }
             }
             crate::app::i18n::editor::refresh(app);
             crate::apps::workflow::refresh_top_tab_title(app);
@@ -375,8 +407,11 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             }
         }
         GeneralSettingsMessage::LocaleSaved(locale, result) => {
-            let save_again =
-                domain::locale_saved(app.general_settings.desktop_locale, &mut app.general_settings.desktop_locale_saving, locale);
+            let save_again = domain::locale_saved(
+                app.general_settings.desktop_locale,
+                &mut app.general_settings.desktop_locale_saving,
+                locale,
+            );
             let feedback = match result {
                 Ok(()) => Task::none(),
                 Err(error) => app.show_error_toast(
@@ -399,9 +434,9 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 &mut app.themes_settings.error,
                 tab,
             ) {
-                return Task::done(Message::Settings(SettingsMessage::Themes(
+                return Task::done(Message::Settings(Box::new(SettingsMessage::Themes(
                     super::ThemesMessage::Refresh,
-                )));
+                ))));
             }
         }
         GeneralSettingsMessage::TaskCompletionNotificationToggled(enabled) => {
@@ -418,7 +453,9 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             let save =
                 if persist { save_task_completion_notification(enabled) } else { Task::none() };
             let permission = if enabled {
-                crate::app::desktop_notification::permission_task(app.general_settings.desktop_locale)
+                crate::app::desktop_notification::permission_task(
+                    app.general_settings.desktop_locale,
+                )
             } else {
                 Task::none()
             };
@@ -453,13 +490,17 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             if persist {
                 return Task::batch([
                     feedback,
-                    save_task_completion_notification(app.general_settings.task_completion_notification),
+                    save_task_completion_notification(
+                        app.general_settings.task_completion_notification,
+                    ),
                 ]);
             }
             return feedback;
         }
         GeneralSettingsMessage::TestTaskCompletionNotification => {
-            return crate::app::desktop_notification::completion_task(app.general_settings.desktop_locale);
+            return crate::app::desktop_notification::completion_task(
+                app.general_settings.desktop_locale,
+            );
         }
         GeneralSettingsMessage::TaskCompletionNotificationSent(result) => {
             if let Err(error) = result {
@@ -485,6 +526,72 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 serde_json::Map::from_iter([("timezone".into(), timezone.into())]),
             );
         }
+        GeneralSettingsMessage::VisualQualityModeSelected(mode) => {
+            if app.appearance.visual_quality_mode == mode {
+                return Task::none();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            app.note_startup_setting_edit("visual_quality_mode");
+            let supported = desktop_platform::window_backdrop::supports_native_backdrop();
+            let pending_frosted = app.appearance.set_visual_quality_mode(mode, supported);
+            let save = app.save_system_settings_fields(
+                SystemSettingsSection::Theme,
+                serde_json::Map::from_iter([(
+                    "visual_quality_mode".into(),
+                    serde_json::json!(mode),
+                )]),
+            );
+            let sync = app.finish_appearance_runtime_sync(pending_frosted);
+            return match (save.units(), sync.units()) {
+                (_, 0) => save,
+                (0, _) => sync,
+                _ => Task::batch([save, sync]),
+            };
+        }
+        GeneralSettingsMessage::WindowBackdropModeSelected(mode) => {
+            if app.appearance.window_backdrop_mode == mode {
+                return Task::none();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            app.note_startup_setting_edit("window_backdrop_mode");
+            let supported = desktop_platform::window_backdrop::supports_native_backdrop();
+            let pending_frosted = app.appearance.set_window_backdrop_mode(mode, supported);
+            let save = app.save_system_settings_fields(
+                SystemSettingsSection::Theme,
+                serde_json::Map::from_iter([(
+                    "window_backdrop_mode".into(),
+                    serde_json::json!(mode),
+                )]),
+            );
+            let sync = app.finish_appearance_runtime_sync(pending_frosted);
+            return match (save.units(), sync.units()) {
+                (_, 0) => save,
+                (0, _) => sync,
+                _ => Task::batch([save, sync]),
+            };
+        }
+        GeneralSettingsMessage::AmbientGlowToggled(enabled) => {
+            if app.appearance.ambient_glow_enabled == enabled {
+                return Task::none();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            app.note_startup_setting_edit("ambient_glow_enabled");
+            let supported = desktop_platform::window_backdrop::supports_native_backdrop();
+            let pending_frosted = app.appearance.set_ambient_glow_enabled(enabled, supported);
+            let save = app.save_system_settings_fields(
+                SystemSettingsSection::Theme,
+                serde_json::Map::from_iter([(
+                    "ambient_glow_enabled".into(),
+                    serde_json::json!(enabled),
+                )]),
+            );
+            let sync = app.finish_appearance_runtime_sync(pending_frosted);
+            return match (save.units(), sync.units()) {
+                (_, 0) => save,
+                (0, _) => sync,
+                _ => Task::batch([save, sync]),
+            };
+        }
     }
     Task::none()
 }
@@ -508,9 +615,9 @@ fn save_locale(locale: config_ui::DesktopLocale) -> Task<Message> {
     Task::perform(
         desktop_settings_appearance::general_update::save_locale(config_access(), locale),
         move |result| {
-            Message::Settings(SettingsMessage::General(GeneralSettingsMessage::LocaleSaved(
+            Message::Settings(Box::new(SettingsMessage::General(GeneralSettingsMessage::LocaleSaved(
                 locale, result,
-            )))
+            ))))
         },
     )
 }
@@ -522,9 +629,9 @@ fn save_task_completion_notification(enabled: bool) -> Task<Message> {
             enabled,
         ),
         move |result| {
-            Message::Settings(SettingsMessage::General(
+            Message::Settings(Box::new(SettingsMessage::General(
                 GeneralSettingsMessage::TaskCompletionNotificationSaved(enabled, result),
-            ))
+            )))
         },
     )
 }

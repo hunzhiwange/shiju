@@ -506,6 +506,27 @@ fn manager_initializes_empty_and_rejects_unsupported_server_without_spawning() {
 }
 
 #[test]
+fn reap_unused_waits_for_the_last_editor_client() {
+    let (tx, _rx) = mpsc::channel();
+    let mut manager = super::LspServiceManager::new(tx);
+    let (client, _writer, _, _) = test_client();
+    let (reap, _killed) = mpsc::channel();
+    manager.services.insert(
+        super::LspServiceKey::new("test-server", "file:///workspace"),
+        super::LspServiceEntry { service: client.service.clone(), child: None, reap },
+    );
+    let other = manager.get_or_create("test-server", "file:///workspace").unwrap();
+    drop(client);
+    manager.reap_unused();
+    assert!(manager.has_services());
+    assert!(manager.has_server("test-server"));
+    drop(other);
+    manager.reap_unused();
+    assert!(!manager.has_services());
+    assert!(!manager.has_server("test-server"));
+}
+
+#[test]
 fn lsp_service_key_scopes_server_to_workspace_root() {
     let first = super::LspServiceKey::new("rust-analyzer", "file:///workspace/one");
     let same = super::LspServiceKey::new("rust-analyzer", "file:///workspace/one");

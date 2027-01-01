@@ -16,7 +16,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use walkdir::WalkDir;
 
 const METHOD_PROGRESS: &str = "$/progress";
@@ -44,10 +44,8 @@ impl LspServiceKey {
 
 struct LspServiceEntry {
     service: Arc<SharedLspService>,
-    child: Child,
-    writer_thread: JoinHandle<()>,
-    reader_thread: JoinHandle<()>,
-    stderr_thread: JoinHandle<()>,
+    child: Option<Child>,
+    reap: mpsc::Sender<Child>,
 }
 
 struct SharedLspService {
@@ -127,8 +125,23 @@ impl LspServiceManager {
         }
     }
 
+    pub fn has_services(&self) -> bool {
+        !self.services.is_empty()
+    }
+
+    pub fn has_server(&self, server_key: &str) -> bool {
+        self.services.keys().any(|key| key.server_key == server_key)
+    }
+
+    pub fn reap_unused(&mut self) {
+        // Each attached editor owns a client, including editors in other
+        // windows. Only the manager's own reference remains after the last close.
+        self.services.retain(|_, entry| Arc::strong_count(&entry.service) > 1);
+    }
+
     pub fn shutdown_all(&mut self) {
         self.services.clear();
+        self.prestarted_projects.clear();
     }
 }
 
@@ -182,7 +195,7 @@ impl LspServiceEntry {
         let server_key_reader = server_key_owned.clone();
         let server_key_log = server_key_owned.clone();
 
-        let writer_thread = thread::spawn(move || {
+        thread::spawn(move || {
             let mut input = stdin;
             for bytes in rx {
                 if input.write_all(&bytes).is_err() {
@@ -192,7 +205,7 @@ impl LspServiceEntry {
             }
         });
 
-        let reader_thread = thread::spawn(move || {
+        thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             loop {
                 let mut content_length: Option<usize> = None;
@@ -240,7 +253,8 @@ impl LspServiceEntry {
             }
         });
 
-        let stderr_thread = thread::spawn(move || {
+        let (reap, killed) = mpsc::channel::<Child>();
+        thread::spawn(move || {
             let reader = BufReader::new(stderr);
             for line in reader.lines() {
                 let Ok(line) = line else { break };
@@ -252,6 +266,10 @@ impl LspServiceEntry {
                     server_key: server_key_log.clone(),
                     message: line.to_string(),
                 });
+            }
+            // Wait off the UI thread, after draining the child's output.
+            if let Ok(mut child) = killed.recv() {
+                let _ = child.wait();
             }
         });
 
@@ -291,7 +309,7 @@ impl LspServiceEntry {
             "params": {}
         }));
 
-        Ok(Self { service, child, writer_thread, reader_thread, stderr_thread })
+        Ok(Self { service, child: Some(child), reap })
     }
 }
 
@@ -387,13 +405,12 @@ impl Drop for LspServiceEntry {
             "params": {}
         }));
 
-        if self.child.try_wait().ok().flatten().is_none() {
-            let _ = self.child.kill();
+        if let Some(mut child) = self.child.take()
+            && child.try_wait().ok().flatten().is_none()
+        {
+            let _ = child.kill();
+            let _ = self.reap.send(child);
         }
-
-        let _ = self.writer_thread.thread().id();
-        let _ = self.reader_thread.thread().id();
-        let _ = self.stderr_thread.thread().id();
     }
 }
 

@@ -21,9 +21,10 @@ pub(super) fn editor_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> El
 fn inputs(app: &App) -> desktop_settings_appearance::system_settings_themes::View<'_, Message> {
     desktop_settings_appearance::system_settings_themes::View {
         desktop_locale: app.general_settings.desktop_locale, app_theme: &app.appearance.app_theme,
+        color_scheme: app.appearance.selected_scheme(),
         active_custom_theme_id: &app.appearance.active_custom_theme_id,
         themes_settings: &app.themes_settings,
-        map: |message| Message::Settings(SettingsMessage::Themes(message)),
+        map: |message| Message::Settings(Box::new(SettingsMessage::Themes(message))),
         none: Message::None,
         help: |title, body, color, i18n| super::chat_panel::message_view::selectable_titled_text(title, body, color, i18n),
     }

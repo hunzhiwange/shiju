@@ -24,7 +24,7 @@ async fn settings_tabs_capabilities_appearance_skills() {
                 scope,
                 SettingsMessage::SkillsDirectoryScopeChanged(SkillsDirectoryScope::Global)
             ));
-            let _ = app.update(Message::Settings(scope));
+            let _ = app.update(Message::Settings(Box::new(scope)));
 
             let tab = scene.check(
                 app,
@@ -36,7 +36,7 @@ async fn settings_tabs_capabilities_appearance_skills() {
                 tab,
                 SettingsMessage::SkillsTabChanged(SkillsSettingsTab::DiscoveryOrder)
             ));
-            let _ = app.update(Message::Settings(tab));
+            let _ = app.update(Message::Settings(Box::new(tab)));
             assert_eq!(app.skills_settings.directory_scope, SkillsDirectoryScope::Global);
             let labels = scene.labels(view(app));
             assert!(labels.contains(tr(locale, "发现顺序")));

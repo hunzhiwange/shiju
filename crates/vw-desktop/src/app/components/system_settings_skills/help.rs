@@ -9,6 +9,6 @@ pub(super) fn view_overlays<'a>(
         app.general_settings.desktop_locale,
         app.clipboard_state.last_copied_code_hash,
         dialog,
-        Message::Settings(message::SettingsMessage::SkillsHelpClose),
+        Message::Settings(Box::new(message::SettingsMessage::SkillsHelpClose)),
     )
 }

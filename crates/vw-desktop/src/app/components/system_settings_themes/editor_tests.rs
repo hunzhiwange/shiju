@@ -21,7 +21,7 @@ async fn settings_tabs_editors_appearance_theme() {
         || App::new().0,
         |scene, app| {
             let dispatch = |app: &mut App, message| {
-                let _ = app.update(Message::Settings(SettingsMessage::Themes(message)));
+                let _ = app.update(Message::Settings(Box::new(SettingsMessage::Themes(message))));
             };
             let draft_name = "主题草稿 · Theme draft";
             dispatch(app, ThemesMessage::NewThemeRequested);
@@ -35,19 +35,19 @@ async fn settings_tabs_editors_appearance_theme() {
                 message,
                 SettingsMessage::Themes(ThemesMessage::EditorTabSelected(ThemeEditorTab::Palette))
             ));
-            let _ = app.update(Message::Settings(message));
+            let _ = app.update(Message::Settings(Box::new(message)));
             assert_eq!(app.themes_settings.editor_tab, ThemeEditorTab::Palette);
             scene.check_modal_scroll(overlay(app), i18n.__("新建主题"), i18n.__("保存"));
 
             for (&label, &(_, tab)) in labels.iter().zip(editor_tab_labels()) {
                 let message = scene.click(overlay(app), label);
-                let _ = app.update(Message::Settings(message));
+                let _ = app.update(Message::Settings(Box::new(message)));
                 assert_eq!(app.themes_settings.editor_tab, tab);
                 assert_eq!(app.themes_settings.draft.as_ref().unwrap().name, draft_name);
             }
             let cancel = scene.click(overlay(app), i18n.__("取消"));
             assert!(matches!(cancel, SettingsMessage::Themes(ThemesMessage::CancelEdit)));
-            let _ = app.update(Message::Settings(cancel));
+            let _ = app.update(Message::Settings(Box::new(cancel)));
             assert!(app.themes_settings.draft.is_none());
         },
     )

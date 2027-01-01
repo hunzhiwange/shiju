@@ -26,9 +26,9 @@ fn context(app: &App) -> BrowserContext<'_> {
     }
 }
 pub(super) fn message(event: Event) -> Message {
-    Message::Settings(match event {
+    Message::Settings(Box::new(match event {
         Event::PluginsOpenFolder(path) => {
-            return Message::View(crate::app::message::ViewMessage::OpenGatewayDirectory(path));
+            return Message::View(Box::new(crate::app::message::ViewMessage::OpenGatewayDirectory(path)));
         }
         Event::PluginsDeleteRequested(v) => SettingsMessage::PluginsDeleteRequested(v),
         Event::PluginsSelected(v) => SettingsMessage::PluginsSelected(v),
@@ -55,7 +55,7 @@ pub(super) fn message(event: Event) -> Message {
         Event::SkillsQueryChanged(v) => SettingsMessage::SkillsQueryChanged(v),
         Event::SkillsProjectSelected(v) => SettingsMessage::SkillsProjectSelected(v),
         Event::SkillsDetailRequested(v) => SettingsMessage::SkillsDetailRequested(v),
-    })
+    }))
 }
 pub(super) fn view(app: &App) -> iced::Element<'_, Message> {
     let catalog = desktop_settings_skills::browser::view_with_sync(context(app), |path| {
@@ -80,7 +80,7 @@ pub(super) fn view(app: &App) -> iced::Element<'_, Message> {
             button(text(tr(locale, label)))
                 .padding([8, 12])
                 .style(rounded_action_btn_style)
-                .on_press_maybe((!busy).then_some(Message::Settings(event)))
+                .on_press_maybe((!busy).then_some(Message::Settings(Box::new(event))))
         };
         let destination = if busy {
             "正在导入技能…"

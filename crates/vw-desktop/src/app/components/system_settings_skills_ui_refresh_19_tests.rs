@@ -297,7 +297,7 @@ async fn help_rollout_10_agent_policy_and_scope() {
         for (title, description) in [
             (
                 "默认技能",
-                "继承沿用原有允许技能，固定使用勾选的名单。技能正文按需读取。",
+                "继承原有默认技能，或固定使用勾选的技能。对话中仍可按需选择其他技能。",
             ),
             ("技能目录", "按加载顺序汇总全部技能来源。"),
         ] {
@@ -312,7 +312,7 @@ async fn help_rollout_10_agent_policy_and_scope() {
         assert!(geometry(&mut ui, &renderer).labels.iter().any(|(label, _)| label.contains(PATH)));
         assert!(matches!(
             press_label(&mut ui, &mut renderer, tr(locale, "保存配置")).as_slice(),
-            [Message::Settings(SettingsMessage::Agents(AgentsMessage::ProfileSave))]
-        ));
+            [Message::Settings(__inner)]
+         if matches!(__inner.as_ref(), SettingsMessage::Agents(AgentsMessage::ProfileSave))));
     }
 }

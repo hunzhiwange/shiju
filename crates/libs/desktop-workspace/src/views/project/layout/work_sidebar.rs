@@ -70,7 +70,7 @@ fn expert_hub_message(section: ExpertHubSection) -> Message {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn expert_hub_button(i18n: desktop_i18n::I18n, selected: bool) -> Element<'static, Message> {
-    let (label, icon, trailing) = navigation_specs()[5];
+    let (label, icon, trailing) = navigation_specs()[3];
     navigation_button_with_tokens(
         i18n,
         label,
@@ -84,13 +84,13 @@ pub fn expert_hub_button(i18n: desktop_i18n::I18n, selected: bool) -> Element<'s
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn shiju_apps_button(i18n: desktop_i18n::I18n, selected: bool) -> Element<'static, Message> {
-    let (label, icon, trailing) = navigation_specs()[3];
+    let (label, icon) = more_menu_item_specs()[5];
     navigation_button_with_tokens(
         i18n,
         label,
         icon,
         Message::ShijuApps(ShijuAppsMessage::Open),
-        trailing,
+        None,
         selected,
         None,
     )
@@ -98,13 +98,13 @@ pub fn shiju_apps_button(i18n: desktop_i18n::I18n, selected: bool) -> Element<'s
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn shiju_skills_button(i18n: desktop_i18n::I18n, selected: bool) -> Element<'static, Message> {
-    let (label, icon, trailing) = navigation_specs()[4];
+    let (label, icon) = more_menu_item_specs()[6];
     navigation_button_with_tokens(
         i18n,
         label,
         icon,
         Message::SkillHub(SkillHubMessage::OpenShijuSkills),
-        trailing,
+        None,
         selected,
         None,
     )

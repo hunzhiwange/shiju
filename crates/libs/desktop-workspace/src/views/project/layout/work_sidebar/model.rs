@@ -78,26 +78,27 @@ pub struct WorkSidebarModel {
     pub space_total: usize,
 }
 
-pub fn navigation_specs() -> [(&'static str, Icon, Option<&'static str>); 9] {
+pub fn navigation_specs() -> [(&'static str, Icon, Option<&'static str>); 6] {
     [
         ("新建任务", Icon::FileEarmarkPlus, None),
         ("智能体", Icon::Robot, None),
         ("项目", Icon::FolderOpen, None),
-        ("识矩应用", Icon::Grid1x2, None),
-        ("识矩技能", Icon::Star, None),
         (if desktop_ui_controls::shiju_cloud_enabled() { "专家 · 技能 · 连接器" } else { "专家 · 技能" }, Icon::GearWideConnected, None),
         ("定时任务", Icon::ArrowRepeat, None),
-        ("识矩知识库", Icon::Journals, None),
         ("更多", Icon::Grid1x2, Some("知识库 · 应用")),
     ]
 }
 
-pub fn more_menu_item_specs() -> [(&'static str, Icon); 4] {
+pub fn more_menu_item_specs() -> [(&'static str, Icon); 8] {
     [
         ("添加网址", Icon::Link45Deg),
         ("知识库", Icon::Journals),
         ("工作流", Icon::GitBranch),
         ("应用中心", Icon::Grid1x2),
+        ("数字员工", Icon::Person),
+        ("识矩应用", Icon::Grid1x2),
+        ("识矩技能", Icon::Star),
+        ("识矩知识库", Icon::Journals),
     ]
 }
 

@@ -327,70 +327,25 @@ pub(super) fn navigation_section_with_tokens(
         .push(project_navigation_control(app, tokens));
 
     #[cfg(not(target_arch = "wasm32"))]
-    let navigation = if desktop_ui_controls::shiju_cloud_enabled() {
-        navigation
-            .push(navigation_button_with_tokens(
-                i18n,
-                "数字员工",
-                Icon::Person,
-                Message::DigitalEmployees,
-                None,
-                app.navigation_page == Some(NavigationPage::DigitalEmployees),
-                tokens,
-            ))
-            .push(navigation_button_with_tokens(
-                i18n,
-                specs[3].0,
-                specs[3].1,
-                Message::ShijuApps(ShijuAppsMessage::Open),
-                specs[3].2,
-                app.navigation_page == Some(NavigationPage::ShijuApps),
-                tokens,
-            ))
-            .push(navigation_button_with_tokens(
-                i18n,
-                specs[4].0,
-                specs[4].1,
-                Message::SkillHub(SkillHubMessage::OpenShijuSkills),
-                specs[4].2,
-                app.navigation_page == Some(NavigationPage::ShijuSkills),
-                tokens,
-            ))
-    } else {
-        navigation
-    };
-    #[cfg(not(target_arch = "wasm32"))]
     let navigation = navigation.push(navigation_button_with_tokens(
         i18n,
-        specs[5].0,
-        specs[5].1,
+        specs[3].0,
+        specs[3].1,
         Message::SkillHub(SkillHubMessage::Open),
-        specs[5].2,
+        specs[3].2,
         app.navigation_page == Some(NavigationPage::ExpertHub),
         tokens,
     ));
 
     let navigation = navigation.push(navigation_button_with_tokens(
         i18n,
-        specs[6].0,
-        specs[6].1,
+        specs[4].0,
+        specs[4].1,
         Message::View(ViewMessage::OpenCron),
-        specs[6].2,
+        specs[4].2,
         app.navigation_page == Some(NavigationPage::Cron),
         tokens,
     ));
-    #[cfg(not(target_arch = "wasm32"))]
-    let navigation = navigation.extend(desktop_ui_controls::shiju_cloud_enabled().then(|| {
-        navigation_button_with_tokens(
-            i18n,
-            specs[7].0,
-            specs[7].1,
-            expert_hub_message(ExpertHubSection::Knowledge),
-            specs[7].2,
-            app.navigation_page == Some(NavigationPage::Knowledge),
-            tokens,
-        )
-    }));
     navigation.push(more_control_with_tokens(app, tokens)).into()
 }
 

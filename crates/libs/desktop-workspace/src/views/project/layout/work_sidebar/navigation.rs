@@ -161,7 +161,7 @@ pub(super) fn more_menu_items_with_tokens(
         Message::View(ViewMessage::OpenApps),
         Message::View(ViewMessage::ToggleWebLinksMenu),
     ]);
-    column![
+    let items = column![
         more_menu_action_with_tokens(i18n, specs[0].0, specs[0].1, add_url, width, tokens),
         more_menu_divider_with_tokens(tokens),
         more_menu_action_with_tokens(
@@ -191,28 +191,62 @@ pub(super) fn more_menu_items_with_tokens(
         ),
     ]
     .spacing(3)
-    .width(width)
+    .width(width);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let items = if desktop_ui_controls::shiju_cloud_enabled() {
+        let messages = [
+            Message::DigitalEmployees,
+            Message::ShijuApps(ShijuAppsMessage::Open),
+            Message::SkillHub(SkillHubMessage::OpenShijuSkills),
+            expert_hub_message(ExpertHubSection::Knowledge),
+        ];
+        items.push(more_menu_divider_with_tokens(tokens)).extend(
+            specs[4..].iter().zip(messages).map(|(&(label, icon), message)| {
+                more_menu_action_with_tokens(i18n, label, icon, message, width, tokens)
+            }),
+        )
+    } else {
+        items
+    };
+    items
 }
 
 pub(super) fn more_control_with_tokens(
     app: &ViewInput<'_>,
     tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
-    let (_, icon, trailing) = navigation_specs()[8];
+    let (label, icon, trailing) = navigation_specs()[5];
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let trigger = navigation_button_with_tokens(
-        desktop_i18n::I18n::new(app.desktop_locale),
-        desktop_i18n::I18n::new(app.desktop_locale).__("更多"),
+        i18n,
+        label,
         icon,
         Message::View(ViewMessage::WorkSidebarMoreOpened),
         trailing,
-        app.work_sidebar_more_open,
+        app.work_sidebar_more_open
+            || matches!(
+                app.navigation_page,
+                Some(
+                    NavigationPage::DigitalEmployees
+                        | NavigationPage::ShijuApps
+                        | NavigationPage::ShijuSkills
+                        | NavigationPage::Knowledge
+                )
+            ),
         tokens,
     );
     let hover_trigger =
         mouse_area(trigger).on_enter(Message::View(ViewMessage::WorkSidebarMoreOpened));
     let menu_tokens = tokens.cloned();
-    let menu = container(more_menu_items_with_tokens(i18n, Length::Fill, tokens))
+    let items = more_menu_items_with_tokens(i18n, Length::Fill, tokens);
+    let scroll = scrollable(items).direction(Direction::Vertical(
+        Scrollbar::new()
+            .width(WORK_SIDEBAR_SCROLLBAR_WIDTH)
+            .scroller_width(WORK_SIDEBAR_SCROLLBAR_WIDTH)
+            .margin(3),
+    ));
+    let menu = container(scroll)
         .padding([12, 14])
         .width(Length::Fixed(252.0))
         .style(move |theme| {

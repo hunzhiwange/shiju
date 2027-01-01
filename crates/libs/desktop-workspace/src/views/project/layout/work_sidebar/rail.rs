@@ -24,9 +24,6 @@ use super::{
     task_pool_control_at_with_tokens,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
-use super::expert_hub_message;
-
 const CONTROL_SIZE: f32 = 36.0;
 
 pub(super) fn view_with_tokens(
@@ -51,17 +48,6 @@ pub(super) fn view_with_tokens(
         app.navigation_page == Some(NavigationPage::Agents),
         tokens,
     ));
-    #[cfg(not(target_arch = "wasm32"))]
-    let navigation = navigation.extend(desktop_ui_controls::shiju_cloud_enabled().then(|| {
-        control(
-            i18n,
-            "数字员工",
-            Icon::Person,
-            Some(Message::DigitalEmployees),
-            app.navigation_page == Some(NavigationPage::DigitalEmployees),
-            tokens,
-        )
-    }));
     let controls = navigation
         .push(control(
             i18n,
@@ -148,6 +134,7 @@ fn more_control(
         app.navigation_page,
         Some(
             NavigationPage::Projects
+                | NavigationPage::DigitalEmployees
                 | NavigationPage::ShijuApps
                 | NavigationPage::ShijuSkills
                 | NavigationPage::ExpertHub
@@ -231,45 +218,14 @@ fn more_menu_rows(
         ),
     ];
     #[cfg(not(target_arch = "wasm32"))]
-    let content = content
-        .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| {
-            more_menu_action_with_tokens(
-                i18n,
-                specs[3].0,
-                specs[3].1,
-                Message::ShijuApps(ShijuAppsMessage::Open),
-                width,
-                tokens,
-            )
-        }))
-        .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| {
-            more_menu_action_with_tokens(
-                i18n,
-                specs[4].0,
-                specs[4].1,
-                Message::SkillHub(SkillHubMessage::OpenShijuSkills),
-                width,
-                tokens,
-            )
-        }))
-        .push(more_menu_action_with_tokens(
-            i18n,
-            specs[5].0,
-            specs[5].1,
-            Message::SkillHub(SkillHubMessage::Open),
-            width,
-            tokens,
-        ))
-        .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| {
-            more_menu_action_with_tokens(
-                i18n,
-                specs[7].0,
-                specs[7].1,
-                expert_hub_message(ExpertHubSection::Knowledge),
-                width,
-                tokens,
-            )
-        }));
+    let content = content.push(more_menu_action_with_tokens(
+        i18n,
+        specs[3].0,
+        specs[3].1,
+        Message::SkillHub(SkillHubMessage::Open),
+        width,
+        tokens,
+    ));
 
     content
         .push(more_menu_divider_with_tokens(tokens))

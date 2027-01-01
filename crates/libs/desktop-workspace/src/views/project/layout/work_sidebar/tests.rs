@@ -57,11 +57,8 @@ fn work_sidebar_navigation_matches_reference_grouping_and_icons() {
             ("新建任务", Icon::FileEarmarkPlus, None),
             ("智能体", Icon::Robot, None),
             ("项目", Icon::FolderOpen, None),
-            ("识矩应用", Icon::Grid1x2, None),
-            ("识矩技能", Icon::Star, None),
             ("专家 · 技能 · 连接器", Icon::GearWideConnected, None),
             ("定时任务", Icon::ArrowRepeat, None),
-            ("识矩知识库", Icon::Journals, None),
             ("更多", Icon::Grid1x2, Some("知识库 · 应用")),
         ]
     );
@@ -86,6 +83,10 @@ fn work_sidebar_navigation_matches_reference_grouping_and_icons() {
             ("知识库", Icon::Journals),
             ("工作流", Icon::GitBranch),
             ("应用中心", Icon::Grid1x2),
+            ("数字员工", Icon::Person),
+            ("识矩应用", Icon::Grid1x2),
+            ("识矩技能", Icon::Star),
+            ("识矩知识库", Icon::Journals),
         ]
     );
 }

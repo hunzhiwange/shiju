@@ -1,9 +1,15 @@
+use desktop_theme::ThemeChrome;
+use desktop_ui_controls::glass::{
+    ActiveThemeSkin, GlassStyle, VisualQualityMode, resolve_glass_tokens,
+};
 use iced::widget::button;
-use iced::{Background, Color, Theme};
+use iced::{Background, Color, Shadow, Theme};
 
+use super::super::super::badge_styles::{
+    content_panel_style, panel_style_no_border, project_item_button_style,
+};
+use super::super::super::row_styles::{session_row_highlight_color, tooltip_bubble};
 use super::*;
-use super::super::super::badge_styles::{content_panel_style,panel_style_no_border,project_item_button_style};
-use super::super::super::row_styles::{session_row_highlight_color,tooltip_bubble};
 
 const EPSILON: f32 = 0.000_01;
 
@@ -30,6 +36,10 @@ fn button_background_color(style: iced::widget::button::Style) -> Color {
         Some(Background::Color(color)) => color,
         other => panic!("expected color background, got {other:?}"),
     }
+}
+
+fn relative_luminance(color: Color) -> f32 {
+    0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
 }
 
 #[test]
@@ -61,22 +71,12 @@ fn elevated_shadow_uses_theme_specific_alpha() {
 }
 
 #[test]
-fn workspace_background_style_blends_by_theme() {
+fn workspace_background_style_follows_canvas_glass_tokens() {
     let dark = background_color(workspace_background_style(&Theme::Dark));
     let light = background_color(workspace_background_style(&Theme::Light));
 
-    assert_color_close(
-        dark,
-        blend_color(Theme::Dark.extended_palette().background.base.color, Color::BLACK, 0.24),
-    );
-    assert_color_close(
-        light,
-        blend_color(
-            Theme::Light.extended_palette().background.base.color,
-            Color::from_rgb8(244, 246, 250),
-            0.72,
-        ),
-    );
+    assert_color_close(dark, default_glass_tokens(&Theme::Dark).canvas_bg);
+    assert_color_close(light, default_glass_tokens(&Theme::Light).canvas_bg);
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn left_rail_and_no_border_styles_are_transparent() {
         assert_color_close(style.border.color, Color::TRANSPARENT);
         assert_close(style.border.width, 0.0);
         assert_close(style.border.radius.top_left, 0.0);
-        assert_eq!(style.shadow, iced::Shadow::default());
+        assert_eq!(style.shadow, Shadow::default());
     }
 }
 
@@ -153,50 +153,96 @@ fn session_row_highlight_color_follows_theme() {
 }
 
 #[test]
-fn session_panel_style_uses_radius_and_theme_palette() {
+fn session_panel_style_uses_hairline_and_removes_outer_shadow() {
     let dark = session_panel_style(&Theme::Dark, 14.0);
     let light = session_panel_style(&Theme::Light, 10.0);
-    let dark_palette = Theme::Dark.extended_palette();
+    let dark_tokens = default_glass_tokens(&Theme::Dark);
+    let light_tokens = default_glass_tokens(&Theme::Light);
 
-    assert_color_close(
-        background_color(dark),
-        blend_color(dark_palette.background.base.color, dark_palette.background.strong.color, 0.28)
-            .scale_alpha(0.99),
-    );
-    assert_color_close(dark.border.color, dark_palette.background.strong.color.scale_alpha(0.78));
+    assert_color_close(background_color(dark), dark_tokens.sidebar_bg);
+    assert_color_close(dark.border.color, dark_tokens.hairline);
+    assert!(dark.border.color.a >= 0.05 && dark.border.color.a <= 0.12);
+    assert_close(dark.border.width, 1.0);
     assert_close(dark.border.radius.top_left, 18.0);
-    assert_color_close(dark.shadow.color, Color::BLACK.scale_alpha(0.18));
+    assert_eq!(dark.shadow, Shadow::default());
 
-    assert_color_close(
-        background_color(light),
-        desktop_theme::theme_catalog::panel_surface_color(&Theme::Light, 0.99),
-    );
-    assert_color_close(
-        light.border.color,
-        Theme::Light.extended_palette().background.strong.color.scale_alpha(0.55),
-    );
+    assert_color_close(background_color(light), light_tokens.sidebar_bg);
+    assert_color_close(light.border.color, light_tokens.hairline);
+    assert!(light.border.color.a >= 0.05 && light.border.color.a <= 0.12);
+    assert_close(light.border.width, 1.0);
     assert_close(light.border.radius.top_left, 14.0);
-    assert_color_close(light.shadow.color, Color::BLACK.scale_alpha(0.05));
+    assert_eq!(light.shadow, Shadow::default());
 }
 
 #[test]
-fn right_column_inner_style_uses_themed_background_without_border() {
+fn right_column_inner_style_uses_high_readability_surface_without_border() {
     let dark_inner = right_column_inner_style(&Theme::Dark, 12.0);
     let light_inner = right_column_inner_style(&Theme::Light, 16.0);
-    let dark_palette = Theme::Dark.extended_palette();
 
-    assert_color_close(
-        background_color(dark_inner),
-        blend_color(dark_palette.background.base.color, dark_palette.background.strong.color, 0.22)
-            .scale_alpha(0.99),
-    );
+    assert!(background_color(dark_inner).a >= 0.96);
     assert_close(dark_inner.border.width, 0.0);
     assert_close(dark_inner.border.radius.top_left, 16.0);
-    assert_color_close(
-        background_color(light_inner),
-        desktop_theme::theme_catalog::panel_surface_color(&Theme::Light, 0.99),
-    );
+    assert_eq!(dark_inner.shadow, Shadow::default());
+
+    assert!(background_color(light_inner).a >= 0.96);
+    assert_close(light_inner.border.width, 0.0);
     assert_close(light_inner.border.radius.top_left, 20.0);
+    assert_eq!(light_inner.shadow, Shadow::default());
+}
+
+#[test]
+fn glass_sidebar_and_resources_keep_subtle_luminance_step_and_hairline_border() {
+    let obsidian_skin = ActiveThemeSkin {
+        theme_id: "obsidian-glass".to_string(),
+        chrome: ThemeChrome {
+            glass_style: Some(GlassStyle::Obsidian),
+            hairline_alpha: Some(8),
+            ..ThemeChrome::default()
+        },
+        ..ActiveThemeSkin::default()
+    };
+    let obsidian_tokens = resolve_glass_tokens(
+        &Theme::Dark,
+        Some(&obsidian_skin),
+        VisualQualityMode::Ultra,
+        true,
+        true,
+    );
+
+    let canvas = background_color(workspace_background_style_with_tokens(&obsidian_tokens));
+    let sidebar = background_color(work_surface_style_with_tokens(&obsidian_tokens));
+    let panel = session_panel_style_with_tokens(&obsidian_tokens, 12.0);
+    let resources = work_resources_panel_style_with_tokens(&obsidian_tokens);
+    let hairline = background_color(sidebar_hairline_style_with_tokens(&obsidian_tokens));
+
+    assert!(
+        relative_luminance(sidebar) > relative_luminance(canvas),
+        "dark sidebar should sit subtly brighter than canvas"
+    );
+    assert!(
+        (relative_luminance(sidebar) - relative_luminance(canvas)) < 0.15,
+        "luminance step between canvas and sidebar should stay restrained"
+    );
+    assert_color_close(hairline, obsidian_tokens.hairline);
+    assert!(hairline.a >= 0.06 && hairline.a <= 0.10);
+    assert_color_close(panel.border.color, obsidian_tokens.hairline);
+    assert_eq!(panel.shadow, Shadow::default());
+    assert_color_close(resources.border.color, obsidian_tokens.hairline);
+    assert!(
+        background_color(resources).a >= 0.96,
+        "right resource pane must stay high-readability even with native backdrop active"
+    );
+
+    let reduced_tokens = resolve_glass_tokens(
+        &Theme::Dark,
+        Some(&obsidian_skin),
+        VisualQualityMode::ReducedTransparency,
+        true,
+        true,
+    );
+    let reduced_resources = work_resources_panel_style_with_tokens(&reduced_tokens);
+    assert_close(background_color(reduced_resources).a, 1.0);
+    assert!(reduced_resources.border.color.a >= 0.16);
 }
 
 #[test]
@@ -232,7 +278,7 @@ fn project_item_button_style_covers_inactive_and_selected_states() {
     assert_color_close(button_background_color(inactive), Color::TRANSPARENT);
     assert_close(inactive.border.width, 0.0);
     assert_color_close(inactive.border.color, Color::TRANSPARENT);
-    assert_eq!(inactive.shadow, iced::Shadow::default());
+    assert_eq!(inactive.shadow, Shadow::default());
 
     let selected = project_item_button_style(&theme, true, accent, button::Status::Active);
     assert_color_close(button_background_color(selected), blend_color(base, accent, 0.07));
@@ -299,5 +345,5 @@ fn project_item_button_style_covers_remaining_theme_branches() {
     let disabled = project_item_button_style(&dark, false, accent, button::Status::Disabled);
     assert_color_close(button_background_color(disabled), Color::TRANSPARENT);
     assert_close(disabled.border.width, 0.0);
-    assert_eq!(disabled.shadow, iced::Shadow::default());
+    assert_eq!(disabled.shadow, Shadow::default());
 }

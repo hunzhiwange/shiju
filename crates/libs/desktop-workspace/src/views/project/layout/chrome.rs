@@ -23,6 +23,22 @@ pub fn right_column_chrome<'a, Message: 'a>(
         .into()
 }
 
+pub fn right_column_chrome_transparent<'a, Message: 'a>(
+    right_column: Element<'a, Message>,
+    corner_radius: f32,
+) -> Element<'a, Message> {
+    container(right_column)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .clip(true)
+        .style(move |theme: &Theme| {
+            let mut style = right_column_inner_style(theme, corner_radius);
+            style.background = None;
+            style
+        })
+        .into()
+}
+
 fn overlay_divider_width(spacing: f32) -> f32 {
     (HResizeHandle::HIT_WIDTH - spacing).max(1.0)
 }

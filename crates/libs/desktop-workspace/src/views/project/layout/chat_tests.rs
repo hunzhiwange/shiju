@@ -2,8 +2,16 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::{Layout, layout, mouse, renderer, widget::Tree};
 use iced::{Background, Color, Font, Pixels, Rectangle, Size, Theme};
 
-fn chat_area(radius:f32, padding:f32) -> iced::Element<'static,()> {
-    super::chat_area(iced::widget::text("chat").into(),iced::widget::text("input").into(),false,desktop_theme::theme_catalog::ChromeStyleOverrides::default(),false,radius,padding)
+fn chat_area(radius: f32, padding: f32) -> iced::Element<'static, ()> {
+    super::chat_area(
+        iced::widget::text("chat").into(),
+        iced::widget::text("input").into(),
+        false,
+        desktop_theme::theme_catalog::ChromeStyleOverrides::default(),
+        false,
+        radius,
+        padding,
+    )
 }
 
 #[test]
@@ -123,6 +131,7 @@ fn chat_area_style_applies_wallpaper_panel_alpha() {
         chat_body_path: None,
         chat_input_path: None,
         chrome: ThemeChrome::default(),
+        ..ActiveThemeSkin::default()
     };
     let chrome = resolve_chrome_style_from_skin(Some(&skin), &theme);
     let style = super::chat_area_style(&theme, 12.0, Some(&chrome));
@@ -137,11 +146,7 @@ fn chat_area_style_applies_wallpaper_panel_alpha() {
     );
 }
 
-fn draw_element(
-    element: &mut iced::Element<'_, ()>,
-    renderer: &mut iced::Renderer,
-    theme: &Theme,
-) {
+fn draw_element(element: &mut iced::Element<'_, ()>, renderer: &mut iced::Renderer, theme: &Theme) {
     let bounds = Size::new(800.0, 600.0);
     let limits = layout::Limits::new(Size::ZERO, bounds);
     let mut tree = Tree::new(element.as_widget());

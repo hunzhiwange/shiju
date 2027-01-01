@@ -14,9 +14,8 @@ use desktop_ui_controls::icons::file_icon_svg;
 use desktop_ui_controls::system_settings_common::settings_divider_style;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 
-use super::super::badge_styles::content_panel_style;
 use super::super::handles::HResizeHandle;
-use super::styles::work_surface_style;
+use super::styles::{default_glass_tokens, work_resources_panel_style};
 use super::subagents;
 
 // Two 24px mode buttons, 36px search, 8px gaps and 38px total horizontal padding.
@@ -41,17 +40,53 @@ pub struct OverviewModel {
     pub is_git_repo: bool,
 }
 
-pub fn active_session_title<'a>(active: Option<&str>, mut sessions: impl Iterator<Item=(&'a str, &'a str)>, locale: config_ui::DesktopLocale) -> String {
+pub fn active_session_title<'a>(
+    active: Option<&str>,
+    mut sessions: impl Iterator<Item = (&'a str, &'a str)>,
+    locale: config_ui::DesktopLocale,
+) -> String {
     let i18n = desktop_i18n::I18n::new(locale);
-    let Some(id) = active else { return i18n.__("暂无活动会话").into(); };
-    sessions.find_map(|(key,title)| (key == id).then_some(title.trim())).filter(|title| !title.is_empty()).unwrap_or(i18n.__("未命名会话")).into()
+    let Some(id) = active else {
+        return i18n.__("暂无活动会话").into();
+    };
+    sessions
+        .find_map(|(key, title)| (key == id).then_some(title.trim()))
+        .filter(|title| !title.is_empty())
+        .unwrap_or(i18n.__("未命名会话"))
+        .into()
 }
-pub fn overview_model(project_path: Option<&str>, session_title: String, cached_count: Option<usize>, session_directories: impl Iterator<Item=impl AsRef<str>>, changed_files: usize, branch: Option<&str>, is_git_repo: bool, locale: config_ui::DesktopLocale) -> OverviewModel {
+pub fn overview_model(
+    project_path: Option<&str>,
+    session_title: String,
+    cached_count: Option<usize>,
+    session_directories: impl Iterator<Item = impl AsRef<str>>,
+    changed_files: usize,
+    branch: Option<&str>,
+    is_git_repo: bool,
+    locale: config_ui::DesktopLocale,
+) -> OverviewModel {
     let i18n = desktop_i18n::I18n::new(locale);
     let path = project_path.unwrap_or_default();
-    let project_name = Path::new(path).file_name().and_then(|name| name.to_str()).filter(|name| !name.is_empty()).unwrap_or(i18n.__("未打开项目")).into();
-    let session_count = cached_count.unwrap_or_else(|| project_path.map_or(0, |path| session_directories.filter(|directory| directory.as_ref() == path).count()));
-    OverviewModel { project_name, project_path:path.into(),session_title,session_count,changed_files,is_git_repo,branch:branch.unwrap_or(i18n.__("未获取")).into() }
+    let project_name = Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(i18n.__("未打开项目"))
+        .into();
+    let session_count = cached_count.unwrap_or_else(|| {
+        project_path.map_or(0, |path| {
+            session_directories.filter(|directory| directory.as_ref() == path).count()
+        })
+    });
+    OverviewModel {
+        project_name,
+        project_path: path.into(),
+        session_title,
+        session_count,
+        changed_files,
+        is_git_repo,
+        branch: branch.unwrap_or(i18n.__("未获取")).into(),
+    }
 }
 #[derive(Clone, Copy)]
 pub enum ResourceEvent {
@@ -63,45 +98,50 @@ pub enum ResourceEvent {
     PanelToggled,
 }
 fn panel_style(theme: &Theme) -> container::Style {
-    container::Style {
-        border: content_panel_style(theme).border,
-        ..work_surface_style(theme)
+    work_resources_panel_style(theme)
+}
+
+fn translucent_panel_style(theme: &Theme) -> container::Style {
+    let mut style = work_resources_panel_style(theme);
+    let alpha = if theme.extended_palette().is_dark { 0.72 } else { 0.66 };
+    if let Some(Background::Color(color)) = style.background {
+        style.background = Some(Background::Color(iced::Color { a: alpha, ..color }));
     }
+    style
 }
 
 fn card_style(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
+    let tokens = default_glass_tokens(theme);
     container::Style {
-        background: Some(Background::Color(palette.background.weak.color.scale_alpha(0.44))),
-        border: Border {
-            width: 1.0,
-            color: palette.background.strong.color.scale_alpha(0.48),
-            radius: 10.0.into(),
-        },
+        background: Some(Background::Color(tokens.glass_card_bottom)),
+        border: Border { width: 1.0, color: tokens.hairline, radius: tokens.radius_md.into() },
         ..Default::default()
     }
 }
 
 fn selector_style(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style + Copy {
     move |theme, status| {
-        let palette = theme.extended_palette();
-        let background = if active {
-            Some(palette.background.strong.color.scale_alpha(0.52))
-        } else if status == button::Status::Pressed {
-            Some(palette.background.strong.color.scale_alpha(0.46))
+        let tokens = default_glass_tokens(theme);
+        let background = if active || status == button::Status::Pressed {
+            Some(tokens.sidebar_active_pill)
         } else if status == button::Status::Hovered {
-            Some(palette.background.strong.color.scale_alpha(0.28))
+            Some(tokens.sidebar_hover_pill)
         } else {
             None
         };
         button::Style {
             background: background.map(Background::Color),
-            text_color: if active {
-                theme.palette().text
+            text_color: if active
+                || matches!(status, button::Status::Hovered | button::Status::Pressed)
+            {
+                tokens.text_primary
             } else {
-                theme.palette().text.scale_alpha(0.78)
+                tokens.text_secondary
             },
-            border: Border { radius: 8.0.into(), ..Default::default() },
+            border: Border {
+                radius: tokens.radius_md.clamp(8.0, 10.0).into(),
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
@@ -219,7 +259,10 @@ fn resource_header_icon_button<Message: Clone + 'static>(
     resource_tooltip(control, label, shortcut)
 }
 
-fn overview_card<'a, Message: 'a>(label: &'static str, value: impl Into<String>) -> Element<'a, Message> {
+fn overview_card<'a, Message: 'a>(
+    label: &'static str,
+    value: impl Into<String>,
+) -> Element<'a, Message> {
     container(
         column![
             text(label).size(11).style(|theme: &Theme| text::Style {
@@ -235,7 +278,10 @@ fn overview_card<'a, Message: 'a>(label: &'static str, value: impl Into<String>)
     .into()
 }
 
-pub fn overview<Message: 'static>(model: OverviewModel, locale: config_ui::DesktopLocale) -> Element<'static, Message> {
+pub fn overview<Message: 'static>(
+    model: OverviewModel,
+    locale: config_ui::DesktopLocale,
+) -> Element<'static, Message> {
     let mut content = column![
         text(model.project_name).size(20),
         text(if model.project_path.is_empty() {
@@ -246,10 +292,7 @@ pub fn overview<Message: 'static>(model: OverviewModel, locale: config_ui::Deskt
         .size(12)
         .style(|theme: &Theme| text::Style { color: Some(theme.palette().text.scale_alpha(0.58)) }),
         row![
-            overview_card(
-                desktop_i18n::I18n::new(locale).__("当前会话"),
-                model.session_title
-            ),
+            overview_card(desktop_i18n::I18n::new(locale).__("当前会话"), model.session_title),
             overview_card(
                 desktop_i18n::I18n::new(locale).__("项目会话"),
                 model.session_count.to_string()
@@ -262,10 +305,7 @@ pub fn overview<Message: 'static>(model: OverviewModel, locale: config_ui::Deskt
     if model.is_git_repo {
         content = content.push(
             row![
-                overview_card(
-                    desktop_i18n::I18n::new(locale).__("Git 分支"),
-                    model.branch
-                ),
+                overview_card(desktop_i18n::I18n::new(locale).__("Git 分支"), model.branch),
                 overview_card(
                     desktop_i18n::I18n::new(locale).__("工作区更改"),
                     model.changed_files.to_string()
@@ -345,6 +385,31 @@ pub fn view<'a, Message: Clone + 'static>(
     tabs: ResourceTabs<'a, Message>,
     event: fn(ResourceEvent) -> Message,
 ) -> Element<'a, Message> {
+    view_with_translucent_backdrop(
+        resource_mode,
+        fullscreen,
+        half_fullscreen,
+        locale,
+        body,
+        subagent_refresh,
+        tabs,
+        event,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn view_with_translucent_backdrop<'a, Message: Clone + 'static>(
+    resource_mode: ResourceBodyKind,
+    fullscreen: bool,
+    half_fullscreen: bool,
+    locale: config_ui::DesktopLocale,
+    body: Element<'a, Message>,
+    subagent_refresh: Option<Message>,
+    tabs: ResourceTabs<'a, Message>,
+    event: fn(ResourceEvent) -> Message,
+    translucent_backdrop: bool,
+) -> Element<'a, Message> {
     let showing_subagents = resource_mode == ResourceBodyKind::Subagents;
     let build_header = |inline| {
         header(
@@ -373,11 +438,8 @@ pub fn view<'a, Message: Clone + 'static>(
         panel = panel.push(subagents::separator());
     }
 
-    let body_padding: [u16; 2] = if resource_mode == ResourceBodyKind::WorkspaceFiles {
-        [3, 8]
-    } else {
-        [8, 10]
-    };
+    let body_padding: [u16; 2] =
+        if resource_mode == ResourceBodyKind::WorkspaceFiles { [3, 8] } else { [8, 10] };
     container(
         panel
             .push(
@@ -393,7 +455,7 @@ pub fn view<'a, Message: Clone + 'static>(
     )
     .width(Length::Fill)
     .height(Length::Fill)
-    .style(panel_style)
+    .style(if translucent_backdrop { translucent_panel_style } else { panel_style })
     .into()
 }
 
@@ -407,8 +469,7 @@ fn header<'a, Message: Clone + 'static>(
     event: fn(ResourceEvent) -> Message,
     inline: bool,
 ) -> (Element<'a, Message>, f32) {
-    let [half_fullscreen_icon, fullscreen_icon, collapse_icon] =
-        resource_header_icons(fullscreen);
+    let [half_fullscreen_icon, fullscreen_icon, collapse_icon] = resource_header_icons(fullscreen);
     let i18n = desktop_i18n::I18n::new(locale);
     let mut modes = row![
         selector_button(i18n.__("概览"), ResourceBodyKind::Overview, resource_mode, event, None),
@@ -445,9 +506,9 @@ fn header<'a, Message: Clone + 'static>(
         };
     }
     let modes = modes.spacing(4).align_y(iced::Alignment::Center);
-    let floating = tabs.files_floating.map(|active| {
-        floating_button(i18n, active, event(ResourceEvent::FloatingToggled))
-    });
+    let floating = tabs
+        .files_floating
+        .map(|active| floating_button(i18n, active, event(ResourceEvent::FloatingToggled)));
     let mut controls = row![
         floating,
         resource_header_icon_button(
@@ -646,4 +707,5 @@ impl<Message> Widget<Message, Theme, Renderer> for ResourceHeader<'_, Message> {
 }
 
 #[cfg(test)]
-#[path="work_resources_tests.rs"] mod work_resources_tests;
+#[path = "work_resources_tests.rs"]
+mod work_resources_tests;

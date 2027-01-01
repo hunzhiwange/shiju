@@ -1,7 +1,7 @@
 use iced::{Element,Length};
 use iced::widget::{Space,container,mouse_area,row,stack};
 use super::super::handles::HResizeHandle;
-use super::chrome::right_column_chrome;
+use super::chrome::{right_column_chrome, right_column_chrome_transparent};
 #[derive(Clone, Copy)]
 pub struct WorkLayout {
 pub work_resources_visible: bool,
@@ -12,6 +12,34 @@ pub work_resource_half_fullscreen: bool,
 pub work_split_ratio: f32,
 }
 pub fn build_work_layout<'a, Message: Clone + 'static>(state: WorkLayout, left_sidebar: Element<'a, Message>, chat: Element<'a, Message>, resources: Element<'a, Message>, overlay: Element<'a, Message>, bottom: Option<Element<'a, Message>>, split_drag: Message, sidebar_drag: Message, corner_radius:f32, spacing:f32) -> Element<'a, Message> {
+    build_work_layout_with_backdrop(
+        state,
+        left_sidebar,
+        chat,
+        resources,
+        overlay,
+        bottom,
+        split_drag,
+        sidebar_drag,
+        corner_radius,
+        spacing,
+        false,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub fn build_work_layout_with_backdrop<'a, Message: Clone + 'static>(
+    state: WorkLayout,
+    left_sidebar: Element<'a, Message>,
+    chat: Element<'a, Message>,
+    resources: Element<'a, Message>,
+    overlay: Element<'a, Message>,
+    bottom: Option<Element<'a, Message>>,
+    split_drag: Message,
+    sidebar_drag: Message,
+    corner_radius: f32,
+    spacing: f32,
+    transparent_backdrop: bool,
+) -> Element<'a, Message> {
     let chat = container(chat)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -47,7 +75,11 @@ pub fn build_work_layout<'a, Message: Clone + 'static>(state: WorkLayout, left_s
     let right_overlay = overlay;
     let right_column =
         stack![right_column_base, right_overlay].width(Length::Fill).height(Length::Fill);
-    let right_column = right_column_chrome(right_column.into(), corner_radius, true);
+    let right_column = if transparent_backdrop {
+        right_column_chrome_transparent(right_column.into(), corner_radius)
+    } else {
+        right_column_chrome(right_column.into(), corner_radius, true)
+    };
 
     if state.work_chat_fullscreen || state.work_resource_fullscreen {
         return match bottom {

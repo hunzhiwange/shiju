@@ -61,7 +61,10 @@ mod widgets_tests;
 
 pub mod tree_list;
 mod view;
-pub use view::{view, view_file_manager, view_file_manager_with_changes};
+pub use view::{
+    VirtualFileTreeOptions, view, view_file_manager, view_file_manager_virtualized,
+    view_file_manager_with_changes, view_single_file_manager, view_virtualized,
+};
 
 use view::{scroll_tree, scroll_surface};
 

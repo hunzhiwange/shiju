@@ -71,6 +71,7 @@ FileManagerShowChanges(bool),
 FileManagerFilterChanged(String),
 FileManagerRefreshChanges,
 FileManagerRefreshFileTree,
+FileTreeViewportChanged { project_path: String, offset_y: f32, height: f32 },
 
 FileTreeRightClicked(String, String, f32, f32),
 FileTreeMenuClose,

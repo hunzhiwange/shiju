@@ -240,7 +240,7 @@ pub fn build_visible_changes_list(app: FileTreeView<'_>, files: &[String]) -> Vi
 
 pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     let mut width = 0.0;
-    file_tree_rows_virtualized(app, None, FileTreeViewport::default(), &mut width)
+    file_tree_rows_virtualized(app, None, FileTreeViewport::new(0.0, f32::MAX), &mut width)
 }
 
 pub fn build_virtual_file_tree_list<'a>(
@@ -255,6 +255,15 @@ pub fn build_virtual_file_tree_rows<'a>(
     app: FileTreeView<'a>,
     visible: &VisibleTreeList,
     viewport: FileTreeViewport,
+) -> (Element<'a, Message>, VirtualRowRange) {
+    build_virtual_file_tree_rows_with_height(app, visible, viewport, TREE_ROW_HEIGHT)
+}
+
+pub(crate) fn build_virtual_file_tree_rows_with_height<'a>(
+    app: FileTreeView<'a>,
+    visible: &VisibleTreeList,
+    viewport: FileTreeViewport,
+    row_height: f32,
 ) -> (Element<'a, Message>, VirtualRowRange) {
     let Some(root) = app.project_path.as_deref().filter(|root| !root.is_empty()) else {
         return (
@@ -281,7 +290,11 @@ pub fn build_virtual_file_tree_rows<'a>(
         );
     }
 
-    let range = compute_virtual_row_range(visible.rows.len(), TREE_ROW_HEIGHT, viewport);
+    let range = compute_virtual_row_range(
+        visible.rows.len(),
+        if row_height > 0.0 { row_height } else { TREE_ROW_HEIGHT },
+        viewport,
+    );
     let mut col = column![].spacing(0).width(Length::Fill);
     if range.top_spacer_height > 0.0 {
         col = col.push(Space::new().height(Length::Fixed(range.top_spacer_height)));
@@ -543,13 +556,17 @@ fn project_directory_row<'a>(
         0,
         accent_icon(Icon::Box),
         text(name)
+            .width(Length::Fill)
             .size(13)
             .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
             .shaping(text::Shaping::Advanced)
             .wrapping(text::Wrapping::None),
     );
     let chevron = if collapsed { Icon::ChevronRight } else { Icon::ChevronDown };
-    let content = row![label, accent_icon(chevron)].spacing(4).align_y(iced::Alignment::Center);
+    let content = row![label, accent_icon(chevron)]
+        .width(Length::Fill)
+        .spacing(4)
+        .align_y(iced::Alignment::Center);
     let header = button(content)
         .padding(row_layout::ROW_PADDING)
         .width(Length::Fill)
@@ -627,7 +644,7 @@ pub fn build_changes_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         app,
         app.git_changed_files,
         None,
-        FileTreeViewport::default(),
+        FileTreeViewport::new(0.0, f32::MAX),
         &mut width,
     )
 }
@@ -651,6 +668,16 @@ pub fn build_virtual_changes_rows<'a>(
     files_empty: bool,
     visible: &VisibleTreeList,
     viewport: FileTreeViewport,
+) -> (Element<'a, Message>, VirtualRowRange) {
+    build_virtual_changes_rows_with_height(app, files_empty, visible, viewport, TREE_ROW_HEIGHT)
+}
+
+pub(crate) fn build_virtual_changes_rows_with_height<'a>(
+    app: FileTreeView<'a>,
+    files_empty: bool,
+    visible: &VisibleTreeList,
+    viewport: FileTreeViewport,
+    row_height: f32,
 ) -> (Element<'a, Message>, VirtualRowRange) {
     let empty_range = VirtualRowRange {
         start: 0,
@@ -684,7 +711,11 @@ pub fn build_virtual_changes_rows<'a>(
         return (column![].spacing(0).width(Length::Fill).into(), empty_range);
     }
 
-    let range = compute_virtual_row_range(visible.rows.len(), TREE_ROW_HEIGHT, viewport);
+    let range = compute_virtual_row_range(
+        visible.rows.len(),
+        if row_height > 0.0 { row_height } else { TREE_ROW_HEIGHT },
+        viewport,
+    );
     let mut col = column![].spacing(0).width(Length::Fill);
     if range.top_spacer_height > 0.0 {
         col = col.push(Space::new().height(Length::Fixed(range.top_spacer_height)));

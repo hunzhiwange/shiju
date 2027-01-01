@@ -4,26 +4,26 @@ use desktop_apps_ui::apps_tiles::{self as domain, Event};
 pub(crate) fn map(event: Event) -> Message {
     match event {
         Event::None => Message::None,
-        Event::OpenMostRecent => Message::View(ViewMessage::AppsOpenMostRecent),
-        Event::OpenFolder => Message::Project(ProjectMessage::OpenFolderPressed),
-        Event::OpenProjectsSettings => Message::View(ViewMessage::OpenProjects),
-        Event::ToggleWebLinksMenu => Message::View(ViewMessage::ToggleWebLinksMenu),
-        Event::OpenWebUrlWithTitleAndSize(url, title, width, height) => Message::View(ViewMessage::OpenWebUrlWithTitleAndSize(url, title, width, height)),
-        Event::OpenUrlExternal(url) => Message::View(ViewMessage::OpenUrlExternal(url)),
-        Event::WebBookmarkEditStart(index) => Message::View(ViewMessage::WebBookmarkEditStart(index)),
-        Event::OpenKnowledge => Message::View(ViewMessage::OpenKnowledge),
-        Event::OpenWorkflowTool => Message::View(ViewMessage::OpenWorkflowTool),
-        Event::OpenThirdPartyAgents => Message::View(ViewMessage::OpenThirdPartyAgents),
+        Event::OpenMostRecent => Message::View(Box::new(ViewMessage::AppsOpenMostRecent)),
+        Event::OpenFolder => Message::Project(Box::new(ProjectMessage::OpenFolderPressed)),
+        Event::OpenProjectsSettings => Message::View(Box::new(ViewMessage::OpenProjects)),
+        Event::ToggleWebLinksMenu => Message::View(Box::new(ViewMessage::ToggleWebLinksMenu)),
+        Event::OpenWebUrlWithTitleAndSize(url, title, width, height) => Message::View(Box::new(ViewMessage::OpenWebUrlWithTitleAndSize(url, title, width, height))),
+        Event::OpenUrlExternal(url) => Message::View(Box::new(ViewMessage::OpenUrlExternal(url))),
+        Event::WebBookmarkEditStart(index) => Message::View(Box::new(ViewMessage::WebBookmarkEditStart(index))),
+        Event::OpenKnowledge => Message::View(Box::new(ViewMessage::OpenKnowledge)),
+        Event::OpenWorkflowTool => Message::View(Box::new(ViewMessage::OpenWorkflowTool)),
+        Event::OpenThirdPartyAgents => Message::View(Box::new(ViewMessage::OpenThirdPartyAgents)),
         #[cfg(not(target_arch = "wasm32"))]
-        Event::OpenCliWorkbench => Message::CliWorkbench(crate::app::cli_workbench::Event::Open {
+        Event::OpenCliWorkbench => Message::CliWorkbench(Box::new(crate::app::cli_workbench::Event::Open {
             backend: None,
             native_app: None,
-        }),
+        })),
         #[cfg(not(target_arch = "wasm32"))]
-        Event::OpenGitWorkbench => Message::GitWorkbench(crate::app::git_workbench::Event::Open),
+        Event::OpenGitWorkbench(tab) => Message::GitWorkbench(Box::new(crate::app::git_workbench::Event::Open(tab))),
         #[cfg(not(target_arch = "wasm32"))]
-        Event::OpenFileEditor => Message::View(ViewMessage::OpenFileEditor),
-        Event::AppsSearchChanged(query) => Message::View(ViewMessage::AppsSearchChanged(query)),
+        Event::OpenFileEditor => Message::View(Box::new(ViewMessage::OpenFileEditor)),
+        Event::AppsSearchChanged(query) => Message::View(Box::new(ViewMessage::AppsSearchChanged(query))),
     }
 }
 fn bookmarks(app: &App) -> impl Iterator<Item = domain::Bookmark<'_>> {

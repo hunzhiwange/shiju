@@ -9,7 +9,7 @@ pub(crate) use tiles::{launcher_tiles, map as tile_message};
 
 pub(crate) fn bookmark_modal_open(app: &App) -> bool {
     (app.web_navigation.show_web_links_menu || app.web_navigation.editing_web_bookmark.is_some())
-        && crate::app::resource_tabs::main_launcher_active(app)
+        && crate::app::resource_tabs::active_launcher(app).is_some()
 }
 
 pub(crate) fn with_launcher_modal<'a>(

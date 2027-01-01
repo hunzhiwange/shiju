@@ -1,7 +1,6 @@
 use crate::app::components::system_settings_common::{
-    icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_divider,
-    settings_muted_text_style, settings_panel_style, settings_segment_button_style,
-    settings_text_input, settings_text_input_style,
+    icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_muted_text_style,
+    settings_segment_button_style, settings_text_input, settings_text_input_style,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
@@ -9,16 +8,22 @@ use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::message::AdvancedWorkFilterAction;
 use desktop_task_board::task_type;
-use desktop_task_board::work_views::{
-    WorkFilterField, WorkPriorityLevel, WorkScopeField, WorkToolbarMenu,
-};
+use desktop_task_board::work_views::{WorkFilterField, WorkPriorityLevel, WorkScopeField};
 use desktop_task_model::{DEFAULT_TASK_WORKFLOW_ID, TASK_AGENT_MAIN, TaskStatus, TaskVersionField};
+use desktop_ui_controls::glass::{
+    GlassElevation, GlassSurfaceConfig, ResolvedGlassTokens, VisualQualityMode,
+    glass_container_style, glass_surface, resolve_glass_tokens,
+};
 use desktop_ui_controls::{
     overlays::SideOverlay, single_line_label::SingleLineLabel,
     system_settings_common::icons::icon_btn_svg_style,
 };
-use iced::widget::{button, column, container, mouse_area, row, scrollable, text, text_input};
-use iced::{Alignment, Background, Border, Color, Element, Font, Length, Shadow, Theme, Vector};
+use iced::widget::{
+    button, column, container, mouse_area, opaque, row, scrollable, text, text_input,
+};
+use iced::{
+    Alignment, Background, Border, Color, Element, Font, Length, Padding, Shadow, Theme, Vector,
+};
 use std::collections::{BTreeMap, HashMap};
 
 pub(in crate::app) const WORK_FILTER_SEARCH_INPUT_ID: &str = "task-board-filter-search";
@@ -67,6 +72,7 @@ pub(super) fn view(app: &App, narrow: bool) -> Element<'_, Message> {
             .style(primary_action_btn_style)
             .on_press(TaskBoardMessage::ApplyQuickWorkFilter.into()),
     );
+    let tokens = &app.appearance.glass_tokens;
     let content = match &board.work_filter_field {
         Some(field) if narrow => {
             let back = button(
@@ -87,30 +93,56 @@ pub(super) fn view(app: &App, narrow: bool) -> Element<'_, Message> {
         }
         _ => column![
             container(search).padding([0, 12]),
-            settings_divider(),
+            hairline_divider(tokens),
             scroll_options(field_list(app, i18n, &query, narrow), 350),
         ],
     };
-    container(content.push(settings_divider()).push(container(footer).padding([2, 7])).spacing(5))
-        .width(304)
-        .padding([6, 0])
-        .style(popover_surface)
-        .into()
+    glass_popover(
+        content
+            .push(hairline_divider(tokens))
+            .push(container(footer).padding([2, 7]))
+            .spacing(5)
+            .into(),
+        tokens,
+        304.0,
+        Padding::from([6, 0]),
+    )
+}
+
+pub(super) fn popover_glass_surface(tokens: &ResolvedGlassTokens) -> container::Style {
+    glass_container_style(tokens, GlassElevation::Elevated, tokens.radius_lg.clamp(12.0, 16.0))
 }
 
 pub(super) fn popover_surface(theme: &Theme) -> container::Style {
-    let mut style = settings_panel_style(theme);
-    if let Some(Background::Color(color)) = &mut style.background {
-        color.a = 1.0;
-    }
-    style.border.color = theme.palette().text.scale_alpha(0.16);
-    style.border.radius = 13.0.into();
-    style.shadow = Shadow {
-        color: Color::BLACK.scale_alpha(if theme.extended_palette().is_dark { 0.28 } else { 0.10 }),
-        offset: Vector::new(0.0, 7.0),
-        blur_radius: 20.0,
+    let tokens = resolve_glass_tokens(theme, None, VisualQualityMode::Balanced, false, false);
+    popover_glass_surface(&tokens)
+}
+
+fn hairline_divider(tokens: &ResolvedGlassTokens) -> Element<'static, Message> {
+    let color = tokens.hairline;
+    container(iced::widget::Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(color)),
+            ..Default::default()
+        })
+        .into()
+}
+
+fn glass_popover<'a>(
+    body: Element<'a, Message>,
+    tokens: &ResolvedGlassTokens,
+    width: f32,
+    padding: Padding,
+) -> Element<'a, Message> {
+    let config = GlassSurfaceConfig {
+        elevation: GlassElevation::Elevated,
+        radius: tokens.radius_lg.clamp(12.0, 16.0),
+        show_top_specular: true,
+        padding,
+        ..Default::default()
     };
-    style
+    let surface = glass_surface(container(body).width(Length::Fill).into(), tokens, config);
+    opaque(container(surface).width(width))
 }
 
 fn search_input_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
@@ -171,9 +203,13 @@ fn field_controls<'a>(
     }
     let height = if matches!(field, WorkFilterField::Date) { 348 } else { 264 };
     let choices = field_options(app, i18n, field, &query.trim().to_lowercase());
-    column![container(header).padding([0, 7]), settings_divider(), scroll_options(choices, height)]
-        .spacing(5)
-        .into()
+    column![
+        container(header).padding([0, 7]),
+        hairline_divider(&app.appearance.glass_tokens),
+        scroll_options(choices, height),
+    ]
+    .spacing(5)
+    .into()
 }
 
 pub(super) fn field_label(app: &App, i18n: I18n, field: &WorkFilterField) -> String {
@@ -291,13 +327,16 @@ fn field_list<'a>(app: &'a App, i18n: I18n, query: &str, narrow: bool) -> Elemen
         } else {
             let trigger = mouse_area(button).on_enter(message.into());
             if active {
-                let panel = container(field_controls(app, i18n, &field, true))
-                    .width(256)
-                    .padding([7, 0])
-                    .style(popover_surface);
+                let panel = glass_popover(
+                    field_controls(app, i18n, &field, true),
+                    &app.appearance.glass_tokens,
+                    256.0,
+                    Padding::from([7, 0]),
+                );
                 SideOverlay::new(trigger, panel)
                     .show(true)
                     .gap(9.0)
+                    .on_close(TaskBoardMessage::DismissWorkFilterField(field.clone()).into())
                     .on_mouse_exit(TaskBoardMessage::DismissWorkFilterField(field.clone()).into())
                     .into()
             } else {
@@ -315,6 +354,7 @@ fn field_list<'a>(app: &'a App, i18n: I18n, query: &str, narrow: bool) -> Elemen
     if enabled.is_empty() && available.is_empty() && properties.is_empty() {
         return option_list(i18n, std::iter::empty());
     }
+    let tokens = &app.appearance.glass_tokens;
     let mut options = column![].spacing(2).width(Length::Fill);
     if !enabled.is_empty() {
         options = options
@@ -324,11 +364,11 @@ fn field_list<'a>(app: &'a App, i18n: I18n, query: &str, narrow: bool) -> Elemen
             )
             .extend(enabled);
         if !available.is_empty() || !properties.is_empty() {
-            options = options.push(container(settings_divider()).padding([3, 0]));
+            options = options.push(container(hairline_divider(tokens)).padding([3, 0]));
         }
     }
     if !available.is_empty() && !properties.is_empty() {
-        available.push(container(settings_divider()).padding([3, 0]).into());
+        available.push(container(hairline_divider(tokens)).padding([3, 0]).into());
     }
     options.extend(available).extend(properties).into()
 }
@@ -425,11 +465,12 @@ fn field_options<'a>(
         settings_text_input(i18n.__(label), value)
             .on_input(move |value| TaskBoardMessage::WorkViewFieldChanged(index, value).into())
     };
+    let tokens = &app.appearance.glass_tokens;
     match field {
         WorkFilterField::TaskType => task_type_choices(app, i18n, query),
         WorkFilterField::Status => column![
             status_choices(app, i18n, query),
-            settings_divider(),
+            hairline_divider(tokens),
             input("状态 key（空值不限）", &board.work_status_input, 1),
         ]
         .spacing(7)
@@ -438,14 +479,14 @@ fn field_options<'a>(
         WorkFilterField::ReadState => unread_choice(app, i18n),
         WorkFilterField::Agent => column![
             csv_choices(i18n, agent_choices(app, i18n), &board.work_agent_input, 4, query),
-            settings_divider(),
+            hairline_divider(tokens),
             input("智能体：builtin:标识, acp:标识", &board.work_agent_input, 4),
         ]
         .spacing(7)
         .into(),
         WorkFilterField::Priority => column![
             priority_choices(app, i18n),
-            settings_divider(),
+            hairline_divider(tokens),
             input("最低优先级", &board.work_min_input, 2),
             input("最高优先级", &board.work_max_input, 3),
         ]
@@ -1022,3 +1063,7 @@ fn menu_button(
         .on_press(message.into())
         .into()
 }
+
+#[cfg(test)]
+#[path = "work_filter_picker_tests.rs"]
+mod work_filter_picker_tests;

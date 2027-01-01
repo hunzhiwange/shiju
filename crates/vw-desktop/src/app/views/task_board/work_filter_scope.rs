@@ -303,7 +303,7 @@ fn presentation(
             } else if app.task_board.work_snapshot_project_id.as_deref() == Some(id) {
                 desktop_workspace::basic::display_name_for_path(
                     &app.workspace_state.recent_projects_meta,
-                    app.navigation_tabs.project_path.as_deref().unwrap_or(id),
+                    app.board_project().as_deref().unwrap_or(id),
                 )
             } else if let Some(project) = app
                 .task_board

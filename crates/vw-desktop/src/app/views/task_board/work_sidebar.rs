@@ -48,7 +48,7 @@ const MIN_CONTENT_WIDTH: f32 = 320.0;
 const DIVIDER_HIT_WIDTH: f32 = 9.0;
 
 pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
-    let project = app.navigation_tabs.project_path.as_deref().unwrap_or("");
+    let project = app.board_project().as_deref().unwrap_or("");
     let board = &app.task_board;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let workflow = board.task_board_settings.workflow().or_else(|| {
@@ -222,12 +222,12 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
     let line = container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style);
     let divider = mouse_area(container(line).center_x(DIVIDER_HIT_WIDTH))
         .interaction(iced::mouse::Interaction::ResizingHorizontally)
-        .on_press(Message::View(ViewMessage::HorizontalPaneDragStarted {
+        .on_press(Message::View(Box::new(ViewMessage::HorizontalPaneDragStarted {
             pane: HorizontalPane::TaskBoardSidebar,
             width,
             min_width,
             max_width,
-        }));
+        })));
     let sidebar = row![
         container(column![heading, scroll])
             .width(width)
@@ -255,9 +255,7 @@ pub(super) fn work_buttons(app: &App, i18n: I18n) -> Element<'_, Message> {
 
 fn work_log_button(app: &App, i18n: I18n) -> Element<'static, Message> {
     let active = app.task_board.work_log.is_some();
-    let action = app
-        .navigation_tabs
-        .project_path
+    let action = app.board_project()
         .is_some()
         .then(|| TaskBoardMessage::WorkLog(WorkLogEvent::Toggle).into());
     let control = work_header_button(Icon::Clock, active).on_press_maybe(action);
@@ -270,7 +268,7 @@ fn work_log_button(app: &App, i18n: I18n) -> Element<'static, Message> {
 
 fn employee_button(app: &App, i18n: I18n) -> Element<'static, Message> {
     let active = app.task_board.task_board_worktree_pixel_office;
-    let action = (active || app.navigation_tabs.project_path.is_some())
+    let action = (active || app.board_project().is_some())
         .then(|| TaskBoardMessage::ToggleWorktreePixelOffice(!active).into());
     let control = work_header_button(Icon::Person, active).on_press_maybe(action);
     tooltip(control, text(i18n.__("员工看板")).size(12), tooltip::Position::Bottom)
@@ -419,7 +417,7 @@ fn view_group<'a>(
 
     let limit = board.work_sidebar_task_limits.get(&key).copied().unwrap_or(SIDEBAR_TASK_PAGE_SIZE);
     let remaining = tasks.len().saturating_sub(limit);
-    let project = app.navigation_tabs.project_path.as_deref().unwrap_or("");
+    let project = app.board_project().as_deref().unwrap_or("");
     for (task, owner) in tasks.into_iter().take(limit) {
         if let Some(owner) = owner {
             let workflow = owner.settings.workflow();
@@ -485,7 +483,7 @@ pub(super) fn project_group<'a>(
         .style(move |theme| super::style::sidebar_view_surface(theme, selected, false));
     let Some(project) = project else { return header.into() };
 
-    let snapshot_is_current = app.navigation_tabs.project_path.as_deref() == Some(path);
+    let snapshot_is_current = app.board_project().as_deref() == Some(path);
     let (tasks, remaining) = if snapshot_is_current {
         let workflow = board.task_board_settings.workflow();
         let mut tasks: Vec<_> =
@@ -761,8 +759,7 @@ fn with_context<'a>(
             .show(true)
             .global_anchor(position)
             .gap(3.0)
-            .capture_keyboard()
-            .close_on_target_click(true)
+            .context_menu()
             .on_close(TaskBoardMessage::ShowWorkSidebarMenu(None).into())
             .into()
     } else {

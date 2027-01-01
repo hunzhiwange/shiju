@@ -22,7 +22,7 @@ pub enum Message {
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::{Shaping, Wrapping};
 use iced::widget::tooltip::{Position, Tooltip};
-use iced::widget::{button, column, container, row, scrollable, svg, text, text_input};
+use iced::widget::{button, column, container, row, scrollable, svg, text, text_input, themer};
 use iced::{Background, Border, Color, Element, Font, Length, Shadow, Theme, font};
 
 #[path = "account_quota_ring.rs"]
@@ -184,6 +184,17 @@ pub fn inline_menu(account: &AccountState, locale: DesktopLocale) -> Element<'_,
     account_menu(account, locale, false)
 }
 
+fn account_menu_button(label: &str, icon: Icon) -> button::Button<'_, Message> {
+    button(
+        row![icon_svg(icon, 14.0), text(label).size(13)]
+            .spacing(8)
+            .align_y(iced::Alignment::Center),
+    )
+    .width(Length::Fill)
+    .padding([9, 10])
+    .style(rounded_action_btn_style)
+}
+
 fn account_menu(
     account: &AccountState,
     locale: DesktopLocale,
@@ -258,17 +269,14 @@ fn account_menu(
         .on_press_maybe(can_submit_manual.then(|| account_message(AccountMessage::SubmitManual)));
     let waiting_for_authorization =
         matches!(&account.operation, crate::state::AccountOperation::WaitingAuthorization { .. });
-    let browser_label = if waiting_for_authorization {
-        i18n.__("取消等待")
+    let (browser_label, browser_icon) = if waiting_for_authorization {
+        (i18n.__("取消等待"), Icon::XCircle)
     } else if account.active_account().is_some() {
-        i18n.__("切换账号登录")
+        (i18n.__("切换账号登录"), Icon::ArrowRepeat)
     } else {
-        i18n.__("登录")
+        (i18n.__("登录"), Icon::Person)
     };
-    let mut browser = button(text(browser_label).size(13))
-        .width(Length::Fill)
-        .padding([9, 10])
-        .style(rounded_action_btn_style);
+    let mut browser = account_menu_button(browser_label, browser_icon);
     if waiting_for_authorization {
         browser = browser.on_press(account_message(AccountMessage::CancelBrowserLogin));
     } else if !busy {
@@ -292,22 +300,13 @@ fn account_menu(
     .spacing(8)
     .width(Length::Fill);
     let sign_out = if active_id.is_some() {
-        let mut details = button(text(i18n.__("账户信息")).size(13))
-            .width(Length::Fill)
-            .padding([9, 10])
-            .style(rounded_action_btn_style);
+        let mut details = account_menu_button(i18n.__("账户信息"), Icon::PersonCircle);
         if !busy {
             details = details.on_press(account_message(AccountMessage::OpenDetails));
         }
-        let mut sign_out = button(text(i18n.__("退出登录")).size(13))
-            .width(Length::Fill)
-            .padding([9, 10])
-            .style(rounded_action_btn_style);
+        let mut sign_out = account_menu_button(i18n.__("退出登录"), Icon::ArrowRight);
         #[cfg(not(target_arch = "wasm32"))]
-        let mut install_guide = button(text(i18n.__("安装识矩技能")).size(13))
-            .width(Length::Fill)
-            .padding([9, 10])
-            .style(rounded_action_btn_style);
+        let mut install_guide = account_menu_button(i18n.__("安装识矩技能"), Icon::Download);
         if !busy {
             #[cfg(not(target_arch = "wasm32"))]
             {
@@ -326,15 +325,7 @@ fn account_menu(
     };
     if is_popup {
         content = content.push(
-            button(
-                row![icon_svg(Icon::Gear, 14.0), text(i18n.__("设置")).size(13)]
-                    .spacing(8)
-                    .align_y(iced::Alignment::Center),
-            )
-            .width(Length::Fill)
-            .padding([9, 10])
-            .style(rounded_action_btn_style)
-            .on_press(Message::OpenSettings),
+            account_menu_button(i18n.__("设置"), Icon::Gear).on_press(Message::OpenSettings),
         );
     }
     let content = content.extend(sign_out);
@@ -343,6 +334,14 @@ fn account_menu(
 }
 
 pub fn view(account: &AccountState, locale: DesktopLocale) -> Element<'_, Message> {
+    view_with_popup_theme(account, locale, None)
+}
+
+pub fn view_with_popup_theme(
+    account: &AccountState,
+    locale: DesktopLocale,
+    popup_theme: Option<Theme>,
+) -> Element<'_, Message> {
     let active = account.active_account();
     let signed_in = active.is_some();
     let menu_open = account.menu_open;
@@ -411,7 +410,13 @@ pub fn view(account: &AccountState, locale: DesktopLocale) -> Element<'_, Messag
             .into()
     };
 
-    AboveOverlay::new(trigger, menu(account, locale))
+    let popup = menu(account, locale);
+    // The taskbar palette is for the trigger. Forms use the window palette.
+    let popup = match popup_theme {
+        Some(theme) => themer(Some(theme), popup).into(),
+        None => popup,
+    };
+    AboveOverlay::new(trigger, popup)
         .show(menu_open)
         .gap(5.0)
         .snap_within_viewport(true)

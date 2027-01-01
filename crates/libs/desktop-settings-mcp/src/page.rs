@@ -354,9 +354,12 @@ pub fn view_with_sync<'a, Message: Clone + 'static>(
                             .spacing(8)
                             .align_y(Alignment::Center)
                             .wrap(),
-                        settings_text_editor(&s.editor)
-                            .on_action(move |action| event(McpMessage::EditorAction(action)))
-                            .height(Length::Fixed(360.0)),
+                        desktop_ui_controls::selectable_text::with_config_editor_menu(
+                            desktop_i18n::I18n::new(locale), &s.editor,
+                            settings_text_editor(&s.editor)
+                                .on_action(move |action| event(McpMessage::EditorAction(action)))
+                                .height(Length::Fixed(360.0)),
+                        ),
                         container(
                             row![
                                 sized_action(

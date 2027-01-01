@@ -1,10 +1,13 @@
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{button, container, row, scrollable, text};
-use iced::{Alignment, Background, Border, Color, Element, Length, Theme, Vector};
+use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Theme, Vector};
 
 use desktop_assets::assets::Icon;
-use desktop_ui_controls::system_settings_common::settings_panel_style;
+use desktop_ui_controls::glass::{
+    GlassElevation, GlassSurfaceConfig, ResolvedGlassTokens, glass_container_style, glass_surface,
+};
+use desktop_ui_controls::tooltip::tooltip_glass_style;
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -29,21 +32,43 @@ pub enum Message {
     HomeAppsBarScrollChanged(f32),
 }
 
-use super::common::{icon_svg, is_dark_theme, primary_button, secondary_button};
+use super::common::{default_glass_tokens, icon_svg, primary_button, secondary_button};
 
-pub fn render(i18n: desktop_i18n::I18n, scroll_id: iced::widget::Id) -> Element<'static, Message> {
+const CHIP_SIZE: f32 = 34.0;
+const CHIP_GAP: f32 = 6.0;
+const HEADER_RADIUS: f32 = 20.0;
+
+pub fn render<'a, M: 'a>(
+    i18n: desktop_i18n::I18n,
+    scroll_id: iced::widget::Id,
+    search: Element<'a, M>,
+    map: impl Fn(Message) -> M + Copy + 'a,
+) -> Element<'a, M> {
+    render_with_glass(i18n, scroll_id, search, None, map)
+}
+
+pub fn render_with_glass<'a, M: 'a>(
+    i18n: desktop_i18n::I18n,
+    scroll_id: iced::widget::Id,
+    search: Element<'a, M>,
+    glass_tokens: Option<&ResolvedGlassTokens>,
+    map: impl Fn(Message) -> M + Copy + 'a,
+) -> Element<'a, M> {
     let choose = primary_button(i18n.__("选择文件夹"), Message::OpenFolderPressed);
     let open = secondary_button(i18n.__("打开最近的项目"), Message::OpenProjectPressed);
     let manage = secondary_button(i18n.__("项目管理"), Message::OpenProjects);
 
-    let switches_row = row![
-        app_chip(Icon::Grid1x2, i18n.__("应用中心"), iced::color!(0x3585d6), Message::OpenApps),
-    ]
-    .spacing(6)
-    .align_y(Alignment::Center);
+    let mut chips = Vec::new();
+    chips.push(app_chip_with_glass(
+        Icon::Grid1x2,
+        i18n.__("应用中心"),
+        iced::color!(0x3585d6),
+        Message::OpenApps,
+        glass_tokens,
+    ));
 
     #[cfg(not(target_arch = "wasm32"))]
-    let switches_row = switches_row.extend(
+    chips.extend(
         [
             (
                 Icon::FileText,
@@ -64,11 +89,18 @@ pub fn render(i18n: desktop_i18n::I18n, scroll_id: iced::widget::Id) -> Element<
             (Icon::Link, i18n.__("连接器"), iced::color!(0xc85458), Message::OpenConnectors),
         ]
         .into_iter()
-        .filter(|(_, _, _, message)| desktop_ui_controls::shiju_cloud_enabled()
-            || !matches!(message, Message::OpenShijuKnowledge | Message::OpenConnectors))
-        .map(|(icon, label, accent, message)| app_chip(icon, label, accent, message)),
+        .filter(|(_, _, _, message)| {
+            desktop_ui_controls::shiju_cloud_enabled()
+                || !matches!(message, Message::OpenShijuKnowledge | Message::OpenConnectors)
+        })
+        .map(|(icon, label, accent, message)| {
+            app_chip_with_glass(icon, label, accent, message, glass_tokens)
+        }),
     );
 
+    let apps_width = chips.len() as f32 * (CHIP_SIZE + CHIP_GAP) + CHIP_SIZE;
+    let switches_row =
+        iced::widget::Row::from_vec(chips).spacing(CHIP_GAP).align_y(Alignment::Center);
     let switches = scrollable(switches_row)
         .id(scroll_id)
         .on_scroll(|viewport| home_apps_bar_scroll_changed(viewport.relative_offset().x))
@@ -78,44 +110,65 @@ pub fn render(i18n: desktop_i18n::I18n, scroll_id: iced::widget::Id) -> Element<
         .height(Length::Shrink)
         .width(Length::Fill);
 
-    container(
-        row![
-            row![text(i18n.__("应用")).size(18)].spacing(4).align_y(Alignment::Center),
-            container(switches).width(Length::Fill).center_x(Length::Fill),
-            row![open, choose, manage].spacing(10).align_y(Alignment::Center),
-        ]
-        .spacing(16)
-        .align_y(Alignment::Center),
-    )
-    .padding([14, 18])
-    .width(Length::Fill)
-    .style(header_container_style)
-    .into()
+    let switches = Element::from(switches).map(map);
+    let apps = row![switches, container(search).center_x(CHIP_SIZE)]
+        .width(apps_width)
+        .spacing(CHIP_GAP)
+        .align_y(Alignment::Center);
+    let actions = row![open, choose, manage].spacing(10).align_y(Alignment::Center);
+    let content = row![
+        row![text(i18n.__("应用")).size(18)].spacing(4).align_y(Alignment::Center),
+        container(apps).width(Length::Fill),
+        Element::from(actions).map(map),
+    ]
+    .spacing(16)
+    .align_y(Alignment::Center);
+
+    if let Some(tokens) = glass_tokens {
+        let config = GlassSurfaceConfig {
+            elevation: GlassElevation::Card,
+            radius: HEADER_RADIUS,
+            show_top_specular: true,
+            padding: Padding::from([14, 18]),
+            ..Default::default()
+        };
+        return container(glass_surface(
+            container(content).width(Length::Fill).into(),
+            tokens,
+            config,
+        ))
+        .width(Length::Fill)
+        .into();
+    }
+
+    container(content).padding([14, 18]).width(Length::Fill).style(header_container_style).into()
 }
 
 fn home_apps_bar_scroll_changed(relative_x: f32) -> Message {
     Message::HomeAppsBarScrollChanged(relative_x)
 }
 
+pub fn header_container_glass_style(
+    tokens: &ResolvedGlassTokens,
+) -> iced::widget::container::Style {
+    glass_container_style(tokens, GlassElevation::Card, HEADER_RADIUS)
+}
+
 fn header_container_style(theme: &Theme) -> iced::widget::container::Style {
-    let mut style = settings_panel_style(theme);
-    style.border.width = 0.0;
-    style.border.color = Color::TRANSPARENT;
-    style.border.radius = 20.0.into();
-    style
+    header_container_glass_style(&default_glass_tokens(theme))
 }
 
 fn app_chip_icon_style(accent: Color) -> svg::Style {
     svg::Style { color: Some(accent) }
 }
 
-fn app_chip_button_style(
-    theme: &Theme,
+fn app_chip_button_glass_style(
+    tokens: &ResolvedGlassTokens,
     status: iced::widget::button::Status,
     accent: Color,
 ) -> iced::widget::button::Style {
-    let palette = theme.extended_palette();
     let hovered = matches!(status, iced::widget::button::Status::Hovered);
+    let pressed = matches!(status, iced::widget::button::Status::Pressed);
     let background_alpha = match status {
         button::Status::Hovered => 0.22,
         button::Status::Pressed => 0.30,
@@ -126,40 +179,56 @@ fn app_chip_button_style(
         background: Some(Background::Color(accent.scale_alpha(background_alpha))),
         border: Border {
             width: 1.0,
-            color: if hovered {
-                accent.scale_alpha(0.34)
+            color: if pressed {
+                accent.scale_alpha(if tokens.is_dark { 0.46 } else { 0.38 })
+            } else if hovered {
+                accent.scale_alpha(if tokens.is_dark { 0.38 } else { 0.34 })
             } else {
-                palette.background.strong.color.scale_alpha(0.72)
+                tokens.hairline
             },
             radius: 999.0.into(),
         },
         shadow: iced::Shadow {
-            color: Color::BLACK.scale_alpha(if is_dark_theme(theme) { 0.14 } else { 0.05 }),
-            offset: Vector::new(0.0, 8.0),
-            blur_radius: 16.0,
+            color: Color::BLACK.scale_alpha(if tokens.is_dark { 0.14 } else { 0.05 }),
+            offset: Vector::new(0.0, 4.0),
+            blur_radius: if hovered { 16.0 } else { 12.0 },
         },
-        text_color: theme.palette().text,
+        text_color: tokens.text_primary,
         ..Default::default()
     }
 }
 
-fn app_chip_tooltip_style() -> iced::widget::container::Style {
-    iced::widget::container::Style {
-        background: Some(Color::from_rgba8(24, 24, 24, 0.96).into()),
-        text_color: Some(Color::WHITE),
-        border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 8.0.into() },
-        shadow: iced::Shadow {
-            color: Color::BLACK.scale_alpha(0.40),
-            offset: Vector::new(0.0, 6.0),
-            blur_radius: 18.0,
-        },
-        snap: false,
-    }
+fn app_chip_button_style(
+    theme: &Theme,
+    status: iced::widget::button::Status,
+    accent: Color,
+) -> iced::widget::button::Style {
+    app_chip_button_glass_style(&default_glass_tokens(theme), status, accent)
 }
 
+fn app_chip_tooltip_glass_style(tokens: &ResolvedGlassTokens) -> iced::widget::container::Style {
+    tooltip_glass_style(tokens)
+}
+
+fn app_chip_tooltip_style(theme: &Theme) -> iced::widget::container::Style {
+    app_chip_tooltip_glass_style(&default_glass_tokens(theme))
+}
+
+#[cfg(test)]
 fn app_chip<'a>(icon: Icon, label: &'a str, accent: Color, on: Message) -> Element<'a, Message> {
+    app_chip_with_glass(icon, label, accent, on, None)
+}
+
+fn app_chip_with_glass<'a>(
+    icon: Icon,
+    label: &'a str,
+    accent: Color,
+    on: Message,
+    glass_tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'a, Message> {
     let icon =
         icon_svg(icon, 14.0).style(move |_theme: &Theme, _status| app_chip_icon_style(accent));
+    let tokens_copy = glass_tokens.cloned();
 
     let button = button(
         container(icon)
@@ -169,14 +238,22 @@ fn app_chip<'a>(icon: Icon, label: &'a str, accent: Color, on: Message) -> Eleme
             .align_y(iced::alignment::Vertical::Center),
     )
     .on_press(on)
-    .width(Length::Fixed(34.0))
-    .height(Length::Fixed(34.0))
+    .width(Length::Fixed(CHIP_SIZE))
+    .height(Length::Fixed(CHIP_SIZE))
     .padding(0)
-    .style(move |theme: &Theme, status| app_chip_button_style(theme, status, accent));
+    .style(move |theme: &Theme, status| match &tokens_copy {
+        Some(tokens) => app_chip_button_glass_style(tokens, status, accent),
+        None => app_chip_button_style(theme, status, accent),
+    });
 
-    let tip_content = container(text(label.to_string()).size(12))
-        .padding([6, 8])
-        .style(|_theme: &Theme| app_chip_tooltip_style());
+    let tip_tokens = glass_tokens.cloned();
+    let tip_content =
+        container(text(label.to_string()).size(12)).padding([6, 8]).style(move |theme: &Theme| {
+            match &tip_tokens {
+                Some(tokens) => app_chip_tooltip_glass_style(tokens),
+                None => app_chip_tooltip_style(theme),
+            }
+        });
 
     Tooltip::new(button, tip_content, TooltipPosition::Bottom).gap(8.0).into()
 }

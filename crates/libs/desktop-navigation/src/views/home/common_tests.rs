@@ -192,3 +192,56 @@ fn project_avatar_builds_existing_image_icon_branch() {
         48.0,
     ));
 }
+
+#[test]
+fn glass_card_button_style_uses_hairline_and_brightens_on_hover() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+    use iced::{Background, widget::button};
+
+    let accent = Color::from_rgb8(0x35, 0x85, 0xD6);
+    for theme in [Theme::Dark, Theme::Light] {
+        let tokens = resolve_glass_tokens(&theme, None, VisualQualityMode::Balanced, false, false);
+        let idle =
+            glass_card_button_style(&tokens, &theme, button::Status::Active, 18.0, None, false);
+        let hovered =
+            glass_card_button_style(&tokens, &theme, button::Status::Hovered, 18.0, None, false);
+        let selected = glass_card_button_style(
+            &tokens,
+            &theme,
+            button::Status::Active,
+            18.0,
+            Some(accent),
+            true,
+        );
+
+        assert_eq!(idle.border.width, 1.0);
+        assert_eq!(idle.border.color, tokens.hairline);
+        assert!(hovered.border.color.a > idle.border.color.a);
+        assert!(hovered.shadow.blur_radius > idle.shadow.blur_radius);
+        assert_eq!(selected.border.color.r, accent.r);
+        assert!(matches!(idle.background, Some(Background::Gradient(_))));
+
+        let reduced = resolve_glass_tokens(
+            &theme,
+            None,
+            VisualQualityMode::ReducedTransparency,
+            false,
+            false,
+        );
+        let reduced_style =
+            glass_card_button_style(&reduced, &theme, button::Status::Active, 18.0, None, false);
+        assert!(matches!(reduced_style.background, Some(Background::Color(_))));
+    }
+}
+
+#[test]
+fn with_card_specular_builds_for_enabled_and_disabled_specular_tokens() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+
+    let mut tokens =
+        resolve_glass_tokens(&Theme::Dark, None, VisualQualityMode::Ultra, false, false);
+    keep_element(with_card_specular(iced::widget::Space::new().into(), &tokens, 18.0));
+
+    tokens.specular_top = Color::TRANSPARENT;
+    keep_element(with_card_specular(iced::widget::Space::new().into(), &tokens, 18.0));
+}

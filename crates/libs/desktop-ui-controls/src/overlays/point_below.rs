@@ -51,6 +51,7 @@ pub struct PointBelowOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Rend
     on_close: Option<Message>,
     capture_outside_click: bool,
     close_on_target_click: bool,
+    dismiss_on_right_click: bool,
     anchor_is_global: bool,
     capture_keyboard: bool,
     on_key_press: Option<Box<KeyPressHandler<'a, Message>>>,
@@ -73,6 +74,7 @@ impl<'a, Message, ThemeT, RendererT> PointBelowOverlay<'a, Message, ThemeT, Rend
             on_close: None,
             capture_outside_click: true,
             close_on_target_click: false,
+            dismiss_on_right_click: false,
             anchor_is_global: false,
             capture_keyboard: false,
             on_key_press: None,
@@ -112,6 +114,14 @@ impl<'a, Message, ThemeT, RendererT> PointBelowOverlay<'a, Message, ThemeT, Rend
 
     pub fn close_on_target_click(mut self, close: bool) -> Self {
         self.close_on_target_click = close;
+        self
+    }
+
+    /// An outside right press replaces this menu at the new target in one gesture.
+    pub fn context_menu(mut self) -> Self {
+        self.dismiss_on_right_click = true;
+        self.close_on_target_click = true;
+        self.capture_keyboard = true;
         self
     }
 
@@ -287,6 +297,7 @@ where
                 on_close: self.on_close.clone(),
                 capture_outside_click: self.capture_outside_click,
                 close_on_target_click: self.close_on_target_click,
+                dismiss_on_right_click: self.dismiss_on_right_click,
                 capture_keyboard: self.capture_keyboard,
                 on_key_press: self.on_key_press.as_deref(),
             })))
@@ -330,6 +341,7 @@ struct PointBelowOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     on_close: Option<Message>,
     capture_outside_click: bool,
     close_on_target_click: bool,
+    dismiss_on_right_click: bool,
     capture_keyboard: bool,
     on_key_press: Option<&'b KeyPressHandler<'a, Message>>,
 }
@@ -407,6 +419,15 @@ where
             _ => cursor,
         };
         let cursor_position = cursor.position();
+
+        if self.dismiss_on_right_click
+            && matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)))
+            && cursor_position.is_some_and(|position| !bounds.contains(position))
+            && let Some(on_close) = &self.on_close
+        {
+            shell.publish(on_close.clone());
+            return;
+        }
 
         if matches!(
             event,

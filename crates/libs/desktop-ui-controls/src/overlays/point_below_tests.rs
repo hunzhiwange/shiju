@@ -208,6 +208,7 @@ fn overlay_element_with<'a>(
         on_close: Some(TestMessage::Close),
         capture_outside_click,
         close_on_target_click,
+        dismiss_on_right_click: false,
         capture_keyboard: false,
         on_key_press: None,
     }
@@ -689,6 +690,35 @@ fn point_below_overlay_element_non_left_click_does_not_close_or_capture() {
 
     assert_eq!(messages, vec![TestMessage::ContentUpdated]);
     assert!(!captured);
+}
+
+#[test]
+fn context_menu_releases_only_outside_right_clicks_to_the_next_target() {
+    let mut content: Element<'static, TestMessage, Theme, RecordingRenderer> =
+        TestContent { width: 70.0, height: 40.0, ..TestContent::default() }.into();
+    let mut tree = widget::Tree::empty();
+    let mut element = overlay_element(&mut content, &mut tree, true);
+    element.dismiss_on_right_click = true;
+    let renderer = RecordingRenderer::default();
+    let node = layout_for(Rectangle { x: 80.0, y: 46.0, width: 70.0, height: 40.0 });
+    for (position, inside) in [(Point::new(90., 60.), true), (Point::new(45., 30.), false)] {
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(&mut messages);
+        overlay::Overlay::update(
+            &mut element,
+            &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+            Layout::new(&node),
+            mouse::Cursor::Available(position),
+            &renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut shell,
+        );
+        assert_eq!(shell.is_event_captured(), inside);
+        assert_eq!(
+            messages,
+            [if inside { TestMessage::ContentUpdated } else { TestMessage::Close }]
+        );
+    }
 }
 
 #[test]

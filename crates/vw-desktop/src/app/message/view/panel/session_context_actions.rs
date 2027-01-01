@@ -166,6 +166,28 @@ pub(super) fn open_create_project_modal(app: &mut App) -> Task<Message> {
 
 pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     match message {
+        ViewMessage::SessionAction(action) => {
+            use desktop_workspace::views::project::components::session_actions::Action;
+            if matches!(
+                &action,
+                Action::Find(_)
+                    | Action::CopyId(_)
+                    | Action::CopyLink(_)
+                    | Action::CopyBranch(_)
+                    | Action::Regenerate(_)
+                    | Action::Compact(..)
+                    | Action::Snooze(..)
+                    | Action::Custom(_)
+                    | Action::Wake(_)
+                    | Action::Settle(_)
+                    | Action::AutoSettle(..)
+                    | Action::NewChat(_)
+                    | Action::ProjectSettings(_)
+            ) {
+                close_session_context_menus(app);
+            }
+            crate::app::session_actions::update(app, action)
+        }
         ViewMessage::OpenNewWindow => {
             close_session_context_menus(app);
             app.open_new_main_window(None, None)
@@ -195,7 +217,7 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         .await
                         .map(|(_, md)| md)
                 },
-                |res| Message::View(ViewMessage::SessionMarkdownCopyLoaded(res)),
+                |res| Message::View(Box::new(ViewMessage::SessionMarkdownCopyLoaded(res))),
             )
         }
         ViewMessage::SessionMarkdownCopyLoaded(result) => match result {
@@ -242,7 +264,7 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         Ok(false)
                     }
                 },
-                |res| Message::View(ViewMessage::SessionShareFinished(res)),
+                |res| Message::View(Box::new(ViewMessage::SessionShareFinished(res))),
             )
         }
         ViewMessage::SessionShareFinished(result) => match result {
@@ -288,12 +310,12 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         .await
                 },
                 move |result| {
-                    Message::View(ViewMessage::SessionMovedToProjectFinished {
+                    Message::View(Box::new(ViewMessage::SessionMovedToProjectFinished {
                         session_id,
                         old_project_id,
                         target_directory,
                         result,
-                    })
+                    }))
                 },
             )
         }
@@ -343,12 +365,12 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     && app.navigation_tabs.project_path.as_deref()
                         != Some(target_directory.as_str())
                 {
-                    tasks.push(Task::done(Message::Project(
+                    tasks.push(Task::done(Message::Project(Box::new(
                         ProjectMessage::OpenProjectSessionPressed(
                             updated.directory.clone(),
                             updated.id.clone(),
                         ),
-                    )));
+                    ))));
                 }
 
                 let label = project_label(
@@ -395,10 +417,10 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         .await
                 },
                 move |result| {
-                    Message::View(ViewMessage::SessionForkFromMenuFinished {
+                    Message::View(Box::new(ViewMessage::SessionForkFromMenuFinished {
                         owner_project_path,
                         result,
-                    })
+                    }))
                 },
             )
         }
@@ -415,10 +437,10 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     target_project,
                     info.clone(),
                 );
-                Task::done(Message::Project(ProjectMessage::OpenProjectSessionPressed(
+                Task::done(Message::Project(Box::new(ProjectMessage::OpenProjectSessionPressed(
                     info.directory,
                     info.id,
-                )))
+                ))))
             }
             Err(error) => {
                 app.show_localized_toast(ToastKind::Error, "分叉会话失败：%s", vec![error.into()])
@@ -465,7 +487,7 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                             .await
                             .and_then(|f| f.path().to_str().map(str::to_owned))
                     },
-                    |picked| Message::View(ViewMessage::CreateProjectParentPicked(picked)),
+                    |picked| Message::View(Box::new(ViewMessage::CreateProjectParentPicked(picked))),
                 );
             }
             #[cfg(target_arch = "wasm32")]
@@ -482,7 +504,7 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         ViewMessage::CreateProjectOpenExistingFolder => {
             app.navigation_sidebar.create_project_modal = None;
-            Task::done(Message::Project(ProjectMessage::OpenFolderPressed))
+            Task::done(Message::Project(Box::new(ProjectMessage::OpenFolderPressed)))
         }
         ViewMessage::CreateProjectCancelled => {
             if app.navigation_sidebar.create_project_modal.as_ref().is_none_or(|m| !m.creating) {
@@ -505,7 +527,7 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             modal.error = None;
             Task::perform(
                 async move { create_project_directory_on_disk(target_path, init_git) },
-                |res| Message::View(ViewMessage::CreateProjectFinished(res)),
+                |res| Message::View(Box::new(ViewMessage::CreateProjectFinished(res))),
             )
         }
         ViewMessage::CreateProjectFinished(result) => match result {

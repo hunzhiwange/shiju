@@ -61,12 +61,12 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         Some(domain::Effect::OpenWorkflowTool) => crate::apps::workflow::ensure_initialized(app),
         Some(domain::Effect::OpenRecent(path)) => Task::perform(async {}, move |_| {
-            Message::Project(crate::app::message::project::ProjectMessage::OpenRecentPressed(path))
+            Message::Project(Box::new(crate::app::message::project::ProjectMessage::OpenRecentPressed(path)))
         }),
     }
 }
 
-pub(super) fn refresh_third_party_agents(app: &mut App) -> Task<Message> {
+pub(crate) fn refresh_third_party_agents(app: &mut App) -> Task<Message> {
     Task::batch([
         crate::app::components::third_party_settings::refresh(app),
         crate::app::views::usage::center::update(
@@ -77,7 +77,9 @@ pub(super) fn refresh_third_party_agents(app: &mut App) -> Task<Message> {
 }
 
 pub(crate) fn reset_usage_page(app: &mut App) {
-    app.usage_center.close();
+    if !crate::app::resource_tabs::visible::usage_center(app) {
+        app.usage_center.close();
+    }
     app.usage_panel.usage_step_raw_payloads.clear();
     app.usage_panel.usage_step_raw_loading.clear();
     app.usage_panel.usage_step_raw_modal = None;

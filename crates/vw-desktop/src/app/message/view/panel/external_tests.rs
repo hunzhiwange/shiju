@@ -143,13 +143,17 @@ fn chat_paths_open_files_in_preview_and_reveal_directories() {
     for file in ["/repo/main.js", "/repo/index.php", "/repo/Makefile"] {
         assert!(matches!(
             open(file, FileNodeKind::File),
-            Some(Action::Output(Message::Preview(PreviewMessage::Open(path)))) if path == file
+            Some(Action::Output(Message::Preview(preview)))
+                if matches!(preview.as_ref(), PreviewMessage::Open(path) if path == file)
         ));
     }
     assert!(matches!(
         open("/repo/project 100%.js", FileNodeKind::Directory),
-        Some(Action::Output(Message::View(ViewMessage::OpenPathInFinder(url))))
-            if url == "file:///repo/project%20100%25.js"
+        Some(Action::Output(Message::View(view)))
+            if matches!(
+                view.as_ref(),
+                ViewMessage::OpenPathInFinder(url) if url == "file:///repo/project%20100%25.js"
+            )
     ));
 }
 

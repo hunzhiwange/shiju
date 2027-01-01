@@ -2,7 +2,9 @@
 fn bottom_bar_maps_session_tabs_to_host_actions() {
     let source = include_str!("mod.rs");
     assert!(!source.contains("goal_btn"));
-    for tab in ["Agent", "Tools", "Skills"] {
+    assert!(!source.contains("agent_tab_btn"));
+    assert!(include_str!("model_popover.rs").contains("agents.panel("));
+    for tab in ["Tools", "Skills"] {
         assert!(source.contains(&format!("SessionToolSelectorTab::{tab}")));
         assert!(source.contains("OpenSessionToolSelectorTab"));
     }

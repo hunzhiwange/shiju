@@ -2,12 +2,13 @@ pub(crate) mod acp_options;
 pub(crate) mod agent_sessions;
 pub(crate) mod attachment;
 pub(crate) mod drop_area;
-mod file_references;
 mod file_search;
 pub mod icons;
 mod input_editor;
 mod model_popover;
+mod pane;
 pub(crate) use model_popover::model_settings_action;
+pub(crate) use pane::ComposerPane;
 mod queue_panel;
 mod quick_messages;
 pub(crate) use quick_messages::fixed_project;
@@ -53,138 +54,117 @@ mod todo_panel_tests;
 use crate::app::components::chat_panel::tool_selector::session_tool_selector_popover;
 
 use crate::app::{App, Message, TodoPanelPlacement, message};
-use file_references::{extract_file_mentions, render_file_references};
+use desktop_chat_input::input_panel::input_editor::ContextTag;
+use desktop_chat_tools::state::ManualContextItem;
+use desktop_chat_view::panel::PanelPhase;
 use iced::widget::{Space, button, container, row, text, tooltip};
 use iced::{Alignment, Element};
-use desktop_chat_view::panel::PanelPhase;
-use send_controls::{
-    cancel_button, pool_button, send_button, workflow_mode_button,
-};
+use send_controls::{cancel_button, pool_button, send_button, workflow_mode_button};
 use task_mode::task_mode_form;
 
-pub(super) fn session_tool_tab_button<'a>(
+fn session_tool_tab_button<'a>(
     app: &'a App,
+    runtime: &crate::app::state::SessionRuntimeState,
+    popover_open: bool,
     tab: crate::app::state::SessionToolSelectorTab,
 ) -> Element<'a, Message> {
-    let runtime = app.current_session_runtime();
     let active_tab = runtime.visible_session_tool_selector_tab();
-    let popover_open = app.popover_visibility.session_tool_selector;
     let highlight = desktop_chat_input::input_panel::panel::session_tool_tab_highlight(
-        tab, popover_open, active_tab, &runtime.tool_selector,
+        tab,
+        popover_open,
+        active_tab,
+        &runtime.tool_selector,
     );
-    let key = runtime.agent.as_deref().unwrap_or(crate::app::state::MAIN_AGENT_KEY);
-    let label = runtime.employee_chat_label().unwrap_or_else(|| {
-        desktop_chat_input::input_panel::panel::agent_label(
-            key, runtime.agent_label.as_deref(), app.agents_settings.entries.iter().map(|entry| (entry.key.as_str(), entry.label.as_str())),
-        )
-    });
-    let icon = (tab == crate::app::state::SessionToolSelectorTab::Agent).then(|| {
-        use desktop_ui_controls::agent_icons;
-        let profile_icon = app.agents_settings.entries.iter()
-            .find(|entry| entry.key == key)
-            .and_then(|entry| entry.icon.as_deref());
-        let backend = runtime.acp_agent.as_deref();
-        let backend_icon = backend.and_then(|backend| app.acp_settings.icons.get(backend))
-            .map(String::as_str);
-        agent_icons::profile(profile_icon, key, backend, backend_icon, 17.0)
-            .or_else(|| backend.map(|backend| agent_icons::acp(backend_icon, backend, 17.0)))
-    }).flatten();
     let picker = desktop_chat_input::input_panel::composer::Picker::new(
         (popover_open && active_tab == tab).then(|| session_tool_selector_popover(app, tab)),
-        Message::View(message::ViewMessage::ClosePopovers),
+        Message::View(Box::new(message::ViewMessage::ClosePopovers)),
     );
     desktop_chat_input::input_panel::panel::session_tool_tab_picker(
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-        tab, highlight, label, icon, runtime.employee_portrait,
-        Message::Chat(message::ChatMessage::OpenSessionToolSelectorTab(tab)),
+        tab,
+        highlight,
+        String::new(),
+        None,
+        None,
+        Message::Chat(Box::new(message::ChatMessage::OpenSessionToolSelectorTab(tab))),
         picker,
         None,
     )
 }
 
-pub(super) fn session_tool_tab_buttons<'a>(
+fn session_tool_tab_buttons<'a>(
     app: &'a App,
-) -> (Element<'a, Message>, Option<Element<'a, Message>>, Element<'a, Message>) {
-    let show_tools =
-        app.current_session_runtime_ref().is_none_or(|runtime| runtime.acp_agent.is_none());
+    runtime: &crate::app::state::SessionRuntimeState,
+    open: bool,
+) -> (Element<'a, Message>, Option<Element<'a, Message>>) {
+    let show_tools = runtime.acp_agent.is_none();
     (
-        session_tool_tab_button(app, crate::app::state::SessionToolSelectorTab::Agent),
+        session_tool_tab_button(
+            app,
+            runtime,
+            open,
+            crate::app::state::SessionToolSelectorTab::Skills,
+        ),
         show_tools.then(|| {
-            session_tool_tab_button(app, crate::app::state::SessionToolSelectorTab::Tools)
+            session_tool_tab_button(
+                app,
+                runtime,
+                open,
+                crate::app::state::SessionToolSelectorTab::Tools,
+            )
         }),
-        session_tool_tab_button(app, crate::app::state::SessionToolSelectorTab::Skills),
     )
 }
 
 pub(crate) fn skill_title(app: &App, skill_id: &str) -> String {
-    let titles = app.skills_settings.catalog.iter().map(|skill| (skill.id.as_str(), skill.title.as_str()));
+    let titles =
+        app.skills_settings.catalog.iter().map(|skill| (skill.id.as_str(), skill.title.as_str()));
     #[cfg(not(target_arch = "wasm32"))]
     let titles = {
         let market = match &app.expert_hub.public_market.installed {
             crate::app::skill_hub::LoadState::Loaded(items) => Some(items.as_slice()),
             _ => None,
         };
-        titles.chain(market.into_iter().flatten().map(|item| (item.id.as_str(), item.title.as_str())))
+        titles
+            .chain(market.into_iter().flatten().map(|item| (item.id.as_str(), item.title.as_str())))
     };
     desktop_chat_input::input_panel::panel::skill_title(skill_id, titles)
 }
 
-pub(super) fn selected_context_card<'a>(
-    app: &'a App,
-    chrome: &desktop_theme::ChromeStyleOverrides,
-) -> Option<Element<'a, Message>> {
-    use crate::app::state::SessionToolSelectorTab;
-
-    let summary = selected_context_summary(app)?;
-    let selector = &app.current_session_runtime_ref()?.tool_selector;
-    let tab = if selector.selected_manual_skills().is_empty()
-        && selector.selected_shiju_skills().is_empty()
-    {
-        SessionToolSelectorTab::Tools
-    } else {
-        SessionToolSelectorTab::Skills
-    };
-    Some(desktop_chat_input::input_panel::panel::selected_context_card(
-        crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-        summary,
-        chrome,
-        Message::Chat(message::ChatMessage::OpenSessionToolSelectorTab(tab)),
-        Message::Chat(message::ChatMessage::SessionManualContextCleared),
-    ))
-}
-
-pub(super) fn selected_context_summary(app: &App) -> Option<String> {
-    let Some(runtime) = app.current_session_runtime_ref() else {
-        return None;
-    };
-    if !runtime.tool_selector.has_manual_context_selection() {
-        return None;
-    }
-
-    let selected_tools = if runtime.acp_agent.is_none() {
-        runtime.tool_selector.selected_manual_tools()
-    } else {
-        Vec::new()
-    };
-    let selected_skills = runtime.tool_selector.selected_manual_skills();
-    let selected_shiju_skills = runtime.tool_selector.selected_shiju_skills();
-
-    let tool_names = selected_tools
-        .iter()
-        .map(|tool_id| {
-            crate::app::i18n::other::tool_name(
-                crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-                tool_id,
+fn selected_context_tags(app: &App, pane: ComposerPane<'_>) -> Vec<ContextTag> {
+    let Some(runtime) = pane.runtime else { return Vec::new() };
+    let selector = &runtime.tool_selector;
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let tag = |item, label| {
+        let byte = selector.context_position(&item).map(|(at, _)| at).unwrap_or_else(|| {
+            desktop_session::session::agent::cursor_byte(
+                &runtime.input_editor.text(),
+                runtime.input_editor.cursor().position,
             )
-        })
-        .collect::<Vec<_>>();
-    let skill_names =
-        selected_skills.iter().map(|skill_id| skill_title(app, skill_id)).collect::<Vec<_>>();
-
-    let shiju_names = selected_shiju_skills.iter().map(|selection| selection.display_name().to_string()).collect::<Vec<_>>();
-    desktop_chat_input::input_panel::panel::selected_context_summary(
-        crate::app::i18n::I18n::new(app.general_settings.desktop_locale), &tool_names, &skill_names, &shiju_names,
-    )
+        });
+        let after_cursor = selector.context_after_cursor() == Some(&item);
+        let selected = selector.selected_tags().contains(&item);
+        ContextTag { item, label, byte, after_cursor, selected }
+    };
+    let mut tags = Vec::new();
+    if runtime.acp_agent.is_none() {
+        tags.extend(selector.selected_manual_tools().into_iter().map(|id| {
+            let label = crate::app::i18n::other::tool_name(i18n, &id);
+            tag(ManualContextItem::Tool(id), label)
+        }));
+    }
+    tags.extend(selector.selected_manual_skills().into_iter().map(|id| {
+        let title = skill_title(app, &id);
+        let label = if title.trim().is_empty() { id.clone() } else { title };
+        tag(ManualContextItem::Skill(id), label)
+    }));
+    tags.extend(selector.selected_shiju_skills().into_iter().map(|selection| {
+        let title = selection.display_name();
+        let label = if title.trim().is_empty() { selection.slug() } else { title };
+        tag(ManualContextItem::Shiju(selection.skill_id()), label.to_owned())
+    }));
+    tags.sort_by_key(|tag| selector.context_position(&tag.item));
+    tags
 }
 
 pub(crate) fn composer_appearance(
@@ -199,37 +179,58 @@ pub(crate) fn composer_appearance(
         .unwrap_or_default();
         Some((path, fit))
     });
+    use super::top_bar::{ChatLayout, chat_layout};
+    let layout = chat_layout(app);
+    let mut chrome = crate::app::theme_catalog::resolve_chrome_style_from_skin(
+        skin,
+        &app.appearance.app_theme,
+    );
+    match layout {
+        ChatLayout::XpClassic => {
+            chrome.radius_px = Some(0.0);
+            chrome.input_bg = Some(iced::Color::WHITE);
+            chrome.input_border = Some(iced::Color::from_rgb8(128, 128, 128));
+            chrome.chat_input_alpha = Some(1.0);
+        }
+        ChatLayout::Speed => {
+            chrome.radius_px = Some(6.0);
+            chrome.chat_input_alpha = Some(0.97);
+        }
+        ChatLayout::Pursuit
+        | ChatLayout::Tactical
+        | ChatLayout::CounterStrike
+        | ChatLayout::AvaWarfare
+        | ChatLayout::Dota1
+        | ChatLayout::Dota2 => {
+            chrome.radius_px = Some(1.0);
+            chrome.chat_input_alpha = Some(0.96);
+        }
+        ChatLayout::Wechat => {
+            let paper = app.appearance.app_theme.palette().background;
+            chrome.radius_px = Some(0.0);
+            chrome.input_bg = Some(paper);
+            chrome.input_border = Some(paper);
+            chrome.chat_input_alpha = Some(1.0);
+        }
+        ChatLayout::Ttplayer => {
+            chrome.radius_px = Some(3.0);
+            chrome.chat_input_alpha = Some(1.0);
+        }
+        ChatLayout::Qq2009 => chrome.radius_px = Some(2.0),
+        ChatLayout::Standard => {}
+    }
     desktop_chat_input::input_panel::composer::ComposerAppearance {
         hovered: false,
-        chrome: crate::app::theme_catalog::resolve_chrome_style_from_skin(
-            skin,
-            &app.appearance.app_theme,
-        ),
-        background,
+        chrome,
+        background: if matches!(layout, ChatLayout::XpClassic | ChatLayout::Wechat | ChatLayout::Ttplayer) { None } else { background },
+        glass: (layout == ChatLayout::Standard).then(|| app.appearance.glass_tokens.clone()),
+        rim_texture: if matches!(layout, ChatLayout::XpClassic | ChatLayout::Wechat | ChatLayout::Ttplayer) {
+            None
+        } else {
+            app.appearance.rim_texture_handle.clone()
+        },
+        ambient_phase: app.effective_ambient_glow_phase(),
     }
-}
-
-fn combined_selector_button(app: &App) -> Element<'_, Message> {
-    use desktop_chat_input::input_panel::{composer::Picker, composer_icons::ComposerIcon, panel};
-    use crate::app::state::SessionToolSelectorTab as Tab;
-
-    let runtime = app.current_session_runtime();
-    let active = runtime.visible_session_tool_selector_tab();
-    let open = app.popover_visibility.session_tool_selector;
-    let highlight = [Tab::Agent, Tab::Tools, Tab::Skills].into_iter().any(|tab| {
-        panel::session_tool_tab_highlight(tab, open, active, &runtime.tool_selector)
-    });
-    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-    let trigger = panel::composer_icon_toggle(
-        ComposerIcon::Agent.svg(styles::BOTTOM_BAR_ICON_SIZE),
-        i18n.__("会话控制"),
-        highlight,
-        Some(Message::Chat(message::ChatMessage::OpenSessionToolSelectorTab(active))),
-    );
-    Picker::new(
-        open.then(|| super::chat_panel::tool_selector::combined_selector(app, active)),
-        Message::View(message::ViewMessage::ClosePopovers),
-    ).view(trigger)
 }
 
 pub fn view(app: &App) -> Element<'_, Message> {
@@ -237,8 +238,18 @@ pub fn view(app: &App) -> Element<'_, Message> {
 }
 
 pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
+    view_for_pane(app, width, ComposerPane::active(app))
+}
+
+pub(crate) fn view_for_pane<'a>(
+    app: &'a App,
+    width: f32,
+    pane: ComposerPane<'a>,
+) -> Element<'a, Message> {
     use desktop_chat_input::input_panel::composer::Composer;
-    let runtime = app.current_session_runtime_ref();
+    let runtime = pane.runtime;
+    let visibility = if pane.focused { app.popover_visibility } else { Default::default() };
+    let files = pane.files(app);
     let is_requesting = runtime.map(|r| r.request_lifecycle.is_requesting).unwrap_or(false);
     let submit_anim = runtime.map(|r| r.request_lifecycle.submit_anim).unwrap_or(0);
     let queue = runtime.map(|r| r.request_lifecycle.queue.as_slice()).unwrap_or_default();
@@ -246,125 +257,144 @@ pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
     let session = if let Some(runtime) = runtime {
         runtime
     } else {
-        fallback = app.current_session_runtime();
+        fallback = if pane.focused { app.current_session_runtime() } else { Default::default() };
         &fallback
     };
-    let model = app.chat_model_for_send(session);
+    let forced = app.forced_model_for(pane.session, runtime);
+    let forced_model = forced.is_some();
+    let model = app.chat_model_for_runtime(session, forced);
     let model_name = model.as_deref().unwrap_or_default();
-    let input_editor = runtime.map(|r| &r.input_editor).unwrap_or(&app.session_state.input_editor);
-    let full_access_enabled = app.current_session_full_access();
+    let input_editor = pane.editor(app);
+    let full_access_enabled = app.session_full_access(
+        pane.session.unwrap_or(crate::app::session::EMPTY_SESSION_ID),
+        runtime,
+    );
     let task_mode_enabled = runtime.is_some_and(|r| r.task_mode_enabled);
     let task_mode_priority = runtime.map(|r| r.task_mode_priority.as_str()).unwrap_or("999");
     let task_mode_model = runtime.map(|r| r.task_mode_model.as_str()).unwrap_or_default();
     let task_mode_executor = runtime.and_then(|r| r.task_mode_executor.clone());
     let task_mode_reasoning_effort = runtime.and_then(|r| r.task_mode_reasoning_effort);
-    let has_permission_context = send_controls::has_permission_context(app);
+    let has_permission_context = if pane.focused {
+        send_controls::has_permission_context(app)
+    } else {
+        pane.project.is_some()
+    };
     let mobile = app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile;
     let gutter = desktop_chat_view::panel::CONVERSATION_GUTTER;
     let compact = !mobile && width - gutter.left - gutter.right < 540.0;
-    let model_toggle = model_popover::model_button(
-        app, model_name, app.popover_visibility.model, compact,
-    );
-    let input =
-        input_editor::build_input_editor(app, input_editor, is_requesting, task_mode_enabled);
+    let model_toggle =
+        model_popover::model_button(app, pane, model_name, forced_model, visibility.model, compact);
+    let tags = selected_context_tags(app, pane);
+    let selection_count = tags.len();
+    let input = input_editor::build_input_editor(app, pane, is_requesting, tags);
 
     #[cfg(not(target_arch = "wasm32"))]
-    let input = if voice_controls::main_draft(app) && matches!(
-        app.voice.draft.phase,
-        crate::app::message::voice_draft::Phase::Recording
-            | crate::app::message::voice_draft::Phase::Transcribing
-    ) {
+    let input = if pane.focused
+        && voice_controls::main_draft(app)
+        && matches!(
+            app.voice.draft.phase,
+            crate::app::message::voice_draft::Phase::Recording
+                | crate::app::message::voice_draft::Phase::Transcribing
+        ) {
         voice_controls::recording_bar(app)
     } else {
         input
     };
 
-    let expanded = app.popover_visibility.model || app.popover_visibility.session_tool_selector
-        || app.popover_visibility.acp || app.popover_visibility.usage;
-    let model_btn = if !mobile && app.popover_visibility.model {
+    let expanded =
+        visibility.model || visibility.session_tool_selector || visibility.acp || visibility.usage;
+    let model_btn = if !mobile && visibility.model {
         desktop_chat_input::input_panel::model_views::with_model_popover(
             model_toggle,
             model_popover::model_popover_content(app, model_name),
             true,
-            Message::View(message::ViewMessage::CloseModelPopover),
+            Message::View(Box::new(message::ViewMessage::CloseModelPopover)),
         )
     } else {
         model_toggle
     };
-    let attach_btn = attachment::attachment_button(app, mobile);
+    let attach_btn = attachment::attachment_button(app, mobile, files, visibility.file);
     #[cfg(not(target_arch = "wasm32"))]
-    let voice_btn = Some(voice_controls::view(app));
+    let voice_btn = Some(voice_controls::view(app, pane.focused));
     #[cfg(target_arch = "wasm32")]
     let voice_btn = None;
-    let (agent_tab_btn, tools_tab_btn, skills_tab_btn) = if compact {
-        (combined_selector_button(app), None, None)
-    } else {
-        let (agent, tools, skills) = session_tool_tab_buttons(app);
-        (agent, tools, Some(skills))
-    };
+    let (skills_tab_btn, tools_tab_btn) =
+        session_tool_tab_buttons(app, session, visibility.session_tool_selector);
 
-    let acp_btn = acp_options::entry(app, runtime);
-    #[cfg(not(target_arch = "wasm32"))]
-    let acp_btn = if runtime.is_some_and(|runtime| runtime.is_employee_chat()) {
-        (!crate::app::digital_employees::chat_picker::employee_locked(app)).then(|| {
-            let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-            let label = container(iced::widget::text(i18n.__("更换员工")).size(13))
-                .center_y(styles::BOTTOM_BAR_ICON_BUTTON_SIZE);
-            iced::widget::button(label)
-                .padding([0, 10])
-                .style(super::system_settings_common::rounded_action_btn_style)
-                .on_press(Message::Chat(message::ChatMessage::SessionAgentSelected(Some(
-                    desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE.into(),
-                ))))
-                .into()
-        })
-    } else {
-        acp_btn
-    };
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-    let permission_change_allowed = desktop_chat_input::input_panel::send_controls::permission_change_allowed(
-        has_permission_context,
-        runtime.is_some_and(|r| r.full_access_saving),
-        runtime.is_some_and(|r| r.draft.is_some()),
-        is_requesting,
-    );
-    let close_mode = Message::View(message::ViewMessage::CloseModePopover);
+    #[cfg(not(target_arch = "wasm32"))]
+    let change_employee_btn = (runtime.is_some_and(|runtime| runtime.is_employee_chat())
+        && (!pane.focused || !crate::app::digital_employees::chat_picker::employee_locked(app)))
+    .then(|| {
+        let label = container(iced::widget::text(i18n.__("更换员工")).size(13))
+            .center_y(styles::BOTTOM_BAR_ICON_BUTTON_SIZE);
+        iced::widget::button(label)
+            .padding([0, 10])
+            .style(super::system_settings_common::rounded_action_btn_style)
+            .on_press(Message::Chat(Box::new(message::ChatMessage::SessionAgentSelected(Some(
+                desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE.into(),
+            )))))
+            .into()
+    });
+    #[cfg(target_arch = "wasm32")]
+    let change_employee_btn = None;
+    let permission_change_allowed =
+        desktop_chat_input::input_panel::send_controls::permission_change_allowed(
+            has_permission_context,
+            runtime.is_some_and(|r| r.full_access_saving),
+            runtime.is_some_and(|r| r.draft.is_some()),
+            is_requesting,
+        );
+    let close_mode = Message::View(Box::new(message::ViewMessage::CloseModePopover));
     let permission_mode = desktop_chat_input::input_panel::send_controls::permission_mode(
         i18n,
         permission_change_allowed,
         full_access_enabled,
-        app.popover_visibility.mode,
-        Message::View(message::ViewMessage::ToggleModePopover),
+        visibility.mode,
+        Message::View(Box::new(message::ViewMessage::ToggleModePopover)),
         close_mode.clone(),
         Message::Batch(vec![
             close_mode,
-            Message::Chat(message::ChatMessage::ToggleFullAccessPermission),
+            Message::Chat(Box::new(message::ChatMessage::ToggleFullAccessPermission)),
         ]),
     );
-    let is_new_chat = super::chat_panel::phase(app) == PanelPhase::Empty;
-    let context = [quick_messages::workspace(app), permission_mode]
+    let shortcuts = quick_messages::input(app, pane);
+    let context = [quick_messages::workspace(app, shortcuts), permission_mode]
         .into_iter()
-        .chain(quick_messages::recommendations(app, is_new_chat))
+        .chain(quick_messages::recommendations(shortcuts, pane))
         .collect();
     let workflow_btn = runtime
         .is_none_or(|r| r.supports_workflow_mode())
         .then(|| workflow_mode_button(i18n, runtime.is_some_and(|r| r.workflow_mode_enabled)));
     let input_text = input_editor.text().to_string();
-    let enabled = desktop_chat_input::input_panel::send_controls::has_sendable_input(&input_text, !app.session_state.files.is_empty());
-    let selected_task_model = app.task_model_for_send(task_mode_model)
-        .filter(|_| !task_mode_enabled || crate::app::message::chat::input::task_mode::ready(app));
-    let can_send = enabled && (if task_mode_enabled {
-        selected_task_model.is_some()
-    } else {
-        model.is_some()
-            || session.is_employee_chat()
-            || (session.acp_agent.is_some() && session.acp_model_source
-                == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal)
-            || session.pending_media_model.is_some()
-    } || desktop_session::message::chat::session::parse_inline_mode_command(&input_text).is_some());
-    let usage_btn = usage_button::usage_button(app);
+    let mut composer = Composer::new(input, composer_appearance(app));
+    let has_selection =
+        selection_count > 0 && !session.is_employee_chat() && session.pending_media_model.is_none();
+    let enabled = has_selection
+        || desktop_chat_input::input_panel::send_controls::has_sendable_input(
+            &input_text,
+            !files.is_empty(),
+        );
+    let selected_task_model = app.task_model_for_send(task_mode_model).filter(|_| {
+        !task_mode_enabled
+            || !pane.focused
+            || crate::app::message::chat::input::task_mode::ready(app)
+    });
+    let can_send = enabled
+        && (if task_mode_enabled {
+            selected_task_model.is_some()
+        } else {
+            model.is_some()
+                || session.is_employee_chat()
+                || (session.acp_agent.is_some()
+                    && session.acp_model_source
+                        == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal)
+                || session.pending_media_model.is_some()
+        } || desktop_session::message::chat::session::parse_inline_mode_command(&input_text)
+            .is_some());
+    let usage_btn = usage_button::usage_button(app, pane, model_name);
     let pool_btn = if task_mode_enabled {
-        Some(pool_button(
+        let pool = pool_button(
             crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
             enabled && selected_task_model.is_some(),
             task_mode_enabled,
@@ -372,32 +402,68 @@ pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
             task_mode_priority.to_string(),
             selected_task_model.unwrap_or_default().to_owned(),
             task_mode_reasoning_effort,
+        );
+        // Like Enter, let prepare_send_input compose and consume the selection once.
+        Some(if has_selection {
+            pool.map(|_| Message::Chat(Box::new(message::ChatMessage::SendPressed)))
+        } else {
+            pool
+        })
+    } else {
+        None
+    };
+    let send = send_button(app, session, visibility.send_mode, enabled, can_send, is_requesting);
+    let cancel = if is_requesting {
+        Some(cancel_button(
+            crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+            submit_anim,
         ))
     } else {
         None
     };
-    let send = send_button(app, enabled, can_send, is_requesting);
-    let cancel = if is_requesting {
-        Some(cancel_button(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), submit_anim))
-    } else {
-        None
-    };
 
+    let skills_tab_btn = if selection_count > 1 {
+        let clear = desktop_chat_input::input_panel::panel::bottom_bar_round_toggle(
+            desktop_ui_controls::composer_icons::ComposerIcon::Close.svg(14.0).into(),
+            i18n.__("清除已选工具与技能"),
+            Message::Chat(Box::new(message::ChatMessage::SessionManualContextCleared)),
+        );
+        row![skills_tab_btn, clear].align_y(Alignment::Center).spacing(4).into()
+    } else {
+        skills_tab_btn
+    };
     let bottom_bar = desktop_chat_input::input_panel::layout::controls(
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
         desktop_chat_input::input_panel::layout::Controls {
-            agent_tab_btn, skills_tab_btn, workflow_btn, model_btn, usage_btn, attach_btn, voice_btn, send, tools_tab_btn, acp_btn, pool_btn, cancel,
-            mobile_model_content: if mobile && expanded { model_popover::model_popover_content(app, model_name) } else { Space::new().into() },
-        }, mobile,
+            compact,
+            skills_tab_btn,
+            workflow_btn,
+            model_btn,
+            usage_btn,
+            attach_btn,
+            voice_btn,
+            send,
+            tools_tab_btn,
+            change_employee_btn,
+            pool_btn,
+            cancel,
+            mobile_model_content: if mobile && expanded {
+                model_popover::model_popover_content(app, model_name)
+            } else {
+                Space::new().into()
+            },
+        },
+        mobile,
         expanded,
         task_mode_enabled,
-        Message::View(message::ViewMessage::ToggleModelPopover),
-        Message::View(message::ViewMessage::ClosePopovers),
+        Message::View(Box::new(message::ViewMessage::ToggleModelPopover)),
+        Message::View(Box::new(message::ViewMessage::ClosePopovers)),
     );
 
     let task_mode_form = task_mode_enabled.then(|| {
         task_mode_form(
             app,
+            pane,
             task_mode_enabled,
             task_mode_priority,
             task_mode_model,
@@ -405,43 +471,56 @@ pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
             task_mode_reasoning_effort,
         )
     });
-    let file_mentions = runtime.filter(|r| r.collaboration.body() == input_text)
-        .map(|r| desktop_chat_input::input_panel::file_references::extract_draft_file_mentions(&r.collaboration))
-        .unwrap_or_else(|| extract_file_mentions(&input_text));
-
-    let file_refs = (!file_mentions.is_empty()).then(|| {
-        render_file_references(i18n, &file_mentions, app.input_suggestions.file_ref_hovered_index)
-    });
-    let attachment_strip = attachment::attachment_strip(app);
-    let todo_items: &[todo_types::Todo] = if app.todo_state.chat_todo_session_id == app.session_state.active_session_id
+    let attachment_strip = attachment::attachment_strip(app, files, pane.focused);
+    let todo_items: &[todo_types::Todo] = if pane.focused
+        && app.todo_state.chat_todo_session_id == app.session_state.active_session_id
     {
         app.todo_state.chat_todo_items.as_slice()
     } else {
         &[]
     };
 
-    use desktop_chat_input::input_panel::layout::{supplement, Supplement};
-    let supplement = supplement(!todo_items.is_empty(), app.todo_state.chat_todo_placement == TodoPanelPlacement::InputBottom, !queue.is_empty(), task_mode_enabled);
-    let todo_panel = (supplement == Supplement::Todo).then(|| todo_panel::todo_panel(
-        app, todo_items, submit_anim, todo_panel::TodoPanelSurface::InputBottom,
-    ));
-    let queue_panel = (supplement == Supplement::Queue).then(||
-        queue_panel::queue_panel(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), queue, is_requesting));
-    let mut composer = Composer::new(input, composer_appearance(app));
+    use desktop_chat_input::input_panel::layout::{Supplement, supplement};
+    let supplement = supplement(
+        !todo_items.is_empty(),
+        app.todo_state.chat_todo_placement == TodoPanelPlacement::InputBottom,
+        !queue.is_empty(),
+        task_mode_enabled,
+    );
+    let todo_panel = (supplement == Supplement::Todo).then(|| {
+        todo_panel::todo_panel(
+            app,
+            todo_items,
+            submit_anim,
+            todo_panel::TodoPanelSurface::InputBottom,
+        )
+    });
+    let queue_panel = (supplement == Supplement::Queue).then(|| {
+        queue_panel::queue_panel(
+            crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+            queue,
+            is_requesting,
+        )
+    });
     composer.toolbar = bottom_bar;
+    if matches!(super::top_bar::chat_layout(app),
+        super::top_bar::ChatLayout::Wechat | super::top_bar::ChatLayout::Qq2009)
+    {
+        composer = composer.tools_above_input();
+    }
     composer.context = context;
     composer.attachment_strip = attachment_strip;
-    composer.file_refs = file_refs;
     composer.header = task_mode_form;
-    composer.context_card = selected_context_card(app, &composer.appearance.chrome);
     composer.todo_panel = todo_panel;
     composer.queue_panel = queue_panel;
-    let file_search_content: Element<'_, Message> = if app.input_suggestions.show_file_search {
-        file_search::file_search_overlay(app)
-    } else {
-        Space::new().into()
-    };
-    let slash_palette_content: Element<'_, Message> = if app.input_suggestions.show_slash_palette {
+    let show_file_search = pane.focused
+        && app.input_suggestions.show_file_search
+        && (app.input_suggestions.mentions.is_none()
+            || crate::app::message::chat::input::file_search::current_menu(app).is_some());
+    let show_slash_palette = pane.focused && app.input_suggestions.show_slash_palette;
+    let file_search_content: Element<'_, Message> =
+        if show_file_search { file_search::file_search_overlay(app) } else { Space::new().into() };
+    let slash_palette_content: Element<'_, Message> = if show_slash_palette {
         slash_palette::slash_palette_overlay(app)
     } else {
         Space::new().into()
@@ -450,40 +529,69 @@ pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
     desktop_chat_input::input_panel::layout::view(
         composer,
         desktop_chat_input::input_panel::layout::Surface {
-            file_search: file_search_content, slash_palette: slash_palette_content,
-            show_file_search: app.input_suggestions.show_file_search, show_slash_palette: app.input_suggestions.show_slash_palette,
-            dragging: !app.file_tree_interaction.dragging_file_paths.is_empty()
-                || !app.file_tree_interaction.pending_drop_file_paths.is_empty(),
-            input_drop_hovered: app.file_tree_interaction.input_drop_hovered,
+            file_search: file_search_content,
+            slash_palette: slash_palette_content,
+            show_file_search,
+            show_slash_palette,
+            picking_mention_model: show_file_search
+                && app.input_suggestions.mention_picker.is_some(),
+            dragging: pane.focused
+                && (!app.file_tree_interaction.dragging_file_paths.is_empty()
+                    || !app.file_tree_interaction.pending_drop_file_paths.is_empty()),
+            input_drop_hovered: pane.focused && app.file_tree_interaction.input_drop_hovered,
             #[cfg(not(target_arch = "wasm32"))]
-            voice: super::voice_chat::local_inline(app),
+            voice: pane.focused.then(|| super::voice_chat::local_inline(app)).flatten(),
             #[cfg(target_arch = "wasm32")]
             voice: None,
-            quick_messages: quick_messages::view(app, is_new_chat),
-            companion: companion_button(app, mobile),
-            subagent_summary: crate::app::subagents::summary(app),
+            quick_messages: quick_messages::view(shortcuts, pane),
+            companion: companion_button(app, mobile, pane.phase),
+            subagent_summary: pane.focused.then(|| crate::app::subagents::summary(app)).flatten(),
         },
         desktop_chat_input::input_panel::layout::SurfaceMessages {
-            close_file_search: Message::Chat(message::ChatMessage::FileSearchInputChanged(String::new())),
-            close_slash_palette: Message::Chat(message::ChatMessage::SlashPaletteClosed),
-            drop: Message::Chat(message::ChatMessage::InputAreaDragDrop),
-            hover: (Message::Chat(message::ChatMessage::InputAreaDragHoverChanged(true)),
-                    Message::Chat(message::ChatMessage::InputAreaDragHoverChanged(false))),
-            native_drop: |path| Message::View(message::ViewMessage::DroppedFilePath(path.to_string_lossy().into_owned())),
+            close_file_search: Message::Chat(Box::new(message::ChatMessage::FileSearchInputChanged(
+                String::new(),
+            ))),
+            close_slash_palette: Message::Chat(Box::new(message::ChatMessage::SlashPaletteClosed)),
+            drop: Message::Chat(Box::new(message::ChatMessage::InputAreaDragDrop)),
+            hover: (
+                Message::Chat(Box::new(message::ChatMessage::InputAreaDragHoverChanged(true))),
+                Message::Chat(Box::new(message::ChatMessage::InputAreaDragHoverChanged(false))),
+            ),
+            native_drop: |path| {
+                Message::View(Box::new(message::ViewMessage::DroppedFilePath(
+                    path.to_string_lossy().into_owned(),
+                )))
+            },
         },
     )
 }
 
-fn companion_button(app: &App, mobile: bool) -> Option<Element<'static, Message>> {
+fn companion_button(
+    app: &App,
+    mobile: bool,
+    phase: PanelPhase,
+) -> Option<Element<'static, Message>> {
     use desktop_task_board::pet_state::TaskPetAvatarKind;
 
     let avatar = app.pet_state.task_pet_avatar_kind;
     if avatar == TaskPetAvatarKind::None {
         return None;
     }
-    let size = match super::chat_panel::phase(app) {
-        PanelPhase::Empty => if mobile { 44.0 } else { 66.0 },
-        PanelPhase::Started => if mobile { 27.0 } else { 34.0 },
+    let size = match phase {
+        PanelPhase::Empty => {
+            if mobile {
+                44.0
+            } else {
+                66.0
+            }
+        }
+        PanelPhase::Started => {
+            if mobile {
+                27.0
+            } else {
+                34.0
+            }
+        }
         PanelPhase::Loading => return None,
     };
 
@@ -499,11 +607,11 @@ fn companion_button(app: &App, mobile: bool) -> Option<Element<'static, Message>
             style.border.radius = 16.0.into();
             style
         })
-        .on_press(Message::View(message::ViewMessage::OpenSystemSettingsTarget(
+        .on_press(Message::View(Box::new(message::ViewMessage::OpenSystemSettingsTarget(
             desktop_settings_shell::search::SystemSettingsSearchTarget::General(
                 crate::app::state::GeneralSettingsTab::Companion,
             ),
-        )));
+        ))));
 
     Some(
         tooltip(
@@ -521,7 +629,10 @@ fn companion_button(app: &App, mobile: bool) -> Option<Element<'static, Message>
 
 fn slice_message(message: desktop_chat_input::input_panel::slice_message::Message) -> Message {
     use desktop_chat_input::input_panel::slice_message::Message as Local;
-    Message::Chat(match message {
+    Message::Chat(Box::new(match message {
+        Local::OpenFileReference(path) => message::ChatMessage::Mention(
+            desktop_session::message::chat::input::popovers::MentionEvent::OpenFile(path),
+        ),
         Local::RemoveFileReference(v) => message::ChatMessage::RemoveFileReference(v),
         Local::FileReferenceHoverChanged(v) => message::ChatMessage::FileReferenceHoverChanged(v),
         Local::FileSearchSelect(v) => message::ChatMessage::FileSearchSelect(v),
@@ -558,5 +669,63 @@ fn slice_message(message: desktop_chat_input::input_panel::slice_message::Messag
         Local::QueueUp(v) => message::ChatMessage::QueueUp(v),
         Local::QueueDown(v) => message::ChatMessage::QueueDown(v),
         Local::QueueRemove(v) => message::ChatMessage::QueueRemove(v),
-    })
+    }))
+}
+
+pub(crate) fn sent_references<'a>(
+    app: &'a App,
+    idx: usize,
+    refs: desktop_chat_view::message_view::text::UserReferences,
+) -> Option<Element<'a, Message>> {
+    use desktop_chat_input::input_panel::input_editor::{ReferenceLink, sent_references};
+    use desktop_session::message::chat::input::popovers::MentionEvent;
+    use desktop_ui_controls::selectable_text::markdown_selection::{Selection, area};
+
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let tags = refs
+        .tags
+        .into_iter()
+        .map(|(item, byte)| {
+            let label = match &item {
+                ManualContextItem::Tool(id) => crate::app::i18n::other::tool_name(i18n, id),
+                ManualContextItem::Skill(id) => skill_title(app, id),
+                ManualContextItem::Shiju(id) => {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let crate::app::skill_hub::LoadState::Loaded(skills) =
+                        &app.expert_hub.installed
+                        && let Some(skill) = skills.iter().find(|skill| skill.skill_id == *id)
+                    {
+                        return ContextTag {
+                            item,
+                            byte,
+                            label: skill.name.clone(),
+                            after_cursor: false,
+                            selected: false,
+                        };
+                    }
+                    id.to_string()
+                }
+            };
+            ContextTag { item, label, byte, after_cursor: false, selected: false }
+        })
+        .collect();
+    let selection = Selection::default();
+    let content = sent_references(
+        &refs.body,
+        tags,
+        refs.agent_offsets,
+        &app.theme(),
+        selection.clone(),
+        |link| {
+            Message::Chat(Box::new(message::ChatMessage::Mention(match link {
+                ReferenceLink::File(path) => MentionEvent::OpenFile(path),
+                ReferenceLink::Skill(id) => MentionEvent::OpenSkill(id),
+            })))
+        },
+    )?;
+    let session = app.session_state.active_session_id.as_deref();
+    let selected = app.chat_interaction.chat_markdown_selection.as_ref().is_some_and(|s| {
+        Some(s.session_id.as_str()) == session && s.message_idx == idx && s.text_idx == usize::MAX
+    });
+    Some(area(content, selection, session, selected, idx, usize::MAX))
 }

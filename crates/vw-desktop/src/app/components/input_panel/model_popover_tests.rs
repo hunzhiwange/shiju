@@ -108,7 +108,14 @@ async fn fork_selection_popover_click_and_chinese_render_follow_execution_state(
                 &mut clipboard::Null,
                 &mut messages,
             );
-            assert_eq!(messages.iter().any(|message| matches!(message, Message::Chat(ChatMessage::ModelSelected(model)) if model == "custom/new")), state == Some(false));
+            assert_eq!(
+                messages.iter().any(|message| matches!(
+                    message,
+                    Message::Chat(chat)
+                        if matches!(chat.as_ref(), ChatMessage::ModelSelected(model) if model == "custom/new")
+                )),
+                state == Some(false)
+            );
             ui.draw(
                 &mut renderer,
                 &theme,

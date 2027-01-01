@@ -601,6 +601,8 @@ debug = "line-tables-only"
 
 [profile.release]
 lto = "thin"
+codegen-units = 1
+strip = "symbols"
 
 # Keep CI's dist output directory while sharing local release optimizations.
 [profile.dist]

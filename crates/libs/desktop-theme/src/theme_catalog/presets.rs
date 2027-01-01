@@ -7,6 +7,43 @@ use include_dir::{Dir, include_dir};
 static BUNDLED_PRESETS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/assets/presets");
 
 pub const SHIJU_THEME_ID: &str = "shiju";
+pub const MONOCHROME_THEME_ID: &str = "shiju-monochrome";
+pub const OBSIDIAN_GLASS_THEME_ID: &str = "obsidian-glass";
+pub const PORCELAIN_GLASS_THEME_ID: &str = "porcelain-glass";
+pub const WINDOWS_XP_BLISS_THEME_ID: &str = "windows-xp-bliss";
+pub const WINDOWS_XP_BLISS_DARK_THEME_ID: &str = "windows-xp-bliss-dark";
+pub const WINDOWS_XP_CLASSIC_THEME_ID: &str = "windows-xp-classic";
+pub const WINDOWS_XP_CLASSIC_DARK_THEME_ID: &str = "windows-xp-classic-dark";
+pub const WINDOWS_7_AERO_THEME_ID: &str = "windows-7-aero";
+pub const WINDOWS_7_AERO_DARK_THEME_ID: &str = "windows-7-aero-dark";
+pub const WINDOWS_7_GLASS_THEME_ID: &str = "windows-7-glass";
+pub const WINDOWS_7_GLASS_DARK_THEME_ID: &str = "windows-7-glass-dark";
+pub const QQ_2009_THEME_ID: &str = "qq-2009";
+pub const QQ_2009_DARK_THEME_ID: &str = "qq-2009-dark";
+pub const WECHAT_THEME_ID: &str = "wechat";
+pub const WECHAT_DARK_THEME_ID: &str = "wechat-dark";
+pub const CROSSFIRE_THEME_ID: &str = "crossfire";
+pub const CROSSFIRE_DARK_THEME_ID: &str = "crossfire-dark";
+pub const QQ_SPEED_THEME_ID: &str = "qq-speed";
+pub const QQ_SPEED_DARK_THEME_ID: &str = "qq-speed-dark";
+pub const NEED_FOR_SPEED_THEME_ID: &str = "need-for-speed";
+pub const NEED_FOR_SPEED_DARK_THEME_ID: &str = "need-for-speed-dark";
+pub const AVA_WARFARE_THEME_ID: &str = "ava-warfare";
+pub const AVA_WARFARE_DARK_THEME_ID: &str = "ava-warfare-dark";
+pub const HONOR_OF_KINGS_THEME_ID: &str = "honor-of-kings";
+pub const HONOR_OF_KINGS_DARK_THEME_ID: &str = "honor-of-kings-dark";
+pub const DOTA1_ANCIENTS_THEME_ID: &str = "dota1-ancients";
+pub const DOTA1_ANCIENTS_DARK_THEME_ID: &str = "dota1-ancients-dark";
+pub const DOTA2_MAP_THEME_ID: &str = "dota2-map";
+pub const DOTA2_MAP_DARK_THEME_ID: &str = "dota2-map-dark";
+pub const QQ_XUANWU_THEME_ID: &str = "qq-xuanwu";
+pub const AUDITION_THEME_ID: &str = "audition";
+pub const QQ_XUANWU_DARK_THEME_ID: &str = "qq-xuanwu-dark";
+pub const AUDITION_DARK_THEME_ID: &str = "audition-dark";
+pub const COUNTER_STRIKE_THEME_ID: &str = "counter-strike";
+pub const COUNTER_STRIKE_DARK_THEME_ID: &str = "counter-strike-dark";
+pub const TTPLAYER_CLASSIC_THEME_ID: &str = "ttplayer-classic";
+pub const TTPLAYER_CLASSIC_DARK_THEME_ID: &str = "ttplayer-classic-dark";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EnsurePresetsReport {

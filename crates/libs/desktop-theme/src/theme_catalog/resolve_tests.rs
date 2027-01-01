@@ -2,8 +2,8 @@ use iced::theme::Palette;
 use iced::{Color, Theme};
 
 use super::{
-    ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex, ThemeStore, resolve_app_theme_name,
-    to_iced_theme,
+    ThemeAssets, ThemeChrome, ThemeDefinition, ThemeIcons, ThemePaletteHex, ThemeStore,
+    resolve_app_theme_name, to_iced_theme,
 };
 
 fn sample_definition(id: &str, name: &str) -> ThemeDefinition {
@@ -21,6 +21,7 @@ fn sample_definition(id: &str, name: &str) -> ThemeDefinition {
         },
         assets: ThemeAssets::default(),
         chrome: ThemeChrome::default(),
+        icons: ThemeIcons::default(),
     }
 }
 
@@ -73,4 +74,31 @@ fn bootstrap_resolves_custom_app_theme() {
     assert_eq!(resolved.to_string(), expected.to_string());
     assert_eq!(resolved.palette(), expected.palette());
     assert!(matches!(resolved, Theme::Custom(_)));
+}
+
+#[test]
+fn installed_xp_bliss_resolves_legacy_surfaces_and_keeps_custom_colors() {
+    use super::{WINDOWS_XP_BLISS_THEME_ID, resolve_app_appearance};
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let store = ThemeStore::new(temp.path());
+    let id = WINDOWS_XP_BLISS_THEME_ID;
+    let config = format!("custom:{id}");
+    let mut definition = sample_definition(id, "Windows XP");
+    definition.palette.background = "#ece9d8".into();
+    definition.chrome.panel_bg = Some("#f7f5ec".into());
+    store.save(&definition).expect("save legacy preset");
+
+    let (theme, skin) = resolve_app_appearance(&config, Some(&store)).expect("resolve legacy preset");
+    assert_eq!(theme.palette().background, Color::from_rgb8(245, 246, 248));
+    assert_eq!(skin.unwrap().chrome.panel_bg.as_deref(), Some("#ffffff"));
+    assert_eq!(store.load(id).unwrap(), definition);
+
+    definition.palette.background = "#dfe9f5".into();
+    definition.chrome.panel_bg = Some("#eaf0f9".into());
+    store.save(&definition).expect("save customized preset");
+
+    let (theme, skin) = resolve_app_appearance(&config, Some(&store)).expect("resolve customized preset");
+    assert_eq!(theme.palette().background, Color::from_rgb8(223, 233, 245));
+    assert_eq!(skin.unwrap().chrome.panel_bg.as_deref(), Some("#eaf0f9"));
 }

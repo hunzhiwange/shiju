@@ -2,8 +2,9 @@ use std::path::{Path, PathBuf};
 
 use iced::Theme;
 
+use super::active::ActiveThemeSkin;
 use super::convert::to_iced_theme;
-use super::overlay::resolve_builtin_with_overlay;
+use super::overlay::resolve_builtin_appearance;
 use super::store::ThemeStore;
 
 pub const CUSTOM_THEME_PREFIX: &str = "custom:";
@@ -47,9 +48,17 @@ pub fn current_themes_root() -> Option<PathBuf> {
 }
 
 pub fn resolve_app_theme_name(name: &str, store: Option<&ThemeStore>) -> Option<Theme> {
+    resolve_app_appearance(name, store).map(|(theme, _)| theme)
+}
+
+/// Resolve palette and skin from the same version of the stored definition.
+pub fn resolve_app_appearance(
+    name: &str,
+    store: Option<&ThemeStore>,
+) -> Option<(Theme, Option<ActiveThemeSkin>)> {
     if let Some(theme) = Theme::ALL.iter().find(|theme| theme.to_string() == name).cloned() {
         let root = current_themes_root();
-        return match resolve_builtin_with_overlay(&theme, root.as_deref()) {
+        return match resolve_builtin_appearance(&theme, root.as_deref()) {
             Ok(resolved) => Some(resolved),
             Err(err) => {
                 tracing::warn!(
@@ -58,7 +67,7 @@ pub fn resolve_app_theme_name(name: &str, store: Option<&ThemeStore>) -> Option<
                     error = %err,
                     "failed to apply builtin theme overlay; falling back to iced builtin"
                 );
-                Some(theme)
+                Some((theme, None))
             }
         };
     }
@@ -78,7 +87,7 @@ pub fn resolve_app_theme_name(name: &str, store: Option<&ThemeStore>) -> Option<
 
     match store.load(id) {
         Ok(definition) => match to_iced_theme(&definition) {
-            Ok(theme) => Some(theme),
+            Ok(theme) => Some((theme, Some(ActiveThemeSkin::from_definition(store, &definition)))),
             Err(err) => {
                 tracing::warn!(
                     target: "vw_desktop",
@@ -103,9 +112,10 @@ pub fn resolve_app_theme_name(name: &str, store: Option<&ThemeStore>) -> Option<
 
 pub fn config_value_for_theme(theme: &Theme, custom_id: Option<&str>) -> String {
     if matches!(theme, Theme::Custom(_))
-        && let Some(id) = custom_id.filter(|id| !id.is_empty()) {
-            return format!("{CUSTOM_THEME_PREFIX}{id}");
-        }
+        && let Some(id) = custom_id.filter(|id| !id.is_empty())
+    {
+        return format!("{CUSTOM_THEME_PREFIX}{id}");
+    }
     theme.to_string()
 }
 

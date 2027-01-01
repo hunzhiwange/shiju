@@ -36,7 +36,7 @@ impl PanelBackgroundCache {
 static PANEL_BACKGROUND_CACHE: LazyLock<Mutex<PanelBackgroundCache>> =
     LazyLock::new(|| Mutex::new(PanelBackgroundCache::default()));
 
-fn cached_panel_background_handle(path: &Path) -> Option<ImageHandle> {
+pub(super) fn cached_panel_background_handle(path: &Path) -> Option<ImageHandle> {
     let mut cache = PANEL_BACKGROUND_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     cache.resolve(path)
 }

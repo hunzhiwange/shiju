@@ -72,10 +72,15 @@ pub(super) fn overlay<'a>(base: View<'a>, state: &Editor, note: &Note, i18n: I18
         }
         Panel::Filter(column, draft) => (
             i18n.__("按内容筛选"),
-            filters(sheet, &state.table, *column, draft, i18n),
+            column![
+                text(filter_column_label(sheet, &state.table, *column, i18n)).size(13),
+                filters(sheet, &state.table, *column, draft, i18n),
+            ]
+            .spacing(10),
             (i18n.__("清除筛选"), Action::ClearFilters),
             Some(Action::ApplyFilter),
         ),
+        Panel::FilterRules(draft) => return filter_rules(base, sheet, &state.table, draft, i18n),
         Panel::Color { hex, text: for_text } => {
             let close = send(Action::ClosePanel);
             let title =
@@ -115,6 +120,130 @@ pub(super) fn overlay<'a>(base: View<'a>, state: &Editor, note: &Note, i18n: I18
     settings_modal_overlay_with_escape(base, close, card)
 }
 
+fn filter_column_label(sheet: &Sheet, table: &Table, column: Option<u16>, i18n: I18n) -> String {
+    let Some(col) = column else { return i18n.__("所有列").to_owned() };
+    let letter = char::from(b'A' + col as u8);
+    let title = table.display_with(sheet, col, i18n).trim();
+    if title.is_empty() {
+        letter.to_string()
+    } else {
+        format!("{letter} · {}", title.chars().take(32).collect::<String>())
+    }
+}
+
+fn filter_rules<'a>(
+    base: View<'a>,
+    sheet: &Sheet,
+    table: &Table,
+    draft: &FilterDraft,
+    i18n: I18n,
+) -> View<'a> {
+    let close = send(Action::ClosePanel);
+    let header = row![
+        text(i18n.__("按内容筛选")).font(weight()).size(16).width(Length::Fill),
+        settings_close_button(close.clone()),
+    ]
+    .align_y(Alignment::Center);
+    let presets = settings_select(0..=sheet.filter_presets.len(), Some(draft.preset.map_or(0, |i| i + 1)), |index: usize| {
+        send(Action::SelectFilterPreset(index.checked_sub(1)))
+    })
+    .format_labels(|&index| match index.checked_sub(1) {
+        Some(index) => sheet.filter_presets[index].name.clone(),
+        None => i18n.__("新建筛选方案").to_owned(),
+    })
+    .width(Length::Fill);
+    let name = settings_text_input(i18n.__("筛选方案名称"), &draft.name)
+        .on_input(|name| send(Action::FilterPresetName(name)));
+    let add = button(text(i18n.__("添加条件")).size(13))
+        .padding([7, 12])
+        .style(rounded_action_btn_style)
+        .on_press(send(Action::AddFilterRule));
+    let mut body = column![
+        presets,
+        name,
+        text(i18n.__("同时满足所有条件")).size(12).style(settings_muted_text_style),
+    ]
+    .spacing(10);
+    if let Some(rule) = draft.rules.get(draft.selected) {
+        let rules = settings_select(0..draft.rules.len(), Some(draft.selected), |index| {
+            send(Action::SelectFilterRule(index))
+        })
+        .format_labels(|&index| {
+            let rule = &draft.rules[index];
+            let column = filter_column_label(sheet, table, rule.column, i18n);
+            let condition = i18n.__(condition_label(rule.filter.condition));
+            let query: String = rule.filter.query.trim().chars().take(24).collect();
+            let label = format!("{} · {column} · {condition}", index + 1);
+            if rule.filter.condition.needs_query() && !query.is_empty() {
+                format!("{label} · {query}")
+            } else {
+                label
+            }
+        })
+        .width(Length::Fill);
+        let remove = button(text(i18n.__("删除条件")).size(13))
+            .padding([7, 12])
+            .style(rounded_action_btn_style)
+            .on_press(send(Action::RemoveFilterRule));
+        const ALL: u16 = Sheet::MAX_COLUMNS;
+        let untitled = rule.column.filter(|&col| !table.can_sort_column(sheet, col));
+        let options = std::iter::once(ALL).chain(untitled).chain(table.filter_columns(sheet));
+        let column = settings_select(options, Some(rule.column.unwrap_or(ALL)), |col| {
+            send(Action::FilterRuleColumn((col != ALL).then_some(col)))
+        })
+        .format_labels(|&col| filter_column_label(sheet, table, (col != ALL).then_some(col), i18n))
+        .width(Length::Fill);
+        body = body
+            .push(row![rules, remove].spacing(8).align_y(Alignment::Center))
+            .push(add)
+            .push(column)
+            .push(filters(sheet, table, rule.column, &rule.filter, i18n));
+    } else {
+        body = body.push(add);
+    }
+    let footer = row![
+        button(text(i18n.__("清除筛选")).size(13))
+            .padding([7, 12])
+            .style(rounded_action_btn_style)
+            .on_press(send(Action::ClearFilters)),
+        Space::new().width(Length::Fill),
+        button(text(i18n.__("保存并应用")).size(13))
+            .padding([7, 12])
+            .style(rounded_action_btn_style)
+            .on_press_maybe(draft.can_save(sheet).then(|| send(Action::SaveFilterPreset))),
+        button(text(i18n.__("应用")).size(13))
+            .padding([7, 18])
+            .style(primary_action_btn_style)
+            .on_press(send(Action::ApplyFilter)),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    let card = settings_modal_layout(header, body, Some(footer.into()))
+        .max_width(460)
+        .max_height(560);
+    settings_modal_overlay_with_escape(base, close, card)
+}
+
+const CONDITIONS: [FilterCondition; 6] = [
+    FilterCondition::Contains,
+    FilterCondition::NotContains,
+    FilterCondition::Equals,
+    FilterCondition::NotEquals,
+    FilterCondition::Empty,
+    FilterCondition::NotEmpty,
+];
+
+fn condition_label(condition: FilterCondition) -> &'static str {
+    match condition {
+        FilterCondition::Contains => "包含",
+        FilterCondition::NotContains => "不包含",
+        FilterCondition::Equals => "等于",
+        FilterCondition::NotEquals => "不等于",
+        FilterCondition::Empty => "为空",
+        FilterCondition::NotEmpty => "不为空",
+    }
+}
+
 fn filters(
     sheet: &Sheet,
     table: &Table,
@@ -122,48 +251,13 @@ fn filters(
     draft: &table::Filter,
     i18n: I18n,
 ) -> View<'static> {
-    const ALL: u16 = Sheet::MAX_COLUMNS;
-    const BLANK: u16 = ALL + 1;
-    let blank = column.is_none() && draft.condition == FilterCondition::Empty;
-    let selected = column.unwrap_or(if blank { BLANK } else { ALL });
-    let options = [ALL, BLANK].into_iter().chain(table.filter_columns(sheet));
-    let picker = settings_select(options, Some(selected), |index| {
-        send(match index {
-            ALL => Action::SelectGlobalFilter { blank: false },
-            BLANK => Action::SelectGlobalFilter { blank: true },
-            col => Action::ShowFilter(Some(col)),
-        })
+    let selected = CONDITIONS.iter().position(|&condition| condition == draft.condition);
+    let condition_picker = settings_select(0..CONDITIONS.len(), selected, |index| {
+        send(Action::SetFilterCondition(CONDITIONS[index]))
     })
-    .format_labels(|&col| {
-        match col {
-            ALL => return i18n.__("所有列").to_owned(),
-            BLANK => return i18n.__("（空白）").to_owned(),
-            _ => {}
-        }
-        let letter = char::from(b'A' + col as u8);
-        let title = table.display_with(sheet, col, i18n);
-        if title.trim().is_empty() {
-            letter.to_string()
-        } else {
-            format!("{letter}  ·  {}", title.chars().take(32).collect::<String>())
-        }
-    })
+    .format_labels(|&index| i18n.__(condition_label(CONDITIONS[index])).to_owned())
     .width(Length::Fill);
-    let conditions = [
-        (FilterCondition::Contains, "包含"),
-        (FilterCondition::NotContains, "不包含"),
-        (FilterCondition::Equals, "等于"),
-        (FilterCondition::NotEquals, "不等于"),
-        (FilterCondition::Empty, "为空"),
-        (FilterCondition::NotEmpty, "不为空"),
-    ];
-    let selected = conditions.iter().position(|&(condition, _)| condition == draft.condition);
-    let condition_picker = settings_select(0..conditions.len(), selected, move |index| {
-        send(Action::SetFilterCondition(conditions[index].0))
-    })
-    .format_labels(|&index| i18n.__(conditions[index].1).to_owned())
-    .width(Length::Fill);
-    let mut body = column![picker, condition_picker].spacing(10);
+    let mut body = column![condition_picker].spacing(10);
     if draft.condition.needs_query() {
         let search = settings_text_input(i18n.__("输入文字或数值"), &draft.query)
             .on_input(|s| send(Action::FilterQuery(s)))
@@ -285,36 +379,18 @@ fn colors(input: &str, for_text: bool, i18n: I18n) -> View<'static> {
     } else {
         (i18n.__("无填充"), Action::Fill(Fill::None))
     };
-    let sample = button(container(text("×").size(20)).center(Length::Fill))
-        .width(36)
-        .height(34)
-        .padding(0)
-        .style(move |theme, status| {
-            let mut style = quiet(theme, status, false);
-            style.background = selected.map(|_| preview.into());
-            style.border = Border {
-                radius: 6.0.into(),
-                width: 1.0,
-                color: theme.palette().text.scale_alpha(0.22),
-            };
-            style.text_color =
-                if !matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                    Color::TRANSPARENT
-                } else if selected.is_none() {
-                    theme.palette().text
-                } else if 0.299 * preview.r + 0.587 * preview.g + 0.114 * preview.b > 0.5 {
-                    Color::BLACK
-                } else {
-                    Color::WHITE
-                };
-            style
-        })
+    let clear = button(text(label).size(13))
+        .style(rounded_action_btn_style)
+        .padding([6, 10])
         .on_press(send(clear));
-    let sample = resource_tooltip(sample, label, None);
+    let sample = crate::app::components::color_picker::sample_action(|hex| {
+        send(Action::ColorHex(hex))
+    });
     let field = settings_text_input("#RRGGBB", input)
         .on_input(|s| send(Action::ColorHex(s)))
         .on_submit_maybe(selected.map(|_| send(Action::ClosePanel)));
-    column![presets, picker, row![sample, field].spacing(8).align_y(Alignment::Center)]
+    let controls = color_picker::color_input_row(preview, field.width(Length::Fill).into(), false, sample);
+    column![presets, picker, controls, clear]
         .spacing(12)
         .into()
 }

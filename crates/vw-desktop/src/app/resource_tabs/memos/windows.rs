@@ -34,13 +34,22 @@ pub(super) fn send_to(target: Option<window::Id>, action: Action) -> Message {
 // destination. Links and other application messages keep their usual handlers.
 pub(super) fn route(id: window::Id, event: Message) -> Message {
     match event {
-        Message::View(ViewMessage::ResourceTab(Event::Memo(Action::Files(
-            note_files::Action::Open(index, file, preview, _),
-        )))) => send_to(
-            Some(id),
-            Action::Files(note_files::Action::Open(index, file, preview, Some(id))),
-        ),
-        Message::View(ViewMessage::ResourceTab(Event::Memo(action))) => send_to(Some(id), action),
+        Message::SampleScreenColor(action) => {
+            crate::app::components::color_picker::sample_action(move |hex| route(id, action.apply(hex)))
+        }
+        Message::View(view) => match *view {
+            ViewMessage::ResourceTab(Event::Memo(Action::Files(note_files::Action::Open(
+                index,
+                file,
+                preview,
+                _,
+            )))) => send_to(
+                Some(id),
+                Action::Files(note_files::Action::Open(index, file, preview, Some(id))),
+            ),
+            ViewMessage::ResourceTab(Event::Memo(action)) => send_to(Some(id), action),
+            view => Message::View(Box::new(view)),
+        },
         other => other,
     }
 }
@@ -64,16 +73,15 @@ impl Editor {
     }
 
     pub(super) fn select(&mut self, index: usize, note: &Note) -> Task<Message> {
-        self.selection_anchor = None;
+        self.toolbar.close();
         self.selected = index;
         self.confirmation = None;
         self.cell = 0;
         self.table = Table {
             locale: self.table.locale,
-            revision: self.table.revision + 1,
+            revision: table::next_revision(),
             ..Table::default()
         };
-        self.toolbar.menu = markdown::Menu::Closed;
         self.toolbar.history = Default::default();
         match &note.body {
             Body::Text(body) => {
@@ -102,8 +110,7 @@ impl Editor {
                 window::set_level(id, note_window::level(self.pinned))
             }
             Action::Fold(size) => {
-                self.selection_anchor = None;
-                self.toolbar.menu = markdown::Menu::Closed;
+                self.toolbar.close();
                 self.table.panel = None;
                 note_window::fold(id, &mut self.expanded_size, size, minimum(note))
             }
@@ -161,8 +168,12 @@ impl State {
     ) -> Task<Message> {
         let body = &self.book.notes[index].body;
         let mut tasks = Vec::new();
-        for pane in std::iter::once(&mut self.main).chain(self.windows.values_mut()) {
-            if pane.selected != index || pane.window == source {
+        let others = std::iter::once(&mut self.main)
+            .chain(self.windows.values_mut())
+            .filter(|pane| pane.window != source)
+            .chain(self.tabs.parked.values_mut());
+        for pane in others {
+            if pane.selected != index {
                 continue;
             }
             match body {
@@ -177,7 +188,7 @@ impl State {
                     if valid(cursor.position) && cursor.selection.is_none_or(valid) {
                         pane.editor.move_to(cursor);
                     }
-                    pane.toolbar.menu = markdown::Menu::Closed;
+                    pane.toolbar.close();
                 }
                 Body::Sheet(sheet) => {
                     let valid = |k: u16| {

@@ -129,6 +129,7 @@ fn cell_view(
     let table = &state.table;
     let height = row_height(sheet, table, key / Sheet::MAX_COLUMNS);
     let active = state.cell == key;
+    let highlight_pointer = !context::is_open(state);
     let font = Font {
         weight: if cell.bold { font::Weight::Bold } else { font::Weight::Normal },
         style: if cell.italic { font::Style::Italic } else { font::Style::Normal },
@@ -289,8 +290,8 @@ fn cell_view(
             let bg = match status {
                 _ if active => base,
                 _ if in_selection => mix(base, accent(theme), 0.14),
-                button::Status::Hovered => mix(base, accent(theme), 0.08),
-                button::Status::Pressed => mix(base, accent(theme), 0.14),
+                button::Status::Hovered if highlight_pointer => mix(base, accent(theme), 0.08),
+                button::Status::Pressed if highlight_pointer => mix(base, accent(theme), 0.14),
                 _ => base,
             };
             style.background = Some(bg.into());
@@ -444,7 +445,7 @@ pub(super) fn grid(
         .map(|c| sheet.column_widths.get(&c).copied().map(f32::from).unwrap_or(col_width))
         .collect();
     let xs = selection::edges(INDEX + 1.0, widths.iter().copied());
-    let filtered = !table.filters.is_empty();
+    let filtered = table.has_filters(sheet);
     let corner_filter = if readonly {
         Space::new().into()
     } else {
@@ -619,16 +620,19 @@ pub(super) fn grid(
     .align_y(Alignment::Center)
     .spacing(4);
     use crate::app::components::system_settings_common::settings_select;
-    let selected_sort = table.sort.map_or(0, |(col, desc)| 1 + 2 * col + u16::from(desc));
+    let active_sort = table.active_sort(sheet);
+    let selected_sort = active_sort.map_or(0, |(col, desc)| 1 + 2 * col + u16::from(desc));
+    let sort_options = std::iter::once(0).chain(
+        (0..sheet.columns)
+            .filter(|&col| table.can_sort_column(sheet, col))
+            .flat_map(|col| [1 + 2 * col, 2 + 2 * col]),
+    );
     let sort_label = |index: u16, title_limit: usize| {
         let Some(order) = index.checked_sub(1) else { return i18n.__("排序").to_owned() };
         let col = order / 2;
         let letter = letter(col);
         let direction = i18n.__(if order % 2 == 0 { "升序" } else { "降序" });
         let title = table.display_with(sheet, col, i18n).trim();
-        if title.is_empty() {
-            return format!("{letter} · {direction}");
-        }
         let mut chars = title.chars();
         let mut title: String = chars.by_ref().take(title_limit).collect();
         if chars.next().is_some() {
@@ -636,12 +640,12 @@ pub(super) fn grid(
         }
         format!("{letter} · {title} · {direction}")
     };
-    let sort = settings_select(0..=sheet.columns * 2, Some(selected_sort), |index| {
+    let sort = settings_select(sort_options, Some(selected_sort), |index| {
         send(Action::Sort(index.checked_sub(1).map(|v| (v / 2, v % 2 == 1))))
     })
     .format_labels(|&index| sort_label(index, 20))
     .format_option_tooltips(|&index| sort_label(index, usize::MAX))
-    .trigger_label(match table.sort {
+    .trigger_label(match active_sort {
         Some((col, desc)) => format!("{} {}", letter(col), if desc { '↓' } else { '↑' }),
         None => i18n.__("排序").to_owned(),
     })

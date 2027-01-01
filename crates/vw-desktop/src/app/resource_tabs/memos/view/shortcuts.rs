@@ -6,9 +6,6 @@ use iced::{Event, Rectangle, Renderer, Size, keyboard, mouse};
 // A text input strips tabs and newlines before its on_paste callback. Inspect
 // the original clipboard here, before dispatching the event to the editor.
 pub(super) enum Shortcuts {
-    TextSelection {
-        visible: bool,
-    },
     Sheet {
         multiple: bool,
         cell_editable: bool,
@@ -56,22 +53,6 @@ impl Widget<Message, Theme, Renderer> for Shortcuts {
         let focus = tree.state.downcast_mut::<Focus>();
         if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))) {
             focus.inside = cursor.is_over(layout.bounds());
-        }
-        if let Self::TextSelection { visible } = self {
-            match event {
-                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-                    if std::mem::take(&mut focus.inside) =>
-                {
-                    if let Some(point) = cursor.position_in(layout.bounds()) {
-                        shell.publish(send(Action::SelectionBar(Some(point))));
-                    }
-                }
-                Event::Window(iced::window::Event::Unfocused) if *visible => {
-                    shell.publish(send(Action::SelectionBar(None)));
-                }
-                _ => {}
-            }
-            return;
         }
         let Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. }) =
             event

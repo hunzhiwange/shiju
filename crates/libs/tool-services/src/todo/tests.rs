@@ -36,6 +36,10 @@ fn write_tool_spec_is_actionable_and_strict() {
     assert!(!spec.concurrency_safe);
     assert!(spec.strict);
     assert_eq!(tool.parameters_schema()["required"], json!(["todos"]));
+    assert_eq!(
+        tool.parameters_schema()["properties"]["todos"]["items"]["properties"]["status"]["enum"],
+        json!(["pending", "in_progress", "blocked", "completed", "cancelled"])
+    );
 }
 
 #[test]
@@ -132,5 +136,5 @@ async fn write_tool_execute_writes_todos() {
 
     assert!(result.success);
     assert_eq!(serde_json::from_str::<Value>(&result.output).unwrap()[0]["id"], "9");
-    assert_eq!(read_for_tool(&session).unwrap()[0].content, "execute task");
+    assert_eq!(read_session_todos(&session)[0].content, "execute task");
 }

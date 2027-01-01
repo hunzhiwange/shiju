@@ -19,7 +19,9 @@ mod recovery;
 mod runner;
 mod runner_host;
 mod todo_updates;
-mod todos;
+#[cfg(test)]
+#[path = "../../../../libs/session-engine/tests/host_suites/todos_tests.rs"]
+mod todos_tests;
 mod tools_exec;
 mod turn_policy;
 mod types;

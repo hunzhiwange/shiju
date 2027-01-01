@@ -103,60 +103,46 @@ fn save_todos(session: &str, todos: &[Todo], scope: Option<&str>) {
 }
 
 pub(super) fn read_for_ui(session: &str) -> Vec<Todo> {
-    read_for_ui_scoped(session, scoped_project_id().as_deref())
+    read_session_todos_scoped(session, scoped_project_id().as_deref())
 }
 
-fn read_for_ui_scoped(session: &str, scope: Option<&str>) -> Vec<Todo> {
+pub fn read_session_todos_scoped(session: &str, scope: Option<&str>) -> Vec<Todo> {
     let key = storage_key(session, scope);
     let mut lock = recover_lock(&TODOS);
-    if !lock.contains_key(&key) {
-        lock.insert(key.clone(), normalize_todos(load_todos(session, scope)));
-    }
-    lock.get(&key).cloned().unwrap_or_default()
-}
-
-pub(super) fn read_for_tool(session: &str) -> anyhow::Result<Vec<Todo>> {
-    read_for_tool_scoped(session, scoped_project_id().as_deref())
-}
-
-pub(super) fn read_for_tool_scoped(
-    session: &str,
-    scope: Option<&str>,
-) -> anyhow::Result<Vec<Todo>> {
-    let key = storage_key(session, scope);
-    let mut lock = recover_lock(&TODOS);
-    if !lock.contains_key(&key) {
-        lock.insert(key.clone(), normalize_todos(load_todos(session, scope)));
-    }
-
-    let todos = lock.get(&key).cloned().unwrap_or_default();
-    let normalized = normalize_todos(todos);
-    lock.insert(key, normalized.clone());
-    save_todos(session, &normalized, scope);
-    Ok(normalized)
+    lock.entry(key).or_insert_with(|| normalize_todos(load_todos(session, scope))).clone()
 }
 
 pub(super) fn write_todos(session: &str, args: serde_json::Value) -> anyhow::Result<String> {
-    write_todos_scoped(session, args, scoped_project_id().as_deref())
+    let args = serde_json::from_value(args)?;
+    let (_, next) = write_todos_scoped(session, args, scoped_project_id().as_deref())?;
+    Ok(serde_json::to_string_pretty(&next)?)
 }
 
 pub(super) fn write_todos_scoped(
     session: &str,
-    args: serde_json::Value,
+    args: WriteArgs,
     scope: Option<&str>,
-) -> anyhow::Result<String> {
-    let args: WriteArgs = serde_json::from_value(args)?;
+) -> anyhow::Result<(Vec<Todo>, Vec<Todo>)> {
+    for item in &args.todos {
+        if let Some(status) = item.get("status").and_then(serde_json::Value::as_str)
+            && !super::schema::TODO_STATUSES.contains(&status.trim())
+        {
+            anyhow::bail!(
+                "Invalid todo status. Use one of {}",
+                super::schema::TODO_STATUSES.join(", ")
+            );
+        }
+    }
     let key = storage_key(session, scope);
 
     let mut lock = recover_lock(&TODOS);
-    let mut current = lock.get(&key).cloned().unwrap_or_else(|| load_todos(session, scope));
-    current = normalize_todos(current);
+    let stored = lock.entry(key).or_insert_with(|| normalize_todos(load_todos(session, scope)));
 
     let next = if args.merge {
+        let mut current = stored.clone();
         let patches = args
             .todos
-            .iter()
-            .cloned()
+            .into_iter()
             .map(|value| {
                 serde_json::from_value::<TodoPatch>(value).map_err(|e| anyhow!(e.to_string()))
             })
@@ -188,7 +174,11 @@ pub(super) fn write_todos_scoped(
                 continue;
             }
 
-            let Some(content) = patch_content else { continue };
+            let Some(content) = patch_content else {
+                anyhow::bail!(
+                    "Unknown todo id. Use TodoRead to recover the current ids before updating."
+                );
+            };
             let status = patch.status.unwrap_or_else(default_todo_status);
             let priority = patch.priority.unwrap_or_else(default_todo_priority);
             let mut next_todos =
@@ -201,8 +191,7 @@ pub(super) fn write_todos_scoped(
     } else {
         let parsed = args
             .todos
-            .iter()
-            .cloned()
+            .into_iter()
             .map(|value| {
                 let todo_input = serde_json::from_value::<TodoInput>(value)
                     .map_err(|e| anyhow!(e.to_string()))?;
@@ -217,7 +206,10 @@ pub(super) fn write_todos_scoped(
         normalize_todos(parsed)
     };
 
-    lock.insert(key, next.clone());
+    if next.iter().filter(|todo| todo.status == "in_progress").nth(1).is_some() {
+        anyhow::bail!("Keep at most one todo in_progress. Update both steps in one call.");
+    }
+    let previous = std::mem::replace(stored, next.clone());
     save_todos(session, &next, scope);
-    serde_json::to_string_pretty(&next).map_err(|e| anyhow!(e))
+    Ok((previous, next))
 }

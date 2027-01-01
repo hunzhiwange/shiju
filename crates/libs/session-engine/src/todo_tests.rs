@@ -30,6 +30,7 @@ fn todo_status_and_priority_parse_with_safe_defaults() {
 #[test]
 fn todo_status_and_priority_cover_all_variants() {
     assert_eq!(todo_status_to_str(&TodoStatus::Pending), "pending");
+    assert_eq!(todo_status_to_str(&TodoStatus::Blocked), "blocked");
     assert_eq!(todo_status_to_str(&TodoStatus::InProgress), "in_progress");
     assert_eq!(todo_status_to_str(&TodoStatus::Completed), "completed");
     assert_eq!(todo_status_to_str(&TodoStatus::Cancelled), "cancelled");
@@ -39,6 +40,7 @@ fn todo_status_and_priority_cover_all_variants() {
     assert_eq!(todo_priority_to_str(&TodoPriority::High), "high");
 
     assert!(matches!(todo_status_from_str("in_progress"), TodoStatus::InProgress));
+    assert!(matches!(todo_status_from_str("blocked"), TodoStatus::Blocked));
     assert!(matches!(todo_status_from_str("cancelled"), TodoStatus::Cancelled));
     assert!(matches!(todo_priority_from_str("high"), TodoPriority::High));
 }
@@ -112,6 +114,12 @@ async fn update_persists_ui_todos_and_get_round_trips_gateway_shape() {
             content: "skip".to_string(),
             status: TodoStatus::Cancelled,
             priority: TodoPriority::Medium,
+        },
+        Info {
+            id: "five".to_string(),
+            content: "await access".to_string(),
+            status: TodoStatus::Blocked,
+            priority: TodoPriority::High,
         },
     ];
     let mut expected = todos.clone();

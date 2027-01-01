@@ -35,7 +35,6 @@ pub fn ingest_assistant_answer<H: RunnerHost>(
     while i < lines.len() {
         if let Some((name, input, consumed)) = parse_tool_at(&lines, i, allowed_tools) {
             *ran_tool = true;
-            crate::runner_todos::maybe_mark_todo_in_progress::<H>(session, ctx, tool_state);
             let call = if input.trim().is_empty() {
                 format!("/{}", name)
             } else {

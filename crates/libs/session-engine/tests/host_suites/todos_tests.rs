@@ -1,85 +1,87 @@
-use crate::app::agent::session::session::{Role, Session};
-use crate::app::agent::tools::{ToolRuntimeContext, todo};
+use crate::app::agent::session::session::Session;
+use crate::app::agent::tools::ToolRuntimeContext;
+use session_engine::runner_todos::has_active_todo;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(0);
 
-fn unique_session(prefix: &str) -> String {
-    format!("{prefix}-{}-{}", std::process::id(), NEXT_SESSION.fetch_add(1, Ordering::Relaxed))
+fn ctx() -> ToolRuntimeContext {
+    let id = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
+    ToolRuntimeContext::new(format!("todos-{}-{id}", std::process::id()), None)
 }
 
-fn ctx(session: &str) -> ToolRuntimeContext {
-    ToolRuntimeContext::new(session.to_string(), None)
-}
-
-fn item(id: &str, content: &str, status: &str) -> todo::Todo {
-    todo::Todo {
-        id: id.to_string(),
-        content: content.to_string(),
-        status: status.to_string(),
-        priority: "medium".to_string(),
-    }
-}
-
-fn seed(ctx: &ToolRuntimeContext, items: Vec<todo::Todo>) {
-    let input = serde_json::json!({ "todos": items }).to_string();
-    todo::write(&input, ctx).expect("seed todos");
-}
-
-fn read(ctx: &ToolRuntimeContext) -> Vec<todo::Todo> {
-    serde_json::from_str(&todo::read(ctx).expect("read todos")).expect("todo json")
+fn write(ctx: &ToolRuntimeContext, state: &mut super::ToolSessionState, input: &str) {
+    super::tools_exec::run_tool_and_record(
+        &mut Session::new(ctx.session.clone()),
+        "todowrite",
+        input,
+        ctx,
+        false,
+        &mut |_| true,
+        state,
+    )
+    .expect("todo result");
 }
 
 #[test]
-fn maybe_mark_todo_in_progress_updates_first_pending_item_silently() {
-    let session_id = unique_session("todos-progress");
-    let ctx = ctx(&session_id);
-    seed(
+fn pending_and_blocked_steps_only_run_after_an_explicit_start() {
+    let ctx = ctx();
+    let mut state = super::ToolSessionState::default();
+    write(
         &ctx,
-        vec![
-            item("1", "done", "completed"),
-            item("2", "first", "pending"),
-            item("3", "second", "pending"),
-        ],
+        &mut state,
+        r#"{"todos":[{"id":1,"content":"prepare"},{"id":2,"content":"ship","status":"blocked"}]}"#,
     );
-    let mut session = Session::new(session_id);
-    let mut tool_state = super::super::ToolSessionState::default();
+    assert!(state.todo_written);
+    assert!(!has_active_todo(&ctx, &state));
 
-    super::maybe_mark_todo_in_progress(&mut session, &ctx, &mut tool_state);
+    write(&ctx, &mut state, r#"{"merge":true,"todos":[{"id":2,"status":"in_progress"}]}"#);
+    assert!(has_active_todo(&ctx, &state));
+    write(&ctx, &mut state, r#"{"merge":true,"todos":[{"id":2,"status":"blocked"}]}"#);
+    assert!(!has_active_todo(&ctx, &state));
 
-    let items = read(&ctx);
-    assert_eq!(items[0].status, "completed");
-    assert_eq!(items[1].status, "in_progress");
-    assert_eq!(items[2].status, "pending");
-    assert!(session.messages.iter().any(|message| matches!(message.role, Role::Tool)));
+    let result = crate::tools::execute_tool_call("todoread", "{}", &ctx).expect("read todos");
+    assert_eq!(result.data["todos"][0]["status"], "pending");
+    assert_eq!(result.data["todos"][1]["status"], "blocked");
 }
 
 #[test]
-fn maybe_mark_todo_in_progress_noops_when_a_later_item_is_already_in_progress() {
-    let session_id = unique_session("todos-progress-noop");
-    let ctx = ctx(&session_id);
-    seed(&ctx, vec![item("1", "waiting", "pending"), item("2", "active", "in_progress")]);
-    let mut session = Session::new(session_id);
-    let mut tool_state = super::super::ToolSessionState::default();
+fn reading_an_old_plan_does_not_start_it_in_a_new_turn() {
+    let ctx = ctx();
+    let mut first = super::ToolSessionState::default();
+    write(&ctx, &mut first, r#"{"todos":[{"content":"deploy","status":"in_progress"}]}"#);
+    assert!(has_active_todo(&ctx, &first));
 
-    super::maybe_mark_todo_in_progress(&mut session, &ctx, &mut tool_state);
-
-    let items = read(&ctx);
-    assert_eq!(items[0].status, "pending");
-    assert_eq!(items[1].status, "in_progress");
-    assert!(session.messages.is_empty());
+    let mut next = super::ToolSessionState::default();
+    super::tools_exec::run_tool_and_record(
+        &mut Session::new(ctx.session.clone()),
+        "todoread",
+        "{}",
+        &ctx,
+        false,
+        &mut |_| true,
+        &mut next,
+    )
+    .expect("read old plan");
+    assert!(!has_active_todo(&ctx, &next));
+    write(&ctx, &mut next, r#"{"merge":true,"todos":[{"id":9,"status":"completed"}]}"#);
+    assert!(!next.todo_written);
+    assert!(!has_active_todo(&ctx, &next));
 }
 
 #[test]
-fn maybe_mark_todo_in_progress_noops_for_empty_list_without_side_effects() {
-    let session_id = unique_session("todos-progress-empty");
-    let ctx = ctx(&session_id);
-    seed(&ctx, Vec::new());
-    let mut session = Session::new(session_id);
-    let mut tool_state = super::super::ToolSessionState::default();
-
-    super::maybe_mark_todo_in_progress(&mut session, &ctx, &mut tool_state);
-
-    assert!(read(&ctx).is_empty());
-    assert!(session.messages.is_empty());
+fn a_new_turn_can_repeat_completed_steps_without_starting_new_ones() {
+    let ctx = ctx();
+    let mut first = super::ToolSessionState { non_todo_tool_runs: 1, ..Default::default() };
+    write(&ctx, &mut first, r#"{"todos":[{"id":1,"content":"build","status":"completed"}]}"#);
+    let mut next = super::ToolSessionState::default();
+    write(
+        &ctx,
+        &mut next,
+        r#"{"todos":[{"id":1,"content":"publish","status":"completed"},{"id":2,"content":"build","status":"completed"}]}"#,
+    );
+    let result = crate::tools::execute_tool_call("todoread", "{}", &ctx).expect("read replan");
+    assert_eq!(result.data["todos"][0]["status"], "pending");
+    assert_eq!(result.data["todos"][1]["status"], "completed");
+    assert!(!has_active_todo(&ctx, &next));
 }

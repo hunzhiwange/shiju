@@ -62,7 +62,8 @@ pub struct ToolSessionState {
 
     pub non_todo_tool_runs: u64,
 
-    pub todos_at_last_continuation: Option<usize>,
+    pub todo_written: bool,
+    pub todo_reminded: bool,
 
     pub agent_background_children: Vec<String>,
 

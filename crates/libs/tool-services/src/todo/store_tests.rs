@@ -1,4 +1,4 @@
-use super::store::{read_for_tool, read_for_ui, recover_lock, write_todos};
+use super::store::{read_for_ui, recover_lock, write_todos};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -36,7 +36,7 @@ fn recover_lock_clears_poisoned_state() {
 fn read_empty_session_returns_empty_list() {
     let session = session("empty");
     assert!(read_for_ui(&session).is_empty());
-    assert!(read_for_tool(&session).unwrap().is_empty());
+    assert!(super::read_session_todos(&session).is_empty());
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn write_todos_replaces_and_normalizes_items() {
     .expect("write succeeds");
 
     assert!(output.contains("\"content\": \"task\""));
-    let todos = read_for_tool(&session).expect("read succeeds");
+    let todos = super::read_session_todos(&session);
     assert_eq!(todos[0].id, "1");
 }
 
@@ -60,7 +60,7 @@ fn write_todos_merge_updates_existing_item() {
     write_todos(&session, json!({"merge": true, "todos": [{"id": 1, "status": "completed"}]}))
         .expect("merge succeeds");
 
-    let todos = read_for_tool(&session).expect("read succeeds");
+    let todos = super::read_session_todos(&session);
     assert_eq!(todos[0].status, "completed");
 }
 
@@ -93,11 +93,64 @@ fn merge_updates_by_content_and_prepends_new_items() {
 }
 
 #[test]
-fn merge_ignores_patch_without_content_when_target_missing() {
+fn merge_rejects_unknown_ids_without_applying_partial_progress() {
     let session = session("missing-target");
-    let output =
-        write_todos(&session, json!({"merge": true, "todos": [{"id": "missing"}]})).unwrap();
-    assert!(parse(&output).is_empty());
+    write_todos(&session, json!({"todos": [{"id":"1", "content":"task"}]})).unwrap();
+    let error = write_todos(
+        &session,
+        json!({"merge":true, "todos":[
+            {"id":"1","status":"completed"}, {"id":"missing","status":"blocked"}
+        ]}),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("TodoRead"));
+    assert_eq!(read_for_ui(&session)[0].status, "pending");
+}
+
+#[test]
+fn advancing_requires_one_active_step_after_applying_all_patches() {
+    let session = session("one-active");
+    write_todos(
+        &session,
+        json!({"todos":[
+            {"id":1,"content":"build","status":"in_progress"}, {"id":2,"content":"publish"}
+        ]}),
+    )
+    .unwrap();
+    let conflict = json!({"merge":true,"todos":[{"id":2,"status":"in_progress"}]});
+    assert!(write_todos(&session, conflict).is_err());
+    assert_eq!(read_for_ui(&session)[1].status, "pending");
+
+    write_todos(
+        &session,
+        json!({"merge":true,"todos":[
+            {"id":2,"status":"in_progress"}, {"id":1,"status":"completed"}
+        ]}),
+    )
+    .unwrap();
+    let items = read_for_ui(&session);
+    assert_eq!(items[0].status, "completed");
+    assert_eq!(items[1].status, "in_progress");
+}
+
+#[test]
+fn blocked_todos_can_resume_and_finish_without_losing_their_identity() {
+    let session = session("resume");
+    write_todos(&session, json!({"todos": [{"id":1,"content":"publish"}]})).unwrap();
+    for status in ["blocked", "in_progress", "completed"] {
+        let result =
+            write_todos(&session, json!({"merge":true,"todos":[{"id":1,"status":status}]}))
+                .unwrap();
+        let todos = parse(&result);
+        assert_eq!(todos.len(), 1);
+        assert_eq!(todos[0]["status"], status);
+        assert_eq!(todos[0]["id"], "1");
+        assert_eq!(todos[0]["content"], "publish");
+    }
+    assert!(
+        write_todos(&session, json!({"merge":true,"todos":[{"id":1,"status":"done"}]}),).is_err()
+    );
+    assert_eq!(read_for_ui(&session)[0].status, "completed");
 }
 
 #[test]

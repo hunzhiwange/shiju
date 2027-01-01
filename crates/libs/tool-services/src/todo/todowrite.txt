@@ -1,16 +1,12 @@
-Create or update the current session's task list. Each item has an id, content, status, and priority.
+Update the current task plan. Keep steps short and verifiable. Use at most one in_progress step.
 
-Arguments and update rules:
-- Always supply a `todos` array. Status must be pending, in_progress, completed, or cancelled. Priority must be low, medium, or high; new items default to pending and medium.
-- Create a list with `merge:false`, short task descriptions, and distinct stable ids. This REPLACES the entire list: omitted tasks are removed. Use replacement only for initial creation or intentional replanning, preserving retained tasks and their ids.
-- For later updates, use `merge:true` and send ONLY changed items and fields. Prefer an existing id plus status; omit content and priority when unchanged. Omitted tasks and fields are preserved.
-- If the current id is unknown, use TodoRead to recover it. Content can also locate an item, but when supplied it is matched before id: do not send another task's content with an id.
-- To add an item with merge:true, supply a new distinct id and content. An unmatched id without content does not create a task; do not invent ids for status updates.
-- Use actual tool calls with JSON arguments, not slash commands or JSON printed in ordinary text. Check the result; a failed call does not update the list.
+- Create or intentionally replace the whole plan with merge:false. Supply content and a distinct positive numeric id for each item. Omitted items are removed.
+- Use merge:true for progress updates. Send only changed fields and the ids returned by the tool. Use TodoRead if unsure. To add a step, include content and a new id. Content is matched before id.
+- Use pending for later steps and in_progress for the step being worked on. Mark all verified steps completed before replying, including the last step. Use cancelled only for work no longer required.
+- Mark steps blocked when they require user input, permission, or an external change. Continue independent work. If only blocked steps remain, explain how to resume and end the turn. Resume with the same id once conditions change.
+- Priority defaults to medium and may be low, medium, or high.
 
-Examples (arguments to TodoWrite):
-Create: {"merge":false,"todos":[{"id":"1","content":"Inspect relevant code","status":"in_progress"},{"id":"2","content":"Implement and verify fix","status":"pending"}]}
-Advance: {"merge":true,"todos":[{"id":"1","status":"completed"},{"id":"2","status":"in_progress"}]}
-Finish: {"merge":true,"todos":[{"id":"2","status":"completed"}]}
-
-Keep at most one item in_progress. Mark each step completed as soon as the work and required verification succeed. Before replying, update any earlier step that already succeeded using its existing ID. When remaining work depends on an external change, leave it unfinished, state what is needed to resume, and end the turn. Use cancelled only for work that is no longer required.
+Create {"merge":false,"todos":[{"id":"1","content":"Inspect code","status":"in_progress"},{"id":"2","content":"Verify fix","status":"pending"}]}
+Advance {"merge":true,"todos":[{"id":"1","status":"completed"},{"id":"2","status":"in_progress"}]}
+Pause {"merge":true,"todos":[{"id":"2","status":"blocked"}]}
+Finish {"merge":true,"todos":[{"id":"2","status":"completed"}]}

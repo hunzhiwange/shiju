@@ -124,3 +124,62 @@ fn maybe_update_todos_returns_false_when_all_todos_are_completed() {
     assert!(session.messages.is_empty());
     assert!(events.is_empty());
 }
+
+#[test]
+fn maybe_update_todos_after_work_injects_reminder_without_extra_llm_call() {
+    let _stream_guard = super::super::llm_runner::test_llm_stream_guard();
+    let session_id = unique_session_id("in-progress-reminder");
+    let ctx = ToolRuntimeContext::new(session_id.clone(), None);
+    todo::write(
+        &serde_json::json!({
+            "todos": [
+                { "id": "1", "content": "implement task", "status": "in_progress", "priority": "high" }
+            ]
+        })
+        .to_string(),
+        &ctx,
+    )
+    .expect("in_progress todo should be written");
+    let mut session = Session::new(session_id.clone());
+    let mut tool_state = super::super::ToolSessionState::default();
+    tool_state.todo_written = true;
+    let mut usage = models::TokenUsage {
+        input_tokens: 7,
+        output_tokens: 3,
+        cached_tokens: 2,
+        reasoning_tokens: 1,
+    };
+    let original_usage = usage.clone();
+    let mut llm_messages = vec![serde_json::json!({
+        "role": "tool",
+        "tool_call_id": "call-read",
+        "content": "read result"
+    })];
+    let mut events = Vec::new();
+
+    let updated = super::maybe_update_todos_after_work(
+        &mut session,
+        &ctx,
+        Some("openai/gpt-5".to_string()),
+        "base system",
+        &allowed(&[TODO_WRITE_TOOL_ID, TODO_WRITE_TOOL_ALIAS]),
+        &mut llm_messages,
+        &mut usage,
+        &mut |event| {
+            events.push(event);
+            true
+        },
+        &mut tool_state,
+    );
+
+    assert!(!updated);
+    assert_eq!(usage, original_usage);
+    assert!(session.messages.is_empty());
+    assert!(events.is_empty());
+    assert!(super::super::llm_runner::take_test_llm_messages(&session_id).is_empty());
+    assert_eq!(llm_messages.len(), 1);
+    let content = llm_messages[0]["content"].as_str().expect("tool content should be string");
+    assert!(content.contains("read result"));
+    assert!(content.contains("<system-reminder>"));
+    assert!(content.contains("TodoWrite"));
+}

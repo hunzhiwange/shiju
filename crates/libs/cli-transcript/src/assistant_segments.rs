@@ -268,7 +268,7 @@ fn render_todo_card(
             )
         },
     ]));
-    out.push(Line::from(vec![
+    let mut counts = vec![
         Span::raw("  "),
         Span::styled(
             format!(" ✓{} ", data.done),
@@ -284,7 +284,15 @@ fn render_todo_card(
             format!(" ○{} ", data.pending),
             Style::default().fg(PENDING_BADGE_FG).bg(PENDING_BADGE_BG),
         ),
-    ]));
+    ];
+    if data.blocked > 0 {
+        counts.push(Span::styled(format!(" !{} ", data.blocked), Style::default().fg(WARNING)));
+    }
+    if data.cancelled > 0 {
+        counts
+            .push(Span::styled(format!(" –{} ", data.cancelled), Style::default().fg(TEXT_SUBTLE)));
+    }
+    out.push(Line::from(counts));
 
     let preview_count =
         if expand_tool_details { data.items.len() } else { data.items.len().min(3) };

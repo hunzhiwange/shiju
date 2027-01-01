@@ -9,7 +9,7 @@ fn todowrite_completed_rewritten_to_pending_when_merge_false() {
         })
         .to_string();
 
-        let out = crate::tool_output::rewrite_todowrite_completed_when_no_work(&input);
+        let out = crate::tool_output::rewrite_todowrite_completed_when_no_work(&input, &[]);
 
         let v = serde_json::from_str::<serde_json::Value>(&out).unwrap();
         let todos = v.get("todos").and_then(|x| x.as_array()).unwrap();
@@ -29,13 +29,13 @@ fn todowrite_rewrites_new_merge_items_but_keeps_status_only_patches() {
         })
         .to_string();
 
-        let out = crate::tool_output::rewrite_todowrite_completed_when_no_work(&input);
+        let out = crate::tool_output::rewrite_todowrite_completed_when_no_work(&input, &[]);
 
         let v = serde_json::from_str::<serde_json::Value>(&out).unwrap();
         let todos = v.get("todos").and_then(|x| x.as_array()).unwrap();
 
         assert_eq!(todos[0].get("status").and_then(|s| s.as_str()), Some("completed"));
-        assert_eq!(todos[1].get("status").and_then(|s| s.as_str()), Some("in_progress"));
+        assert_eq!(todos[1].get("status").and_then(|s| s.as_str()), Some("pending"));
     }
 
 #[test]

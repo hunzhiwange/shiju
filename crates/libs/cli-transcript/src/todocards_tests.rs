@@ -35,7 +35,8 @@ fn todo_status_symbol_maps_known_statuses_and_defaults_unknowns() {
     assert_eq!(todo_status_symbol("completed"), "✓");
     assert_eq!(todo_status_symbol("in_progress"), "·");
     assert_eq!(todo_status_symbol("pending"), "○");
-    assert_eq!(todo_status_symbol("cancelled"), "○");
+    assert_eq!(todo_status_symbol("blocked"), "!");
+    assert_eq!(todo_status_symbol("cancelled"), "–");
     assert_eq!(todo_status_symbol(""), "○");
 }
 
@@ -53,7 +54,8 @@ fn parse_todos_from_array_counts_trims_and_preserves_order() {
     assert_eq!(data.total, 4);
     assert_eq!(data.done, 1);
     assert_eq!(data.running, 1);
-    assert_eq!(data.pending, 2);
+    assert_eq!(data.blocked, 1);
+    assert_eq!(data.pending, 1);
     assert_eq!(
         data.items,
         vec![

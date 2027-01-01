@@ -65,13 +65,21 @@ fn apply_todo_update_step_accumulates_usage_and_stops_without_tool_calls() {
 }
 
 #[test]
-fn apply_todo_update_step_records_assistant_message_and_skips_non_todowrite_calls() {
+fn automatic_updates_skip_foreign_calls_and_plan_replacements_without_orphaned_history() {
     let mut usage = models::TokenUsage::default();
     let mut llm_messages = Vec::new();
     let step = llm_step(
         models::TokenUsage::default(),
         "checked progress",
-        vec![tool_call("call-read", "read", r#"{"path":"notes.md"}"#)],
+        vec![
+            tool_call("call-read", "read", r#"{"path":"notes.md"}"#),
+            tool_call("replace", TODO_WRITE_TOOL_ID, r#"{"todos":[]}"#),
+            tool_call(
+                "rename",
+                TODO_WRITE_TOOL_ID,
+                r#"{"merge":true,"todos":[{"id":1,"content":"other","status":"completed"}]}"#,
+            ),
+        ],
     );
 
     let updated = super::apply_todo_update_step(&mut llm_messages, &mut usage, step, |_| {
@@ -79,10 +87,7 @@ fn apply_todo_update_step_records_assistant_message_and_skips_non_todowrite_call
     });
 
     assert!(!updated);
-    assert_eq!(llm_messages.len(), 1);
-    assert_eq!(llm_messages[0]["role"], "assistant");
-    assert_eq!(llm_messages[0]["reasoning_content"], "checked progress");
-    assert_eq!(llm_messages[0]["tool_calls"][0]["function"]["name"], "read");
+    assert!(llm_messages.is_empty());
 }
 
 #[test]
@@ -122,6 +127,8 @@ fn apply_todo_update_step_executes_only_todowrite_alias_and_records_result() {
     assert_eq!(usage.cached_tokens, 7);
     assert_eq!(usage.reasoning_tokens, 8);
     assert_eq!(llm_messages.len(), 2);
+    assert_eq!(llm_messages[0]["tool_calls"].as_array().unwrap().len(), 1);
+    assert_eq!(llm_messages[0]["tool_calls"][0]["id"], "call-todo");
     assert_eq!(llm_messages[1]["role"], "tool");
     assert_eq!(llm_messages[1]["tool_call_id"], "call-todo");
     assert_eq!(llm_messages[1]["content"], "todo updated");
@@ -134,7 +141,11 @@ fn apply_todo_update_step_preserves_empty_todowrite_result() {
     let step = llm_step(
         models::TokenUsage::default(),
         "",
-        vec![tool_call("call-todo", TODO_WRITE_TOOL_ID, "{}")],
+        vec![tool_call(
+            "call-todo",
+            TODO_WRITE_TOOL_ID,
+            r#"{"merge":true,"todos":[{"id":1,"status":"blocked"}]}"#,
+        )],
     );
 
     let updated =
@@ -154,9 +165,17 @@ fn apply_todo_update_step_executes_multiple_todowrites_in_order() {
         models::TokenUsage::default(),
         "update both items",
         vec![
-            tool_call("call-first", TODO_WRITE_TOOL_ID, r#"{"todos":[{"id":"1"}]}"#),
+            tool_call(
+                "call-first",
+                TODO_WRITE_TOOL_ID,
+                r#"{"merge":true,"todos":[{"id":"1","status":"completed"}]}"#,
+            ),
             tool_call("call-read", "read", r#"{"path":"notes.md"}"#),
-            tool_call("call-second", TODO_WRITE_TOOL_ALIAS, r#"{"todos":[{"id":"2"}]}"#),
+            tool_call(
+                "call-second",
+                TODO_WRITE_TOOL_ALIAS,
+                r#"{"merge":true,"todos":[{"id":"2","status":"blocked"}]}"#,
+            ),
         ],
     );
     let mut executed = Vec::new();
@@ -173,4 +192,36 @@ fn apply_todo_update_step_executes_multiple_todowrites_in_order() {
     assert_eq!(llm_messages[1]["content"], "updated call-first");
     assert_eq!(llm_messages[2]["tool_call_id"], "call-second");
     assert_eq!(llm_messages[2]["content"], "updated call-second");
+}
+
+#[test]
+fn inject_todo_update_reminder_appends_to_trailing_tool_message_and_is_idempotent() {
+    let mut llm_messages = vec![
+        serde_json::json!({ "role": "user", "content": "inspect repo" }),
+        serde_json::json!({ "role": "tool", "tool_call_id": "call-1", "content": "file body" }),
+    ];
+
+    assert!(super::inject_todo_update_reminder(&mut llm_messages));
+    assert_eq!(llm_messages.len(), 2);
+    let content = llm_messages[1]["content"].as_str().expect("tool content should remain string");
+    assert!(content.starts_with("file body\n\n"));
+    assert!(content.ends_with(super::TODO_UPDATE_SYSTEM_REMINDER));
+
+    let after_first = content.to_string();
+    assert!(!super::inject_todo_update_reminder(&mut llm_messages));
+    assert_eq!(llm_messages.len(), 2);
+    assert_eq!(llm_messages[1]["content"], after_first);
+}
+
+#[test]
+fn inject_todo_update_reminder_appends_user_message_when_no_trailing_tool_message() {
+    let mut llm_messages = vec![serde_json::json!({ "role": "assistant", "content": "working" })];
+
+    assert!(super::inject_todo_update_reminder(&mut llm_messages));
+    assert_eq!(llm_messages.len(), 2);
+    assert_eq!(llm_messages[1]["role"], "user");
+    assert_eq!(llm_messages[1]["content"], super::TODO_UPDATE_SYSTEM_REMINDER);
+
+    assert!(!super::inject_todo_update_reminder(&mut llm_messages));
+    assert_eq!(llm_messages.len(), 2);
 }

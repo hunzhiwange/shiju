@@ -163,22 +163,19 @@ pub fn handle_assistant_text_branch<H: RunnerHost>(
         "session processor accepted assistant response without tool calls"
     );
 
-    if allowed_tools.iter().any(|name| tool_types::todo_ids::is_todo_write_tool_id(name))
-        && let remaining = crate::runner_todos::count_incomplete_todos(&ctx.session)
-        && remaining > 0
-        && tool_state.todos_at_last_continuation.is_none_or(|previous| remaining < previous)
+    if !tool_state.todo_reminded
+        && allowed_tools.iter().any(|name| tool_types::todo_ids::is_todo_write_tool_id(name))
+        && crate::runner_todos::has_active_todo(ctx, tool_state)
     {
-        tool_state.todos_at_last_continuation = Some(remaining);
-        let message = "任务未完成，请先依据已有结果核对待办。列表不确定时调用 TodoRead。用 TodoWrite 补记所有确已完成的项，包括排在前面漏更新的项，复用原 ID。继续处理能推进的工作，仅在条件变化或有可行替代方案时重试。若剩余项只能等待用户、权限或外部服务恢复，保留未完成状态并说明阻塞和恢复条件，然后结束本轮。";
+        tool_state.todo_reminded = true;
+        let message = "本轮计划中仍有进行中的步骤。用 TodoWrite 核对进度，已验证的标为 completed，需等待用户、权限或外部变化的标为 blocked。仅继续当前请求中可以推进的工作。若只剩阻塞项，说明恢复条件并结束，不要重复尝试或复述清单。";
         tracing::info!(
             target: "vw_agent",
             session_id = %req.session,
             step_index,
-            remaining,
             "session processor requested todo reconciliation"
         );
-        session.push(Role::User, message.to_string());
-        llm_messages.push(json!({ "role": "user", "content": message }));
+        llm_messages.push(json!({ "role": "system", "content": message }));
         if !on_event(StreamEvent::TodoContinuation) {
             return false;
         }

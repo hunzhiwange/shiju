@@ -309,7 +309,10 @@ pub fn compact_tool_output_for_ui(name: &str, output: &str) -> String {
     output.to_string()
 }
 
-pub fn rewrite_todowrite_completed_when_no_work(input: &str) -> String {
+pub fn rewrite_todowrite_completed_when_no_work(
+    input: &str,
+    existing: &[todo_types::Todo],
+) -> String {
     let raw = input.trim();
     if raw.is_empty() || !raw.starts_with('{') {
         return input.to_string();
@@ -329,16 +332,18 @@ pub fn rewrite_todowrite_completed_when_no_work(input: &str) -> String {
         let Some(status) = obj.get("status").and_then(|s| s.as_str()) else {
             continue;
         };
-        let existing_item_patch = merge && obj.get("content").is_none_or(Value::is_null);
-        if status == "completed" && !existing_item_patch {
-            obj.insert(
-                "status".to_string(),
-                Value::String(if merge {
-                    "in_progress".to_string()
-                } else {
-                    "pending".to_string()
-                }),
-            );
+        if status.trim() != "completed" {
+            continue;
+        }
+        // A replan can repeat verified steps. Numeric ids alone may be reused by a new plan.
+        let known = match obj.get("content").and_then(Value::as_str) {
+            Some(content) => existing.iter().any(|todo| {
+                todo.content == content.trim() && (merge || todo.status == "completed")
+            }),
+            None => merge,
+        };
+        if !known {
+            obj.insert("status".to_string(), Value::String("pending".to_string()));
             changed = true;
         }
     }

@@ -4,7 +4,8 @@ use super::Todo;
 
 fn status_rank(status: &str) -> u8 {
     match status {
-        "completed" => 3,
+        "completed" => 4,
+        "blocked" | "cancelled" => 3,
         "in_progress" => 2,
         "pending" => 1,
         _ => 0,

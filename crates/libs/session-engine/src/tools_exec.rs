@@ -856,6 +856,8 @@ pub fn record_computed_tool(
     }
     if computed.is_non_todo {
         tool_state.non_todo_tool_runs = tool_state.non_todo_tool_runs.saturating_add(1);
+    } else if computed.success && is_todo_write_tool_id(&computed.tool) {
+        tool_state.todo_written = true;
     }
 }
 
@@ -1034,7 +1036,10 @@ pub fn run_tool_and_record_with_protocol<H: ToolExecutionHost>(
     }
 
     let input_effective = if should_rewrite_todowrite(name, tool_state.non_todo_tool_runs) {
-        crate::tool_output::rewrite_todowrite_completed_when_no_work(input)
+        crate::tool_output::rewrite_todowrite_completed_when_no_work(
+            input,
+            &crate::runner_todos::current_todos(ctx),
+        )
     } else {
         input.to_string()
     };
@@ -1165,6 +1170,8 @@ pub fn run_tool_and_record_with_protocol<H: ToolExecutionHost>(
 
     if is_non_todo_tool(name) {
         tool_state.non_todo_tool_runs = tool_state.non_todo_tool_runs.saturating_add(1);
+    } else if success && is_todo_write_tool_id(name) {
+        tool_state.todo_written = true;
     }
 
     Some(ToolProtocolOutput {
@@ -1345,7 +1352,10 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
         let input_raw = params.to_string();
 
         let input_effective = if should_rewrite_todowrite(tool, non_todo_runs_snapshot) {
-            crate::tool_output::rewrite_todowrite_completed_when_no_work(&input_raw)
+            crate::tool_output::rewrite_todowrite_completed_when_no_work(
+                &input_raw,
+                &crate::runner_todos::current_todos(ctx),
+            )
         } else {
             input_raw
         };

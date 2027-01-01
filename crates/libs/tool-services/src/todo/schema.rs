@@ -1,6 +1,9 @@
 use serde::Deserialize;
 use todo_types::{de_opt_string_or_number, default_todo_priority, default_todo_status};
 
+pub(super) const TODO_STATUSES: &[&str] =
+    &["pending", "in_progress", "blocked", "completed", "cancelled"];
+
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct WriteArgs {
     pub(super) todos: Vec<serde_json::Value>,

@@ -22,13 +22,12 @@ use serde_json::{Value, json};
 use vw_api_tools::ToolResultContentDto;
 
 pub use todo_types::{LegacyTodo, Todo};
+pub use self::store::read_session_todos_scoped;
 
-use self::store::{
-    read_for_tool, read_for_tool_scoped, read_for_ui, write_todos, write_todos_scoped,
-};
+use self::store::{read_for_ui, write_todos, write_todos_scoped};
 
 pub fn read_session_todos(session: &str) -> Vec<Todo> {
-    read_for_tool(session).unwrap_or_default()
+    read_for_ui(session)
 }
 
 pub fn write_session_todos(session: &str, todos: Vec<Todo>) -> anyhow::Result<String> {
@@ -104,7 +103,7 @@ impl Tool for TodoReadTool {
     }
 
     async fn call(&self, _input: Value) -> anyhow::Result<ToolCallResult> {
-        let todos = read_for_tool_scoped(&self.session, self.scope.as_deref())?;
+        let todos = read_session_todos_scoped(&self.session, self.scope.as_deref());
         let todo_count = todos.len();
         let output = serde_json::to_string_pretty(&todos)?;
         let data = json!({ "todos": todos });
@@ -125,7 +124,7 @@ impl Tool for TodoReadTool {
     }
 
     async fn execute(&self, _args: serde_json::Value) -> anyhow::Result<ToolResult> {
-        let normalized = read_for_tool_scoped(&self.session, self.scope.as_deref())?;
+        let normalized = read_session_todos_scoped(&self.session, self.scope.as_deref());
         let output = serde_json::to_string_pretty(&normalized)?;
         Ok(ToolResult { success: true, output, error: None })
     }
@@ -176,7 +175,8 @@ impl Tool for TodoWriteTool {
                                 "type": "string"
                             },
                             "status": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": schema::TODO_STATUSES
                             },
                             "priority": {
                                 "type": "string"
@@ -208,16 +208,15 @@ impl Tool for TodoWriteTool {
     }
 
     async fn call(&self, input: Value) -> anyhow::Result<ToolCallResult> {
-
-        let args: schema::WriteArgs = serde_json::from_value(input.clone())?;
-        let previous = read_for_tool_scoped(&self.session, self.scope.as_deref())?;
-        let output = write_todos_scoped(&self.session, input, self.scope.as_deref())?;
-        let next = read_for_tool_scoped(&self.session, self.scope.as_deref())?;
+        let args: schema::WriteArgs = serde_json::from_value(input)?;
+        let merge = args.merge;
+        let (previous, next) = write_todos_scoped(&self.session, args, self.scope.as_deref())?;
+        let output = serde_json::to_string_pretty(&next)?;
         let next_count = next.len();
         let data = json!({
             "oldTodos": previous,
             "newTodos": next,
-            "merge": args.merge,
+            "merge": merge,
         });
 
         Ok(ToolCallResult {
@@ -230,7 +229,7 @@ impl Tool for TodoWriteTool {
                 summary: Some(format!("Updated {} todo(s)", next_count)),
                 metadata: json!({
                     "count": next_count,
-                    "merge": args.merge,
+                    "merge": merge,
                 }),
             }),
             telemetry: Some(ToolCallTelemetry { success: true, ..ToolCallTelemetry::default() }),
@@ -239,8 +238,9 @@ impl Tool for TodoWriteTool {
     }
 
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
-
-        let output = write_todos_scoped(&self.session, args, self.scope.as_deref())?;
+        let args = serde_json::from_value(args)?;
+        let (_, next) = write_todos_scoped(&self.session, args, self.scope.as_deref())?;
+        let output = serde_json::to_string_pretty(&next)?;
 
         Ok(ToolResult { success: true, output, error: None })
     }

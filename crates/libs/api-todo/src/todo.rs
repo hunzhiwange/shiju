@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 pub enum TodoStatus {
     Pending,
     InProgress,
+    Blocked,
     Completed,
     Cancelled,
 }

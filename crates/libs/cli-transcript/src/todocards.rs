@@ -18,6 +18,8 @@ pub(crate) fn todo_status_symbol(status: &str) -> &'static str {
     match status {
         "completed" => "✓",
         "in_progress" => "·",
+        "blocked" => "!",
+        "cancelled" => "–",
         _ => "○",
     }
 }
@@ -28,6 +30,8 @@ pub(crate) struct TodoCardData {
     pub(crate) done: usize,
     pub(crate) running: usize,
     pub(crate) pending: usize,
+    pub(crate) blocked: usize,
+    pub(crate) cancelled: usize,
     pub(crate) items: Vec<(String, String)>,
 }
 
@@ -44,6 +48,8 @@ pub(crate) fn parse_todos_from_array(arr: &[serde_json::Value]) -> TodoCardData 
         match status.as_str() {
             "completed" => out.done = out.done.saturating_add(1),
             "in_progress" => out.running = out.running.saturating_add(1),
+            "blocked" => out.blocked += 1,
+            "cancelled" => out.cancelled += 1,
             _ => out.pending = out.pending.saturating_add(1),
         }
 

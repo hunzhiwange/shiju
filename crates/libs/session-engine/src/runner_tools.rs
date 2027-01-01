@@ -32,7 +32,6 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
     ) {
         llm_messages.push(message);
     }
-    crate::runner_todos::maybe_mark_todo_in_progress::<H>(session, ctx, tool_state);
 
     let mut calls = std::borrow::Cow::Borrowed(step_out.tool_calls.as_slice());
     for (index, call) in step_out.tool_calls.iter().enumerate() {
@@ -199,6 +198,63 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
                 return false;
             }
             continue;
+        } else if max_parallel_subagent_calls > 1
+            && crate::runner::can_run_tool_in_parallel::<H>(call, ctx, allowed_tools, is_last_step)
+        {
+            let group_start = call_index;
+            while call_index < calls.len()
+                && crate::runner::can_run_tool_in_parallel::<H>(
+                    &calls[call_index],
+                    ctx,
+                    allowed_tools,
+                    is_last_step,
+                )
+            {
+                call_index += 1;
+            }
+            let grouped_calls = &calls[group_start..call_index];
+            if grouped_calls.len() > 1 {
+                crate::runner::run_concurrent_tools_and_record::<H>(
+                    session,
+                    ctx,
+                    grouped_calls,
+                    &tool_context,
+                    max_parallel_subagent_calls,
+                    true,
+                    on_event,
+                    tool_state,
+                    session_protocol,
+                    llm_messages,
+                );
+                continue;
+            }
+            call_index = group_start;
+            let output = crate::tools_exec::run_tool_and_record_with_protocol::<H::CtxHost>(
+                session,
+                &call.name,
+                &call.arguments,
+                &tool_context(&call.id),
+                true,
+                on_event,
+                tool_state,
+            );
+            if let Some(mut output) = output {
+                if matches!(call.name.as_str(), "knowledge_search" | "knowledge_read")
+                    && let Some(ids) = ctx.tool_use_context().knowledge_dataset_ids()
+                {
+                    output.content_for_model = tool_state.knowledge.stage(
+                        &call.name, output.success, &output.content_for_model, ids,
+                    );
+                }
+                session_protocol.consume_tool_output(
+                    &call.name,
+                    &output.extra_messages,
+                    llm_messages,
+                );
+                output.content_for_model
+            } else {
+                String::new()
+            }
         } else {
             let output = crate::tools_exec::run_tool_and_record_with_protocol::<H::CtxHost>(
                 session,
@@ -233,6 +289,7 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
 
     let non_todo_runs_after = tool_state.non_todo_tool_runs;
     let ran_todo_update = non_todo_runs_after > non_todo_runs_before
+        && !is_last_step
         && !step_has_todowrite
         && !tool_state.computer_control_stalled()
         && crate::runner_todo_updates::maybe_update_todos_after_work::<H>(

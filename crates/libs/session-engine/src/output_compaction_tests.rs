@@ -211,27 +211,23 @@ fn compact_tool_output_for_ui_has_read_specific_rules() {
 
 #[test]
 fn rewrite_todowrite_completed_when_no_work_handles_noops_and_rewrites() {
-    assert_eq!(super::rewrite_todowrite_completed_when_no_work(""), "");
-    assert_eq!(super::rewrite_todowrite_completed_when_no_work("not json"), "not json");
-    assert_eq!(super::rewrite_todowrite_completed_when_no_work("{bad"), "{bad");
+    let rewrite = |input: &str| super::rewrite_todowrite_completed_when_no_work(input, &[]);
+    assert_eq!(rewrite(""), "");
+    assert_eq!(rewrite("not json"), "not json");
+    assert_eq!(rewrite("{bad"), "{bad");
+    assert_eq!(rewrite(r#"{"merge":true}"#), r#"{"merge":true}"#);
     assert_eq!(
-        super::rewrite_todowrite_completed_when_no_work(r#"{"merge":true}"#),
-        r#"{"merge":true}"#
-    );
-    assert_eq!(
-        super::rewrite_todowrite_completed_when_no_work(r#"{"todos":[{"status":"pending"}]}"#),
+        rewrite(r#"{"todos":[{"status":"pending"}]}"#),
         r#"{"todos":[{"status":"pending"}]}"#
     );
 
-    let pending = super::rewrite_todowrite_completed_when_no_work(
-        r#"{"todos":[{"id":"1","status":"completed"},42,{"id":"2"}]}"#,
-    );
+    let pending = rewrite(r#"{"todos":[{"id":"1","status":"completed"},42,{"id":"2"}]}"#);
     let pending: serde_json::Value = serde_json::from_str(&pending).expect("pending json");
     assert_eq!(pending["todos"][0]["status"], "pending");
     assert_eq!(pending["todos"][1].as_i64(), Some(42));
 
     let patch = r#"{"merge":true,"todos":[{"id":"1","status":"completed"}]}"#;
-    assert_eq!(super::rewrite_todowrite_completed_when_no_work(patch), patch);
+    assert_eq!(rewrite(patch), patch);
 }
 
 #[test]

@@ -61,6 +61,7 @@ fn todo_status_to_str(status: &TodoStatus) -> &'static str {
     match status {
         TodoStatus::Pending => "pending",
         TodoStatus::InProgress => "in_progress",
+        TodoStatus::Blocked => "blocked",
         TodoStatus::Completed => "completed",
         TodoStatus::Cancelled => "cancelled",
     }
@@ -78,6 +79,7 @@ fn todo_status_from_str(status: &str) -> TodoStatus {
     match status {
         "completed" => TodoStatus::Completed,
         "in_progress" => TodoStatus::InProgress,
+        "blocked" => TodoStatus::Blocked,
         "cancelled" => TodoStatus::Cancelled,
         _ => TodoStatus::Pending,
     }

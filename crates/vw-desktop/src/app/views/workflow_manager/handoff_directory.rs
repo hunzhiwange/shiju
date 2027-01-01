@@ -26,7 +26,7 @@ pub(super) fn project_path(app: &App) -> Option<String> {
     let preview_visible = if app.navigation_panels.show_system_settings {
         task_settings::active_tab(app) == Some(SystemTab::TaskWorkflow)
     } else {
-        app.navigation_tabs.screen == Screen::WorkflowManager
+        crate::app::resource_tabs::apps::content_screen(app) == Screen::WorkflowManager
     };
     super::creation_handoff_path(app)
         .or_else(|| active_drawer_path(app))
@@ -62,10 +62,10 @@ pub(super) fn refresh(app: &mut App) -> Task<Message> {
         let query = request.clone();
         let client = client.clone();
         Task::perform(async move { load(client?, &query).await }, move |result| {
-            Message::WorkflowManager(WorkflowManagerMessage::HandoffCapabilitiesLoaded {
+            Message::WorkflowManager(Box::new(WorkflowManagerMessage::HandoffCapabilitiesLoaded {
                 request: request.clone(),
                 result,
-            })
+            }))
         })
     }))
 }

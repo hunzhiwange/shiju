@@ -22,6 +22,11 @@ impl canvas::Program<super::Message> for Orb {
         let Event::Window(window::Event::RedrawRequested(now)) = event else {
             return None;
         };
+        // A canvas redraw schedules the entire window, even for this small icon.
+        if !self.expanded {
+            *start = None;
+            return None;
+        }
         start.get_or_insert(*now);
         Some(canvas::Action::request_redraw_at(*now + Duration::from_millis(33)))
     }

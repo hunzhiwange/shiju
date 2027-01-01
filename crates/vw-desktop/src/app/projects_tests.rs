@@ -27,16 +27,18 @@ async fn project_settings_refresh_task_reloads_agents_and_skills_for_project() {
 
     assert!(messages.iter().any(|message| matches!(
         message,
-        crate::app::Message::Settings(crate::app::message::settings::SettingsMessage::Agents(
-            crate::app::message::settings::AgentsMessage::ProjectChanged(project_path)
-        )) if project_path == "/repo/alpha"
+        crate::app::Message::Settings(settings)
+            if matches!(
+                settings.as_ref(),
+                crate::app::message::settings::SettingsMessage::Agents(
+                    crate::app::message::settings::AgentsMessage::ProjectChanged(project_path)
+                ) if project_path == "/repo/alpha"
+            )
     )));
     assert!(messages.iter().any(|message| matches!(
         message,
-        crate::app::Message::Settings(
-            crate::app::message::settings::SettingsMessage::SkillsRefresh
-        )
-    )));
+        crate::app::Message::Settings(__inner)
+     if matches!(__inner.as_ref(), crate::app::message::settings::SettingsMessage::SkillsRefresh))));
 }
 
 #[tokio::test]
@@ -48,8 +50,8 @@ async fn open_first_recent_project_or_home_goes_home_when_no_projects_remain() {
 
     assert!(messages.iter().any(|message| matches!(
         message,
-        crate::app::Message::View(crate::app::message::ViewMessage::GoHome)
-    )));
+        crate::app::Message::View(__inner)
+     if matches!(__inner.as_ref(), crate::app::message::ViewMessage::GoHome))));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -112,9 +114,9 @@ fn open_project_does_not_wait_for_chat_preferences() {
     set_gateway_port(server.port);
 
     app.project_input.project_path_input = home.path().display().to_string();
-    let task = app.update(crate::app::Message::Project(
+    let task = app.update(crate::app::Message::Project(Box::new(
         crate::app::message::ProjectMessage::OpenProjectPressed,
-    ));
+    )));
     returned.send(()).unwrap();
     assert!(!blocked.load(Ordering::SeqCst), "opening waited for the project preference GET");
 
@@ -170,7 +172,7 @@ fn project_preferences_ignore_an_earlier_visit_and_keep_the_draft() {
     let first_a = project_preferences_loaded(app.open_project("/repo/a".into()));
     let project_b = project_preferences_loaded(app.open_project("/repo/b".into()));
     let latest_a = project_preferences_loaded(
-        app.update(Message::View(ViewMessage::TabSelected("project_/repo/a".into()))),
+        app.update(Message::View(Box::new(ViewMessage::TabSelected("project_/repo/a".into())))),
     );
     app.current_session_runtime_mut().input_editor =
         iced::widget::text_editor::Content::with_text("draft kept");
@@ -232,7 +234,7 @@ fn late_project_read_preserves_a_manual_model_selection() {
             result = &mut load => panic!("GET finished before local selection: {result:?}"),
             seen = tokio::time::timeout(Duration::from_secs(5), get_seen) => seen.unwrap().unwrap(),
         }
-        let saves = app.update(Message::Chat(ChatMessage::ModelSelected("local-model".into())));
+        let saves = app.update(Message::Chat(Box::new(ChatMessage::ModelSelected("local-model".into()))));
         release_get.send(()).unwrap();
         let _ = app.update(load.await);
         assert_eq!(app.current_session_runtime().model, "local-model");

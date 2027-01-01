@@ -23,10 +23,10 @@ fn load_project_branches(path: String) -> ProjectBranchSnapshot {
 
 pub(crate) fn project_settings_refresh_task(project_path: String) -> Task<Message> {
     Task::batch(vec![
-        Task::done(Message::Settings(message::settings::SettingsMessage::Agents(
+        Task::done(Message::Settings(Box::new(message::settings::SettingsMessage::Agents(
             message::settings::AgentsMessage::ProjectChanged(project_path),
-        ))),
-        Task::done(Message::Settings(message::settings::SettingsMessage::SkillsRefresh)),
+        )))),
+        Task::done(Message::Settings(Box::new(message::settings::SettingsMessage::SkillsRefresh))),
     ])
 }
 
@@ -198,6 +198,7 @@ impl App {
     }
 
     pub(crate) fn reset_task_board_project_state(&mut self) {
+        crate::app::resource_tabs::board::runtime::leave(self);
         self.task_board.work_log = None;
         self.task_board.clear_work_project_snapshots();
         self.task_board.work_snapshot_project_id = None;
@@ -277,6 +278,8 @@ impl App {
         self.task_board.task_board_create_submit_success = false;
         self.task_board.task_board_edit_submit_success = false;
         self.task_board.task_board_is_import_mode = false;
+        self.task_board.import = Default::default();
+        self.task_board.task_board_import_editor = iced::widget::text_editor::Content::new();
         self.task_board.task_board_column_has_vertical_scrollbar.clear();
     }
 
@@ -329,16 +332,16 @@ impl App {
                             .unwrap_or_default()
                     },
                     move |result| {
-                        Message::Project(message::ProjectMessage::FileIndexLoaded {
+                        Message::Project(Box::new(message::ProjectMessage::FileIndexLoaded {
                             project_path: path,
                             result,
-                        })
+                        }))
                     },
                 )
             };
             Task::batch([
                 index,
-                Task::done(Message::Git(message::GitMessage::RefreshGitPanelData)),
+                Task::done(Message::Git(Box::new(message::GitMessage::RefreshGitPanelData))),
             ])
         }
     }
@@ -347,7 +350,7 @@ impl App {
         if let Some(path) = self.workspace_state.recent_projects.first().cloned() {
             self.open_project_and_index(path)
         } else {
-            Task::done(Message::View(message::ViewMessage::GoHome))
+            Task::done(Message::View(Box::new(message::ViewMessage::GoHome)))
         }
     }
 
@@ -362,7 +365,18 @@ impl App {
         let carried_view_state = self.chat_view.active_session_view_state.clone();
         let mut carried_runtime = self.current_session_runtime();
 
-        let task = self.open_project_and_index(path);
+        let task = if crate::app::resource_tabs::chat::change_project(self, &path) {
+            self.session_state.session_view_cache.navigation_generation += 1;
+            let previous = self.navigation_tabs.project_path.clone();
+            self.navigation_tabs.switch_preview_project(Some(path.clone()));
+            desktop_session::message::chat::lifecycle::initialize_draft(
+                &mut carried_runtime, path.clone(), carried_chat.len(),
+            );
+            let open = self.start_project(path, previous, None);
+            Task::batch([open, self.refresh_project_files_and_git()])
+        } else {
+            self.open_project_and_index(path)
+        };
 
         carried_runtime.draft_publication_pending = false;
         carried_runtime.draft_request_failed = false;
@@ -389,6 +403,8 @@ impl App {
     }
 
     pub fn open_project(&mut self, path: String) -> Task<Message> {
+        crate::app::resource_tabs::board::runtime::leave(self);
+        crate::app::resource_tabs::chat::leave(self);
         self.session_state.session_view_cache.navigation_generation += 1;
         let previous_project_path = self.navigation_tabs.begin_project(&path);
         self.start_project(path, previous_project_path, None)
@@ -422,10 +438,6 @@ impl App {
         self.task_board.task_board_settings = desktop_workspace::projects::project_board_settings(&self.workspace_state.recent_projects_meta, &path);
 
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(manager) = self.lsp_manager.as_mut() {
-            manager.prestart_for_project(&path);
-        }
-        #[cfg(not(target_arch = "wasm32"))]
         if !self.preview_state.lsp_disabled
             && let Some(active_preview_path) = self.navigation_tabs.active_preview_path.clone()
         {
@@ -454,9 +466,9 @@ impl App {
 
         let deferred_path = path.clone();
         let deferred_task =
-            Task::done(Message::Project(message::ProjectMessage::StartDeferredTasks {
+            Task::done(Message::Project(Box::new(message::ProjectMessage::StartDeferredTasks {
                 project_path: deferred_path,
-            }));
+            })));
         let settings_refresh_task = project_settings_refresh_task(path);
         let preferences_task = self.reload_project_chat_preferences(project_changed);
         Task::batch(vec![

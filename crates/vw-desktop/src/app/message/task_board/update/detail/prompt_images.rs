@@ -81,7 +81,7 @@ fn current_detail(app: &mut App) -> Option<(&mut State, Option<&PreviewDocument>
     });
     let state = &mut board.detail;
     (task.id == state.task_id
-        && app.navigation_tabs.project_path.as_deref() == Some(state.project.as_str()))
+        && app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(state.project.as_str()))
     .then_some((state, form_preview))
 }
 

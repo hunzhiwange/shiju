@@ -1,4 +1,5 @@
 use crate::app::message::ViewMessage;
+use crate::app::resource_tabs;
 use crate::app::{App, AppTab, Message, Screen};
 use crate::app::state::TaskBoardDetailTab;
 use desktop_task_board as taskboard;
@@ -19,6 +20,8 @@ mod history;
 pub(crate) use history::{HistoryPage, history_navigation_blocked};
 #[path = "update/creation.rs"]
 mod creation;
+#[path = "update/import.rs"]
+mod import;
 pub(in crate::app) use creation::attachments::is_supported_image_attachment;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) use creation::attachments::read_clipboard_for_attachments;
@@ -55,7 +58,25 @@ mod execution_update;
 #[path = "update/execution_sessions.rs"]
 mod execution_sessions;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn home_project(app: &App) -> Option<String> {
+    let recent = &app.workspace_state.recent_projects;
+    let board_project = app
+        .navigation_tabs
+        .open_tabs
+        .iter()
+        .find(|tab| tab.id == TAB_ID)
+        .and_then(|tab| tab.project_path.as_ref())
+        .filter(|path| recent.contains(path));
+    board_project
+        .into_iter()
+        .chain(recent)
+        .find(|path| std::path::Path::new(path.as_str()).is_dir())
+        .cloned()
+}
+
 fn open_tab(app: &mut App, project_path: String) -> iced::Task<Message> {
+    resource_tabs::board::runtime::leave(app);
     let navigation = &mut app.navigation_tabs;
     if let Some(tab) = navigation.open_tabs.iter_mut().find(|tab| tab.id == TAB_ID) {
         if tab.project_path.as_deref() != Some(project_path.as_str()) {
@@ -75,12 +96,20 @@ fn open_tab(app: &mut App, project_path: String) -> iced::Task<Message> {
     crate::app::message::view::update(app, ViewMessage::TabSelected(TAB_ID.into()))
 }
 
+fn switch_board_project(app: &mut App, path: &str) -> iced::Task<Message> {
+    if let Some(switch) = resource_tabs::board::switch_project(app, path) {
+        return switch;
+    }
+    let project = app.open_project_and_index(path.to_owned());
+    iced::Task::batch([project, open_tab(app, path.to_owned())])
+}
+
 fn open_work_project(app: &mut App, path: &str, tab: Option<WorkProjectTab>) -> iced::Task<Message> {
     if !std::path::Path::new(path).is_dir() {
         return work_project_unavailable(app);
     }
-    let same_project = app.navigation_tabs.project_path.as_deref() == Some(path);
-    let same_board = app.navigation_tabs.screen == Screen::TaskBoard && same_project;
+    let same_project = app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(path);
+    let same_board = app.task_board_active() && same_project;
     app.task_board.work_log = None;
     let close_employees = set_employee_panel(app, false);
     app.task_board.work_sidebar_opening_task = None;
@@ -91,8 +120,7 @@ fn open_work_project(app: &mut App, path: &str, tab: Option<WorkProjectTab>) -> 
     } else if same_project {
         open_tab(app, path.to_owned())
     } else {
-        let project = app.open_project_and_index(path.to_owned());
-        iced::Task::batch([project, open_tab(app, path.to_owned())])
+        switch_board_project(app, path)
     };
     if let Some(tab) = tab {
         let project = app.task_board.work_project.get_or_insert_with(WorkProjectView::default);
@@ -113,7 +141,7 @@ fn work_project_unavailable(app: &mut App) -> iced::Task<Message> {
 }
 
 pub(crate) fn activate_tab(app: &mut App, project_changed: bool) -> iced::Task<Message> {
-    let Some(path) = app.navigation_tabs.project_path.clone() else {
+    let Some(path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
         return iced::Task::none();
     };
     if project_changed {
@@ -189,7 +217,7 @@ pub(crate) fn close_tab(app: &mut App) {
 
 fn task_board_project_matches(app: &crate::app::App, project_path: &str) -> bool {
     taskboard::update::projection::task_board_project_matches(
-        app.navigation_tabs.project_path.as_deref(),
+        app.resource_tabs.boards.project(&app.navigation_tabs).as_deref(),
         project_path,
     )
 }
@@ -212,15 +240,16 @@ fn prepare_table_row_action(app: &mut App, task_id: &str) -> bool {
 
 pub(crate) fn accepts_task_mode_selection(app: &App) -> bool {
     let Some(runtime) = app.current_session_runtime_ref() else { return true };
+    let board = app.resource_tabs.boards.workspace(&app.task_board);
     board_accepts_native_selection(
-        &app.task_board.task_board_settings, initial_task_status_for_app(app),
+        &board.task_board_settings, initial_task_status_for_app(app),
         runtime.task_picker.scope.as_ref().map(|s| s.agent.as_str()),
         runtime.task_picker.native.acp_native_selection(),
     )
 }
 
 fn initial_task_status_for_app(app: &crate::app::App) -> TaskStatus {
-    app.task_board.task_board_settings.workflow()
+    app.resource_tabs.boards.workspace(&app.task_board).task_board_settings.workflow()
         .and_then(|workflow| workflow.statuses.into_iter().find(|status| status.enabled))
         .map_or(TaskStatus::Pool, |status| status.status)
 }
@@ -228,8 +257,7 @@ fn initial_task_status_for_app(app: &crate::app::App) -> TaskStatus {
 fn sync_agent_scheduler_status_for_current_project(
     app: &crate::app::App,
 ) -> iced::Task<crate::app::Message> {
-    app.navigation_tabs
-        .project_path
+    app.resource_tabs.boards.project(&app.navigation_tabs)
         .clone()
         .map(sync_agent_scheduler_status)
         .unwrap_or_else(iced::Task::none)
@@ -305,6 +333,20 @@ pub fn update(
     message: TaskBoardMessage,
 ) -> iced::Task<crate::app::Message> {
     use taskboard::{creation, message::AdvancedWorkFilterAction, work_log::Event as WorkLogEvent};
+
+    // The chat composer always creates tasks for its own workspace.
+    if app.resource_tabs.boards.mounted().is_some()
+        && matches!(&message, TaskBoardMessage::AddTaskFromInput(_)
+            | TaskBoardMessage::AddTaskFromInputWithOptions { .. }
+            | TaskBoardMessage::TaskModePicker(_))
+    {
+        use crate::app::resource_tabs::board::runtime;
+        runtime::leave(app);
+        let task = update(app, message);
+        let task = runtime::scope(app, task);
+        runtime::sync(app);
+        return task;
+    }
 
     let message = match message {
         TaskBoardMessage::EditNative(..) | TaskBoardMessage::EditNativeLoaded(..)
@@ -488,7 +530,7 @@ fn toggle_employee_panel(app: &mut App, open: bool) -> iced::Task<Message> {
     } else {
         board.detail.write_pending()
     };
-    if app.navigation_tabs.project_path.is_none()
+    if app.resource_tabs.boards.project(&app.navigation_tabs).is_none()
         || board.task_board_create_modal_open
         || board.task_board_settings_modal_open
         || detail_pending
@@ -519,7 +561,7 @@ fn open_detailed_task(
 
 fn detailed_view_active(app: &App) -> bool {
     let board = &app.task_board;
-    app.navigation_tabs.screen == Screen::TaskBoard
+    app.task_board_active()
         && board.work_display_mode() == TaskBoardViewMode::Detailed
         && board
             .work_project
@@ -550,7 +592,7 @@ fn reconcile_detailed_selection(
     preserve_archived_detail: bool,
 ) -> iced::Task<Message> {
     let board = &app.task_board;
-    if app.navigation_tabs.screen != Screen::TaskBoard {
+    if !app.task_board_active() {
         return iced::Task::none();
     }
     if !detailed_view_active(app) {
@@ -569,7 +611,7 @@ fn reconcile_detailed_selection(
     {
         return iced::Task::none();
     }
-    let Some(project_path) = app.navigation_tabs.project_path.as_ref() else {
+    let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() else {
         return iced::Task::none();
     };
     if preserve_archived_detail
@@ -597,9 +639,10 @@ fn update_with_parent(
     let message = match message {
         TaskBoardMessage::HoverTaskTableRow { task_id, hovered } => {
             use taskboard::work_views::TaskBoardViewMode;
+            let active = app.task_board_active();
             let board = &mut app.task_board;
             if hovered {
-                if app.navigation_tabs.screen == Screen::TaskBoard
+                if active
                     && matches!(
                         board.work_display_mode(),
                         TaskBoardViewMode::List | TaskBoardViewMode::Table
@@ -650,7 +693,7 @@ fn update_with_parent(
         }
         TaskBoardMessage::CreateTaskInProject(path) => {
             if app.task_board.task_board_create_modal_open
-                || (app.navigation_tabs.project_path.as_ref() != Some(&path)
+                || (app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() != Some(&path)
                     && !app.workspace_state.recent_projects.contains(&path))
             {
                 return iced::Task::none();
@@ -703,14 +746,33 @@ fn update_with_parent(
             }
             return sidebar_projects::open_task(app, project_path, task_id);
         }
-        TaskBoardMessage::CreateTaskSubmitted if !app.task_board.task_board_is_import_mode => {
+        TaskBoardMessage::CreateTaskSubmitted => {
+            if app.task_board.task_board_is_import_mode {
+                return iced::Task::none();
+            }
             return creation::submit(app, false);
         }
-        TaskBoardMessage::UpdateImportTaskType(task_type) => {
-            if app.task_board.task_board_create_modal_open && app.task_board.task_board_is_import_mode {
-                app.task_board.task_board_draft.task_type = task_type;
+        TaskBoardMessage::ImportProgress { generation, created, total } => {
+            if app.task_board.import.pending == Some(generation) {
+                let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+                app.task_board.import.feedback = Some(Ok(i18n.sprintf(
+                    "已导入 %u / %u 项", &[created.into(), total.into()],
+                )));
             }
             return iced::Task::none();
+        }
+        TaskBoardMessage::ImportFinished { generation, project, created, error, retry } => {
+            return import::finish(app, generation, project, created, error, retry);
+        }
+        TaskBoardMessage::ToggleImportMode(_) | TaskBoardMessage::CreateTaskCancelled
+        | TaskBoardMessage::CloseTaskPanel if app.task_board.import.pending.is_some() => {
+            return iced::Task::none();
+        }
+        message @ (TaskBoardMessage::ImportExample(_) | TaskBoardMessage::ImportEditorAction(_)
+            | TaskBoardMessage::ClearImportEditor | TaskBoardMessage::ImportFileLoaded(_)
+            | TaskBoardMessage::ReloadImportCatalog
+            | TaskBoardMessage::ValidateImport | TaskBoardMessage::ImportTasksSubmitted) => {
+            return import::update(app, message);
         }
         TaskBoardMessage::CreateTaskCancelled if app.task_board.create.submitting
             || app.task_board.create.editing_handoff => {
@@ -818,6 +880,8 @@ fn update_with_parent(
             return iced::Task::none();
         }
         app.task_board.work_sidebar_opening_task = None;
+        let board = &mut app.task_board;
+        board.import.clear_project_values(&mut board.task_board_import_editor);
         app.task_board.create = Default::default();
         app.task_board.form_prompt = Default::default();
         app.task_board.task_board_is_import_mode = false;
@@ -1032,7 +1096,7 @@ fn update_with_parent(
         }
         TaskBoardMessage::BackToProjectTasks => {
             let close = close_task_detail(app);
-            let Some(path) = app.navigation_tabs.project_path.as_ref() else {
+            let Some(path) = app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() else {
                 return close;
             };
             let board = &mut app.task_board;
@@ -1148,20 +1212,7 @@ fn update_with_parent(
         }
         #[cfg(not(target_arch = "wasm32"))]
         TaskBoardMessage::OpenFromHome => {
-            let recent = &app.workspace_state.recent_projects;
-            let board_project = app
-                .navigation_tabs
-                .open_tabs
-                .iter()
-                .find(|tab| tab.id == TAB_ID)
-                .and_then(|tab| tab.project_path.as_ref())
-                .filter(|path| recent.contains(path));
-            let project = board_project
-                .into_iter()
-                .chain(recent)
-                .find(|path| std::path::Path::new(path.as_str()).is_dir())
-                .cloned();
-            return match project {
+            return match home_project(app) {
                 Some(path) => open_work_project(app, &path, None),
                 None => app.show_localized_toast(
                     crate::app::state::ToastKind::Info,
@@ -1177,7 +1228,7 @@ fn update_with_parent(
             return open_work_project(app, path, Some(WorkProjectTab::Tasks));
         }
         TaskBoardMessage::SelectAllTasksInStatus(status) | TaskBoardMessage::InvertTaskSelectionInStatus(status) => {
-            let path = app.navigation_tabs.project_path.as_deref().unwrap_or("");
+            let path = app.resource_tabs.boards.project(&app.navigation_tabs).as_deref().unwrap_or("");
             let ids: Vec<_> = app.task_board.task_board_tasks.iter()
                 .filter(|task| task.status == *status && app.task_board.work_task_visible(
                     path,
@@ -1238,7 +1289,7 @@ fn update_with_parent(
         return app.show_localized_toast(crate::app::state::ToastKind::Warning, "请等待原生选项确认或重新选择", vec![]);
     }
     let saved_native = matches!(&message, TaskBoardMessage::EditingTaskSaved { project_path, task_id, result: Ok(()) }
-        if app.navigation_tabs.project_path.as_ref() == Some(project_path)
+        if app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() == Some(project_path)
             && app.task_board.task_board_editing_task_id.as_ref() == Some(task_id)
             && app.task_board.task_board_draft.acp_native_selection.is_some());
     let focus_create_title = matches!(
@@ -1247,7 +1298,7 @@ fn update_with_parent(
     );
     let message = match taskboard::update::local::update_local(
         taskboard::update::local::LocalState {
-            project_path: app.navigation_tabs.project_path.as_deref(),
+            project_path: app.resource_tabs.boards.project(&app.navigation_tabs).as_deref(),
             clear_prompt_after_create: &mut app.task_board.task_board_clear_prompt_after_create,
             close_after_create: &mut app.task_board.task_board_close_after_create,
             close_after_edit: &mut app.task_board.task_board_close_after_edit,
@@ -1268,7 +1319,6 @@ fn update_with_parent(
             edit_submit_success: &mut app.task_board.task_board_edit_submit_success,
             filter_priority: &mut app.task_board.task_board_filter_priority,
             filter_status: &mut app.task_board.task_board_filter_status,
-            import_editor: &mut app.task_board.task_board_import_editor,
             is_import_mode: &mut app.task_board.task_board_is_import_mode,
             logs_context_menu_open: &mut app.task_board.task_board_logs_context_menu_open,
             logs_context_menu_pos: &mut app.task_board.task_board_logs_context_menu_pos,
@@ -1289,7 +1339,7 @@ fn update_with_parent(
             }
             if let Some(parent) = subtask_parent
                 && app.task_board.task_board_create_modal_open
-                && let Some(project) = app.navigation_tabs.project_path.clone()
+                && let Some(project) = app.resource_tabs.boards.project(&app.navigation_tabs).clone()
             {
                 let load = creation::update(app, taskboard::creation::Event::PickProject(project));
                 app.task_board.create.parent_id = Some(parent);
@@ -1325,9 +1375,9 @@ fn update_with_parent(
                 return iced::Task::none();
             }
             let merge = matches!(&effect, BulkEffect::Merge(_));
-            let Some(path) = app.navigation_tabs.project_path.clone() else {
+            let Some(path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
                 return if merge {
-                    iced::Task::done(Message::TaskBoard(TaskBoardMessage::ManualMergeQueueTick))
+                    iced::Task::done(Message::TaskBoard(Box::new(TaskBoardMessage::ManualMergeQueueTick)))
                 } else {
                     iced::Task::none()
                 };
@@ -1366,10 +1416,10 @@ fn update_with_parent(
                         }
                     }
                 },
-                |result| Message::TaskBoard(TaskBoardMessage::BulkActionCompleted(result)),
+                |result| Message::TaskBoard(Box::new(TaskBoardMessage::BulkActionCompleted(result))),
             );
             let tick = if merge {
-                iced::Task::done(Message::TaskBoard(TaskBoardMessage::ManualMergeQueueTick))
+                iced::Task::done(Message::TaskBoard(Box::new(TaskBoardMessage::ManualMergeQueueTick)))
             } else {
                 iced::Task::none()
             };
@@ -1377,7 +1427,7 @@ fn update_with_parent(
         }
     };
 
-    let project_path = app.navigation_tabs.project_path.clone();
+    let project_path = app.resource_tabs.boards.project(&app.navigation_tabs).clone();
     let message = match taskboard::update::manual_worktree::update_manual_worktree(
         taskboard::update::manual_worktree::ManualWorktreeState {
             slot_recycle_in_flight: &mut app.task_board.task_board_worktree_slot_recycle_in_flight,
@@ -1412,16 +1462,33 @@ fn update_with_parent(
     }
 
     match message {
-        TaskBoardMessage::ToggleBoard => {
+        TaskBoardMessage::OpenBoardTab => {
             let Some(path) = app.navigation_tabs.project_path.clone() else {
                 return iced::Task::none();
             };
             open_tab(app, path)
         }
-        TaskBoardMessage::CloseBoard => crate::app::message::view::update(
-            app,
-            ViewMessage::TabClosed(TAB_ID.into()),
-        ),
+        TaskBoardMessage::ToggleBoard => {
+            let Some(path) = app.navigation_tabs.project_path.clone() else {
+                return iced::Task::none();
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            if resource_tabs::panel_available(app) {
+                if resource_tabs::board::active_id(app).is_some() {
+                    return iced::Task::none();
+                }
+                if resource_tabs::active_promoted(app).is_none() {
+                    return resource_tabs::board::open_panel(app);
+                }
+            }
+            open_tab(app, path)
+        }
+        TaskBoardMessage::CloseBoard => {
+            if let Some(id) = resource_tabs::board::active_id(app) {
+                return resource_tabs::board::close(app, id);
+            }
+            crate::app::message::view::update(app, ViewMessage::TabClosed(TAB_ID.into()))
+        }
         TaskBoardMessage::LoadTasks => {
             taskboard::helpers::settings::refresh_deadline(
                 &mut app.task_board.task_board_next_refresh_at_ms,
@@ -1430,7 +1497,7 @@ fn update_with_parent(
             let refresh_snapshot = maybe_schedule_worktree_snapshot_refresh(app, false);
             let work_projects = work_projects::refresh(app);
             let dispatch_status = execution_update::refresh_dispatch_config(app, None);
-            if let Some(project_path) = &app.navigation_tabs.project_path {
+            if let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs) {
                 let path = project_path.clone();
                 return iced::Task::batch(vec![
                     refresh_snapshot,
@@ -1453,7 +1520,7 @@ fn update_with_parent(
         }
 
         TaskBoardMessage::TaskStatusChanged { task_id, new_status } => {
-            if let Some(project_path) = &app.navigation_tabs.project_path {
+            if let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs) {
                 let path = project_path.clone();
                 let task_id_clone = task_id.clone();
                 let workflow_id = app.task_board.task_board_settings.workflow_id.clone();
@@ -1470,10 +1537,10 @@ fn update_with_parent(
                         .await
                     },
                     move |result| {
-                        Message::TaskBoard(TaskBoardMessage::MoveTaskStatusCompleted {
+                        Message::TaskBoard(Box::new(TaskBoardMessage::MoveTaskStatusCompleted {
                             target_status,
                             result,
-                        })
+                        }))
                     },
                 );
             }
@@ -1500,7 +1567,7 @@ fn update_with_parent(
                 return iced::Task::none();
             };
 
-            if let Some(project_path) = &app.navigation_tabs.project_path {
+            if let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs) {
                 let path = project_path.clone();
                 let result_project_path = path.clone();
                 let task_for_result = task.clone();
@@ -1516,10 +1583,10 @@ fn update_with_parent(
                         create_task_via_agent_scheduler(path, task_for_result, workflow_id).await
                     },
                     move |result| match result {
-                        Ok(created_task) => Message::TaskBoard(TaskBoardMessage::TaskCreated {
+                        Ok(created_task) => Message::TaskBoard(Box::new(TaskBoardMessage::TaskCreated {
                             project_path: result_project_path.clone(),
                             task: created_task,
-                        }),
+                        })),
                         Err(e) => {
                             eprintln!("Failed to create task: {}", e);
                             Message::None
@@ -1564,7 +1631,7 @@ fn update_with_parent(
                 return iced::Task::none();
             };
 
-            if let Some(project_path) = &app.navigation_tabs.project_path {
+            if let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs) {
                 let path = project_path.clone();
                 let result_project_path = path.clone();
                 let task_for_result = task.clone();
@@ -1580,10 +1647,10 @@ fn update_with_parent(
                         create_task_via_agent_scheduler(path, task_for_result, workflow_id).await
                     },
                     move |result| match result {
-                        Ok(created_task) => Message::TaskBoard(TaskBoardMessage::TaskCreated {
+                        Ok(created_task) => Message::TaskBoard(Box::new(TaskBoardMessage::TaskCreated {
                             project_path: result_project_path.clone(),
                             task: created_task,
-                        }),
+                        })),
                         Err(e) => {
                             eprintln!("Failed to create task: {}", e);
                             Message::None
@@ -1613,7 +1680,7 @@ fn update_with_parent(
         TaskBoardMessage::LogsViewerContextMenuPaste => {
             close_logs_context_menu(app);
             paste_task(&app.task_board.task_board_logs_editor_id, |content| {
-                Message::TaskBoard(TaskBoardMessage::LogsViewerEditorAction(paste_action(content)))
+                Message::TaskBoard(Box::new(TaskBoardMessage::LogsViewerEditorAction(paste_action(content))))
             })
         }
         TaskBoardMessage::LogsViewerContextMenuDelete => {
@@ -1650,7 +1717,7 @@ fn update_with_parent(
             {
                 return iced::Task::none();
             }
-            let Some(project_path) = app.navigation_tabs.project_path.clone() else {
+            let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
                 return iced::Task::none();
             };
             let ids = board.task_board_tasks.iter().filter(|task| {
@@ -1677,7 +1744,7 @@ fn update_with_parent(
             if board.bulk_catalog_pending.is_some() || board.task_board_bulk_active_status != Some(status) {
                 return iced::Task::none();
             }
-            let Some(project_path) = app.navigation_tabs.project_path.clone() else {
+            let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
                 return iced::Task::none();
             };
             let ids = board.task_board_tasks.iter().filter(|task| {
@@ -1707,7 +1774,7 @@ fn update_with_parent(
             {
                 return iced::Task::none();
             }
-            let Some(project_path) = app.navigation_tabs.project_path.clone() else {
+            let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
                 return iced::Task::none();
             };
             let ids = taskboard::bulk::selected_task_ids_for_status(
@@ -1747,7 +1814,7 @@ fn update_with_parent(
                 app.push_notification(error);
             }
             iced::Task::batch(
-                messages.into_iter().map(|message| iced::Task::done(Message::TaskBoard(message))),
+                messages.into_iter().map(|message| iced::Task::done(Message::TaskBoard(Box::new(message)))),
             )
         }
         TaskBoardMessage::MoveTaskStatusCompleted { target_status, result } => {
@@ -1760,7 +1827,7 @@ fn update_with_parent(
                 app.push_notification(error);
             }
             iced::Task::batch(
-                messages.into_iter().map(|message| iced::Task::done(Message::TaskBoard(message))),
+                messages.into_iter().map(|message| iced::Task::done(Message::TaskBoard(Box::new(message)))),
             )
         }
 
@@ -1784,9 +1851,7 @@ fn update_with_parent(
                 taskboard::update::worktree::MaintenanceEffect::Refresh => {
                     maybe_schedule_worktree_snapshot_refresh(app, true)
                 }
-                taskboard::update::worktree::MaintenanceEffect::Persist => app
-                    .navigation_tabs
-                    .project_path
+                taskboard::update::worktree::MaintenanceEffect::Persist => app.resource_tabs.boards.project(&app.navigation_tabs)
                     .as_deref()
                     .map(|path| iced::Task::batch(build_persist_tasks(path, &app.task_board.task_board_tasks)))
                     .unwrap_or_else(iced::Task::none),
@@ -1956,7 +2021,7 @@ fn update_with_parent(
                 return iced::Task::none();
             }
             app.task_board.scheduled_tasks_refresh = None;
-            if app.navigation_tabs.screen == Screen::TaskBoard && task_board_project_matches(app, &project_path) {
+            if app.task_board_active() && task_board_project_matches(app, &project_path) {
                 sync_task_board_gateway_snapshot(project_path)
             } else {
                 iced::Task::none()
@@ -2046,7 +2111,7 @@ fn update_with_parent(
             native_edit::refresh(app);
             let followup_ticks =
                 schedule_agent_scheduler_status_followup_ticks(app, &updated_tasks);
-            let due_refresh = if app.navigation_tabs.screen == Screen::TaskBoard {
+            let due_refresh = if app.task_board_active() {
                 refresh_when_schedule_is_due(app, &project_path)
             } else {
                 iced::Task::none()
@@ -2122,15 +2187,16 @@ fn update_with_parent(
         TaskBoardMessage::ImportFilePick => {
             #[cfg(not(target_arch = "wasm32"))]
             {
+                let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
                 iced::Task::perform(
                     async move {
                         rfd::AsyncFileDialog::new()
-                            .add_filter("导入文件", &["json", "csv", "tsv"])
+                            .add_filter(i18n.__("导入文件"), &["json", "csv", "tsv"])
                             .pick_file()
                             .await
                             .map(|handle| handle.path().to_string_lossy().to_string())
                     },
-                    |picked| Message::TaskBoard(TaskBoardMessage::ImportFilePicked(picked)),
+                    |picked| Message::TaskBoard(Box::new(TaskBoardMessage::ImportFilePicked(picked))),
                 )
             }
             #[cfg(target_arch = "wasm32")]
@@ -2141,12 +2207,13 @@ fn update_with_parent(
         }
         TaskBoardMessage::ImportFilePicked(picked) => {
             if let Some(path) = picked {
+                let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
                 return iced::Task::perform(
                     async move {
                         std::fs::read_to_string(&path)
-                            .map_err(|e| format!("读取导入文件失败: {}", e))
+                            .map_err(|e| format!("{} · {e}", i18n.__("读取导入文件失败")))
                     },
-                    |result| Message::TaskBoard(TaskBoardMessage::ImportFileLoaded(result)),
+                    |result| Message::TaskBoard(Box::new(TaskBoardMessage::ImportFileLoaded(result))),
                 );
             }
             iced::Task::none()
@@ -2169,7 +2236,7 @@ fn save_editing_task_property(
         return iced::Task::none();
     }
     let (Some(project_path), Some(value)) = (
-        app.navigation_tabs.project_path.clone(),
+        app.resource_tabs.boards.project(&app.navigation_tabs).clone(),
         board.task_board_draft.property_changes.get(field_id).cloned(),
     ) else {
         return iced::Task::none();
@@ -2216,10 +2283,10 @@ fn apply_local_effect(
     match effect {
         LocalEffect::OpenSession(task_id) => {
             app.task_board.show_task_board = false;
-            iced::Task::done(Message::TaskBoard(TaskBoardMessage::TaskStatusChanged {
+            iced::Task::done(Message::TaskBoard(Box::new(TaskBoardMessage::TaskStatusChanged {
                 task_id,
                 new_status: TaskStatus::Pending,
-            }))
+            })))
         }
         LocalEffect::OpenDetail(task) => {
             app.task_board.native_editor = native_edit::editor(app, &task);
@@ -2260,7 +2327,7 @@ fn apply_local_effect(
             flush_running_task_logs_throttled(app, true, web_time::Instant::now());
             let viewing = app.task_board.task_board_viewing_logs.clone();
             sync_task_logs_editor(app, viewing.as_ref());
-            match (app.navigation_tabs.project_path.clone(), viewing) {
+            match (app.resource_tabs.boards.project(&app.navigation_tabs).clone(), viewing) {
                 (Some(path), Some(task)) => sync_agent_scheduler_logs_for_project_path(path, task.id),
                 _ => iced::Task::none(),
             }
@@ -2268,25 +2335,6 @@ fn apply_local_effect(
         LocalEffect::Preference(key, value) => {
             app.save_desktop_preference(key, serde_json::Value::Bool(value))
         }
-        LocalEffect::ImportLoaded(result) => {
-            match result {
-                Ok(()) => app.push_localized_notification("已将文件内容填入导入表单", vec![]),
-                Err(error) => app.push_notification(error),
-            }
-            iced::Task::none()
-        }
-        LocalEffect::Import(result) => match result {
-            Err(error) => {
-                app.push_notification(error.clone());
-                app.show_error_toast(error)
-            }
-            Ok(tasks) => iced::Task::batch(
-                tasks
-                    .into_iter()
-                    .map(|task| apply_local_effect(app, LocalEffect::Create(task), presentation))
-                    .collect::<Vec<_>>(),
-            ),
-        },
         LocalEffect::None => iced::Task::none(),
         LocalEffect::CloseDetail => {
             app.task_board.native_editor = None;
@@ -2312,15 +2360,15 @@ fn apply_local_effect(
             }
             crate::app::message::after(
                 std::time::Duration::from_secs(2),
-                Message::TaskBoard(if create {
+                Message::TaskBoard(Box::new(if create {
                     TaskBoardMessage::ClearCreateSubmitSuccess
                 } else {
                     TaskBoardMessage::ClearEditSubmitSuccess
-                }),
+                })),
             )
         }
         LocalEffect::Persist(task, native_patch) => {
-            let Some(path) = app.navigation_tabs.project_path.clone() else {
+            let Some(path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
                 return iced::Task::none();
             };
             let result_project_path = path.clone();
@@ -2334,11 +2382,11 @@ fn apply_local_effect(
                     }
                     submit_agent_scheduler_bulk_command(&path, commands, "保存任务编辑").await
                 },
-                move |result| Message::TaskBoard(TaskBoardMessage::EditingTaskSaved {
+                move |result| Message::TaskBoard(Box::new(TaskBoardMessage::EditingTaskSaved {
                     project_path: result_project_path.clone(),
                     task_id: task_id.clone(),
                     result,
-                }),
+                })),
             )
         }
         LocalEffect::Create(task) => {
@@ -2347,7 +2395,7 @@ fn apply_local_effect(
             ) {
                 return app.show_localized_toast(crate::app::state::ToastKind::Warning, "该任务由工作流接管，请在阶段交接中修改原生选项。", vec![]);
             }
-            let Some(path) = app.navigation_tabs.project_path.clone() else {
+            let Some(path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
                 return iced::Task::none();
             };
             let result_project_path = path.clone();
@@ -2355,10 +2403,10 @@ fn apply_local_effect(
             iced::Task::perform(
                 async move { create_task_via_agent_scheduler(path, task, workflow_id).await },
                 move |result| match result {
-                    Ok(task) => Message::TaskBoard(TaskBoardMessage::TaskCreated {
+                    Ok(task) => Message::TaskBoard(Box::new(TaskBoardMessage::TaskCreated {
                         project_path: result_project_path.clone(),
                         task,
-                    }),
+                    })),
                     Err(e) => {
                         eprintln!("Failed to create task: {}", e);
                         Message::None
@@ -2367,27 +2415,27 @@ fn apply_local_effect(
             )
         }
         LocalEffect::Delete(id) => {
-            let Some(path) = app.navigation_tabs.project_path.clone() else {
+            let Some(path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
                 return iced::Task::none();
             };
             let recycle = recycle_assigned_task_worktree_for_removal(app, &id);
             let command = iced::Task::perform(
                 async move { delete_tasks_via_gateway(&path, &[id]).await },
-                |r| Message::TaskBoard(TaskBoardMessage::BulkActionCompleted(r)),
+                |r| Message::TaskBoard(Box::new(TaskBoardMessage::BulkActionCompleted(r))),
             );
             iced::Task::batch([command, recycle])
         }
         LocalEffect::Archive(ids) => {
-            let Some(path) = app.navigation_tabs.project_path.clone() else {
+            let Some(path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
                 return iced::Task::none();
             };
             iced::Task::perform(
                 async move { send_archive_commands_via_gateway(&path, &ids).await },
-                |r| Message::TaskBoard(TaskBoardMessage::BulkActionCompleted(r)),
+                |r| Message::TaskBoard(Box::new(TaskBoardMessage::BulkActionCompleted(r))),
             )
         }
         LocalEffect::Move(id, status, order_no) => {
-            let Some(path) = app.navigation_tabs.project_path.clone() else {
+            let Some(path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
                 return iced::Task::none();
             };
             let workflow_id = app.task_board.task_board_settings.workflow_id.clone();
@@ -2396,10 +2444,10 @@ fn apply_local_effect(
                     move_task_status_via_gateway(&path, &id, status, &workflow_id, order_no).await
                 },
                 move |result| {
-                    Message::TaskBoard(TaskBoardMessage::MoveTaskStatusCompleted {
+                    Message::TaskBoard(Box::new(TaskBoardMessage::MoveTaskStatusCompleted {
                         target_status: status,
                         result,
-                    })
+                    }))
                 },
             )
         }
@@ -2426,7 +2474,7 @@ fn apply_worktree_effects(
             WorktreeEffect::Recycle(path, id) => iced::Task::perform(
                 recycle_worktree_slot_via_gateway(path, id),
                 |(slot_id, result)| {
-                    Message::TaskBoard(TaskBoardMessage::WorktreeSlotRecycled { slot_id, result })
+                    Message::TaskBoard(Box::new(TaskBoardMessage::WorktreeSlotRecycled { slot_id, result }))
                 },
             ),
             WorktreeEffect::Refresh(force) => maybe_schedule_worktree_snapshot_refresh(app, force),

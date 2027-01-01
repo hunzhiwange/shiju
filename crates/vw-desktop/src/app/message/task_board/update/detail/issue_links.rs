@@ -209,9 +209,9 @@ fn open_project_task(app: &mut App, project_id: ProjectId, task_id: String) -> T
             let scope = ProjectScope::new(tenant, project_id).map_err(|error| error.to_string())?;
             let client = crate::app::config::gateway_client()?;
             let project = gateway_project::GatewayProjectClient::new(client.transport().clone())
-                .project_get(&scope)
+                .project_metadata(&scope)
                 .await?;
-            Ok(project.project.directory)
+            Ok(project.directory)
         },
         move |result| {
             detail_event(Event::ProjectTaskResolved { request, task_id: task_id.clone(), result })
@@ -238,7 +238,7 @@ fn open_web(app: &mut App, url: &str) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         use crate::app::message::ViewMessage;
-        Task::done(Message::View(ViewMessage::OpenUrlExternal(url)))
+        Task::done(Message::View(Box::new(ViewMessage::OpenUrlExternal(url))))
     }
     #[cfg(target_arch = "wasm32")]
     {

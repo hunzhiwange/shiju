@@ -5,9 +5,8 @@ use crate::app::{App, Message};
 use desktop_chat_input::input_panel::execution_model_picker::Action as ModelAction;
 use desktop_chat_input::input_panel::panel::AgentPickerAction;
 use desktop_task_board::creation::{
-    AGENT_PICKER_ID, AiAgent, AiDirectory, AiEvent, AiReferenceAction, AiReferenceCatalog,
-    AiReferences, Event, MODEL_PICKER_ID, PREVIEW_TITLE_ID, REFERENCE_RESULTS_ID,
-    REFERENCE_SEARCH_ID,
+    AiAgent, AiDirectory, AiEvent, AiReferenceAction, AiReferenceCatalog, AiReferences, Event,
+    MODEL_PICKER_ID, PREVIEW_TITLE_ID, REFERENCE_RESULTS_ID, REFERENCE_SEARCH_ID,
 };
 use desktop_task_board::detail::FORM_PROMPT_EDITOR_ID;
 use desktop_task_board::detail::reply::{Reference, ReferenceKind, ReferencePicker};
@@ -63,6 +62,10 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
             return reload_directory(app, None);
         }
     }
+    let event = match event {
+        AiEvent::AgentPicker(AgentPickerAction::Open) => AiEvent::Model(ModelAction::Open),
+        other => other,
+    };
     match event {
         AiEvent::NativeLoaded(reply) => {
             if let Some(scope) = scope.as_ref() {
@@ -88,7 +91,10 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
                     ai.directory = Some(directory);
                     ai.references.replace_catalog(references);
                 }
-                Err(error) => state.error = Some(error),
+                Err(error) => {
+                    ai.model.dismiss();
+                    state.error = Some(error);
+                }
             }
         }
         AiEvent::PickAgent(id) if ai.generation.is_none() && ai.preview.is_none() => {
@@ -96,7 +102,10 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
             if ai.directory.as_ref().is_some_and(|directory| {
                 directory.selected.id != id && directory.agents.iter().any(|agent| agent.id == id)
             }) {
+                let open = ai.model.open;
                 ai.model = Default::default();
+                ai.model.open = open;
+                ai.agent_picker.query.clear();
                 ai.references = Default::default();
                 return reload_directory(app, Some(id));
             }
@@ -106,14 +115,10 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
                 && ai.preview.is_none()
                 && ai.directory_request.is_none() =>
         {
-            if matches!(action, AgentPickerAction::Open) {
-                ai.model.open = false;
-                ai.references.set_picker(None);
-                state.editor = None;
-                board.form_prompt.toolbar_menu = None;
-                board.form_prompt.context_menu = Default::default();
-            }
-            return ai.agent_picker.update(AGENT_PICKER_ID, action);
+            return ai.agent_picker.update(MODEL_PICKER_ID, action);
+        }
+        AiEvent::Model(ModelAction::Close) if ai.directory_request.is_some() => {
+            ai.model.dismiss();
         }
         AiEvent::ReloadDirectory if ai.generation.is_none() && ai.preview.is_none() => {
             return reload_directory(app, None);
@@ -133,6 +138,9 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
                 state.editor = None;
                 board.form_prompt.toolbar_menu = None;
                 board.form_prompt.context_menu = Default::default();
+                if action == ModelAction::Open {
+                    ai.agent_picker.query.clear();
+                }
                 let focus = ai.model.update(directory.model_context(), MODEL_PICKER_ID, action);
                 if ai.model.native_pending()
                     && let Some(scope) = scope
@@ -317,6 +325,7 @@ pub(super) fn reload_directory(app: &mut App, selected: Option<String>) -> Task<
     let (Some(path), Some(ai)) = (state.project_path.clone(), state.ai.as_mut()) else {
         return Task::none();
     };
+    let keep_open = selected.is_some() && ai.model.open;
     if selected.is_some() {
         ai.selected_agent = selected;
     }
@@ -326,7 +335,7 @@ pub(super) fn reload_directory(app: &mut App, selected: Option<String>) -> Task<
     ai.directory = None;
     ai.native_scope = None;
     ai.model.cancel_native();
-    ai.model.open = false;
+    ai.model.open = keep_open;
     ai.agent_picker.open = false;
     ai.references.set_picker(None);
     ai.references.catalog = Default::default();

@@ -64,7 +64,7 @@ pub(super) fn open(app: &mut App) -> Task<Message> {
     execution::close(app);
     app.task_board.detail = State::default();
     let (Some(project), Some(task)) = (
-        app.navigation_tabs.project_path.as_ref(),
+        app.resource_tabs.boards.project(&app.navigation_tabs).as_ref(),
         app.task_board.task_board_viewing_logs.as_ref(),
     ) else {
         return Task::none();
@@ -217,7 +217,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             return finish_copy(app, project_path, request, result);
         }
         Event::TaskTypeSaved { project_path, task_id, request, result } => {
-            if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
+            if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() != Some(project_path.as_str()) {
                 return Task::none();
             }
             let board = &mut app.task_board;
@@ -252,7 +252,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             return Task::batch([polling, sync_task_board_gateway_snapshot(project_path)]);
         }
         Event::TaskStatusSaved { project_path, request, status, result } => {
-            if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
+            if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() != Some(project_path.as_str()) {
                 return Task::none();
             }
             let state = &mut app.task_board.detail;
@@ -268,7 +268,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             return Task::batch([polling, super::update(app, completion)]);
         }
         Event::TaskFlagSaved { project_path, request, value, result } => {
-            if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
+            if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() != Some(project_path.as_str()) {
                 return Task::none();
             }
             let board = &mut app.task_board;
@@ -309,7 +309,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             ]);
         }
         Event::TitleColorSaved { project_path, task_id, request, result } => {
-            if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
+            if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() != Some(project_path.as_str()) {
                 return Task::none();
             }
             let board = &mut app.task_board;
@@ -351,7 +351,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
     let state = &mut app.task_board.detail;
     let Some(task) = app.task_board.task_board_viewing_logs.as_ref().filter(|task| {
         task.id == state.task_id
-            && app.navigation_tabs.project_path.as_deref() == Some(state.project.as_str())
+            && app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(state.project.as_str())
     }) else {
         return Task::none();
     };
@@ -415,6 +415,9 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::EditPrompt(action) if !state.write_pending() && !task.archived && !task.deleted => {
             if let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none()) {
+                if matches!(draft.toolbar_menu, Some(PromptToolbarMenu::Selection(_))) {
+                    draft.toolbar_menu = None;
+                }
                 super::form_prompt::edit(&mut draft.history, &mut draft.body, action);
             }
         }
@@ -467,8 +470,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         {
             if let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none()) {
                 close_menu(&mut draft.context_menu.menu);
-                draft.toolbar_menu = menu;
-                if menu.is_none() {
+                if super::form_prompt::set_menu(&mut draft.toolbar_menu, menu, &draft.body) {
                     return iced::widget::operation::focus(PROMPT_EDITOR_ID);
                 }
             }
@@ -2780,7 +2782,7 @@ fn detail_paste_target_allowed(app: &App, target: &AttachmentPasteTarget) -> boo
         AttachmentPasteTarget::FormPrompt => {
             !board.task_board_create_modal_open
                 && board.task_board_editing_task_id.as_ref() == Some(&state.task_id)
-                && app.navigation_tabs.project_path.as_deref() == Some(state.project.as_str())
+                && app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(state.project.as_str())
         }
         AttachmentPasteTarget::Comment(comment_target) => {
             state.posting_comment.as_ref() != Some(comment_target)

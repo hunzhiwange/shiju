@@ -19,15 +19,19 @@ use iced::{
 };
 
 fn message(event: AppsCatalogMessage) -> Message {
-    Message::Settings(SettingsMessage::AppsCatalog(event))
+    Message::Settings(Box::new(SettingsMessage::AppsCatalog(event)))
 }
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
-    if usage::is_visible(app) {
-        return workspace(app, container(usage::view(app)).padding([12, 16]).into());
+    view_at(app, app.apps_catalog.third_party_page)
+}
+
+pub(crate) fn view_at(app: &App, page: ThirdPartyPage) -> Element<'_, Message> {
+    if usage::is_visible(app) && app.apps_catalog.third_party_page == page {
+        return workspace(app, page, container(usage::view(app)).padding([12, 16]).into());
     }
 
-    let body = match app.apps_catalog.third_party_page {
+    let body = match page {
         ThirdPartyPage::Agents => agent_workspace(app),
         ThirdPartyPage::Sessions => container(super::third_party_resources::sessions(app))
             .padding(24)
@@ -38,7 +42,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             container(super::system_settings_skills::view(app)).padding(24).into()
         }
     };
-    workspace(app, body)
+    workspace(app, page, body)
 }
 
 pub(crate) fn selected(app: &App) -> Option<&str> {
@@ -109,9 +113,9 @@ fn refresh_cli(app: &mut App) -> Task<Message> {
     cli::update(app, cli::Event::CheckSummary(product))
 }
 
-fn workspace<'a>(app: &'a App, content: Element<'a, Message>) -> Element<'a, Message> {
+fn workspace<'a>(app: &'a App, page: ThirdPartyPage, content: Element<'a, Message>) -> Element<'a, Message> {
     row![
-        sidebar(app),
+        sidebar(app, page),
         rule::vertical(1),
         container(content).width(Length::Fill).height(Length::Fill),
     ]
@@ -119,16 +123,16 @@ fn workspace<'a>(app: &'a App, content: Element<'a, Message>) -> Element<'a, Mes
     .into()
 }
 
-fn sidebar(app: &App) -> Element<'_, Message> {
+fn sidebar(app: &App, page: ThirdPartyPage) -> Element<'_, Message> {
     let state = &app.apps_catalog;
     let locale = app.general_settings.desktop_locale;
     let i18n = desktop_i18n::I18n::new(locale);
-    let showing_usage = usage::is_visible(app);
+    let showing_usage = usage::is_visible(app) && state.third_party_page == page;
     let mut agents = column![].spacing(2);
     let selected = selected(app);
     for key in third_party_agents(&app.acp_settings) {
         let active = !showing_usage
-            && state.third_party_page == ThirdPartyPage::Agents
+            && page == ThirdPartyPage::Agents
             && selected == Some(key);
         let icon = desktop_ui_controls::agent_icons::acp(
             app.acp_settings.icons.get(key).map(String::as_str),
@@ -148,7 +152,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         navigation_icon(Icon::Clock),
         i18n.__("会话"),
         None,
-        !showing_usage && state.third_party_page == ThirdPartyPage::Sessions,
+        !showing_usage && page == ThirdPartyPage::Sessions,
         message(AppsCatalogMessage::Navigate(ThirdPartyPage::Sessions)),
     );
     let today = usage::today_summary(app);
@@ -157,9 +161,9 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         i18n.__("用量统计"),
         today.as_ref().map(|(summary, _)| summary.clone()),
         showing_usage,
-        Message::View(ViewMessage::UsageCenter(usage::Event::Load(
+        Message::View(Box::new(ViewMessage::UsageCenter(usage::Event::Load(
             desktop_usage::center::range_picker::Preset::Month,
-        ))),
+        )))),
     );
     let statistics: Element<'_, Message> = match today {
         Some((_, details)) => tooltip(statistics, text(details).size(13), tooltip::Position::Right)
@@ -190,23 +194,23 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         sidebar_button(container(content).center(Length::Fill), false, event).padding([0, 2])
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let skills = Message::SkillHub(crate::app::message::SkillHubMessage::OpenLocalSkills);
+    let skills = Message::SkillHub(Box::new(crate::app::message::SkillHubMessage::OpenLocalSkills));
     #[cfg(target_arch = "wasm32")]
     let skills = message(AppsCatalogMessage::Navigate(ThirdPartyPage::Skills));
     let footer = row![
         shortcut(
             Icon::Grid1x2,
             desktop_i18n::apps::app_catalog_label(locale),
-            Message::View(ViewMessage::OpenAcpSettings),
+            Message::View(Box::new(ViewMessage::OpenAcpSettings)),
         ),
         shortcut(
             Icon::HddNetwork,
             "MCP",
-            Message::View(ViewMessage::OpenSystemSettingsTarget(
+            Message::View(Box::new(ViewMessage::OpenSystemSettingsTarget(
                 super::system_settings_search::SystemSettingsSearchTarget::AgentMcp(
                     crate::app::state::McpSettingsTab::Servers,
                 ),
-            )),
+            ))),
         ),
         shortcut(Icon::Box, i18n.__("技能"), skills),
     ]
@@ -280,6 +284,6 @@ mod tests;
 mod integration_tests;
 
 pub(crate) fn is_visible(app: &App) -> bool {
-    app.navigation_tabs.screen == crate::app::Screen::ThirdPartyAgents
+    crate::app::resource_tabs::apps::content_screen(app) == crate::app::Screen::ThirdPartyAgents
         && !app.navigation_panels.show_system_settings
 }

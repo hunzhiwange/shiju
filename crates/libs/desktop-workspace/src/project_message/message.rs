@@ -34,6 +34,8 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     },
     RecentHovered(Option<String>),
     CodeProjectsMenuChanged(bool),
+    CodeProjectsSearchToggled,
+    CodeProjectsSearchChanged(String),
     RecentOverlayClosed,
     ProjectToolsMenuToggled(String),
     CurrentProjectMenuToggled(String),
@@ -49,6 +51,8 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     ProjectEditIconPickFile,
     ProjectEditIconFilePicked(Option<String>),
     ProjectEditIconColorChanged(String),
+    ProjectEditSampleScreenColor,
+    ProjectEditScreenColorSelected(String, String),
     ProjectEditIconColorPresetSelected(String),
     ProjectEditIconColorPickerToggled,
     ProjectEditIconColorPickerClosed,
@@ -109,6 +113,11 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     FileManagerFilterChanged(String),
     FileManagerRefreshChanges,
     FileManagerRefreshFileTree,
+    FileTreeViewportChanged {
+        project_path: String,
+        offset_y: f32,
+        height: f32,
+    },
     FileManagerRefreshAnimationTick,
     OpenChangedFile(String),
     FileTreeSelected {
@@ -312,6 +321,11 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     ProjectLoadSessions(String),
     RecentProjectsLoaded(Result<Vec<super::edit_meta::RecentProjectMeta>, String>),
     ProjectInfoLoaded(Result<LoadedProjectInfo, String>),
+    #[cfg(not(target_arch = "wasm32"))]
+    ProjectModifiedTimeLoaded {
+        project_path: String,
+        modified_ms: u64,
+    },
     ProjectBranchesLoaded {
         project_path: String,
         selected_branch: Option<String>,

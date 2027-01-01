@@ -4,7 +4,7 @@ use vw_api_file::file::{
     MoveFileRequest,
 };
 use vw_api_project::{ProjectDto, ResolveProjectRequest};
-use vw_api_worktree::{CreateWorktreeRequest, DeleteWorktreeRequest, ResetMode, ResetWorktreeRequest, WorktreeDto};
+use vw_api_worktree::{CreateWorktreeRequest, DeleteWorktreeRequest, ResetMode, ResetWorktreeRequest};
 use super::paths::relative_to_project;
 use super::data::normalize_path;
 fn project_scope(tenant: &vw_api_project::TenantScopeDto, project: ProjectId) -> Result<vw_api_project::ProjectScopeDto, String> {
@@ -25,67 +25,38 @@ pub async fn resolve_checkout_file_context(
     let worktree_id = if normalize_path(project_directory) == normalize_path(directory) {
         None
     } else {
-        let scope = project_scope(client.endpoint().tenant_scope(), project_id.clone())?;
-        let worktree = gateway_project::GatewayProjectClient::new(client.transport().clone())
-            .project_worktrees(&scope)
-            .await?
-            .items
-            .into_iter()
-            .find(|worktree| normalize_path(&worktree.directory) == normalize_path(directory))
-            .ok_or_else(|| "工作区不存在".to_string())?;
-        Some(worktree.id)
+        let checkout = gateway_project::GatewayProjectClient::new(client.transport().clone())
+            .git_resolve_existing(client.endpoint().tenant_scope(), directory, Some(&project_id))
+            .await?;
+        Some(checkout.worktree_id.ok_or_else(|| "工作区不存在".to_string())?)
     };
     Ok(GatewayFileContext { project_id, worktree_id, base_directory: directory.to_string() })
 }
 
-pub async fn resolve_gateway_file_context(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto,
-    project_path: &str,
-) -> Result<GatewayFileContext, String> {
-    let project = resolve_gateway_project(client, tenant_scope, project_path).await?;
-    let current_directory = normalize_path(project_path);
-    let project_directory = normalize_path(&project.directory);
-    if current_directory == project_directory {
-        return Ok(GatewayFileContext {
-            project_id: project.id,
-            worktree_id: None,
-            base_directory: project.directory,
-        });
-    }
-
-    let project_scope = project_scope(tenant_scope, project.id.clone())?;
-    let maybe_worktree = gateway_project::GatewayProjectClient::new(client.transport().clone()).project_worktrees(&project_scope)
-        .await?
-        .items
-        .into_iter()
-        .find(|worktree| normalize_path(&worktree.directory) == current_directory);
-    if let Some(worktree) = maybe_worktree {
-        return Ok(GatewayFileContext {
-            project_id: project.id,
-            worktree_id: Some(worktree.id),
-            base_directory: worktree.directory,
-        });
-    }
-
-    Ok(GatewayFileContext {
-        project_id: project.id,
-        worktree_id: None,
-        base_directory: project_path.to_string(),
-    })
-}
-
-pub async fn resolve_gateway_project(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto, project_path: &str) -> Result<ProjectDto, String> {
-    resolve_gateway_project_with_client(client, tenant_scope, project_path, true).await
-}
-
-async fn resolve_gateway_project_with_client(
+pub async fn resolve_gateway_file_context(
     client: &vw_gateway_client::GatewayClient,
     tenant_scope: &vw_api_project::TenantScopeDto,
     project_path: &str,
-    create_if_missing: bool,
+) -> Result<GatewayFileContext, String> {
+    let checkout = gateway_project::GatewayProjectClient::new(client.transport().clone())
+        .git_resolve(tenant_scope, project_path)
+        .await?;
+    Ok(GatewayFileContext {
+        project_id: checkout.project_id,
+        worktree_id: checkout.worktree_id,
+        base_directory: project_path.to_owned(),
+    })
+}
+
+pub async fn resolve_gateway_project(
+    client: &vw_gateway_client::GatewayClient,
+    tenant_scope: &vw_api_project::TenantScopeDto,
+    project_path: &str,
 ) -> Result<ProjectDto, String> {
-    gateway_project::GatewayProjectClient::new(client.transport().clone()).project_resolve(
+    gateway_project::GatewayProjectClient::new(client.transport().clone())
+        .project_resolve(
             tenant_scope,
-            &ResolveProjectRequest { directory: project_path.to_string(), create_if_missing },
+            &ResolveProjectRequest { directory: project_path.to_string(), create_if_missing: true },
         )
         .await
         .map(|response| response.project)
@@ -95,12 +66,16 @@ pub async fn list_gateway_project_sessions(
     client: &vw_gateway_client::GatewayClient,
     project_path: &str,
 ) -> Result<Vec<session_info::Info>, String> {
-    let Ok(project) = resolve_gateway_project_with_client(client, client.endpoint().tenant_scope(), project_path, false).await else {
-        return gateway_session::GatewaySessionClient::new(client.transport().clone()).session_list(Some(project_path)).await;
+    let api = gateway_project::GatewayProjectClient::new(client.transport().clone());
+    let sessions = gateway_session::GatewaySessionClient::new(client.transport().clone());
+    let Ok(checkout) =
+        api.git_resolve_existing(client.endpoint().tenant_scope(), project_path, None).await
+    else {
+        return sessions.session_list(Some(project_path)).await;
     };
     let mut sessions: Vec<session_info::Info> =
-        gateway_session::GatewaySessionClient::new(client.transport().clone()).session_list_for_project(&project.id).await?;
-    sessions.retain(|info| info.project_id == project.id.0);
+        sessions.session_list_for_project(&checkout.project_id).await?;
+    sessions.retain(|info| info.project_id == checkout.project_id.0);
     Ok(sessions)
 }
 
@@ -113,22 +88,25 @@ pub async fn gateway_session_project_path(
         info.project_id.as_str().into(),
     )
     .map_err(|error| error.to_string())?;
-    gateway_project::GatewayProjectClient::new(client.transport().clone()).project_get(&scope).await.map(|response| response.project.directory)
+    gateway_project::GatewayProjectClient::new(client.transport().clone())
+        .project_metadata(&scope)
+        .await
+        .map(|project| project.directory)
 }
 
 pub async fn load_project_worktree_picker_options(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto,
     project_path: &str,
 ) -> Result<Vec<(String, String)>, String> {
-    let project = resolve_gateway_project(client, tenant_scope, project_path).await?;
-    let project_scope = project_scope(tenant_scope, project.id.clone())?;
-    let mut worktrees = gateway_project::GatewayProjectClient::new(client.transport().clone()).project_worktrees(&project_scope).await?.items;
+    let client = gateway_project::GatewayProjectClient::new(client.transport().clone());
+    let (primary, mut worktrees) =
+        client.git_worktrees_for_directory(tenant_scope, project_path).await?;
     worktrees.sort_by(|left, right| {
         left.name.cmp(&right.name).then(left.directory.cmp(&right.directory))
     });
 
-    let mut options = vec![(project.directory.clone(), "主工作区".to_string())];
     let mut seen = std::collections::HashSet::new();
-    seen.insert(normalize_path(&project.directory));
+    seen.insert(normalize_path(&primary));
+    let mut options = vec![(primary, "主工作区".to_string())];
 
     for worktree in worktrees {
         let key = normalize_path(&worktree.directory);
@@ -153,13 +131,17 @@ pub async fn load_project_worktree_picker_options(client: &vw_gateway_client::Ga
     Ok(options)
 }
 
-pub async fn create_gateway_session_worktree(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto,
+pub async fn create_gateway_session_worktree(
+    client: &vw_gateway_client::GatewayClient,
+    tenant_scope: &vw_api_project::TenantScopeDto,
     project_path: String,
     requested_name: String,
 ) -> Result<String, String> {
-    let project = resolve_gateway_project(client, tenant_scope, &project_path).await?;
-    let project_scope = project_scope(tenant_scope, project.id.clone())?;
-    let worktree = gateway_project::GatewayProjectClient::new(client.transport().clone()).project_worktree_create(
+    let api = gateway_project::GatewayProjectClient::new(client.transport().clone());
+    let checkout = api.git_resolve(tenant_scope, &project_path).await?;
+    let project_scope = project_scope(tenant_scope, checkout.project_id)?;
+    let worktree = api
+        .project_worktree_create(
             &project_scope,
             &CreateWorktreeRequest {
                 name: requested_name.clone(),
@@ -173,27 +155,31 @@ pub async fn create_gateway_session_worktree(client: &vw_gateway_client::Gateway
     Ok(worktree.directory)
 }
 
-async fn find_gateway_worktree(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto, project_path: &str, directory: &str) -> Result<WorktreeDto, String> {
-    let project = resolve_gateway_project(client, tenant_scope, project_path).await?;
-    let project_scope = project_scope(tenant_scope, project.id.clone())?;
-    let target = normalize_path(directory);
-    gateway_project::GatewayProjectClient::new(client.transport().clone()).project_worktrees(&project_scope)
-        .await?
-        .items
-        .into_iter()
-        .find(|worktree| normalize_path(&worktree.directory) == target)
-        .ok_or_else(|| "工作区不存在".to_string())
+async fn find_gateway_worktree(
+    client: &vw_gateway_client::GatewayClient,
+    tenant_scope: &vw_api_project::TenantScopeDto,
+    project_path: &str,
+    directory: &str,
+) -> Result<(vw_api_project::ProjectScopeDto, WorktreeId), String> {
+    let api = gateway_project::GatewayProjectClient::new(client.transport().clone());
+    let project = api.git_resolve(tenant_scope, project_path).await?;
+    let checkout =
+        api.git_resolve_existing(tenant_scope, directory, Some(&project.project_id)).await?;
+    let id = checkout.worktree_id.ok_or_else(|| "工作区不存在".to_string())?;
+    Ok((project_scope(tenant_scope, project.project_id)?, id))
 }
 
-pub async fn delete_gateway_worktree(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto,
+pub async fn delete_gateway_worktree(
+    client: &vw_gateway_client::GatewayClient,
+    tenant_scope: &vw_api_project::TenantScopeDto,
     project_path: &str,
     directory: &str,
     force: bool,
 ) -> Result<(), String> {
-    let worktree = find_gateway_worktree(client, tenant_scope, project_path, directory).await?;
-    let project_scope =
-        project_scope(tenant_scope, worktree.project_id.clone())?;
-    let ack = gateway_project::GatewayProjectClient::new(client.transport().clone()).worktree_delete(&project_scope, &worktree.id.0, &DeleteWorktreeRequest { force })
+    let (project_scope, id) =
+        find_gateway_worktree(client, tenant_scope, project_path, directory).await?;
+    let ack = gateway_project::GatewayProjectClient::new(client.transport().clone())
+        .worktree_delete(&project_scope, &id.0, &DeleteWorktreeRequest { force })
         .await?;
     if ack.ok {
         Ok(())
@@ -202,16 +188,18 @@ pub async fn delete_gateway_worktree(client: &vw_gateway_client::GatewayClient, 
     }
 }
 
-pub async fn reset_gateway_worktree(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto,
+pub async fn reset_gateway_worktree(
+    client: &vw_gateway_client::GatewayClient,
+    tenant_scope: &vw_api_project::TenantScopeDto,
     project_path: &str,
     directory: &str,
 ) -> Result<(), String> {
-    let worktree = find_gateway_worktree(client, tenant_scope, project_path, directory).await?;
-    let project_scope =
-        project_scope(tenant_scope, worktree.project_id.clone())?;
-    let ack = gateway_project::GatewayProjectClient::new(client.transport().clone()).worktree_reset(
+    let (project_scope, id) =
+        find_gateway_worktree(client, tenant_scope, project_path, directory).await?;
+    let ack = gateway_project::GatewayProjectClient::new(client.transport().clone())
+        .worktree_reset(
             &project_scope,
-            &worktree.id.0,
+            &id.0,
             &ResetWorktreeRequest { mode: ResetMode::Hard, target_ref: None },
         )
         .await?;
@@ -418,9 +406,4 @@ impl GatewayFileContext {
             Err(result.message.unwrap_or_else(|| "删除失败".to_string()))
         }
     }
-}
-
-pub async fn load_recent_projects(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto) -> Result<Vec<ProjectDto>, String> {
-    let client = gateway_project::GatewayProjectClient::new(client.transport().clone());
-    client.project_list_all(tenant_scope).await
 }

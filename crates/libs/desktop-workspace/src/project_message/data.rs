@@ -1,4 +1,4 @@
-use vw_api_project::project::ProjectDto;
+use vw_api_project::project::ProjectMetadata;
 use vw_api_file::file::{FileNodeDto, FileNodeKind};
 #[derive(Debug, Clone)]
 pub struct FileTreeIndexSnapshot {
@@ -43,7 +43,8 @@ pub(crate) fn normalize_path(value: &str) -> String {
 fn map_timestamp(value: i64) -> u64 {
     value.max(0) as u64
 }
-pub fn map_gateway_project(project: ProjectDto) -> project_types::Info {
+pub fn map_gateway_project(project: impl Into<ProjectMetadata>) -> project_types::Info {
+    let project = project.into();
     project_types::Info {
         id: project.id.0,
         worktree: project.directory.clone(),
@@ -66,8 +67,9 @@ mod data_tests;
 
 pub fn map_loaded_project_info(
     project_path: String,
-    project: vw_api_project::ProjectDto,
+    project: impl Into<ProjectMetadata>,
 ) -> super::message::LoadedProjectInfo {
+    let project = project.into();
     let current_branch = project.current_branch.clone().filter(|value| !value.trim().is_empty());
     super::message::LoadedProjectInfo {
         project_path,

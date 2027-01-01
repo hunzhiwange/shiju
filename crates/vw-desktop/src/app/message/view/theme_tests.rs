@@ -127,6 +127,7 @@ fn app_theme_selected_replaces_previous_custom_skin_and_persists_new_id() {
             input_bg: Some("#162028".to_string()),
             ..ThemeChrome::default()
         },
+        icons: Default::default(),
     };
     let light_definition = ThemeDefinition {
         id: "light-preset".to_string(),
@@ -158,7 +159,7 @@ fn app_theme_selected_replaces_previous_custom_skin_and_persists_new_id() {
             to_iced_theme(&light_definition).expect("convert previous theme");
         app.appearance.active_custom_theme_id = Some(light_definition.id.clone());
         crate::app::theme_catalog::sync_active_theme_skin(&mut app);
-        let save = app.update(Message::View(ViewMessage::AppThemeSelected(theme.clone())));
+        let save = app.update(Message::View(Box::new(ViewMessage::AppThemeSelected(theme.clone()))));
 
         assert!(matches!(app.appearance.app_theme, Theme::Custom(_)));
         assert_eq!(app.appearance.app_theme.to_string(), "Mint Night");
@@ -180,7 +181,7 @@ fn app_theme_selected_replaces_previous_custom_skin_and_persists_new_id() {
         assert!(matches!(&saved, Message::SystemSettingsSaved(_, _, Ok(()))));
         assert_eq!(app.update(saved).units(), 0);
 
-        let _ = app.update(Message::View(ViewMessage::AppThemeSelected(Theme::Dark)));
+        let _ = app.update(Message::View(Box::new(ViewMessage::AppThemeSelected(Theme::Dark))));
         assert!(app.appearance.active_custom_theme_id.is_none());
         assert!(app.appearance.active_theme_skin.is_none());
     });
@@ -193,7 +194,7 @@ fn app_theme_selected_replaces_previous_custom_skin_and_persists_new_id() {
 fn theme_selection_does_not_wait_for_system_settings_gateway() {
     with_editor_settings_gateway(|mut app, requests, responses| {
         let select =
-            |app: &mut App, theme| app.update(Message::View(ViewMessage::AppThemeSelected(theme)));
+            |app: &mut App, theme| app.update(Message::View(Box::new(ViewMessage::AppThemeSelected(theme))));
         app.appearance.app_theme = Theme::Light;
         let task = select(&mut app, Theme::Dark);
 
@@ -233,4 +234,38 @@ fn theme_selection_does_not_wait_for_system_settings_gateway() {
         assert_eq!(app.appearance.app_theme, Theme::Light);
         assert!(requests.try_recv().is_err());
     });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn following_system_saves_the_preference_once_and_reacts_without_saving_again() {
+    use crate::app::message::{SettingsMessage, settings::ThemesMessage};
+    use config_ui::AppColorScheme;
+    use iced::theme::Mode;
+
+    let root = tempfile::tempdir().unwrap();
+    set_test_themes_root(Some(root.path().to_owned()));
+    with_editor_settings_gateway(|mut app, requests, responses| {
+        app.appearance.app_theme = Theme::Light;
+        app.appearance.active_custom_theme_id = None;
+        app.appearance.system_mode = Mode::Light;
+        let task = app.update(Message::Settings(Box::new(SettingsMessage::Themes(
+            ThemesMessage::SelectScheme(AppColorScheme::System),
+        ))));
+        let saved = drive_system_settings_patch(
+            task,
+            &requests,
+            &responses,
+            json!({"app_theme": "Light", "app_color_scheme": "system"}),
+            Some("{}"),
+            || {},
+        );
+        assert_eq!(app.update(saved).units(), 0);
+        let change = update(&mut app, ViewMessage::SystemThemeChanged(Mode::Dark));
+        assert_eq!(change.units(), 0);
+        assert_eq!(app.appearance.app_theme, Theme::Dark);
+        assert_eq!(app.appearance.selected_scheme(), AppColorScheme::System);
+        assert!(requests.try_recv().is_err());
+    });
+    set_test_themes_root(None);
 }

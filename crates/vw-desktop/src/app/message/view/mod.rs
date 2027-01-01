@@ -47,9 +47,9 @@ fn open_task_pet_session(app: &mut App, session_id: String) -> Task<Message> {
     }
 
     let path = app.known_session_directory(&session_id).unwrap_or_default();
-    Task::done(Message::Project(
+    Task::done(Message::Project(Box::new(
         crate::app::message::project::ProjectMessage::OpenProjectSessionPressed(path, session_id),
-    ))
+    )))
 }
 
 pub use desktop_navigation::components::top_bar::menus::MenuType;
@@ -279,6 +279,7 @@ pub enum ViewMessage {
         directory: String,
     },
     SessionMarkdownCopyLoaded(Result<String, String>),
+    SessionAction(desktop_workspace::views::project::components::session_actions::Action),
     CopySessionDirectory(String),
     ToggleSessionUnread {
         session_id: String,
@@ -379,6 +380,7 @@ pub enum ViewMessage {
     TraverseFormFocus(iced::window::Id, bool),
     GoHome,
     AppThemeSelected(Theme),
+    SystemThemeChanged(iced::theme::Mode),
     OpenTerminalPressed,
     ExternalTerminalOpened(Result<(), String>),
     SkillDirectoryOpened(Result<(), String>),
@@ -949,10 +951,10 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             let Some((session_id, input)) = app.take_task_pet_reply() else {
                 return Task::none();
             };
-            Task::done(Message::Chat(crate::app::message::ChatMessage::SendToSession {
+            Task::done(Message::Chat(Box::new(crate::app::message::ChatMessage::SendToSession {
                 session_id,
                 input,
-            }))
+            })))
         }
         ViewMessage::OpenProjects => {
             use crate::app::{AppTab, Screen};
@@ -1103,6 +1105,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::SessionShareFinished(_)
         | ViewMessage::CopySessionMarkdown { .. }
         | ViewMessage::SessionMarkdownCopyLoaded(_)
+        | ViewMessage::SessionAction(_)
         | ViewMessage::CopySessionDirectory(_)
         | ViewMessage::ToggleSessionUnread { .. }
         | ViewMessage::MoveSessionToProject { .. }
@@ -1269,7 +1272,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 Task::none()
             }
         }
-        ViewMessage::AppThemeSelected(_) => theme::update(app, message),
+        ViewMessage::AppThemeSelected(_) | ViewMessage::SystemThemeChanged(_) => {
+            theme::update(app, message)
+        }
     };
 
     if sync_work_browser { Task::batch(vec![task, panel::sync_work_browser(app)]) } else { task }
@@ -1280,7 +1285,7 @@ fn create_project_task_shortcut(app: &mut App, window: iced::window::Id) -> Task
 
     let active_window_id = app.main_windows.active_id().or(app.main_window_id);
     let board = &app.task_board;
-    if app.navigation_tabs.screen != crate::app::Screen::TaskBoard
+    if !app.task_board_active()
         || crate::app::views::workflow_manager::active_drawer_path(app).is_some()
         || crate::app::views::task_board::project_access_open(app)
         || app.task_pet_window_id == Some(window)
@@ -1334,7 +1339,7 @@ fn create_project_task_shortcut(app: &mut App, window: iced::window::Id) -> Task
     {
         return Task::none();
     }
-    let Some(path) = app.navigation_tabs.project_path.clone() else {
+    let Some(path) = app.board_project().clone() else {
         return Task::none();
     };
     crate::app::message::task_board::update(
@@ -1369,6 +1374,13 @@ fn handle_global_key(
         && crate::app::digital_employees::is_fullscreen(app)
     {
         return crate::app::digital_employees::exit_fullscreen(app);
+    }
+    if key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+        && app.navigation_tabs.screen == crate::app::Screen::Project
+        && app.navigation_sidebar.snooze_modal.is_none()
+        && app.navigation_sidebar.session_find.take().is_some()
+    {
+        return Task::none();
     }
     if app.navigation_tabs.screen == crate::app::Screen::WorkflowTool {
         if let Some(workflow_message) =

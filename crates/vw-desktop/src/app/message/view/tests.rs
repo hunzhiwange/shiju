@@ -380,9 +380,15 @@ async fn mini_companion_reply_route_preserves_target_session() {
     let _ = super::update(&mut app, ViewMessage::TaskPetReplyInputChanged(" 继续处理 ".into()));
     let task = super::update(&mut app, ViewMessage::TaskPetReplySubmit);
     let mut stream = iced_runtime::task::into_stream(task).unwrap();
-    assert!(
-        matches!(stream.next().await, Some(iced_runtime::Action::Output(Message::Chat(ChatMessage::SendToSession {session_id, input}))) if session_id == "target" && input == "继续处理")
-    );
+    assert!(matches!(
+        stream.next().await,
+        Some(iced_runtime::Action::Output(Message::Chat(chat)))
+            if matches!(
+                chat.as_ref(),
+                ChatMessage::SendToSession { session_id, input }
+                    if session_id == "target" && input == "继续处理"
+            )
+    ));
     assert_eq!(app.session_state.active_session_id.as_deref(), Some("unrelated"));
     assert!(app.pet_state.task_pet_reply_input.is_empty());
 }

@@ -6,6 +6,6 @@ pub(crate) fn record_subscription() -> iced::Subscription<crate::app::Message> {
             RecordEvent::Cancel => Event::RecordHotkey(None),
             RecordEvent::Recorded(shortcut) => Event::RecordedHotkey(shortcut),
         };
-        crate::app::Message::Settings(crate::app::message::SettingsMessage::Voice(event))
+        crate::app::Message::Settings(Box::new(crate::app::message::SettingsMessage::Voice(event)))
     })
 }

@@ -1,7 +1,7 @@
 use super::{App, Message};
 use crate::app::message::chat::{self, stream::changes};
 use desktop_chat_view::{
-    collaboration::{Facts, Graph, GraphAction, Report, Target},
+    collaboration::{Facts, Graph, GraphAction, Report, Target, plan_summary},
     message_view::{
         ParsedChatBlock, assistant_body::collaboration_row, render_cache::CollaborationKey,
     },
@@ -260,15 +260,32 @@ fn projection(card: &CollaborationCard) -> CollaborationView {
 pub(crate) fn card(app: &App, idx: usize) -> Option<Element<'_, Message>> {
     let runtime = app.current_session_runtime_ref()?;
     let cards = &runtime.collaboration_cards;
-    if cards.rows.is_empty() {
-        return None;
-    }
+    let locale = app.general_settings.desktop_locale;
+    let i = desktop_i18n::I18n::new(locale);
     let turn = match app.chat_view.chat_message_ids.get(idx).and_then(Option::as_deref) {
         Some(id) => id,
         None => {
             let lifecycle = &runtime.request_lifecycle;
-            let id = lifecycle.active_agent_request.as_ref()?.id;
-            let turn = &lifecycle.collaboration_runs.get(&id)?.run.parent_message_id;
+            let request = lifecycle.active_agent_request.as_ref()?;
+            let Some(snapshot) = lifecycle.collaboration_runs.get(&request.id) else {
+                // The gateway assigns the turn id on acceptance. Only the pending
+                // user message of this request can show a pre-acceptance status.
+                if request.collaboration.is_none()
+                    || !lifecycle.is_requesting
+                    || app.chat_view.chat.get(idx)?.content != request.query
+                    || app.chat_view.chat.iter().rposition(|m| m.role == ChatRole::User)
+                        != Some(idx)
+                {
+                    return None;
+                }
+                let status = if lifecycle.pending_collaboration_stop == Some(request.id) {
+                    i.__("正在停止…")
+                } else {
+                    i.__("正在等待网关确认…")
+                };
+                return Some(text(format!("{} · {status}", i.__("协作"))).size(13).into());
+            };
+            let turn = &snapshot.run.parent_message_id;
             if row(app, turn) != Some(idx) {
                 return None;
             }
@@ -282,8 +299,6 @@ pub(crate) fn card(app: &App, idx: usize) -> Option<Element<'_, Message>> {
         generation: cards.generation,
     };
     let turn = turn.to_owned();
-    let locale = app.general_settings.desktop_locale;
-    let i = desktop_i18n::I18n::new(locale);
     if card.unavailable {
         return Some(text(i.__("无权查看或会话记录不存在")).size(13).into());
     }
@@ -449,7 +464,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                     if n.child_session_id.is_some() {
                         i.__("权限不足").to_owned()
                     } else {
-                        n.summary.clone()
+                        plan_summary(i, n).unwrap_or_else(|| n.summary.clone())
                     }
                 }
                 Target::Evidence(node)

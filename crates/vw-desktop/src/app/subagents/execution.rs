@@ -19,9 +19,9 @@ use super::{Detail, Event, ReplySource, Transcript, apply_history, live, message
 use crate::app::message::task_board::resolve_task_board_scheduler_scope_with_client;
 use crate::app::message::{ProjectMessage, TaskBoardMessage, after};
 use crate::app::state::TaskBoardDetailTab;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 
-pub(super) struct Selection {
+pub(in crate::app) struct Selection {
     pub(super) detail: Detail,
     source: Source,
     scope: (String, String, u64),
@@ -55,7 +55,7 @@ impl Run<'_> {
 
 pub(crate) fn log_scope_matches(app: &App) -> bool {
     app.task_board.execution_sessions.scope.as_ref().is_some_and(|(project, task, account)| {
-        app.navigation_tabs.project_path.as_ref() == Some(project)
+        app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() == Some(project)
             && app
                 .task_board
                 .task_board_viewing_logs
@@ -67,7 +67,7 @@ pub(crate) fn log_scope_matches(app: &App) -> bool {
 
 pub(crate) fn active_runs_visible(app: &App) -> bool {
     let board = &app.task_board;
-    app.navigation_tabs.screen == Screen::TaskBoard
+    app.task_board_active()
         && !app.navigation_panels.show_system_settings
         && !board.task_board_create_modal_open
         && !board.task_board_settings_modal_open
@@ -82,14 +82,14 @@ pub(crate) fn active_runs_visible(app: &App) -> bool {
 }
 
 pub(super) fn current_run(app: &App) -> Option<Run<'_>> {
-    if app.navigation_tabs.screen != Screen::TaskBoard
+    if !app.task_board_active()
         || app.task_board.task_board_detail_tab != TaskBoardDetailTab::Logs
     {
         return None;
     }
     let selection = app.subagents.execution.as_ref()?;
     let (project, task, account) = &selection.scope;
-    if app.navigation_tabs.project_path.as_ref() != Some(project)
+    if app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() != Some(project)
         || app.task_board.task_board_viewing_logs.as_ref()?.id != *task
         || app.session_state.gateway_user_generation != *account
     {
@@ -117,10 +117,10 @@ pub(crate) fn is_streaming(app: &App) -> bool {
 
 pub(crate) fn chat_link(app: &App) -> Option<Message> {
     let run = current_run(app)?;
-    Some(Message::Project(ProjectMessage::OpenProjectSessionPressed(
+    Some(Message::Project(Box::new(ProjectMessage::OpenProjectSessionPressed(
         run.directory?.to_owned(),
         run.session_id.to_owned(),
-    )))
+    ))))
 }
 
 pub(crate) fn close(app: &mut App) {
@@ -143,13 +143,13 @@ pub(crate) fn open_comment(app: &mut App, id: String) -> Task<Message> {
 }
 
 fn open_source(app: &mut App, source: Source) -> Task<Message> {
-    if app.navigation_tabs.screen != Screen::TaskBoard
+    if !app.task_board_active()
         || app.task_board.task_board_detail_tab != TaskBoardDetailTab::Logs
     {
         return Task::none();
     }
     let (Some(project), Some(task), Some(run)) = (
-        &app.navigation_tabs.project_path,
+        app.resource_tabs.boards.project(&app.navigation_tabs),
         &app.task_board.task_board_viewing_logs,
         run(app, &source),
     ) else {
@@ -206,7 +206,7 @@ fn run<'a>(app: &'a App, source: &Source) -> Option<Run<'a>> {
         Source::Comment(id) => {
             let detail = &board.detail;
             if detail.task_id != task.id
-                || app.navigation_tabs.project_path.as_deref() != Some(detail.project.as_str())
+                || app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() != Some(detail.project.as_str())
             {
                 return None;
             }

@@ -351,6 +351,7 @@ pub(crate) fn reading_pane<'a>(
     let count = transcript.chat.len();
     let content = panel::conversation_window(
         ConversationInput {
+            highlighted: None,
             chat: &transcript.chat,
             cache: &transcript.cache,
             metadata: &transcript.metadata,
@@ -383,7 +384,7 @@ pub(crate) fn reading_pane<'a>(
     let empty = || iced::widget::Space::new().into();
     panel::conversation_body(content, empty(), jump, empty()).map(move |event| match event {
         Message::ChatMarkdownSelectionChanged { message_idx, text_idx, text, .. } => {
-            emit(Action::Selection { message_idx, text_idx, text })
+            emit(Action::Selection { message_idx, text_idx, text: text.map(|value| *value) })
         }
         event => event,
     })
@@ -414,6 +415,7 @@ fn snapshot<'a>(
     let last_copied_code_hash = app.clipboard_state.last_copied_code_hash;
     let emit_message = emit.clone();
     MessageViewSnapshot {
+        user_references: None,
         collaboration: None,
         knowledge: None,
         changes: None,
@@ -463,6 +465,10 @@ fn snapshot<'a>(
             ChatAction::Think(desktop_chat_view::message_view::think_block::Message::ToggleThink(message, index, expanded)) => {
                 emit_message(Action::Think(message, index, expanded))
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            ChatAction::ExportDiagram(export) => Message::ChatImagePreview(Box::new(
+                crate::app::chat_image_preview::Event::ExportDiagram(export),
+            )),
             ChatAction::CopyCode(value) => Message::CopyCode(value),
             _ => Message::None,
         }),

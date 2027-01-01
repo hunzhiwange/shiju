@@ -92,12 +92,12 @@ fn voice_task_19_full_app_cancel_releases_local_preview_and_preserves_draft() {
         .unwrap(),
     );
     ready.recv_timeout(Duration::from_secs(2)).unwrap();
-    let _ = app.update(Message::Voice(voice::Event::ChatStart));
+    let _ = app.update(Message::Voice(Box::new(voice::Event::ChatStart)));
     assert!(app.voice.local_conversation.is_none(), "preview must exclude local chat");
     assert!(app.voice.conversation.is_none(), "preview must exclude cloud chat");
-    let _ = app.update(Message::Voice(voice::Event::Start));
+    let _ = app.update(Message::Voice(Box::new(voice::Event::Start)));
     assert_eq!(app.voice.draft.phase, Phase::Idle, "preview must exclude dictation");
-    let _ = app.update(Message::Voice(voice::Event::Cancel));
+    let _ = app.update(Message::Voice(Box::new(voice::Event::Cancel)));
     done.recv_timeout(Duration::from_secs(2)).unwrap();
     assert!(app.voice.settings.preview.is_none());
     assert_eq!(app.current_session_runtime_ref().unwrap().input_editor.text(), "保留本机草稿");

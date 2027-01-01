@@ -2,6 +2,16 @@ use serde_json::Value;
 
 use super::tool_parse::{tool_input, tool_output_text, tool_result_data, tool_status};
 
+pub fn todo_status_symbol(status: &str) -> &'static str {
+    match status {
+        "completed" => "✓",
+        "in_progress" => "·",
+        "blocked" => "!",
+        "cancelled" => "–",
+        _ => "○",
+    }
+}
+
 pub fn todowrite_display_todos(value: &Value) -> Vec<Value> {
     let input = serde_json::from_str::<Value>(tool_input(value)).unwrap_or_default();
     let mut todos = input.get("todos").and_then(Value::as_array).cloned().unwrap_or_default();

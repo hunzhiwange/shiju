@@ -265,11 +265,7 @@ pub fn tool_todowrite_compact_view<'a>(
         let mut context_lines = Vec::new();
 
         for (status, content_text) in todos_list {
-            let symbol = match status.as_str() {
-                "completed" => "✓",
-                "in_progress" => "·",
-                _ => "○",
-            };
+            let symbol = super::todo_parse::todo_status_symbol(&status);
             context_lines.push(format!("{} {}", symbol, content_text));
             list = list.push(
                 row![
@@ -414,11 +410,7 @@ pub fn tool_todos_view<'a>(
         let mut list = column![].spacing(6);
 
         for todo in &todos {
-            let symbol = match todo.status.as_str() {
-                "completed" => "✓",
-                "in_progress" => "·",
-                _ => "○",
-            };
+            let symbol = super::todo_parse::todo_status_symbol(&todo.status);
             list = list.push(
                 row![
                     text(symbol).size(14).style(|theme: &Theme| iced::widget::text::Style {

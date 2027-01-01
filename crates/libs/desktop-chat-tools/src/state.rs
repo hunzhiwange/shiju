@@ -1,3 +1,4 @@
+mod context_positions;
 use desktop_settings_skills::types::SkillsDirectoryScope;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -345,11 +346,19 @@ impl KnowledgeSelection {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ManualContextItem {
+    Tool(String),
+    Skill(String),
+    Shiju(u64),
+}
+
 #[derive(Debug, Clone)]
 pub struct SessionToolSelectorState {
     pub knowledge: KnowledgeSelection,
     enabled_buckets: BTreeSet<SessionToolBucket>,
     explicit_allowed_tools: Option<BTreeSet<String>>,
+    positions: context_positions::ContextPositions,
     manual_tools: BTreeSet<String>,
     manual_skills: BTreeSet<String>,
     selected_shiju_skills: BTreeMap<u64, ShijuSkillSelection>,
@@ -365,6 +374,7 @@ impl Default for SessionToolSelectorState {
             knowledge: KnowledgeSelection::default(),
             enabled_buckets: SessionToolBucket::ALL.into_iter().collect(),
             explicit_allowed_tools: None,
+            positions: Default::default(),
             manual_tools: BTreeSet::new(),
             manual_skills: BTreeSet::new(),
             selected_shiju_skills: BTreeMap::new(),
@@ -409,9 +419,7 @@ impl SessionToolSelectorState {
         self.knowledge = KnowledgeSelection::default();
         self.enabled_buckets = SessionToolBucket::ALL.into_iter().collect();
         self.explicit_allowed_tools = None;
-        self.manual_tools.clear();
-        self.manual_skills.clear();
-        self.selected_shiju_skills.clear();
+        self.clear_manual_context_selection();
         self.query.clear();
     }
 
@@ -444,9 +452,25 @@ impl SessionToolSelectorState {
     }
 
     pub fn clear_manual_context_selection(&mut self) {
+        self.positions = Default::default();
         self.manual_tools.clear();
         self.manual_skills.clear();
         self.selected_shiju_skills.clear();
+    }
+
+    pub fn remove_manual_context_item(&mut self, item: ManualContextItem) {
+        self.positions.remove(&item);
+        match item {
+            ManualContextItem::Tool(id) => {
+                self.manual_tools.remove(&id);
+            }
+            ManualContextItem::Skill(id) => {
+                self.manual_skills.remove(&id);
+            }
+            ManualContextItem::Shiju(id) => {
+                self.selected_shiju_skills.remove(&id);
+            }
+        }
     }
 
     pub fn toggle_manual_tool(&mut self, tool_id: &str) {
@@ -455,7 +479,7 @@ impl SessionToolSelectorState {
             return;
         }
         if !self.manual_tools.insert(tool_id.to_string()) {
-            self.manual_tools.remove(tool_id);
+            self.remove_manual_context_item(ManualContextItem::Tool(tool_id.to_owned()));
         }
     }
 
@@ -473,7 +497,7 @@ impl SessionToolSelectorState {
             return;
         }
         if !self.manual_skills.insert(skill_id.to_string()) {
-            self.manual_skills.remove(skill_id);
+            self.remove_manual_context_item(ManualContextItem::Skill(skill_id.to_owned()));
         }
     }
 
@@ -494,7 +518,9 @@ impl SessionToolSelectorState {
 
     pub fn toggle_shiju_skill(&mut self, selection: ShijuSkillSelection) {
         let skill_id = selection.skill_id();
-        if self.selected_shiju_skills.remove(&skill_id).is_none() {
+        if self.is_shiju_skill_selected(skill_id) {
+            self.remove_manual_context_item(ManualContextItem::Shiju(skill_id));
+        } else {
             self.selected_shiju_skills.insert(skill_id, selection);
         }
     }

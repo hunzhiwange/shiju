@@ -578,7 +578,7 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
         )
     } else if manual_tools.is_empty() {
         i18n.format(
-            "可切换 %u 个智能体；当前智能体未包含已注册工具；可选 %u 个技能。",
+            "可切换 %u 个智能体；暂无可用工具；可选 %u 个技能。",
             &[available_agents.len().into(), usable_skill_count.into()],
         )
     } else {
@@ -598,7 +598,7 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
         SessionToolSelectorTab::Agent => i18n
             .__("智能体决定本会话运行引擎与默认配置，开始后不可切换。"),
         SessionToolSelectorTab::Tools => i18n
-            .__("只显示当前代理包含且已注册的工具；选择会随下一次发送写入提示词。"),
+            .__("显示全部可用工具，手动选择仅用于下一条消息。"),
         SessionToolSelectorTab::Skills => i18n
             .__("技能不受代理工具范围限制，可在需要时动态读取。"),
     };

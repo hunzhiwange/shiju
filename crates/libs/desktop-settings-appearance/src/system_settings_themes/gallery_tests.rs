@@ -1,9 +1,10 @@
 use super::gallery::{
     GALLERY_PAGE_SIZE, ThemeGallerySource, build_gallery_entries, clamp_gallery_page,
-    gallery_page_count, gallery_page_range, palette_hex_from_theme,
+    collect_gallery_badges, gallery_page_count, gallery_page_range, palette_hex_from_theme,
 };
 use desktop_theme::{
-    SHIJU_THEME_ID, ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex, ThemeStore,
+    GlassStyle, OBSIDIAN_GLASS_THEME_ID, PORCELAIN_GLASS_THEME_ID, SHIJU_THEME_ID, ThemeAssets,
+    ThemeChrome, ThemeDefinition, ThemeIconSource, ThemeIcons, ThemePaletteHex, ThemeStore,
     ensure_bundled_presets, list_bundled_preset_ids, set_test_themes_root, to_iced_theme,
 };
 use desktop_ui_controls::system_settings_common::primary_action_btn_style;
@@ -51,6 +52,7 @@ fn sample_custom_theme() -> ThemeDefinition {
         },
         assets: ThemeAssets::default(),
         chrome: ThemeChrome::default(),
+        icons: ThemeIcons::default(),
     }
 }
 
@@ -226,35 +228,118 @@ fn themes_gallery_exposes_cover_path_when_asset_present() {
 }
 
 #[test]
-fn themes_gallery_pages_six_cards() {
-    assert_eq!(GALLERY_PAGE_SIZE, 6);
+fn themes_gallery_pages_twelve_cards() {
+    assert_eq!(GALLERY_PAGE_SIZE, 12);
 
-    let total = 13;
+    let total = 25;
     assert_eq!(gallery_page_count(total), 3);
-
-    let (start, end) = gallery_page_range(total, 0);
-    assert_eq!((start, end), (0, 6));
-    assert_eq!(end - start, 6);
-
-    let (start, end) = gallery_page_range(total, 1);
-    assert_eq!((start, end), (6, 12));
-    assert_eq!(end - start, 6);
-
-    let (start, end) = gallery_page_range(total, 2);
-    assert_eq!((start, end), (12, 13));
-    assert_eq!(end - start, 1, "last page should keep remainder");
+    assert_eq!(gallery_page_range(total, 0), (0, 12));
+    assert_eq!(gallery_page_range(total, 1), (12, 24));
+    assert_eq!(gallery_page_range(total, 2), (24, 25));
 }
 
 #[test]
 fn themes_gallery_page_clamps_after_shrink() {
-    assert_eq!(clamp_gallery_page(0, 13), 0);
-    assert_eq!(clamp_gallery_page(2, 13), 2);
-    assert_eq!(clamp_gallery_page(100, 13), 2);
+    assert_eq!(clamp_gallery_page(0, 25), 0);
+    assert_eq!(clamp_gallery_page(2, 25), 2);
+    assert_eq!(clamp_gallery_page(100, 25), 2);
 
-    assert_eq!(clamp_gallery_page(2, 6), 0);
-    assert_eq!(clamp_gallery_page(1, 6), 0);
+    assert_eq!(clamp_gallery_page(2, 12), 0);
+    assert_eq!(clamp_gallery_page(1, 12), 0);
 
-    assert_eq!(clamp_gallery_page(1, 7), 1);
+    assert_eq!(clamp_gallery_page(1, 13), 1);
     assert_eq!(gallery_page_count(0), 1);
     assert_eq!(clamp_gallery_page(3, 0), 0);
+}
+
+#[test]
+fn paired_themes_use_one_card_and_reveal_either_variant_on_the_same_page() {
+    use super::gallery::{gallery_card_count, reveal_theme};
+    use super::state::ThemesSettingsState;
+
+    let root = tempfile::tempdir().unwrap();
+    set_test_themes_root(Some(root.path().to_owned()));
+    let store = ThemeStore::new(root.path());
+    ensure_bundled_presets(root.path()).unwrap();
+    let mut state = ThemesSettingsState {
+        entries: build_gallery_entries(Some(&store)).unwrap(),
+        ..Default::default()
+    };
+    assert_eq!(gallery_card_count(&state.entries), state.entries.len() - 22);
+    let porcelain_key = format!("custom:{PORCELAIN_GLASS_THEME_ID}");
+    let obsidian_key = format!("custom:{OBSIDIAN_GLASS_THEME_ID}");
+    for (light, dark) in [
+        ("Light", "Dark"),
+        ("Solarized Light", "Solarized Dark"),
+        (porcelain_key.as_str(), obsidian_key.as_str()),
+        ("custom:tahoe-light", "custom:tahoe-dark"),
+    ] {
+        state.page_index = usize::MAX;
+        reveal_theme(&mut state, light);
+        let light_page = state.page_index;
+        assert_ne!(light_page, usize::MAX);
+        state.page_index = usize::MAX;
+        reveal_theme(&mut state, dark);
+        assert_eq!(state.page_index, light_page);
+    }
+    reveal_theme(&mut state, "custom:shiju-monochrome");
+    assert_eq!(state.page_index, 0);
+    set_test_themes_root(None);
+}
+
+#[test]
+fn collect_gallery_badges_identifies_glass_and_custom_icon_themes() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let themes_root = temp.path().join("themes");
+    let store = ThemeStore::new(&themes_root);
+    ensure_bundled_presets(&themes_root).expect("seed bundled presets");
+
+    let plain = sample_custom_theme();
+    store.save(&plain).expect("save plain custom theme");
+
+    let mut solid_only = sample_custom_theme();
+    solid_only.id = "solid-plain".to_string();
+    solid_only.name = "Solid Plain".to_string();
+    solid_only.chrome.glass_style = Some(GlassStyle::Solid);
+    store.save(&solid_only).expect("save explicit solid custom theme");
+
+    let mut iconic = sample_custom_theme();
+    iconic.id = "glass-iconic".to_string();
+    iconic.name = "Glass Iconic".to_string();
+    iconic.chrome.glass_style = Some(GlassStyle::Liquid);
+    iconic
+        .icons
+        .overrides
+        .insert("composer.send".to_string(), ThemeIconSource::named("feather", "send"));
+    store.save(&iconic).expect("save glass iconic theme");
+
+    set_test_themes_root(Some(themes_root));
+    let badges = collect_gallery_badges(Some(&store));
+
+    let light_badge = badges.get("Light").expect("builtin themes default to liquid glass badge");
+    assert_eq!(light_badge.glass_style, GlassStyle::Liquid);
+    assert!(!light_badge.has_custom_icons);
+
+    let obsidian_badge =
+        badges.get(OBSIDIAN_GLASS_THEME_ID).expect("obsidian-glass should expose glass badge");
+    assert_eq!(obsidian_badge.glass_style, GlassStyle::Liquid);
+
+    let porcelain_badge =
+        badges.get(PORCELAIN_GLASS_THEME_ID).expect("porcelain-glass should expose glass badge");
+    assert_eq!(porcelain_badge.glass_style, GlassStyle::Liquid);
+
+    let default_custom_badge = badges
+        .get("mint-night")
+        .expect("custom theme without explicit glass_style defaults to liquid");
+    assert_eq!(default_custom_badge.glass_style, GlassStyle::Liquid);
+    assert!(!default_custom_badge.has_custom_icons);
+
+    let iconic_badge = badges.get("glass-iconic").expect("custom glass iconic theme badge");
+    assert_eq!(iconic_badge.glass_style, GlassStyle::Liquid);
+    assert!(iconic_badge.has_custom_icons);
+
+    let solid_badge = badges.get("solid-plain").expect("explicit solid material");
+    assert_eq!(solid_badge.glass_style, GlassStyle::Solid);
+    assert!(!solid_badge.has_custom_icons);
+    set_test_themes_root(None);
 }

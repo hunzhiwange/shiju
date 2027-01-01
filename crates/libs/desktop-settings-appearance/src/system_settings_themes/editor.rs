@@ -1,26 +1,28 @@
 use crate::headings::{
-    settings_flexible_row_with_help, settings_group_heading_with_help, settings_page_heading_with_help,
+    settings_flexible_row_with_help, settings_group_heading_with_help,
+    settings_page_heading_with_help,
 };
 
+use super::gallery::{color_to_hex, palette_hex_from_theme};
+use super::messages::{ThemeChromeField, ThemeColorPickerTarget, ThemePaletteField, ThemesMessage};
+use super::state::{ThemeEditorDraft, ThemeEditorTab};
+use crate::system_settings_themes::preview::theme_preview_panel;
+use desktop_i18n::I18n;
 use desktop_ui_controls::color_picker::{parse_color, render_color_picker};
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button, settings_divider,
-    settings_error_banner,  settings_group_card,
-    settings_group_heading,  settings_modal_header,
-    settings_modal_layout, settings_muted_text_style, settings_page_heading, settings_panel_style, settings_row,
-    settings_select, settings_tab_button, settings_tab_row, settings_text_input,
+    settings_error_banner, settings_group_card, settings_group_heading, settings_modal_header,
+    settings_modal_layout, settings_muted_text_style, settings_page_heading, settings_panel_style,
+    settings_row, settings_select, settings_tab_button, settings_tab_row, settings_text_input,
 };
-use crate::system_settings_themes::preview::theme_preview_panel;
-use desktop_i18n::I18n;
-use super::messages::{
-    ThemeChromeField, ThemeColorPickerTarget, ThemePaletteField, ThemesMessage,
-};
-use super::state::{ThemeEditorDraft, ThemeEditorTab};
-use desktop_theme::{
-    PanelImageFit, ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex, is_bundled_preset_id,
-};
+use std::collections::BTreeMap;
+
 use super::View;
+use desktop_theme::{
+    PanelImageFit, ThemeAssets, ThemeChrome, ThemeDefinition, ThemeIcons, ThemePaletteHex,
+    is_bundled_preset_id,
+};
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Background, Color, Element, Length, Theme};
 
@@ -31,9 +33,10 @@ pub fn slugify_theme_id(name: &str) -> String {
         let lower = c.to_ascii_lowercase();
         if lower.is_ascii_alphanumeric() {
             if let Some(sep) = pending_sep.take()
-                && !out.is_empty() {
-                    out.push(sep);
-                }
+                && !out.is_empty()
+            {
+                out.push(sep);
+            }
             out.push(lower);
         } else if lower == '_' {
             pending_sep = Some('_');
@@ -117,6 +120,13 @@ fn draft_optional_image_fit(value: &str) -> Result<Option<String>, String> {
 }
 
 pub fn draft_from_definition(definition: &ThemeDefinition) -> ThemeEditorDraft {
+    let default_slot = desktop_assets::assets::all_customizable_icon_slots()
+        .first()
+        .map(|slot| slot.slot_key.to_string());
+    let picker_family = match definition.icons.family.as_deref() {
+        Some("bootstrap") => "bootstrap".to_string(),
+        _ => "feather".to_string(),
+    };
     ThemeEditorDraft {
         id: definition.id.clone(),
         id_readonly: true,
@@ -134,11 +144,15 @@ pub fn draft_from_definition(definition: &ThemeDefinition) -> ThemeEditorDraft {
         chat_header_relative: definition.assets.chat_header.clone(),
         chat_body_relative: definition.assets.chat_body.clone(),
         chat_input_relative: definition.assets.chat_input.clone(),
+        sidebar_bg_relative: definition.assets.sidebar_bg.clone(),
+        composer_rim_texture_relative: definition.assets.composer_rim_texture.clone(),
         cover_source: None,
         background_source: None,
         chat_header_source: None,
         chat_body_source: None,
         chat_input_source: None,
+        sidebar_bg_source: None,
+        composer_rim_texture_source: None,
         chrome_input_bg: optional_hex_to_draft(definition.chrome.input_bg.as_deref()),
         chrome_input_border: optional_hex_to_draft(definition.chrome.input_border.as_deref()),
         chrome_input_text: optional_hex_to_draft(definition.chrome.input_text.as_deref()),
@@ -182,6 +196,27 @@ pub fn draft_from_definition(definition: &ThemeDefinition) -> ThemeEditorDraft {
             .chat_input_image_fit
             .clone()
             .unwrap_or_default(),
+        glass_style: definition.chrome.glass_style,
+        blur_radius_px: definition.chrome.blur_radius_px,
+        specular_intensity: definition.chrome.specular_intensity,
+        hairline_alpha: definition.chrome.hairline_alpha,
+        ambient_glow: definition.chrome.ambient_glow,
+        window_backdrop: definition.chrome.window_backdrop,
+        sidebar_alpha: definition.chrome.sidebar_alpha,
+        topbar_alpha: definition.chrome.topbar_alpha,
+        modal_alpha: definition.chrome.modal_alpha,
+        sidebar_fade_px: definition.chrome.sidebar_fade_px,
+        chrome_density: definition.chrome.chrome_density,
+        icon_family: definition.icons.family.clone(),
+        icon_stroke_style: definition.icons.stroke_style,
+        icon_tint_mode: definition.icons.tint_mode,
+        icon_overrides: definition.icons.overrides.clone(),
+        icon_override_sources: BTreeMap::new(),
+        selected_icon_slot: default_slot,
+        icon_search_query: String::new(),
+        icon_picker_family: picker_family,
+        icon_picker_page: 0,
+        icon_picker_error: None,
     }
 }
 
@@ -215,9 +250,7 @@ pub fn draft_from_builtin(
     }
 }
 
-pub fn try_definition_from_draft(
-    draft: &ThemeEditorDraft,
-) -> Result<ThemeDefinition, String> {
+pub fn try_definition_from_draft(draft: &ThemeEditorDraft) -> Result<ThemeDefinition, String> {
     let name = draft.name.trim();
     if name.is_empty() {
         return Err("主题名称不能为空".to_string());
@@ -227,20 +260,15 @@ pub fn try_definition_from_draft(
         id: draft.id.trim().to_string(),
         name: name.to_string(),
         tagline: if tagline.is_empty() { None } else { Some(tagline.to_string()) },
-        palette: ThemePaletteHex {
-            background: draft.background.trim().to_string(),
-            text: draft.text.trim().to_string(),
-            primary: draft.primary.trim().to_string(),
-            success: draft.success.trim().to_string(),
-            warning: draft.warning.trim().to_string(),
-            danger: draft.danger.trim().to_string(),
-        },
+        palette: draft_palette(draft),
         assets: ThemeAssets {
             cover: draft.cover_relative.clone(),
             background: draft.background_relative.clone(),
             chat_header: draft.chat_header_relative.clone(),
             chat_body: draft.chat_body_relative.clone(),
             chat_input: draft.chat_input_relative.clone(),
+            sidebar_bg: draft.sidebar_bg_relative.clone(),
+            composer_rim_texture: draft.composer_rim_texture_relative.clone(),
         },
         chrome: ThemeChrome {
             input_bg: draft_optional_hex(&draft.chrome_input_bg),
@@ -267,6 +295,28 @@ pub fn try_definition_from_draft(
             chat_header_image_fit: draft_optional_image_fit(&draft.chrome_chat_header_image_fit)?,
             chat_body_image_fit: draft_optional_image_fit(&draft.chrome_chat_body_image_fit)?,
             chat_input_image_fit: draft_optional_image_fit(&draft.chrome_chat_input_image_fit)?,
+            glass_style: draft.glass_style,
+            blur_radius_px: draft.blur_radius_px,
+            specular_intensity: draft.specular_intensity,
+            hairline_alpha: draft.hairline_alpha,
+            ambient_glow: draft.ambient_glow,
+            window_backdrop: draft.window_backdrop,
+            sidebar_alpha: draft.sidebar_alpha,
+            topbar_alpha: draft.topbar_alpha,
+            modal_alpha: draft.modal_alpha,
+            sidebar_fade_px: draft.sidebar_fade_px,
+            chrome_density: draft.chrome_density,
+        },
+        icons: ThemeIcons {
+            family: draft
+                .icon_family
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string),
+            stroke_style: draft.icon_stroke_style,
+            tint_mode: draft.icon_tint_mode,
+            overrides: draft.icon_overrides.clone(),
         },
     };
     definition.normalize();
@@ -274,7 +324,10 @@ pub fn try_definition_from_draft(
     Ok(definition)
 }
 
-pub fn existing_custom_ids<Message: Clone + 'static>(app: &View<'_, Message>, exclude: Option<&str>) -> Vec<String> {
+pub fn existing_custom_ids<Message: Clone + 'static>(
+    app: &View<'_, Message>,
+    exclude: Option<&str>,
+) -> Vec<String> {
     app.themes_settings
         .entries
         .iter()
@@ -290,13 +343,14 @@ pub fn existing_custom_ids<Message: Clone + 'static>(app: &View<'_, Message>, ex
         .collect()
 }
 
-fn field_row_with_help<'a, Message: Clone + 'static>(
+pub(super) fn field_row_with_help<'a, Message: Clone + 'static>(
     app: &View<'_, Message>,
     label: &'static str,
     description: &'static str,
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    settings_flexible_row_with_help(app.help,
+    settings_flexible_row_with_help(
+        app.help,
         I18n::new(app.desktop_locale),
         app.app_theme,
         label,
@@ -307,7 +361,7 @@ fn field_row_with_help<'a, Message: Clone + 'static>(
     .into()
 }
 
-fn theme_form_group<'a, Message: Clone + 'static>(
+pub(super) fn theme_form_group<'a, Message: Clone + 'static>(
     heading: Element<'a, Message>,
     fields: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Element<'a, Message> {
@@ -331,27 +385,30 @@ fn text_row_with_help<'a, Message: Clone + 'static>(
     field_row_with_help(app, label, description, input)
 }
 
-fn parse_draft_hex(value: &str) -> Option<Color> {
-    let trimmed = value.trim();
-    parse_color(trimmed).or_else(|| {
-        let hex = trimmed.trim_start_matches('#');
-        if hex.len() != 6 {
-            return None;
-        }
-        let red = u8::from_str_radix(&hex[0..2], 16).ok()?;
-        let green = u8::from_str_radix(&hex[2..4], 16).ok()?;
-        let blue = u8::from_str_radix(&hex[4..6], 16).ok()?;
-        Some(Color::from_rgb8(red, green, blue))
-    })
-}
-
-fn format_theme_hex(color: Color) -> String {
-    format!(
-        "#{:02x}{:02x}{:02x}",
-        (color.r * 255.0).round() as u8,
-        (color.g * 255.0).round() as u8,
-        (color.b * 255.0).round() as u8
-    )
+pub(super) fn draft_palette(draft: &ThemeEditorDraft) -> ThemePaletteHex {
+    let builtin = draft.builtin_base.as_deref().and_then(desktop_theme::find_builtin_theme);
+    let background = parse_color(draft.background.trim())
+        .or_else(|| builtin.map(|theme| theme.palette().background))
+        .unwrap_or_else(|| {
+            if parse_color(draft.text.trim()).is_some_and(iced::theme::palette::is_dark) {
+                Theme::Light.palette().background
+            } else {
+                Theme::Dark.palette().background
+            }
+        });
+    let base = if iced::theme::palette::is_dark(background) { Theme::Dark } else { Theme::Light };
+    let defaults = palette_hex_from_theme(builtin.unwrap_or(&base));
+    let resolve = |value: &str, fallback: String| {
+        if value.trim().is_empty() { fallback } else { value.trim().to_owned() }
+    };
+    ThemePaletteHex {
+        background: resolve(&draft.background, defaults.background),
+        text: resolve(&draft.text, defaults.text),
+        primary: resolve(&draft.primary, defaults.primary),
+        success: resolve(&draft.success, defaults.success),
+        warning: resolve(&draft.warning, defaults.warning),
+        danger: resolve(&draft.danger, defaults.danger),
+    }
 }
 
 fn draft_hex_for_target(draft: &ThemeEditorDraft, target: ThemeColorPickerTarget) -> &str {
@@ -387,7 +444,7 @@ fn color_picker_popover<'a, Message: Clone + 'static>(
 ) -> Element<'a, Message> {
     let map = app.map;
     let i18n = I18n::new(app.desktop_locale);
-    let current = parse_draft_hex(draft_hex_for_target(draft, target))
+    let current = parse_color(draft_hex_for_target(draft, target).trim())
         .unwrap_or(Color::from_rgb8(0x38, 0xbd, 0xf8));
     let title = match target {
         ThemeColorPickerTarget::Palette(_) => i18n.__("选择调色板颜色"),
@@ -397,11 +454,21 @@ fn color_picker_popover<'a, Message: Clone + 'static>(
     use desktop_ui_controls::color_picker::Message as PickerMessage;
     let none = app.none.clone();
     let picker = render_color_picker(
-        current, app.themes_settings.color_picker_format, false,
-        PickerMessage::ColorChanged, PickerMessage::FormatChanged, || PickerMessage::None,
-    ).map(move |message| match message {
-        PickerMessage::ColorChanged(color) => map(ThemesMessage::ColorPickerColorChanged(format_theme_hex(color))),
-        PickerMessage::FormatChanged(format) => map(ThemesMessage::ColorPickerFormatChanged(format)),
+        current,
+        app.themes_settings.color_picker_format,
+        false,
+        PickerMessage::ColorChanged,
+        PickerMessage::FormatChanged,
+        || PickerMessage::Eyedropper,
+    )
+    .map(move |message| match message {
+        PickerMessage::ColorChanged(color) => {
+            map(ThemesMessage::ColorPickerColorChanged(color_to_hex(color)))
+        }
+        PickerMessage::FormatChanged(format) => {
+            map(ThemesMessage::ColorPickerFormatChanged(format))
+        }
+        PickerMessage::Eyedropper => map(ThemesMessage::SampleScreenColor),
         _ => none.clone(),
     });
     let confirm = button(text(i18n.__("确定")).size(13))
@@ -409,7 +476,28 @@ fn color_picker_popover<'a, Message: Clone + 'static>(
         .padding([6, 16])
         .style(primary_action_btn_style);
 
-    settings_modal_layout(text(title).size(14), picker, Some(confirm.into()))
+    let clear = button(text(i18n.__("清除")).size(13))
+        .on_press(map(ThemesMessage::ColorPickerColorChanged(String::new())))
+        .padding([6, 10])
+        .style(rounded_action_btn_style);
+    let mut actions = row![confirm, clear].spacing(6).align_y(Alignment::Center);
+    if matches!(
+        target,
+        ThemeColorPickerTarget::Palette(ThemePaletteField::Background)
+            | ThemeColorPickerTarget::Chrome(
+                ThemeChromeField::InputBg | ThemeChromeField::PanelBg | ThemeChromeField::ButtonBg
+            )
+    ) {
+        let transparent = color_to_hex(Color { a: 0.0, ..current });
+        actions = actions.push(
+            button(text(i18n.__("透明")).size(13))
+                .on_press(map(ThemesMessage::ColorPickerColorChanged(transparent)))
+                .padding([6, 10])
+                .style(rounded_action_btn_style),
+        );
+    }
+
+    settings_modal_layout(text(title).size(14), picker, Some(actions.into()))
         .width(280)
         .height(400)
         .padding(16)
@@ -428,11 +516,10 @@ fn color_field_row<'a, Message: Clone + 'static>(
     description: &'static str,
     target: ThemeColorPickerTarget,
     value: &'a str,
-    placeholder: &'static str,
     on_manual: impl Fn(String) -> ThemesMessage + 'a,
 ) -> Element<'a, Message> {
     let map = app.map;
-    let preview = parse_draft_hex(value).unwrap_or(Color::from_rgb8(0x88, 0x88, 0x88));
+    let preview = parse_color(value.trim()).unwrap_or(Color::TRANSPARENT);
     let swatch = button(container(Space::new().width(18).height(18)).style(move |_: &Theme| {
         iced::widget::container::Style {
             background: Some(Background::Color(preview)),
@@ -454,12 +541,25 @@ fn color_field_row<'a, Message: Clone + 'static>(
         .gap(6.0)
         .on_close(map(ThemesMessage::ColorPickerClosed));
 
-    let input = settings_text_input(placeholder, value)
+    let clear = (!value.is_empty()).then(|| settings_close_button(map(on_manual(String::new()))));
+    let input = settings_text_input(I18n::new(app.desktop_locale).__("默认"), value)
         .on_input(move |value| map(on_manual(value)))
         .width(Length::Fill);
 
-    let control = row![swatch, input].spacing(8).align_y(Alignment::Center);
-    field_row_with_help(app, label, description, control)
+    let mut control = row![swatch, input].spacing(6).align_y(Alignment::Center);
+    if let Some(clear) = clear {
+        control = control.push(clear);
+    }
+    settings_flexible_row_with_help(
+        app.help,
+        I18n::new(app.desktop_locale),
+        app.app_theme,
+        label,
+        description,
+        204.0,
+        control,
+    )
+    .into()
 }
 
 fn palette_row<'a, Message: Clone + 'static>(
@@ -477,7 +577,6 @@ fn palette_row<'a, Message: Clone + 'static>(
         description,
         ThemeColorPickerTarget::Palette(field),
         value,
-        "#rrggbb",
         move |value| ThemesMessage::DraftPaletteChanged(field, value),
     )
 }
@@ -497,7 +596,6 @@ fn chrome_color_row<'a, Message: Clone + 'static>(
         description,
         ThemeColorPickerTarget::Chrome(field),
         value,
-        "#rrggbb",
         move |value| ThemesMessage::DraftChromeChanged(field, value),
     )
 }
@@ -516,11 +614,7 @@ fn chrome_row<'a, Message: Clone + 'static>(
         description,
         156.0,
         settings_text_input(placeholder, value)
-            .on_input(move |value| {
-                map(ThemesMessage::DraftChromeChanged(
-                    field, value,
-                ))
-            })
+            .on_input(move |value| map(ThemesMessage::DraftChromeChanged(field, value)))
             .width(Length::Fill),
     )
 }
@@ -543,7 +637,8 @@ fn asset_status_label(
     I18n::new(locale).__("未选择").to_string()
 }
 
-fn asset_picker_control<Message: Clone + 'static>(app: &View<'_, Message>,
+fn asset_picker_control<Message: Clone + 'static>(
+    app: &View<'_, Message>,
     locale: config_ui::DesktopLocale,
     relative: Option<&str>,
     source: Option<&str>,
@@ -557,20 +652,18 @@ fn asset_picker_control<Message: Clone + 'static>(app: &View<'_, Message>,
         .width(Length::Fill)
         .wrapping(text::Wrapping::WordOrGlyph)
         .style(settings_muted_text_style);
-    let buttons = row![
+    let mut buttons = row![
         button(text(i18n.__("选择图片")).size(12))
             .padding([8, 12])
             .on_press(map(pick))
             .style(rounded_action_btn_style),
-        button(text(i18n.__("清除")).size(12))
-            .padding([8, 12])
-            .on_press(map(clear))
-            .style(rounded_action_btn_style),
     ]
     .spacing(8)
-    .align_y(Alignment::Center)
-    .wrap();
-    column![status, buttons].spacing(8).width(Length::Fill).into()
+    .align_y(Alignment::Center);
+    if relative.is_some() || source.is_some() {
+        buttons = buttons.push(settings_close_button(map(clear)));
+    }
+    column![status, buttons.wrap()].spacing(8).width(Length::Fill).into()
 }
 
 #[derive(Clone, PartialEq)]
@@ -585,7 +678,8 @@ impl std::fmt::Display for ImageFitOption {
     }
 }
 
-fn zone_image_fit_select<Message: Clone + 'static>(app: &View<'_, Message>,
+fn zone_image_fit_select<Message: Clone + 'static>(
+    app: &View<'_, Message>,
     locale: config_ui::DesktopLocale,
     value: &str,
     field: ThemeChromeField,
@@ -596,21 +690,20 @@ fn zone_image_fit_select<Message: Clone + 'static>(app: &View<'_, Message>,
     settings_select(
         PanelImageFit::ALL.map(option),
         Some(option(PanelImageFit::parse(Some(value)).unwrap_or_default())),
-        move |fit| {
-            map(ThemesMessage::DraftChromeChanged(
-                field,
-                fit.value.as_str().to_string(),
-            ))
-        },
+        move |fit| map(ThemesMessage::DraftChromeChanged(field, fit.value.as_str().to_string())),
     )
     .width(Length::Fill)
     .into()
 }
 
-fn background_asset_card<'a, Message: Clone + 'static>(app: &View<'_, Message>, draft: &'a ThemeEditorDraft) -> Element<'a, Message> {
+fn background_asset_card<'a, Message: Clone + 'static>(
+    app: &View<'_, Message>,
+    draft: &'a ThemeEditorDraft,
+) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     theme_form_group(
-        settings_group_heading_with_help(app.help,
+        settings_group_heading_with_help(
+            app.help,
             i18n,
             app.app_theme,
             i18n.__("窗口背景"),
@@ -621,7 +714,8 @@ fn background_asset_card<'a, Message: Clone + 'static>(app: &View<'_, Message>, 
                 app,
                 i18n.__("背景图"),
                 i18n.__("主窗口壁纸资源，保存后由应用层加载。"),
-                asset_picker_control(app,
+                asset_picker_control(
+                    app,
                     app.desktop_locale,
                     draft.background_relative.as_deref(),
                     draft.background_source.as_deref(),
@@ -688,27 +782,29 @@ pub fn editor_tab_labels() -> &'static [(&'static str, ThemeEditorTab)] {
     &[
         ("基本信息", ThemeEditorTab::Basics),
         ("调色板", ThemeEditorTab::Palette),
+        ("玻璃与光影", ThemeEditorTab::Glass),
         ("资源", ThemeEditorTab::Assets),
+        ("图标定制", ThemeEditorTab::Icons),
         ("控件皮肤", ThemeEditorTab::Chrome),
         ("预览", ThemeEditorTab::Preview),
     ]
 }
 
-pub fn editor_tab_button<Message: Clone + 'static>(app: &View<'_, Message>,
+pub fn editor_tab_button<Message: Clone + 'static>(
+    app: &View<'_, Message>,
     label: &'static str,
     tab: ThemeEditorTab,
     active_tab: ThemeEditorTab,
 ) -> Element<'static, Message> {
     let map = app.map;
-    settings_tab_button(
-        label,
-        tab == active_tab,
-        Some(map(ThemesMessage::EditorTabSelected(tab))),
-    )
-    .into()
+    settings_tab_button(label, tab == active_tab, Some(map(ThemesMessage::EditorTabSelected(tab))))
+        .into()
 }
 
-fn basics_tab<'a, Message: Clone + 'static>(app: &View<'_, Message>, draft: &'a ThemeEditorDraft) -> Element<'a, Message> {
+fn basics_tab<'a, Message: Clone + 'static>(
+    app: &View<'_, Message>,
+    draft: &'a ThemeEditorDraft,
+) -> Element<'a, Message> {
     let map = app.map;
     let i18n = I18n::new(app.desktop_locale);
     let id_label = i18n.__("标识");
@@ -729,11 +825,7 @@ fn basics_tab<'a, Message: Clone + 'static>(app: &View<'_, Message>, draft: &'a 
                 i18n.__("显示在画廊与主题选择中。"),
                 i18n.__("例如 Ocean Breeze"),
                 &draft.name,
-                move |value| {
-                    map(ThemesMessage::DraftNameChanged(
-                        value,
-                    ))
-                },
+                move |value| map(ThemesMessage::DraftNameChanged(value)),
             ),
             text_row_with_help(
                 app,
@@ -741,20 +833,19 @@ fn basics_tab<'a, Message: Clone + 'static>(app: &View<'_, Message>, draft: &'a 
                 i18n.__("可选的一句话描述。"),
                 i18n.__("例如 Soft blue accents"),
                 &draft.tagline,
-                move |value| {
-                    map(ThemesMessage::DraftTaglineChanged(
-                        value,
-                    ))
-                },
+                move |value| map(ThemesMessage::DraftTaglineChanged(value)),
             ),
         ],
     )
 }
 
-fn palette_tab<'a, Message: Clone + 'static>(app: &View<'a, Message>, draft: &'a ThemeEditorDraft) -> Element<'a, Message> {
+fn palette_tab<'a, Message: Clone + 'static>(
+    app: &View<'a, Message>,
+    draft: &'a ThemeEditorDraft,
+) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     theme_form_group(
-        settings_group_heading(i18n.__("调色板"), i18n.__("仅支持 #rrggbb 十六进制颜色。")),
+        settings_group_heading(i18n.__("调色板"), i18n.__("支持 #rrggbb 和 #rrggbbaa，留空使用默认色。")),
         [
             palette_row(
                 app,
@@ -808,11 +899,15 @@ fn palette_tab<'a, Message: Clone + 'static>(app: &View<'a, Message>, draft: &'a
     )
 }
 
-fn assets_tab<'a, Message: Clone + 'static>(app: &View<'_, Message>, draft: &'a ThemeEditorDraft) -> Element<'a, Message> {
+fn assets_tab<'a, Message: Clone + 'static>(
+    app: &View<'_, Message>,
+    draft: &'a ThemeEditorDraft,
+) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     column![
         theme_form_group(
-            settings_group_heading_with_help(app.help,
+            settings_group_heading_with_help(
+                app.help,
                 i18n,
                 app.app_theme,
                 i18n.__("资源"),
@@ -822,7 +917,8 @@ fn assets_tab<'a, Message: Clone + 'static>(app: &View<'_, Message>, draft: &'a 
                 i18n.__("封面"),
                 i18n.__("画廊卡片缩略图，支持 png/jpg/jpeg/webp。"),
                 156.0,
-                asset_picker_control(app,
+                asset_picker_control(
+                    app,
                     app.desktop_locale,
                     draft.cover_relative.as_deref(),
                     draft.cover_source.as_deref(),
@@ -877,17 +973,58 @@ fn assets_tab<'a, Message: Clone + 'static>(app: &View<'_, Message>, draft: &'a 
             ThemeChromeField::ChatInputImageFit,
             &draft.chrome_chat_input_image_fit,
         ),
+        theme_form_group(
+            settings_group_heading_with_help(
+                app.help,
+                i18n,
+                app.app_theme,
+                i18n.__("壁纸与融合贴图"),
+                i18n.__("玻璃材质风格"),
+            ),
+            [
+                field_row_with_help(
+                    app,
+                    i18n.__("侧边栏融合底图"),
+                    i18n.__("壁纸与融合贴图"),
+                    asset_picker_control(
+                        app,
+                        app.desktop_locale,
+                        draft.sidebar_bg_relative.as_deref(),
+                        draft.sidebar_bg_source.as_deref(),
+                        ThemesMessage::PickSidebarBg,
+                        ThemesMessage::ClearSidebarBg,
+                    ),
+                ),
+                field_row_with_help(
+                    app,
+                    i18n.__("输入舱冰霜纹理"),
+                    i18n.__("壁纸与融合贴图"),
+                    asset_picker_control(
+                        app,
+                        app.desktop_locale,
+                        draft.composer_rim_texture_relative.as_deref(),
+                        draft.composer_rim_texture_source.as_deref(),
+                        ThemesMessage::PickComposerRimTexture,
+                        ThemesMessage::ClearComposerRimTexture,
+                    ),
+                ),
+            ],
+        ),
     ]
     .spacing(16)
     .into()
 }
 
-fn chrome_tab<'a, Message: Clone + 'static>(app: &View<'a, Message>, draft: &'a ThemeEditorDraft) -> Element<'a, Message> {
+fn chrome_tab<'a, Message: Clone + 'static>(
+    app: &View<'a, Message>,
+    draft: &'a ThemeEditorDraft,
+) -> Element<'a, Message> {
     let map = app.map;
     let i18n = I18n::new(app.desktop_locale);
     theme_form_group(
         column![
-            settings_group_heading_with_help(app.help,
+            settings_group_heading_with_help(
+                app.help,
                 i18n,
                 app.app_theme,
                 i18n.__("控件皮肤"),
@@ -961,20 +1098,21 @@ fn chrome_tab<'a, Message: Clone + 'static>(app: &View<'a, Message>, draft: &'a 
                 i18n.__("例如 10"),
                 &draft.chrome_radius_px,
                 move |value| {
-                    map(ThemesMessage::DraftChromeChanged(
-                        ThemeChromeField::RadiusPx,
-                        value,
-                    ))
+                    map(ThemesMessage::DraftChromeChanged(ThemeChromeField::RadiusPx, value))
                 },
             ),
         ],
     )
 }
 
-fn preview_tab<'a, Message: Clone + 'static>(app: &View<'_, Message>, draft: &'a ThemeEditorDraft) -> Element<'a, Message> {
+fn preview_tab<'a, Message: Clone + 'static>(
+    app: &View<'_, Message>,
+    draft: &'a ThemeEditorDraft,
+) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     column![
-        settings_group_heading_with_help(app.help,
+        settings_group_heading_with_help(
+            app.help,
             i18n,
             app.app_theme,
             i18n.__("预览"),
@@ -994,7 +1132,9 @@ fn editor_tab_content<'a, Message: Clone + 'static>(
     match active_tab {
         ThemeEditorTab::Basics => basics_tab(app, draft),
         ThemeEditorTab::Palette => palette_tab(app, draft),
+        ThemeEditorTab::Glass => super::editor_glass::view(app, draft),
         ThemeEditorTab::Assets => assets_tab(app, draft),
+        ThemeEditorTab::Icons => super::editor_icons::view(app, draft),
         ThemeEditorTab::Chrome => chrome_tab(app, draft),
         ThemeEditorTab::Preview => preview_tab(app, draft),
     }
@@ -1005,8 +1145,7 @@ pub fn view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a
     let i18n = I18n::new(app.desktop_locale);
     let cancel = map(ThemesMessage::CancelEdit);
     let Some(draft) = app.themes_settings.draft.as_ref() else {
-        let title =
-            settings_page_heading(i18n.__("主题编辑器"), i18n.__("当前没有可编辑的草稿。"));
+        let title = settings_page_heading(i18n.__("主题编辑器"), i18n.__("当前没有可编辑的草稿。"));
         return settings_modal_layout(
             settings_modal_header(title, settings_close_button(cancel.clone())),
             button(text(i18n.__("返回画廊")).size(12))
@@ -1045,9 +1184,7 @@ pub fn view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a
         actions = actions.push(
             button(text(i18n.__("恢复默认")).size(12))
                 .padding([8, 16])
-                .on_press(map(
-                    ThemesMessage::RestoreBuiltinDefault(builtin_name),
-                ))
+                .on_press(map(ThemesMessage::RestoreBuiltinDefault(builtin_name)))
                 .style(desktop_ui_controls::system_settings_common::danger_action_btn_style),
         );
     }
@@ -1056,9 +1193,7 @@ pub fn view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a
         actions = actions.push(
             button(text(i18n.__("恢复默认")).size(12))
                 .padding([8, 16])
-                .on_press(map(
-                    ThemesMessage::RestorePresetDefault(preset_id),
-                ))
+                .on_press(map(ThemesMessage::RestorePresetDefault(preset_id)))
                 .style(desktop_ui_controls::system_settings_common::danger_action_btn_style),
         );
     }
@@ -1075,7 +1210,8 @@ pub fn view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a
     } else {
         i18n.__("按 Tab 分段编辑命名、配色、资源与控件皮肤，预览后保存到本地仓库。").into()
     };
-    let heading = settings_page_heading_with_help(app.help, i18n, app.app_theme, title, description);
+    let heading =
+        settings_page_heading_with_help(app.help, i18n, app.app_theme, title, description);
     let heading = if is_bundled_preset {
         column![heading, text(i18n.__("预设不可删除。")).size(13).style(settings_muted_text_style),]
             .spacing(6)

@@ -1,21 +1,30 @@
-use crate::headings::{settings_group_heading_with_help,settings_page_heading_with_help};
+mod cards;
+mod preview;
 
-use desktop_ui_controls::system_settings_common::{
-    danger_action_btn_style, primary_action_btn_style, rounded_action_btn_style,
-    settings_error_banner,  settings_muted_text_style,
-     settings_panel_style, settings_value_badge,
-};
-use super::messages::{ThemesMessage};
+use std::collections::BTreeMap;
+
+use cards::gallery_cards;
+
+use super::state::ThemeGalleryBadge;
+use super::{View, messages::ThemesMessage};
+use crate::headings::{settings_hover_help_label, settings_page_heading_with_help};
+use config_ui::{AppColorScheme, VisualQualityMode};
+use desktop_assets::assets::Icon;
+use desktop_i18n::I18n;
 use desktop_theme::{
-    SHIJU_THEME_ID, ThemePaletteHex, ThemeStore, builtin_overlay_exists, bundled_preset_is_modified,
-    current_themes_root, is_bundled_preset_id, theme_store_from_home,
+    SHIJU_THEME_ID, ThemePaletteHex, ThemeStore, builtin_overlay_exists,
+    bundled_preset_is_modified, current_themes_root, is_bundled_preset_id, palette_for_mode,
+    resolve_glass_tokens, theme_store_from_home,
 };
-use super::View;
-use iced::widget::image::Handle as ImageHandle;
-use iced::widget::{Image, button, column, container, grid, row, text};
-use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length, Theme};
+use desktop_ui_controls::system_settings_common::{
+    icon_btn, primary_action_btn_style, rounded_action_btn_style, settings_error_banner,
+    settings_muted_text_style,
+};
+use iced::theme::Palette;
+use iced::widget::{Space, button, column, container, grid, row, text};
+use iced::{Alignment, Color, Element, Length, Shadow, Theme, Vector};
 
-pub const GALLERY_PAGE_SIZE: usize = 6;
+pub const GALLERY_PAGE_SIZE: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeGallerySource {
@@ -63,31 +72,54 @@ pub fn palette_hex_from_theme(theme: &Theme) -> ThemePaletteHex {
     }
 }
 
-fn color_to_hex(color: Color) -> String {
-    format!(
-        "#{:02x}{:02x}{:02x}",
-        (color.r * 255.0).round() as u8,
-        (color.g * 255.0).round() as u8,
-        (color.b * 255.0).round() as u8,
-    )
+pub(super) fn color_to_hex(color: Color) -> String {
+    let [r, g, b, a] = color.into_rgba8();
+    if a == 255 {
+        format!("#{r:02x}{g:02x}{b:02x}")
+    } else {
+        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+    }
 }
 
 fn parse_hex_color(value: &str) -> Color {
-    if value.len() == 7 && value.as_bytes()[0] == b'#'
-        && let (Ok(r), Ok(g), Ok(b)) = (
-            u8::from_str_radix(&value[1..3], 16),
-            u8::from_str_radix(&value[3..5], 16),
-            u8::from_str_radix(&value[5..7], 16),
-        ) {
-            return Color::from_rgb8(r, g, b);
-        }
-    Color::from_rgb8(0x88, 0x88, 0x88)
+    desktop_ui_controls::color_picker::parse_color(value)
+        .unwrap_or(Color::from_rgb8(0x88, 0x88, 0x88))
 }
 
 fn cover_path_for(store: &ThemeStore, id: &str, relative: Option<&str>) -> Option<String> {
     let relative = relative?;
     let path = store.theme_asset_path(id, relative);
     path.is_file().then(|| path.to_string_lossy().into_owned())
+}
+
+fn badge_from_definition(definition: &desktop_theme::ThemeDefinition) -> ThemeGalleryBadge {
+    ThemeGalleryBadge {
+        glass_style: definition.chrome.glass_style.unwrap_or_default(),
+        has_custom_icons: !definition.icons.is_empty(),
+    }
+}
+
+pub fn collect_gallery_badges(store: Option<&ThemeStore>) -> BTreeMap<String, ThemeGalleryBadge> {
+    let mut badges = BTreeMap::new();
+    let root = current_themes_root();
+    for theme in Theme::ALL.iter() {
+        let name = theme.to_string();
+        let badge = root
+            .as_ref()
+            .and_then(|root| desktop_theme::load_builtin_overlay(root, &name).ok().flatten())
+            .as_ref()
+            .map_or_else(ThemeGalleryBadge::default, badge_from_definition);
+        badges.insert(name, badge);
+    }
+    if let Some(store) = store
+        && let Ok(listed) = store.list()
+    {
+        for definition in listed {
+            let badge = badge_from_definition(&definition);
+            badges.insert(definition.id, badge);
+        }
+    }
+    badges
 }
 
 pub fn build_gallery_entries(store: Option<&ThemeStore>) -> Result<Vec<ThemeGalleryEntry>, String> {
@@ -160,7 +192,10 @@ pub fn build_gallery_entries(store: Option<&ThemeStore>) -> Result<Vec<ThemeGall
     Ok(entries)
 }
 
-fn entry_is_active<Message: Clone + 'static>(app: &View<'_, Message>, entry: &ThemeGalleryEntry) -> bool {
+fn entry_is_active<Message: Clone + 'static>(
+    app: &View<'_, Message>,
+    entry: &ThemeGalleryEntry,
+) -> bool {
     match entry.source {
         ThemeGallerySource::Builtin => {
             app.active_custom_theme_id.is_none() && app.app_theme.to_string() == entry.id
@@ -171,267 +206,158 @@ fn entry_is_active<Message: Clone + 'static>(app: &View<'_, Message>, entry: &Th
     }
 }
 
-fn palette_swatch_row<Message: Clone + 'static>(
-    locale: config_ui::DesktopLocale,
-    palette: &ThemePaletteHex,
-) -> Element<'static, Message> {
-    let swatches = [
-        ("背景", &palette.background),
-        ("文本", &palette.text),
-        ("主色", &palette.primary),
-        ("成功", &palette.success),
-        ("警告", &palette.warning),
-        ("危险", &palette.danger),
-    ];
-    row(swatches
-        .into_iter()
-        .map(|(label, hex)| {
-            let color = parse_hex_color(hex);
-            container(
-                column![
-                    container(text(" ").size(1))
-                        .width(Length::Fixed(22.0))
-                        .height(Length::Fixed(14.0))
-                        .style(move |_theme: &Theme| iced::widget::container::Style {
-                            background: Some(Background::Color(color)),
-                            border: Border {
-                                radius: 3.0.into(),
-                                width: 1.0,
-                                color: Color::from_rgba8(15, 23, 42, 0.18),
-                            },
-                            ..Default::default()
-                        }),
-                    text(desktop_i18n::I18n::new(locale).__(label))
-                        .size(8)
-                        .style(settings_muted_text_style),
-                ]
-                .spacing(3)
-                .align_x(Alignment::Center),
-            )
-            .into()
-        })
-        .collect::<Vec<_>>())
-    .spacing(6)
-    .wrap()
-    .into()
+pub(super) fn gallery_card_count(entries: &[ThemeGalleryEntry]) -> usize {
+    gallery_cards(entries).len()
 }
 
-fn cover_thumbnail<Message: Clone + 'static>(path: &str) -> Element<'static, Message> {
-    let handle = ImageHandle::from_path(std::path::PathBuf::from(path));
-    container(
-        Image::new(handle).content_fit(ContentFit::Cover).width(Length::Fill).height(Length::Fill),
-    )
-    .width(Length::Fill)
-    .height(Length::Fixed(72.0))
-    .style(|_theme: &Theme| iced::widget::container::Style {
-        background: Some(Background::Color(Color::from_rgb8(15, 23, 42))),
-        border: Border {
-            radius: 10.0.into(),
-            width: 1.0,
-            color: Color::from_rgba8(148, 163, 184, 0.35),
-        },
-        ..Default::default()
-    })
-    .into()
+pub(super) fn reveal_theme(state: &mut super::state::ThemesSettingsState, key: &str) {
+    if let Some(index) = gallery_cards(&state.entries)
+        .iter()
+        .position(|card| card.light.matches_key(key) || card.dark.matches_key(key))
+    {
+        state.page_index = index / GALLERY_PAGE_SIZE;
+    }
 }
 
-fn gallery_card_style(theme: &Theme) -> iced::widget::container::Style {
-    let mut style = settings_panel_style(theme);
+fn highlight(theme: &Theme) -> Color {
+    let palette = theme.palette();
+    if palette.primary.relative_contrast(palette.background) >= 3.0 {
+        palette.primary
+    } else {
+        palette.text
+    }
+}
+
+fn card_style(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
+    let mut style = rounded_action_btn_style(theme, status);
+    let palette = theme.palette();
+    let accent = highlight(theme);
+    let tokens = resolve_glass_tokens(theme, None, VisualQualityMode::Balanced, false, false);
     style.border.radius = 14.0.into();
+    style.text_color = palette.text;
+    if selected {
+        style.border.width = 2.0;
+        style.border.color = accent;
+        style.background = Some(accent.scale_alpha(0.10).into());
+        style.shadow = Shadow {
+            color: accent.scale_alpha(if tokens.is_dark { 0.24 } else { 0.16 }),
+            offset: Vector::new(0.0, 4.0),
+            blur_radius: 14.0,
+        };
+    } else if status == button::Status::Active {
+        style.border.width = 1.0;
+        style.border.color = tokens.hairline;
+        style.background = Some(tokens.glass_card_bottom.scale_alpha(0.86).into());
+        style.shadow = tokens.shadow_card;
+    } else {
+        style.border.width = 1.0;
+        style.border.color = accent.scale_alpha(0.68);
+        style.background = Some(tokens.glass_card_top.scale_alpha(0.92).into());
+        style.shadow = Shadow {
+            color: Color::BLACK.scale_alpha(if tokens.is_dark { 0.26 } else { 0.10 }),
+            offset: Vector::new(0.0, 6.0),
+            blur_radius: 16.0,
+        };
+    }
     style
 }
 
-fn gallery_card<'a, Message: Clone + 'static>(app: &View<'a, Message>, entry: &'a ThemeGalleryEntry) -> Element<'a, Message> {
-    let map = app.map;
-    let is_active = entry_is_active(app, entry);
-    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
-    let source_label = match entry.source {
-        ThemeGallerySource::Builtin => i18n.__("内置"),
-        ThemeGallerySource::Preset => i18n.__("预设"),
-        ThemeGallerySource::Custom => i18n.__("自定义"),
-    };
-
-    let mut badges = row![settings_value_badge(source_label)].spacing(6);
-    if entry.modified {
-        badges = badges.push(settings_value_badge(i18n.__("已修改")));
-    }
-    if is_active {
-        badges = badges.push(settings_value_badge(i18n.__("当前应用")));
-    }
-
-    let mut header =
-        column![text(entry.name.as_str()).size(14).wrapping(text::Wrapping::WordOrGlyph)]
-            .spacing(6)
-            .width(Length::Fill);
-    if let Some(tagline) = entry.tagline.as_deref() {
-        header = header.push(
-            text(tagline)
-                .size(12)
-                .wrapping(text::Wrapping::WordOrGlyph)
-                .style(settings_muted_text_style),
-        );
-    }
-    let header = header.push(badges.wrap());
-
-    let apply_msg = match entry.source {
-        ThemeGallerySource::Builtin => map(
-            ThemesMessage::ApplyBuiltin(entry.id.clone()),
-        ),
-        ThemeGallerySource::Preset | ThemeGallerySource::Custom => {
-            map(ThemesMessage::ApplyCustom(entry.id.clone()))
-        }
-    };
-
-    let mut actions = row![
-        button(
-            text(if is_active {
-                desktop_i18n::I18n::new(app.desktop_locale).__("已应用")
-            } else {
-                desktop_i18n::I18n::new(app.desktop_locale).__("应用")
-            })
-            .size(11)
-        )
-        .padding([6, 10])
-        .on_press_maybe(if is_active { None } else { Some(apply_msg) })
-        .style(rounded_action_btn_style),
+fn scheme_picker<'a, Message: Clone + 'static>(
+    app: &View<'a, Message>,
+    light: Palette,
+    dark: Palette,
+) -> Element<'a, Message> {
+    let i18n = I18n::new(app.desktop_locale);
+    let choices = [
+        (AppColorScheme::System, i18n.__("跟随系统")),
+        (AppColorScheme::Light, i18n.__("浅色")),
+        (AppColorScheme::Dark, i18n.__("深色")),
+    ];
+    let cards = choices.into_iter().map(|(scheme, label)| {
+        let selected = scheme == app.color_scheme;
+        let content = column![
+            preview::scheme(light, dark, scheme),
+            text(label).size(13).style(move |theme| {
+                if selected { text::Style::default() } else { settings_muted_text_style(theme) }
+            }),
+        ]
+        .align_x(Alignment::Center)
+        .spacing(8);
+        button(content)
+            .width(Length::Fill)
+            .padding(9)
+            .style(move |theme, status| card_style(theme, status, selected))
+            .on_press_maybe((!selected).then(|| (app.map)(ThemesMessage::SelectScheme(scheme))))
+            .into()
+    });
+    column![
+        text(i18n.__("外观模式")).size(17),
+        grid(cards).columns(3).spacing(10).height(Length::Shrink)
     ]
-    .spacing(6);
-
-    actions = actions.push(
-        button(text(desktop_i18n::I18n::new(app.desktop_locale).__("导出")).size(11))
-            .padding([6, 10])
-            .on_press(map(ThemesMessage::ExportPack(
-                entry.id.clone(),
-            )))
-            .style(rounded_action_btn_style),
-    );
-
-    actions = actions.push(
-        button(text(i18n.__("复制")).size(11))
-            .padding([6, 10])
-            .on_press(map(ThemesMessage::Duplicate {
-                id: entry.id.clone(),
-                source: entry.source,
-                name: desktop_i18n::__!(i18n, "%s 副本", entry.name.clone())
-                    .expect("valid theme copy template"),
-            }))
-            .style(rounded_action_btn_style),
-    );
-
-    match entry.source {
-        ThemeGallerySource::Builtin => {
-            let edit_name = entry.id.clone();
-            actions = actions.push(
-                button(text(desktop_i18n::I18n::new(app.desktop_locale).__("编辑")).size(11))
-                    .padding([6, 10])
-                    .on_press(map(
-                        ThemesMessage::EditBuiltin(edit_name),
-                    ))
-                    .style(rounded_action_btn_style),
-            );
-            if entry.modified {
-                let restore_name = entry.id.clone();
-                actions = actions.push(
-                    button(
-                        text(desktop_i18n::I18n::new(app.desktop_locale).__("恢复默认"))
-                            .size(11),
-                    )
-                    .padding([6, 10])
-                    .on_press(map(
-                        ThemesMessage::RestoreBuiltinDefault(restore_name),
-                    ))
-                    .style(danger_action_btn_style),
-                );
-            }
-        }
-        ThemeGallerySource::Preset => {
-            let edit_id = entry.id.clone();
-            actions = actions.push(
-                button(text(desktop_i18n::I18n::new(app.desktop_locale).__("编辑")).size(11))
-                    .padding([6, 10])
-                    .on_press(map(
-                        ThemesMessage::EditCustom(edit_id),
-                    ))
-                    .style(rounded_action_btn_style),
-            );
-            if entry.modified {
-                let restore_id = entry.id.clone();
-                actions = actions.push(
-                    button(
-                        text(desktop_i18n::I18n::new(app.desktop_locale).__("恢复默认"))
-                            .size(11),
-                    )
-                    .padding([6, 10])
-                    .on_press(map(
-                        ThemesMessage::RestorePresetDefault(restore_id),
-                    ))
-                    .style(danger_action_btn_style),
-                );
-            }
-        }
-        ThemeGallerySource::Custom => {
-            let edit_id = entry.id.clone();
-            let delete_id = entry.id.clone();
-            actions = actions.push(
-                button(text(desktop_i18n::I18n::new(app.desktop_locale).__("编辑")).size(11))
-                    .padding([6, 10])
-                    .on_press(map(
-                        ThemesMessage::EditCustom(edit_id),
-                    ))
-                    .style(rounded_action_btn_style),
-            );
-            actions = actions.push(
-                button(text(desktop_i18n::I18n::new(app.desktop_locale).__("删除")).size(11))
-                    .padding([6, 10])
-                    .on_press(map(
-                        ThemesMessage::DeleteCustom(delete_id),
-                    ))
-                    .style(danger_action_btn_style),
-            );
-        }
-    }
-
-    let mut body = column![header].spacing(10).width(Length::Fill);
-    if let Some(cover_path) = entry.cover_path.as_deref() {
-        body = body.push(cover_thumbnail(cover_path));
-    }
-    body = body.push(palette_swatch_row(app.desktop_locale, &entry.palette));
-    body = body.push(actions.wrap());
-
-    container(body).padding([14, 14]).width(Length::Fill).style(gallery_card_style).into()
+    .spacing(12)
+    .into()
 }
 
-fn pagination_controls<Message: Clone + 'static>(app: &View<'_, Message>) -> Element<'static, Message> {
+fn gallery_toolbar<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a, Message> {
+    let i18n = I18n::new(app.desktop_locale);
     let map = app.map;
-    let total = app.themes_settings.entries.len();
+    let title = i18n.__("主题画廊");
+    let help = [
+        i18n.__("点击卡片切换主题。左右色球分别预览浅色和深色，更多操作在卡片右下角。"),
+        i18n.__("所有主题均可导出；预设主题可编辑并恢复默认、不可删除，自定义主题可编辑或删除。"),
+        i18n.__("内置主题的编辑保存为本地覆盖，可恢复默认。"),
+    ]
+    .join("\n");
+    let heading =
+        settings_hover_help_label(app.help, i18n, app.app_theme, title, text(title).size(17), help);
+    let actions = row![
+        icon_btn(Icon::ArrowClockwise, i18n.__("刷新"), Some(map(ThemesMessage::Refresh))),
+        button(text(i18n.__("新建主题")).size(12))
+            .padding([6, 11])
+            .on_press(map(ThemesMessage::NewThemeRequested))
+            .style(primary_action_btn_style),
+        button(text(i18n.__("导入主题包")).size(12))
+            .padding([6, 11])
+            .on_press(map(ThemesMessage::ImportPack))
+            .style(rounded_action_btn_style),
+    ]
+    .spacing(7)
+    .align_y(Alignment::Center)
+    .wrap();
+    container(
+        row![heading, Space::new().width(Length::Fill), actions]
+            .spacing(6)
+            .align_y(Alignment::Center),
+    )
+    .padding(iced::padding::top(12))
+    .into()
+}
+
+fn pagination_controls<Message: Clone + 'static>(
+    app: &View<'_, Message>,
+    total: usize,
+) -> Element<'static, Message> {
+    let map = app.map;
+    let i18n = I18n::new(app.desktop_locale);
     let page_count = gallery_page_count(total);
     let page = clamp_gallery_page(app.themes_settings.page_index, total);
     let can_prev = page > 0;
     let can_next = page + 1 < page_count;
 
     row![
-        button(text(desktop_i18n::I18n::new(app.desktop_locale).__("上一页")).size(12))
+        button(text(i18n.__("上一页")).size(12))
             .padding([8, 14])
-            .on_press_maybe(can_prev.then_some(map(
-                ThemesMessage::GalleryPrevPage,
-            )))
+            .on_press_maybe(can_prev.then_some(map(ThemesMessage::GalleryPrevPage)))
             .style(rounded_action_btn_style),
         text(
-            desktop_i18n::__!(
-                desktop_i18n::I18n::new(app.desktop_locale),
-                "第 %u / %u 页",
-                page + 1,
-                page_count
-            )
-            .expect("valid gallery page template")
+            desktop_i18n::__!(i18n, "第 %u / %u 页", page + 1, page_count)
+                .expect("valid gallery page template")
         )
         .size(12)
         .style(settings_muted_text_style),
-        button(text(desktop_i18n::I18n::new(app.desktop_locale).__("下一页")).size(12))
+        button(text(i18n.__("下一页")).size(12))
             .padding([8, 14])
-            .on_press_maybe(can_next.then_some(map(
-                ThemesMessage::GalleryNextPage,
-            )))
+            .on_press_maybe(can_next.then_some(map(ThemesMessage::GalleryNextPage)))
             .style(rounded_action_btn_style),
     ]
     .spacing(12)
@@ -443,7 +369,9 @@ pub fn view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a
     view_with_heading(app, true)
 }
 
-pub fn embedded_view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a, Message> {
+pub fn embedded_view<'a, Message: Clone + 'static>(
+    app: &View<'a, Message>,
+) -> Element<'a, Message> {
     view_with_heading(app, false)
 }
 
@@ -451,72 +379,44 @@ fn view_with_heading<'a, Message: Clone + 'static>(
     app: &View<'a, Message>,
     show_heading: bool,
 ) -> Element<'a, Message> {
-    let map = app.map;
-    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
-    let total = app.themes_settings.entries.len();
-    let page = clamp_gallery_page(app.themes_settings.page_index, total);
-    let (start, end) = gallery_page_range(total, page);
-
-    let cards_grid: Element<'_, Message> = if total == 0 {
+    let i18n = I18n::new(app.desktop_locale);
+    let cards = gallery_cards(&app.themes_settings.entries);
+    let total = cards.len();
+    let (start, end) = gallery_page_range(total, app.themes_settings.page_index);
+    let (light, dark) =
+        cards.iter().find(|card| card.active(app)).map(|card| card.palettes()).unwrap_or_else(
+            || {
+                let palette = app.app_theme.palette();
+                (palette_for_mode(palette, false), palette_for_mode(palette, true))
+            },
+        );
+    let cards_grid: Element<'a, Message> = if total == 0 {
         container(
-            text(
-                desktop_i18n::I18n::new(app.desktop_locale)
-                    .__("暂无主题，点击刷新或新建主题。"),
-            )
-            .size(13)
-            .style(settings_muted_text_style),
+            text(i18n.__("暂无主题，点击刷新或新建主题。"))
+                .size(13)
+                .style(settings_muted_text_style),
         )
         .padding([12, 4])
         .width(Length::Fill)
         .into()
     } else {
-        grid(app.themes_settings.entries[start..end].iter().map(|entry| gallery_card(app, entry)))
+        grid(cards[start..end].iter().map(|card| card.view(app)))
             .fluid(320)
-            .spacing(12)
+            .spacing(10)
             .height(Length::Shrink)
             .into()
     };
-
-    let toolbar = row![
-        button(text(desktop_i18n::I18n::new(app.desktop_locale).__("刷新")).size(12))
-            .padding([8, 14])
-            .on_press(map(ThemesMessage::Refresh))
-            .style(rounded_action_btn_style),
-        button(text(desktop_i18n::I18n::new(app.desktop_locale).__("新建主题")).size(12))
-            .padding([8, 14])
-            .on_press(map(ThemesMessage::NewThemeRequested,))
-            .style(primary_action_btn_style),
-        button(text(desktop_i18n::I18n::new(app.desktop_locale).__("导入主题包")).size(12))
-            .padding([8, 14])
-            .on_press(map(ThemesMessage::ImportPack,))
-            .style(rounded_action_btn_style),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
-    .wrap();
-
-    let mut body = column![].spacing(12);
+    let mut body = column![];
     if show_heading {
-        body = body.push(settings_page_heading_with_help(app.help,
+        body = body.push(settings_page_heading_with_help(
+            app.help,
             i18n,
             app.app_theme,
             i18n.__("主题"),
             i18n.__("浏览内置、预设与自定义主题，应用或管理本地主题包。"),
         ));
     }
-    body = body.push(settings_group_heading_with_help(app.help,
-            i18n,
-            app.app_theme,
-            i18n.__("主题画廊"),
-            format!(
-                "{}\n{}",
-                i18n.__(
-                    "所有主题均可导出；预设主题可编辑并恢复默认、不可删除，自定义主题可编辑或删除。"
-                ),
-                i18n.__("内置主题的编辑保存为本地覆盖，可恢复默认。"),
-            ),
-        ))
-        .push(toolbar);
+    body = body.push(scheme_picker(app, light, dark)).push(gallery_toolbar(app));
 
     if app.themes_settings.mode == super::state::ThemesSettingsMode::List
         && let Some(error) = app.themes_settings.error.as_deref()
@@ -525,15 +425,15 @@ fn view_with_heading<'a, Message: Clone + 'static>(
             app.themes_settings
                 .error_translation
                 .as_ref()
-                .map(|m| {
-                    m.render(desktop_i18n::I18n::new(app.desktop_locale))
-                        .expect("valid theme feedback template")
-                })
+                .map(|m| m.render(i18n).expect("valid theme feedback template"))
                 .unwrap_or_else(|| error.to_string()),
         ));
     }
 
-    body = body.push(cards_grid).push(pagination_controls(app));
+    body = body.push(cards_grid);
+    if total > GALLERY_PAGE_SIZE {
+        body = body.push(container(pagination_controls(app, total)).center_x(Length::Fill));
+    }
 
     body.spacing(12).into()
 }
@@ -542,10 +442,10 @@ pub fn refresh_gallery_state(state: &mut super::state::ThemesSettingsState) {
     let store = theme_store_from_home();
     match build_gallery_entries(store.as_ref()) {
         Ok(entries) => {
-            let total = entries.len();
+            let total = gallery_cards(&entries).len();
             state.entries = entries;
-            state.page_index =
-                clamp_gallery_page(state.page_index, total);
+            state.entry_badges = collect_gallery_badges(store.as_ref());
+            state.page_index = clamp_gallery_page(state.page_index, total);
             state.error = None;
             state.error_translation = None;
         }

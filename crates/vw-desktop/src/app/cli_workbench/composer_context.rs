@@ -540,10 +540,10 @@ pub(super) fn update(
             _ => {}
         },
         Action::Input(Input::SendPressed) => {
-            return Task::done(Message::CliWorkbench(super::Event::Window(
+            return Task::done(Message::CliWorkbench(Box::new(super::Event::Window(
                 id,
                 WorkbenchAction::SendReply(key),
-            )));
+            ))));
         }
         Action::Input(input) => return update_input(app, surface, id, key, input),
         _ => {}
@@ -552,7 +552,7 @@ pub(super) fn update(
 }
 
 fn refresh_skills() -> Task<Message> {
-    Task::done(Message::Settings(crate::app::message::SettingsMessage::SkillsRefresh))
+    Task::done(Message::Settings(Box::new(crate::app::message::SettingsMessage::SkillsRefresh)))
 }
 
 fn update_input(
@@ -643,6 +643,14 @@ fn update_input(
             }
         }
         Input::FileReferenceHoverChanged(index) => state.suggestions.file_ref_hovered_index = index,
+        Input::OpenFileReference(path) => {
+            let directory = directory.clone();
+            return crate::app::message::chat::input::file_search::open_reference(
+                app,
+                path,
+                Some(&directory),
+            );
+        }
         Input::RemoveFileReference(path) => {
             file_references::remove_file_reference(editor, &path);
             state.suggestions.file_ref_hovered_index = None;
@@ -757,6 +765,9 @@ pub(super) fn collaboration_input(
         input_editor::AgentEditorEvent::Edit(edit) => {
             ui.msg(WorkbenchAction::Collaboration(super::collaboration::Action::Edit(token, edit)))
         }
-        input_editor::AgentEditorEvent::Chat(_) => Message::None,
+        input_editor::AgentEditorEvent::Chat(_)
+        | input_editor::AgentEditorEvent::RemoveContext(_)
+        | input_editor::AgentEditorEvent::OpenFile(_)
+        | input_editor::AgentEditorEvent::OpenSkill(_) => Message::None,
     }
 }

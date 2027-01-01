@@ -80,6 +80,76 @@ fn key(project: &str, session: &str) -> SessionKey {
 }
 
 #[test]
+fn workbench_session_poll_only_invalidates_changed_snapshots() {
+    use vw_api_types::cli_workbench::{CliWorkbenchProject, CliWorkbenchProjects};
+
+    let mut state = Workbench::default();
+    let mut snapshot = CliWorkbenchProjects {
+        projects: vec![CliWorkbenchProject {
+            id: "a".into(),
+            name: "A".into(),
+            directory: "/projects/a".into(),
+            sessions: vec![session("a", "agent", Process::Ready)],
+        }],
+        preferred_project: Some("a".into()),
+        terminal_available: true,
+    };
+    let response = Event::Response(
+        window::Id::unique(),
+        state.scope_generation,
+        Action::SessionsLoaded(state.epoch, state.projects_epoch, Ok(snapshot.clone())),
+    );
+    assert!(is_poll_event(&response));
+    assert!(update::apply_projects(&mut state, snapshot.clone(), true));
+    assert!(!update::apply_projects(&mut state, snapshot.clone(), true));
+    snapshot.projects[0].sessions[0].state = Process::Running;
+    assert!(update::apply_projects(&mut state, snapshot.clone(), true));
+    snapshot.projects[0].sessions.clear();
+    assert!(update::apply_projects(&mut state, snapshot.clone(), true));
+    assert!(!update::apply_projects(&mut state, snapshot.clone(), true));
+    snapshot.projects.clear();
+    assert!(update::apply_projects(&mut state, snapshot, true));
+}
+
+#[test]
+fn workbench_empty_terminal_poll_keeps_the_last_frame_after_connecting() {
+    use desktop_terminal::attached::AttachedTerminal;
+    use vw_api_types::cli_workbench::CliWorkbenchTerminalOutput;
+
+    let mut state = Workbench::default();
+    state.selected = Some("a".into());
+    state.terminal_available = true;
+    let mut current = project("a", vec![native_recovery_session()]);
+    current.select("native");
+    let view = AttachedTerminal::new("/projects/a".into(), &iced::Theme::Dark, true);
+    let widget = view.widget_id();
+    current.tabs.get_mut("native").unwrap().terminal.view = Some(view);
+    state.projects.insert("a".into(), current);
+    let mut output = Ok(CliWorkbenchTerminalOutput {
+        bytes: vec![],
+        start: 0,
+        next: 0,
+        truncated: false,
+        finished: false,
+    });
+    let terminal = &state.projects["a"].tabs["native"].terminal;
+    assert!(terminal.output_changes_view(&widget, 0, &output));
+    let _ = terminal::output(
+        &mut state,
+        window::Id::unique(),
+        key("a", "native"),
+        widget.clone(),
+        0,
+        output.clone(),
+        true,
+    );
+    let terminal = &state.projects["a"].tabs["native"].terminal;
+    assert!(!terminal.output_changes_view(&widget, 0, &output));
+    output.as_mut().unwrap().finished = true;
+    assert!(terminal.output_changes_view(&widget, 0, &output));
+}
+
+#[test]
 fn transient_session_refresh_preserves_attached_terminal_but_auth_failure_blocks_it() {
     use desktop_terminal::attached::AttachedTerminal;
     use vw_api_types::cli_workbench::CliWorkbenchErrorCode as Code;
@@ -792,7 +862,7 @@ fn cli_workbench_catalog_uses_one_main_tab_and_preserves_sessions_when_closed() 
     let mut app = App::new().0;
     let main = window::Id::unique();
     app.register_window_ids(main, None);
-    let open = Message::CliWorkbench(Event::Open { backend: None, native_app: None });
+    let open = Message::CliWorkbench(Box::new(Event::Open { backend: None, native_app: None }));
     let _ = app.update(open.clone());
     let _ = app.update(open.clone());
 
@@ -807,7 +877,7 @@ fn cli_workbench_catalog_uses_one_main_tab_and_preserves_sessions_when_closed() 
         .insert("a".into(), project("a", vec![session("a", "session", Process::Running)]));
     app.cli_workbench.tab_mut(&target).unwrap().name = Some("Build".into());
 
-    let _ = app.update(Message::View(ViewMessage::TabClosed(tab_id.clone())));
+    let _ = app.update(Message::View(Box::new(ViewMessage::TabClosed(tab_id.clone()))));
     assert_ne!(app.navigation_tabs.screen, Screen::CliWorkbench);
     assert_eq!(app.main_window_id, Some(main));
     assert!(!app.shutdown_requested);
@@ -835,10 +905,10 @@ fn terminal_dock_opens_its_selected_project_in_the_workbench() {
     assert!(app.select_terminal_project(dock_path.to_owned()));
     app.terminal.set_visible(true);
 
-    let _ = app.update(Message::WorkbenchProjects(workbench_projects::Event::SwitchSurface(
+    let _ = app.update(Message::WorkbenchProjects(Box::new(workbench_projects::Event::SwitchSurface(
         Screen::Project,
         Destination::WorkbenchFromDock,
-    )));
+    ))));
 
     assert_eq!(app.navigation_tabs.screen, Screen::CliWorkbench);
     assert_eq!(app.cli_workbench.preferred_directory.as_deref(), Some(dock_path));
@@ -1495,6 +1565,7 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
     let codex = CliWorkbenchTarget::Acp { agent: "acp-codex".into() };
     let claude = CliWorkbenchTarget::Acp { agent: "acp-claude".into() };
     let mut dialog = AgentLaunch {
+        agent_query: String::new(),
         target: codex.clone(),
         project: "a".into(),
         layout: project.active_layout,
@@ -1590,6 +1661,28 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
 
     workbench.selected = Some("other".into());
     assert!(update::agent_launch_options(&workbench, &dialog).is_none());
+
+    workbench.selected = Some("a".into());
+    workbench.agents[0].sources.retain(|source| {
+        matches!(source, AcpModelSourceCapability::Supported { source: Source::SessionModel })
+    });
+    dialog.native_picker.open = true;
+    workbench.dialog = Some(Dialog::LaunchAgent(dialog));
+    let _ = update::update_window(
+        &mut workbench,
+        window::Id::unique(),
+        update::Action::LaunchAgentSelected("acp-codex".into()),
+        true,
+    );
+    let Some(Dialog::LaunchAgent(dialog)) = &workbench.dialog else {
+        panic!("selecting another agent must keep the launch dialog open");
+    };
+    assert_eq!(dialog.target, codex);
+    assert_eq!(dialog.mode, WorkbenchTaskMode::CLIENT_ACP);
+    assert!(dialog.model_picker.open);
+    assert!(!dialog.native_picker.open);
+    assert!(dialog.model_picker.model.is_none());
+    assert!(dialog.model_picker.reasoning_effort.is_none());
 }
 
 fn setup_agent_launch(app: &mut App, surface: Surface) -> window::Id {
@@ -3759,20 +3852,17 @@ fn recoverable_extra_native_clis_preserve_hidden_disconnected_tabs_and_support_c
 }
 
 #[test]
-fn session_mode_badges_compact_tui_and_adapt_muted_colors_to_dark_theme() {
+fn session_mode_badges_use_single_letters_and_adapt_muted_colors_to_dark_theme() {
     use iced::Theme;
     use view::SessionModeIcon;
 
     assert_eq!(view::SIDEBAR_AGENT_ICON_SIZE, 13.0);
     assert_eq!(SessionModeIcon::HEIGHT, 12.0);
     assert_eq!(SessionModeIcon::CIRCLE_SIZE, 13.0);
-    for circular in [SessionModeIcon::Tui, SessionModeIcon::Cli] {
-        assert_eq!(circular.width(), SessionModeIcon::CIRCLE_SIZE);
-        assert_eq!(circular.height(), circular.width());
-        assert_eq!(circular.border_radius(), circular.height() / 2.0);
-    }
-    assert_eq!(SessionModeIcon::AcpClient.height(), SessionModeIcon::HEIGHT);
-    assert_eq!(SessionModeIcon::AcpClient.border_radius(), 3.0);
+
+    let acp_svg = include_str!("cli_workbench/acp_mode.svg");
+    assert!(acp_svg.contains(r#"viewBox="0 0 12 12""#));
+    assert_eq!(acp_svg.matches('M').count(), 2);
 
     let cli_svg = include_str!("cli_workbench/cli_mode.svg");
     assert!(cli_svg.contains(r#"viewBox="0 0 12 12""#));
@@ -4124,13 +4214,13 @@ fn collab_33_sdk_identity_projection_and_hidden_replay_are_separate_from_reply()
 }
 
 #[tokio::test]
-async fn collab_33_shortcut_requires_insert_and_posts_only_to_collaboration_sdk() {
+async fn collab_33_editor_requires_input_and_posts_only_to_collaboration_sdk() {
     use collaboration::{Action as Edit, Source};
     use serde_json::json;
     let mut app = App::new().0;
     let window = setup_agent_launch(&mut app, Surface::Workbench);
     let state = &mut app.cli_workbench;
-    let key = collab_editor_key(state, window, Source::Chat(None));
+    let key = collab_editor_key(state, window, Source::Gateway(None));
     let (client, server) = workbench_recovery_desktop_gateway(vec![
         (
             "200 OK",
@@ -4147,10 +4237,11 @@ async fn collab_33_shortcut_requires_insert_and_posts_only_to_collaboration_sdk(
         "modes":["plan"],"actions":[],"agents":[{"key":"review","display_name":"A","runtime":"native","model_source":"inherited"}]
     })).unwrap();
     let _ = submit(state, Edit::Loaded(token.clone(), Ok(catalog)));
-    let _ = submit(state, Edit::Excerpt(token.clone(), "visible".into()));
     assert_eq!(submit(state, Edit::Submit(token.clone())).units(), 0);
     assert!(state.collaboration[&key].draft.body().is_empty());
-    let _ = submit(state, Edit::Insert(token.clone()));
+    for c in "visible".chars() {
+        type_collab(state, window, token.clone(), c);
+    }
     let task = submit(state, Edit::Submit(token));
     apply_launch_outputs(&mut app, task).await;
     let requests = server.join().unwrap();

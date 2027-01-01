@@ -37,11 +37,28 @@ pub(in crate::app) mod voice;
 pub(in crate::app) mod workspace;
 
 pub(crate) use launch_preferences::LaunchPreferences;
-pub(super) use update::{open_collaboration, select_directory};
+pub(super) use update::{native_app_id, open_resource, select_directory};
 pub(crate) use update::{Action, Event, load_agent_profiles};
 pub(crate) use view::{
     terminal_gateway_tabs, terminal_gateway_view, terminal_launch_menu, terminal_overlay, view,
 };
+
+pub(crate) fn is_poll_event(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Tick
+            | Event::TerminalTick
+            | Event::Response(
+                _,
+                _,
+                Action::SessionsLoaded(..)
+                    | Action::LegacySessionsLoaded(..)
+                    | Action::SessionDetailsLoaded(..)
+                    | Action::Conversation(_, conversation::Action::Loaded(_, false, _))
+                    | Action::TerminalOutput(..)
+            )
+    )
+}
 
 const CODEX_APP_ID: &str = "codex";
 pub(crate) const WORKBENCH_SIDEBAR_COLLAPSED: &str = "workbench_sidebar_collapsed";
@@ -84,8 +101,19 @@ impl Surface {
 
     fn visible(self, app: &App) -> bool {
         match self {
-            Self::Workbench => app.navigation_tabs.screen == super::Screen::CliWorkbench,
+            Self::Workbench => app.navigation_tabs.screen == super::Screen::CliWorkbench
+                || super::resource_tabs::apps::workbench_visible(app),
             Self::Terminal => terminal_panel_visible(app),
+        }
+    }
+
+    // Subscriptions follow all visible panes. Dialogs, input and shell startup
+    // continue to use the selected surface.
+    pub(super) fn on_screen(self, app: &App) -> bool {
+        use super::resource_tabs::visible;
+        self.visible(app) || match self {
+            Self::Workbench => visible::workbench(app),
+            Self::Terminal => visible::terminal_groups(app).next().is_some(),
         }
     }
 
@@ -124,10 +152,21 @@ impl Surface {
         })
     }
 
+    fn poll_groups(self, app: &App) -> impl Iterator<Item = u64> + '_ {
+        self.visible_groups(app).chain(
+            super::resource_tabs::visible::terminal_groups(app).filter(move |&group| {
+                self == Self::Terminal
+                    && app.terminal.resource_group() != Some(group)
+                    && !(terminal_dock_visible(app) && super::terminal::dock_group(app) == group)
+                    && app.terminal_ssh.terminal_ssh_visible(app.terminal_project_path(), group)
+            }),
+        )
+    }
+
     pub(super) fn has_visible_terminal(self, app: &App) -> bool {
         let state = self.state(app);
         let Some((_, project)) = state.selected_project() else { return false };
-        self.visible_groups(app).any(|group| {
+        self.poll_groups(app).any(|group| {
             project.layout_panes(group).is_some_and(|panes| {
                 panes.grid.iter().any(|(_, pane)| {
                     pane.active_id.and_then(|id| project.tab_for_view(id)).is_some_and(|tab| {
@@ -142,34 +181,47 @@ impl Surface {
     }
 
     pub(super) fn needs_terminal_poll(self, app: &App) -> bool {
+        self.active_terminal_poll_interval(app).is_some()
+    }
+
+    pub(super) fn terminal_poll_interval(self, app: &App) -> std::time::Duration {
+        self.active_terminal_poll_interval(app)
+            .unwrap_or_else(|| std::time::Duration::from_millis(500))
+    }
+
+    fn active_terminal_poll_interval(self, app: &App) -> Option<std::time::Duration> {
         let state = self.state(app);
         if update::client(state).is_none() {
-            return false;
+            return None;
         }
-        let Some((_, project)) = state.selected_project() else { return false };
+        let (_, project) = state.selected_project()?;
         if project.disconnected {
-            return false;
+            return None;
         }
-        self.visible_groups(app).any(|group| {
-            project.layout_panes(group).is_some_and(|panes| {
-                panes.grid.iter().any(|(_, pane)| {
-                    pane.active_id.and_then(|id| project.tab_for_view(id)).is_some_and(|tab| {
-                        !tab.missing
-                            && tab.session.capabilities.terminal
-                            && tab.session.state != Process::Disconnected
-                            && state.pty_available(&tab.session.target)
-                            && panes.is_visible_tab(tab.view_id)
-                            && !tab.terminal.waiting_to_retry()
-                            && !tab.terminal.reading
-                            && !tab.terminal.finished
-                    })
+        self.poll_groups(app)
+            .filter_map(|group| project.layout_panes(group))
+            .flat_map(|panes| {
+                panes.grid.iter().filter_map(move |(_, pane)| {
+                    pane.active_id
+                        .and_then(|id| project.tab_for_view(id))
+                        .filter(|tab| {
+                            !tab.missing
+                                && tab.session.capabilities.terminal
+                                && tab.session.state != Process::Disconnected
+                                && state.pty_available(&tab.session.target)
+                                && panes.is_visible_tab(tab.view_id)
+                                && !tab.terminal.waiting_to_retry()
+                                && !tab.terminal.reading
+                                && !tab.terminal.finished
+                        })
+                        .map(|tab| tab.terminal.poll_interval())
                 })
             })
-        })
+            .min()
     }
 
     pub(crate) fn message(self, event: Event) -> Message {
-        Message::CliWorkbench(self.event(event))
+        Message::CliWorkbench(Box::new(self.event(event)))
     }
 
     pub(super) fn clipboard_shortcut(
@@ -206,10 +258,10 @@ impl Surface {
 
     fn route_message(self, message: Message) -> Message {
         match message {
-            Message::CliWorkbench(Event::Recovery(event)) => {
-                Message::CliWorkbench(Event::Recovery(event))
-            }
-            Message::CliWorkbench(event) => self.message(event),
+            Message::CliWorkbench(event) => match *event {
+                Event::Recovery(event) => Message::CliWorkbench(Box::new(Event::Recovery(event))),
+                event => self.message(event),
+            },
             message => message,
         }
     }
@@ -249,7 +301,6 @@ pub(crate) fn terminal_dock_visible(app: &App) -> bool {
 #[derive(Default)]
 pub(crate) struct Workbench {
     collaboration: collaboration::State,
-    collaboration_shortcut: Option<collaboration::Shortcut>,
     surface: Surface,
     scope: Option<update::Scope>,
     recovery_round: recovery::State,
@@ -419,6 +470,7 @@ enum Dialog {
 }
 
 struct AgentLaunch {
+    agent_query: String,
     target: CliWorkbenchTarget,
     project: String,
     layout: u64,
@@ -440,6 +492,16 @@ struct AgentLaunch {
 
 impl AgentLaunch {
     const MODEL_PICKER_ID: &'static str = "cli-workbench-launch-model";
+
+    fn catalog(
+        models: &Option<Result<Vec<ProviderModelsSummary>, ()>>,
+    ) -> launch_models::Catalog<'_> {
+        match models {
+            Some(Ok(models)) => launch_models::Catalog::Ready(models),
+            Some(Err(())) => launch_models::Catalog::Unavailable,
+            None => launch_models::Catalog::Loading,
+        }
+    }
 
     fn model_context<'a>(
         providers: &'a [ProviderModelsSummary],
@@ -922,10 +984,12 @@ impl Project {
         terminal && visible
     }
 
-    fn merge_sessions(&mut self, sessions: Vec<CliWorkbenchSession>) {
-        let confirmed: HashSet<_> = sessions.iter().map(|session| session.id.clone()).collect();
+    fn merge_sessions(&mut self, sessions: Vec<CliWorkbenchSession>) -> bool {
+        let mut changed = false;
+        let confirmed: HashSet<_> = sessions.iter().map(|session| session.id.as_str()).collect();
         for (id, tab) in &mut self.tabs {
-            if !confirmed.contains(id) {
+            if !confirmed.contains(id.as_str()) {
+                let previous = tab.session.state;
                 if tab.recovery.as_ref().is_some_and(|record| {
                     record.status
                         == vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped
@@ -934,6 +998,7 @@ impl Project {
                 } else if tab.session.state != Process::Exited {
                     tab.session.state = Process::Disconnected;
                 }
+                changed |= !tab.missing || previous != tab.session.state || tab.approval.is_some();
                 tab.approval = None;
                 tab.missing = true;
             }
@@ -985,13 +1050,16 @@ impl Project {
                 {
                     tab.native_picker = native::picker(session.acp_native_selection.clone());
                 }
+                changed |= tab.missing || tab.session != session;
                 tab.session = session;
                 tab.missing = false;
                 tab.discover_turns();
                 if tab.session.state != Process::WaitingForApproval {
+                    changed |= tab.approval.is_some();
                     tab.approval = None;
                 }
             } else if session.capabilities.available {
+                changed = true;
                 let mut tab = Tab::new(session);
                 tab.terminal.suppress_initial_focus = recoverable_native;
                 let view_id = tab.view_id;
@@ -999,6 +1067,7 @@ impl Project {
                 self.add_discovered_tab(view_id);
             }
         }
+        changed
     }
 
     fn add_discovered_tab(&mut self, tab: u64) {
@@ -1038,7 +1107,6 @@ impl Workbench {
 
     pub(super) fn invalidate_employees(&mut self) {
         self.collaboration = Default::default();
-        self.collaboration_shortcut = None;
         if matches!(self.dialog, Some(Dialog::Collaboration(..))) {
             self.dialog = None;
         }

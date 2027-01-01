@@ -33,6 +33,7 @@ pub(super) struct State {
     transcript: Transcript,
     older: Option<String>,
     pending: bool,
+    initial_load_finished: bool,
     next_refresh: Option<Instant>,
 }
 
@@ -51,6 +52,7 @@ impl Default for State {
             transcript: Transcript::default(),
             older: None,
             pending: false,
+            initial_load_finished: false,
             next_refresh: None,
         }
     }
@@ -153,6 +155,7 @@ pub(super) fn handle_action(
     id: window::Id,
     key: &SessionKey,
     action: Action,
+    changed: &mut bool,
 ) -> Task<Message> {
     if matches!(action, Action::LoadOlder) {
         let Some(client) = update::client(state) else { return Task::none() };
@@ -177,6 +180,8 @@ pub(super) fn handle_action(
             if history.scroll != scroll {
                 return Task::none();
             }
+            *changed |= older || (!history.initial_load_finished && history.transcript.is_empty());
+            history.initial_load_finished = true;
             history.pending = false;
             let Some(mut page) = page else { return Task::none() };
             page.items.sort_by_key(|row| row.seq_no);
@@ -207,11 +212,13 @@ pub(super) fn handle_action(
                 })
                 .unwrap_or(0);
             if keep == 0 {
+                *changed |= history.older != page.next_cursor;
                 history.older = page.next_cursor;
             }
             if history.records[keep..] == page.items {
                 return Task::none();
             }
+            *changed = true;
             history.records.truncate(keep);
             history.records.extend(page.items);
             return project_transcript(tab, true);
@@ -335,7 +342,11 @@ pub(super) fn view<'a>(
     let locale = app.general_settings.desktop_locale;
     let i18n = I18n::new(locale);
     let content = if history.transcript.is_empty() {
-        let label = if history.pending { "正在加载历史…" } else { "暂无对话记录" };
+        let label = if history.pending && !history.initial_load_finished {
+            "正在加载历史…"
+        } else {
+            "暂无对话记录"
+        };
         container(text(ui.label(label)).size(13).style(settings_muted_text_style))
             .center(Length::Fill)
             .into()

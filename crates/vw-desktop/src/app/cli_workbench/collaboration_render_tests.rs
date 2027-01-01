@@ -250,7 +250,7 @@ fn host(app: &App, surface: Surface) -> Element<'_, Message> {
             iced::widget::button("background")
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .on_press(Message::Chat(crate::app::message::ChatMessage::SendPressed))
+                .on_press(Message::Chat(Box::new(crate::app::message::ChatMessage::SendPressed)))
                 .into(),
         ),
     }
@@ -321,7 +321,7 @@ async fn collab_41_windows_and_dock_scroll_close() {
             if id == "window-a" {
                 dismiss = Some(close[0].clone());
             }
-            let event = match event {
+            let event = match event.as_ref() {
                 Event::Terminal(inner) if surface == Surface::Terminal => inner.as_ref(),
                 e if surface == Surface::Workbench => e,
                 _ => panic!("cross-surface dismiss"),
@@ -378,11 +378,11 @@ async fn collab_41_native_preview_is_separate_from_acp() {
                 assert!(pixels != acp.take().unwrap());
                 assert!(matches!(
                     scene.click(&mut r, g.label("返回").center()).as_slice(),
-                    [Message::CliWorkbench(Event::Window(
+                    [Message::CliWorkbench(__inner)]
+                 if matches!(__inner.as_ref(), Event::Window(
                         _,
                         Action::Collaboration(Edit::Abandon(..))
-                    ))]
-                ));
+                    ))));
             }
             drop(scene);
             let _ = update::update_window(&mut app.cli_workbench, win, Action::Dismiss, true);

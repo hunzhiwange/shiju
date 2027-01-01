@@ -1,4 +1,6 @@
 use super::*;
+use crate::glass::{ActiveThemeSkin, GlassStyle, VisualQualityMode, resolve_glass_tokens};
+use desktop_theme::ThemeChrome;
 
 fn assert_color_close(actual: Color, expected: Color) {
     let epsilon = 0.001;
@@ -12,6 +14,17 @@ fn style_background_color(style: iced::widget::container::Style) -> Color {
     match style.background.expect("style should define background") {
         Background::Color(color) => color,
         other => panic!("expected solid color background, got {other:?}"),
+    }
+}
+
+fn style_gradient_endpoints(style: iced::widget::container::Style) -> (Color, Color) {
+    match style.background.expect("style should define background") {
+        Background::Gradient(Gradient::Linear(linear)) => {
+            let stops: Vec<Color> = linear.stops.into_iter().flatten().map(|s| s.color).collect();
+            assert!(stops.len() >= 2, "expected at least 2 gradient stops");
+            (stops[0], *stops.last().unwrap())
+        }
+        other => panic!("expected linear gradient background, got {other:?}"),
     }
 }
 
@@ -115,19 +128,71 @@ fn toast_card_style_uses_theme_specific_background_border_and_shadow() {
     let palette = toast_palette(ToastKind::Warning);
 
     let light = toast_card_style(&Theme::Light, palette.accent, palette.background);
-    assert_color_close(style_background_color(light), palette.background);
+    let (light_top, light_bottom) = style_gradient_endpoints(light);
+    assert!(light_top.a > 0.90 && light_bottom.a > 0.90);
+    assert!(light_top.r >= light_bottom.r);
     assert_color_close(light.border.color, palette.accent.scale_alpha(0.22));
-    assert_color_close(light.shadow.color, Color::BLACK.scale_alpha(0.08));
+    assert_color_close(light.shadow.color, Color::from_rgb8(15, 23, 42).scale_alpha(0.10));
     assert_eq!(light.shadow.offset.x, 0.0);
     assert_eq!(light.shadow.offset.y, 14.0);
     assert_eq!(light.shadow.blur_radius, 26.0);
 
     let dark = toast_card_style(&Theme::Dark, palette.accent, palette.background);
-    let dark_background = style_background_color(dark);
-    assert!((dark_background.a - 1.0).abs() < f32::EPSILON);
-    assert_ne!(dark_background, Theme::Dark.extended_palette().background.base.color);
-    assert_color_close(dark.border.color, palette.accent.scale_alpha(0.54));
-    assert_color_close(dark.shadow.color, Color::BLACK.scale_alpha(0.18));
+    let (dark_top, dark_bottom) = style_gradient_endpoints(dark);
+    assert!(dark_top.a >= 0.90 && dark_bottom.a >= 0.90);
+    assert_ne!(dark_bottom, Theme::Dark.extended_palette().background.base.color);
+    assert_color_close(dark.border.color, palette.accent.scale_alpha(0.38));
+    assert_color_close(dark.shadow.color, Color::BLACK.scale_alpha(0.34));
+}
+
+#[test]
+fn toast_card_glass_style_and_view_with_glass_follow_resolved_tokens() {
+    let skin = ActiveThemeSkin {
+        theme_id: "obsidian-glass".to_string(),
+        chrome: ThemeChrome {
+            glass_style: Some(GlassStyle::Obsidian),
+            specular_intensity: Some(74),
+            hairline_alpha: Some(9),
+            ..ThemeChrome::default()
+        },
+        ..ActiveThemeSkin::default()
+    };
+    let dark_tokens =
+        resolve_glass_tokens(&Theme::Dark, Some(&skin), VisualQualityMode::Ultra, false, true);
+    let light_tokens =
+        resolve_glass_tokens(&Theme::Light, None, VisualQualityMode::Balanced, false, false);
+
+    let dark_card = toast_card_glass_style(&dark_tokens, ToastKind::Error);
+    let light_card = toast_card_glass_style(&light_tokens, ToastKind::Success);
+
+    assert_eq!(dark_card.border.width, 1.0);
+    assert_eq!(dark_card.shadow, dark_tokens.shadow_elevated);
+    assert_eq!(light_card.shadow, light_tokens.shadow_elevated);
+    assert_ne!(dark_card.border.color, light_card.border.color);
+
+    let sample = Toast {
+        id: 1,
+        kind: ToastKind::Info,
+        message: "已同步主题".to_string(),
+        localized_message: None,
+    };
+    let rendered =
+        view_with_glass(Some(&sample), DesktopLocale::SimplifiedChinese, Some(()), &dark_tokens);
+    assert_eq!(rendered.as_widget().children().len(), 2);
+
+    let summary = Toast {
+        id: 2,
+        kind: ToastKind::Summary { success: true },
+        message: "完成".to_string(),
+        localized_message: None,
+    };
+    let rendered_summary: Element<'_, ()> =
+        view_with_glass(Some(&summary), DesktopLocale::SimplifiedChinese, None, &dark_tokens);
+    assert_eq!(rendered_summary.as_widget().children().len(), 2);
+
+    let empty: Element<'_, ()> =
+        view_with_glass(None, DesktopLocale::SimplifiedChinese, None, &dark_tokens);
+    assert_eq!(empty.as_widget().size().width, Length::Fixed(0.0));
 }
 
 #[test]
@@ -150,12 +215,5 @@ fn toast_card_style_preserves_border_and_shadow_geometry_across_themes() {
 
 #[test]
 fn confirm_dialog_constructs_overlay_with_actions() {
-    std::hint::black_box(confirm_dialog(
-        "删除项目",
-        "该操作不可撤销",
-        "删除",
-        "取消",
-        (),
-        (),
-    ));
+    std::hint::black_box(confirm_dialog("删除项目", "该操作不可撤销", "删除", "取消", (), ()));
 }

@@ -7,6 +7,11 @@ pub fn refresh(app: &mut crate::app::App) {
         tab.editor.configure_preview_context_menu(app.general_settings.desktop_locale, true);
     }
     app.git.git_copy_modal_code_editor.set_language(language);
+    app.git.git_copy_modal_code_editor.set_custom_context_menu_entries(
+        desktop_editor::components::editor::note_context_menu_entries(desktop_i18n::I18n::new(
+            app.general_settings.desktop_locale,
+        )),
+    );
 }
 
 #[cfg(not(target_arch = "wasm32"))]

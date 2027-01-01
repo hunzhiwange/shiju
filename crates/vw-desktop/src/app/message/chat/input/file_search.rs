@@ -1,3 +1,11 @@
+mod references;
+pub(crate) use references::file as open_reference;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod picker;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app::message::chat) mod workbench;
+
 use super::shared::{
     close_input_context_menu, focus_input_editor, sync_global_input_editor_if_needed,
 };
@@ -16,17 +24,18 @@ use desktop_session::message::chat::input::popovers::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub(crate) fn scope(app: &App, sequence: u64) -> MentionRequest {
-    let root = app.navigation_tabs.project_path.clone();
-    let directory = app
-        .current_session_runtime_ref()
+pub(super) fn composer_directory(app: &App) -> Option<&str> {
+    app.current_session_runtime_ref()
         .and_then(|r| r.draft.as_ref())
-        .filter(|d| Some(&d.project_path) == root.as_ref())
+        .filter(|d| Some(&d.project_path) == app.navigation_tabs.project_path.as_ref())
         .map(|d| d.directory.as_str())
         .filter(|d| !d.is_empty())
         .or_else(|| app.chat_file_directory())
-        .unwrap_or_default()
-        .to_owned();
+}
+
+pub(crate) fn scope(app: &App, sequence: u64) -> MentionRequest {
+    let root = app.navigation_tabs.project_path.clone();
+    let directory = composer_directory(app).unwrap_or_default().to_owned();
     MentionRequest {
         window: app.main_window_id,
         account: app.session_state.gateway_user_generation,
@@ -45,14 +54,25 @@ pub(crate) fn current_menu(app: &App) -> Option<(&MentionRequest, &Catalog)> {
         .then_some((request, catalog))
 }
 
-fn load(app: &mut App) -> Task<Message> {
+pub(super) fn next_request(app: &App) -> MentionRequest {
     static NEXT: AtomicU64 = AtomicU64::new(1);
-    let request = scope(app, NEXT.fetch_add(1, Ordering::Relaxed));
+    scope(app, NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+fn visible_in_picker(agent: &vw_api_session::CollaborationAgent) -> bool {
+    matches!(agent.runtime.as_str(), "native" | "acp")
+        && agent.unavailable_reason != Some(vw_api_session::CollaborationError::InsufficientCapability)
+}
+
+pub(crate) fn retain_picker_agents(agents: &mut Vec<vw_api_session::CollaborationAgent>) {
+    agents.retain(visible_in_picker);
+    agents.sort_by_key(|a| a.unavailable_reason.is_some());
+}
+
+pub(super) fn load_catalog(request: &MentionRequest) -> Task<Catalog> {
     if request.directory.is_empty() {
-        app.input_suggestions.mentions = Some((request, Catalog::MissingProject));
-        return Task::none();
+        return Task::done(Catalog::MissingProject);
     }
-    app.input_suggestions.mentions = Some((request.clone(), Catalog::Loading));
     let client = crate::app::gateway_client();
     let directory = request.directory.clone();
     Task::perform(
@@ -73,13 +93,45 @@ fn load(app: &mut App) -> Task<Message> {
                 Err(_) => Catalog::Failed,
             }
         },
-        move |result| {
-            Message::Chat(message::ChatMessage::Mention(MentionEvent::Loaded(
-                request.clone(),
-                result,
-            )))
-        },
+        std::convert::identity,
     )
+}
+
+fn load(app: &mut App) -> Task<Message> {
+    let request = next_request(app);
+    app.input_suggestions.workbench = None;
+    app.input_suggestions.mention_picker = None;
+    if request.directory.is_empty() {
+        app.input_suggestions.mentions = Some((request, Catalog::MissingProject));
+        return Task::none();
+    }
+    app.input_suggestions.mentions = Some((request.clone(), Catalog::Loading));
+    #[cfg(not(target_arch = "wasm32"))]
+    let standalone = picker::load(request.clone());
+    let agents = load_catalog(&request).map(move |result| {
+        Message::Chat(Box::new(message::ChatMessage::Mention(MentionEvent::Loaded(request.clone(), result))))
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    let agents = Task::batch([agents, standalone]);
+    agents
+}
+
+pub(crate) fn agent_icon(app: &App, key: &str) -> Icon {
+    use desktop_ui_controls::agent_icons::{find, native_default};
+    if let Some(entry) = app.agents_settings.entries.iter().find(|entry| entry.key == key) {
+        if let Some(icon) = entry.icon.as_deref().and_then(find) {
+            return icon;
+        }
+        if let config_agent_profile::AgentRuntime::Acp { backend } = &entry.runtime {
+            return app
+                .acp_settings
+                .icons
+                .get(backend)
+                .and_then(|id| find(id))
+                .unwrap_or(Icon::HddNetwork);
+        }
+    }
+    native_default(key)
 }
 
 pub(crate) fn rows(app: &App, catalog: &Catalog) -> Vec<MenuRow> {
@@ -87,6 +139,7 @@ pub(crate) fn rows(app: &App, catalog: &Catalog) -> Vec<MenuRow> {
     let heading = |label: &'static str| MenuRow {
         icon: None,
         label: i18n.__(label).to_owned(),
+        detail: None,
         choice: None,
     };
     let error = |code: &str| {
@@ -101,42 +154,80 @@ pub(crate) fn rows(app: &App, catalog: &Catalog) -> Vec<MenuRow> {
     let mut rows = vec![heading("智能体")];
     match catalog {
         Catalog::Ready(agents) => {
-            if agents.is_empty() {
-                rows.push(heading("没有可用的协作智能体，请检查项目的委派设置"));
-            }
-            for agent in agents.iter().filter(|a| matches(&a.key, &a.display_name)) {
-                let model = agent.effective_model.as_deref().unwrap_or_else(|| i18n.__("继承"));
-                let mut label = format!(
-                    "{} · {}\n{} · {}",
-                    agent.display_name, agent.key, agent.runtime, model
-                );
-                if let Some(reason) = agent.unavailable_reason {
-                    let code = serde_json::to_value(reason).unwrap_or_default();
-                    label.push_str(&format!("\n{}", error(code.as_str().unwrap_or_default())));
+            let visible = agents.iter().filter(|agent| visible_in_picker(agent));
+            for agent in visible.filter(|a| {
+                // A workbench profile exposes all of its supported modes in one row.
+                #[cfg(not(target_arch = "wasm32"))]
+                if a.runtime == "acp" && picker::has_profile(app, &a.key) {
+                    return false;
                 }
+                matches(&a.key, &a.display_name)
+                    || matches(&a.runtime, a.effective_model.as_deref().unwrap_or_default())
+            }) {
+                let detail = match agent.unavailable_reason {
+                    Some(reason) => {
+                        let code = serde_json::to_value(reason).unwrap_or_default();
+                        error(code.as_str().unwrap_or_default())
+                    }
+                    None => agent.effective_model.clone().unwrap_or_else(|| i18n.__("继承").into()),
+                };
                 rows.push(MenuRow {
-                    icon: Some(Icon::Robot),
-                    label,
+                    icon: Some(agent_icon(app, &agent.key)),
+                    label: format!("@{} · {}", agent.display_name, agent.key),
+                    detail: Some(detail),
                     choice: agent
                         .unavailable_reason
                         .is_none()
                         .then(|| Choice::Agent(agent.key.clone())),
                 });
             }
-            if rows.len() == 1 {
-                rows.push(heading("没有匹配的代理。"));
-            }
         }
-        Catalog::Loading => rows.push(heading("加载中...")),
+        Catalog::Loading => {}
         Catalog::Denied => rows.push(heading("无权委派此智能体，请选择有权限的智能体")),
         Catalog::MissingProject => rows.push(heading("请先选择协作项目")),
         Catalog::Failed => {
             rows.push(heading("加载失败"));
             rows.push(MenuRow {
-                icon: Some(Icon::Robot),
+                icon: Some(Icon::ArrowRepeat),
                 label: i18n.__("重试").to_owned(),
+                detail: None,
                 choice: Some(Choice::Retry),
             });
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    picker::append_rows(app, &mut rows, &query, i18n);
+    if rows.len() == 1 {
+        if query.is_empty() && matches!(catalog, Catalog::Ready(_)) {
+            rows.push(heading("没有可用的协作智能体，请检查项目的委派设置"));
+        } else {
+            rows.clear();
+        }
+    }
+    // Settings can explain why a built-in is missing, but only the project
+    // catalog can grant a selectable role.
+    if let Catalog::Ready(agents) = catalog {
+        let mut disabled = app
+            .agents_settings
+            .entries
+            .iter()
+            .filter(|entry| {
+                !entry.enabled
+                    && entry.builtin
+                    && entry.allow_as_subagent
+                    && matches!(entry.runtime, config_agent_profile::AgentRuntime::Native)
+                    && matches(&entry.key, &entry.label)
+                    && !agents.iter().any(|agent| agent.key == entry.key)
+            })
+            .peekable();
+        if disabled.peek().is_some() {
+            rows.push(heading("已停用"));
+            rows.extend(disabled.map(|entry| MenuRow {
+                icon: Some(agent_icon(app, &entry.key)),
+                label: format!("@{} · {}", entry.label, entry.key),
+                detail: None,
+                choice: None,
+            }));
         }
     }
     rows.push(heading("文件"));
@@ -148,6 +239,7 @@ pub(crate) fn rows(app: &App, catalog: &Catalog) -> Vec<MenuRow> {
         rows.extend(app.cached_file_search_entries().iter().map(|e| MenuRow {
             icon: Some(if e.is_dir { Icon::FolderOpen } else { Icon::FileText }),
             label: display_file_search_path(&e.path, app.navigation_tabs.project_path.as_deref()),
+            detail: None,
             choice: Some(Choice::File(e.path.clone())),
         }));
     }
@@ -161,6 +253,7 @@ pub(crate) fn rows(app: &App, catalog: &Catalog) -> Vec<MenuRow> {
         rows.push(MenuRow {
             icon: Some(Icon::Star),
             label: format!("{} · {}", skill.title, skill.id),
+            detail: None,
             choice: Some(Choice::Skill(skill.id.clone())),
         });
     }
@@ -179,20 +272,86 @@ pub(super) fn handle_input_editor_action(app: &mut App, act: text_editor::Action
 }
 
 fn edit(app: &mut App, event: AgentEdit) -> Task<Message> {
+    apply_edit(app, event, None)
+}
+
+pub(super) fn paste_clipboard(app: &mut App, content: String) -> Task<Message> {
+    let (plain, context) = super::clipboard::parse_context(app, content);
+    let paste = text_editor::Edit::Paste(std::sync::Arc::new(plain));
+    apply_edit(app, AgentEdit::Action(text_editor::Action::Edit(paste)), Some(context))
+}
+
+fn apply_edit(
+    app: &mut App,
+    mut event: AgentEdit,
+    paste: Option<super::clipboard::PastedContext>,
+) -> Task<Message> {
+    use text_editor::{Action, Edit};
+    app.input_suggestions.mention_picker = None;
     app.focus_area = FocusArea::None;
     close_input_context_menu(app);
     let edited = matches!(
         event,
-        AgentEdit::Action(text_editor::Action::Edit(_)) | AgentEdit::Undo | AgentEdit::Redo
+        AgentEdit::Action(text_editor::Action::Edit(_))
+            | AgentEdit::InlineCursor { delete: true, .. }
+            | AgentEdit::Undo
+            | AgentEdit::Redo
     );
+    // Landing on the edge of a completed reference (including after removing
+    // its trailing space) must not turn it back into a search query.
+    let update_query = app.input_suggestions.show_file_search
+        || matches!(
+            event,
+            AgentEdit::Action(text_editor::Action::Edit(
+                text_editor::Edit::Insert(_) | text_editor::Edit::Paste(_)
+            ))
+        );
     let runtime = app.current_session_runtime_mut();
     runtime.sync_collaboration();
+    let selector = &mut runtime.tool_selector;
+    let replacing = matches!(event, AgentEdit::Action(Action::Edit(_)));
+    let remove = if replacing { selector.selected_tags().to_vec() } else { Vec::new() };
+    if !remove.is_empty()
+        && runtime.input_editor.cursor().selection.is_none()
+        && matches!(event, AgentEdit::Action(Action::Edit(Edit::Backspace | Edit::Delete)))
+    {
+        // Zero-width tag selection must not eat a neighbouring character.
+        event = AgentEdit::Action(Action::Edit(Edit::Paste(Default::default())));
+    }
+    match &event {
+        AgentEdit::InlineCursor { next, selected, .. } => {
+            selector.set_context_after_cursor(next.clone());
+            selector.select_tags(selected.clone());
+        }
+        AgentEdit::Action(Action::SelectAll) => {
+            selector.set_context_after_cursor(None);
+            selector.select_tags(
+                selector.context_entries().iter().map(|(key, _)| key.clone()).collect(),
+            );
+        }
+        AgentEdit::Action(Action::Scroll { .. }) => {}
+        _ => selector.select_tags(Vec::new()),
+    }
     let draft = &mut runtime.collaboration;
     let result = event.apply(draft, &mut runtime.input_editor);
-    let query = mention_token(draft).map(|r| draft.body()[r.start + 1..r.end].to_owned());
-    let slash =
-        desktop_session::message::chat::input::slash_palette::active_slash_query(draft.body())
-            .map(str::to_owned);
+    if result.is_ok() {
+        for item in remove {
+            selector.remove_manual_context_item(item);
+        }
+        if let Some(context) = paste.as_ref() {
+            let caret = desktop_session::session::agent::cursor_byte(
+                draft.body(),
+                runtime.input_editor.cursor().position,
+            );
+            context.restore(selector, draft.body(), caret);
+        }
+    }
+    let query = (update_query && paste.is_none())
+        .then(|| query_at_cursor(draft))
+        .flatten()
+        .map(|(range, caret)| draft.body()[range.start + 1..caret].to_owned());
+    let slash = super::slash_palette::slash_token(draft)
+        .map(|r| draft.body()[r.start + 1..r.end].to_owned());
     sync_global_input_editor_if_needed(app);
     if result.is_err() {
         app.input_suggestions.clear_files();
@@ -202,7 +361,11 @@ fn edit(app: &mut App, event: AgentEdit) -> Task<Message> {
             vec![],
         );
     }
-    if !edited && !app.input_suggestions.show_file_search && query.is_none() {
+    if !edited
+        && !app.input_suggestions.show_file_search
+        && !app.input_suggestions.show_slash_palette
+        && query.is_none()
+    {
         return Task::none();
     }
     let empty = app.skills_settings.catalog.is_empty();
@@ -236,23 +399,68 @@ fn edit(app: &mut App, event: AgentEdit) -> Task<Message> {
     Task::none()
 }
 
+fn query_at_cursor(
+    draft: &session_ui_types::CollaborationDraft,
+) -> Option<(std::ops::Range<usize>, usize)> {
+    let range = mention_token(draft)?;
+    let caret = draft.char_to_byte(draft.selection_chars().start)?;
+    Some((range, caret))
+}
+
 fn choices(app: &App) -> Vec<Choice> {
+    if app.input_suggestions.mention_picker.is_some() {
+        return Vec::new();
+    }
     current_menu(app)
         .map(|(_, catalog)| rows(app, catalog).into_iter().filter_map(|r| r.choice).collect())
         .unwrap_or_default()
 }
 
+fn refresh_choices(
+    app: &mut App,
+    update: impl FnOnce(&mut desktop_chat_input::input_panel::suggestions::State),
+) {
+    let index = app.input_suggestions.file_search_selected_index;
+    let previous = (index > 0).then(|| choices(app).into_iter().nth(index)).flatten();
+    update(&mut app.input_suggestions);
+    app.input_suggestions.file_search_selected_index =
+        previous.and_then(|p| choices(app).iter().position(|c| *c == p)).unwrap_or_default();
+}
+
 pub(super) fn handle_mention(app: &mut App, event: MentionEvent) -> Task<Message> {
     match event {
+        MentionEvent::OpenFile(path) => open_reference(app, path, composer_directory(app)),
+        MentionEvent::OpenSkill(id) => references::skill(app, id),
+        MentionEvent::ReferenceResolved(request, result) => references::open(app, request, result),
         MentionEvent::Select(r) => edit(app, AgentEdit::Select(r)),
+        MentionEvent::InlineCursor { cursor, delete, next, selected } => {
+            edit(app, AgentEdit::InlineCursor { cursor, delete, next, selected })
+        }
         MentionEvent::Undo => edit(app, AgentEdit::Undo),
         MentionEvent::Redo => edit(app, AgentEdit::Redo),
-        MentionEvent::Loaded(request, catalog) => {
+        #[cfg(not(target_arch = "wasm32"))]
+        MentionEvent::WorkbenchLoaded(request, result) => {
+            if !matches!(current_menu(app), Some((r, _)) if r == &request)
+                || app.input_suggestions.workbench.is_some()
+            {
+                return Task::none();
+            }
+            refresh_choices(app, |state| {
+                state.workbench = Some(result.map(picker::group_profiles));
+            });
+            Task::none()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        MentionEvent::Model(request, generation, action) => {
+            picker::update(app, request, generation, action)
+        }
+        MentionEvent::Loaded(request, mut catalog) => {
             if !matches!(current_menu(app),Some((r,Catalog::Loading)) if r==&request) {
                 return Task::none();
             }
-            let index = app.input_suggestions.file_search_selected_index;
-            let previous = (index > 0).then(|| choices(app).into_iter().nth(index)).flatten();
+            if let Catalog::Ready(agents) = &mut catalog {
+                retain_picker_agents(agents);
+            }
             let mut stale = false;
             let authorized = match &catalog {
                 Catalog::Ready(agents) => Some(agents.as_slice()),
@@ -263,6 +471,9 @@ pub(super) fn handle_mention(app: &mut App, event: MentionEvent) -> Task<Message
                 let runtime = app.current_session_runtime_mut();
                 let mut snapshot = runtime.collaboration.snapshot();
                 snapshot.mentions.retain(|m| {
+                    if snapshot.workbench.contains_key(&m.start) {
+                        return true;
+                    }
                     if agents.iter().any(|a| {
                         a.unavailable_reason.is_none()
                             && a.key == m.key
@@ -282,10 +493,7 @@ pub(super) fn handle_mention(app: &mut App, event: MentionEvent) -> Task<Message
                     }
                 }
             }
-            app.input_suggestions.mentions = Some((request, catalog));
-            app.input_suggestions.file_search_selected_index = previous
-                .and_then(|p| choices(app).iter().position(|c| *c == p))
-                .unwrap_or_default();
+            refresh_choices(app, |state| state.mentions = Some((request, catalog)));
             if stale {
                 return app.show_localized_toast(
                     crate::app::state::ToastKind::Error,
@@ -300,64 +508,94 @@ pub(super) fn handle_mention(app: &mut App, event: MentionEvent) -> Task<Message
             if *current != request || !choices(app).contains(&choice) {
                 return Task::none();
             }
-            if choice == Choice::Retry {
-                return load(app);
-            }
-            let agent = match (&choice, catalog) {
-                (Choice::Agent(key), Catalog::Ready(agents)) => {
-                    agents.iter().find(|a| &a.key == key && a.unavailable_reason.is_none()).cloned()
+            let selected = match (choice, catalog) {
+                (Choice::Retry, _) => return load(app),
+                #[cfg(not(target_arch = "wasm32"))]
+                (Choice::Workbench(index), _) => {
+                    return picker::choose_group(app, &request, index);
                 }
-                _ => None,
+                (Choice::Agent(key), Catalog::Ready(agents)) => {
+                    let Some(agent) =
+                        agents.iter().find(|a| a.key == key && a.unavailable_reason.is_none())
+                    else {
+                        return Task::none();
+                    };
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        use desktop_session::message::chat::input::popovers::MentionTarget;
+                        let target = MentionTarget::Project(agent.clone());
+                        return picker::choose(app, vec![target]);
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    Insertion::Agent(agent.clone())
+                }
+                (Choice::File(path), _) => {
+                    Insertion::File(path_token(request.root.as_deref(), &path))
+                }
+                (Choice::Skill(id), _) => Insertion::Skill(id),
+                _ => return Task::none(),
             };
-            let query = app.input_suggestions.file_search_query.clone();
-            let runtime = app.current_session_runtime_mut();
-            let draft = &mut runtime.collaboration;
-            let Some(range) = mention_token(draft) else { return Task::none() };
-            if draft.body() != runtime.input_editor.text()
-                || draft.body()[range.start + 1..range.end] != query
-            {
-                return Task::none();
-            }
-            let (Some(start), Some(end)) =
-                (draft.byte_to_char(range.start), draft.byte_to_char(range.end))
-            else {
-                return Task::none();
-            };
-            if draft.select_chars(start..end).is_err() {
-                return Task::none();
-            }
-            let result = match &choice {
-                Choice::Agent(_) => agent
-                    .as_ref()
-                    .ok_or(session_ui_types::DraftError::InvalidInput)
-                    .and_then(|agent| draft.insert_agent(agent)),
-                Choice::File(path) => draft.paste(&path_token(request.root.as_deref(), path)),
-                Choice::Skill(_) => draft.paste(""),
-                Choice::Retry => unreachable!(),
-            };
-            sync_content(draft, &mut runtime.input_editor);
-            sync_global_input_editor_if_needed(app);
-            app.input_suggestions.clear_files();
-            if result.is_err() {
-                return app.show_localized_toast(
-                    crate::app::state::ToastKind::Error,
-                    "智能体身份已变更，请刷新列表并重新点名",
-                    vec![],
-                );
-            }
-            let focus = focus_input_editor(app);
-            if let Choice::Skill(id) = choice {
-                return Task::batch([
-                    focus,
-                    super::super::session::update(
-                        app,
-                        message::ChatMessage::SessionSkillSelected(id),
-                    ),
-                ]);
-            }
-            focus
+            insert(app, selected)
         }
     }
+}
+
+enum Insertion {
+    Agent(vw_api_session::CollaborationAgent),
+    #[cfg(not(target_arch = "wasm32"))]
+    Workbench(desktop_session::message::chat::input::popovers::WorkbenchCandidate),
+    File(String),
+    Skill(String),
+}
+
+fn insert(app: &mut App, selected: Insertion) -> Task<Message> {
+    let query = app.input_suggestions.file_search_query.clone();
+    let runtime = app.current_session_runtime_mut();
+    let draft = &mut runtime.collaboration;
+    let Some((mut range, caret)) = query_at_cursor(draft) else { return Task::none() };
+    if draft.body() != runtime.input_editor.text() || draft.body()[range.start + 1..caret] != query
+    {
+        return Task::none();
+    }
+    // Only file completion replaces the remainder of a path. Other
+    // choices preserve the sentence following the caret.
+    if !matches!(selected, Insertion::File(_)) {
+        range.end = caret;
+    }
+    let (Some(start), Some(end)) = (draft.byte_to_char(range.start), draft.byte_to_char(range.end))
+    else {
+        return Task::none();
+    };
+    if draft.select_chars(start..end).is_err() {
+        return Task::none();
+    }
+    let result = match &selected {
+        Insertion::Agent(agent) => draft.insert_agent(agent),
+        #[cfg(not(target_arch = "wasm32"))]
+        Insertion::Workbench(agent) => {
+            draft.insert_workbench(&agent.key, &agent.label, agent.target.clone())
+        }
+        Insertion::File(token) => draft.paste(token),
+        Insertion::Skill(_) => draft.paste(""),
+    };
+    sync_content(draft, &mut runtime.input_editor);
+    sync_global_input_editor_if_needed(app);
+    app.input_suggestions.clear_files();
+    if result.is_err() {
+        return app.show_localized_toast(
+            crate::app::state::ToastKind::Error,
+            "智能体身份已变更，请刷新列表并重新点名",
+            vec![],
+        );
+    }
+    let focus = focus_input_editor(app);
+    if let Insertion::Skill(id) = selected {
+        return Task::batch([
+            focus,
+            super::super::session::update(app, message::ChatMessage::SessionSkillSelected(id)),
+        ]);
+    }
+    focus
 }
 
 pub(super) fn handle_file_search_input_changed(app: &mut App, value: String) -> Task<Message> {
@@ -370,7 +608,7 @@ pub(super) fn handle_file_search_input_changed(app: &mut App, value: String) -> 
 }
 
 fn file_search_timer(delay: Duration) -> Task<Message> {
-    message::after(delay, Message::Chat(message::ChatMessage::FileSearchRefreshDue))
+    message::after(delay, Message::Chat(Box::new(message::ChatMessage::FileSearchRefreshDue)))
 }
 
 pub(super) fn handle_file_search_refresh_due(app: &mut App) -> Task<Message> {
@@ -611,6 +849,6 @@ pub(super) fn apply_suggestion_effects(
     }
     if effects.focus { tasks.push(focus_input_editor(app)); }
     if effects.scroll_slash_to_top { tasks.push(super::slash_palette::scroll_slash_palette_to_top(app)); }
-    if effects.refresh_skills { tasks.push(Task::done(Message::Settings(crate::app::message::SettingsMessage::SkillsRefresh))); }
+    if effects.refresh_skills { tasks.push(Task::done(Message::Settings(Box::new(crate::app::message::SettingsMessage::SkillsRefresh)))); }
     Task::batch(tasks)
 }

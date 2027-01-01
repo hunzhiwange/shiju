@@ -15,7 +15,7 @@ impl shared::AppearanceMessage for Message {
     }
     fn settings(self) -> SettingsMessage {
         match self {
-            Self::Settings(message) => message,
+            Self::Settings(message) => *message,
             message => panic!("expected settings message, got {message:?}"),
         }
     }

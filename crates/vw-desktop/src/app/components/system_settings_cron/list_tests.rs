@@ -259,8 +259,8 @@ async fn cron_list_tabs_and_modals_preserve_width_and_scroll() {
                 assert_eq!(geometry(&mut ui, &renderer).label("保存"), save);
                 assert!(matches!(
                     click(&mut ui, &mut renderer, before.label("取消").center()).as_slice(),
-                    [Message::Settings(SettingsMessage::CronJobEditCanceled)]
-                ));
+                    [Message::Settings(__inner)]
+                 if matches!(__inner.as_ref(), SettingsMessage::CronJobEditCanceled)));
             } else {
                 assert_fits(before.label("执行历史"), size);
                 assert_fits(before.label("中文历史错误：本地示例"), size);

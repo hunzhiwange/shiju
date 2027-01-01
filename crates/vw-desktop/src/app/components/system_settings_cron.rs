@@ -119,18 +119,18 @@ fn map(event: LocalMessage) -> Message {
     match event {
         LocalMessage::None => Message::None,
         LocalMessage::CopyCode(value) => Message::CopyCode(value),
-        LocalMessage::WeComBindingRequested { instance, start } => Message::Settings(
+        LocalMessage::WeComBindingRequested { instance, start } => Message::Settings(Box::new(
             SettingsMessage::Channels(crate::app::message::settings::ChannelsMessage::WeComCronBindingRequested {
                 instance,
                 start,
             }),
-        ),
-        LocalMessage::Settings(event) => Message::Settings(match event {
+        )),
+        LocalMessage::Settings(event) => Message::Settings(Box::new(match event {
             Event::CronOpenEmployeeSchedule => {
                 #[cfg(not(target_arch = "wasm32"))]
-                return Message::DigitalEmployees(crate::app::digital_employees::Event::CronSchedules(
+                return Message::DigitalEmployees(Box::new(crate::app::digital_employees::Event::CronSchedules(
                     crate::app::digital_employees::cron_schedules::Event::New { from_cron_form: true },
-                ));
+                )));
                 #[cfg(target_arch = "wasm32")]
                 return Message::None;
             }
@@ -262,23 +262,36 @@ fn map(event: LocalMessage) -> Message {
             Event::CronAddSubmit => SettingsMessage::CronAddSubmit,
             Event::CronHelpOpen => SettingsMessage::CronHelpOpen,
             Event::CronHelpClose => SettingsMessage::CronHelpClose,
-        }),
+        })),
     }
 }
 pub(crate) fn visible(app: &App) -> bool {
-    app.navigation_tabs.screen == crate::app::Screen::Cron
+    crate::app::resource_tabs::apps::content_screen(app) == crate::app::Screen::Cron
         && !app.navigation_panels.show_system_settings
         && (app.mobile_layout.mode() == crate::app::state::LayoutMode::Desktop
             || !(app.mobile_layout.drawer_open || app.mobile_layout.mine_open))
 }
 
+pub(crate) fn main_tab(app: &App) -> CronSettingsTab {
+    if app.navigation_tabs.screen != crate::app::Screen::Cron
+        && let Some(tab) = app.main_tabs.cron_selection
+    {
+        return tab;
+    }
+    app.cron_settings.active_tab
+}
+
 pub(crate) fn page(app: &App) -> Element<'_, Message> {
+    page_at(app, main_tab(app))
+}
+
+pub(crate) fn page_at(app: &App, tab: CronSettingsTab) -> Element<'_, Message> {
     let owns_scroll = matches!(
-        app.cron_settings.active_tab,
+        tab,
         CronSettingsTab::Jobs | CronSettingsTab::History | CronSettingsTab::Employee | CronSettingsTab::Add
     );
     let content = desktop_settings_shell::content_page(
-        iced::widget::column![view(app)],
+        iced::widget::column![view_at(app, tab)],
         true,
         owns_scroll,
     );
@@ -289,14 +302,19 @@ pub(crate) fn page(app: &App) -> Element<'_, Message> {
         .into()
 }
 
+#[cfg(test)]
 fn view(app: &App) -> Element<'_, Message> {
-    let host_content = match app.cron_settings.active_tab {
+    view_at(app, app.cron_settings.active_tab)
+}
+
+fn view_at(app: &App, tab: CronSettingsTab) -> Element<'_, Message> {
+    let host_content = match tab {
         CronSettingsTab::Scheduler => crate::app::components::system_settings_scheduler::embedded_view(app),
         #[cfg(not(target_arch = "wasm32"))]
         CronSettingsTab::Employee if desktop_ui_controls::shiju_cloud_enabled() => crate::app::digital_employees::cron_schedules::view(app),
         _ => iced::widget::Space::new().into(),
     };
-    domain::view(&data(app), host_content, map)
+    domain::view_at(&data(app), tab, host_content, map)
 }
 pub fn view_overlays<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let base = domain::view_overlays(&data(app), base, map);

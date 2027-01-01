@@ -5,11 +5,11 @@ fn avatars() -> [TaskPetAvatarKind; 4] { [TaskPetAvatarKind::None, TaskPetAvatar
 pub fn content(app: &App) -> Element<'_, Message> {
  domain::content(&domain::View { desktop_locale: app.general_settings.desktop_locale, task_pet_visible: app.companion_navigation.task_pet_visible, task_pet_avatar_kind: app.pet_state.task_pet_avatar_kind, preview_scale: app.task_pet_preview_scale() }, avatars(), map_message, super::task_pet::avatar_preview)
 }
-fn map_message(action: domain::Action<TaskPetAvatarKind>) -> Message { Message::View(match action {
+fn map_message(action: domain::Action<TaskPetAvatarKind>) -> Message { Message::View(Box::new(match action {
  domain::Action::TaskPetToggleWindow => ViewMessage::TaskPetToggleWindow,
  domain::Action::TaskPetAvatarSelected(v) => ViewMessage::TaskPetAvatarSelected(v),
  domain::Action::TaskPetSizeOpen => ViewMessage::TaskPetSizeOpen,
-}) }
+})) }
 pub(crate) mod size_modal;
 #[cfg(test)]
 const COMPANIONS: [(TaskPetAvatarKind, &str, &str); 4] = [

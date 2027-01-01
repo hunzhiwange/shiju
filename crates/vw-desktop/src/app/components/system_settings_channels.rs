@@ -29,10 +29,10 @@ fn map_message(message: desktop_settings_channels::messages::Message) -> Message
             )
         }
         domain::Message::OpenUrlExternal(url) => {
-            Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url))
+            Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(url)))
         }
         domain::Message::Settings(domain::SettingsMessage::Channels(message)) => {
-            Message::Settings(crate::app::message::settings::SettingsMessage::Channels(message))
+            Message::Settings(Box::new(crate::app::message::settings::SettingsMessage::Channels(message)))
         }
     }
 }

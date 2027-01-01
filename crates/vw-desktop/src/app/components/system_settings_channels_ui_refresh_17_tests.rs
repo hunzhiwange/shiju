@@ -256,14 +256,12 @@ async fn ui_refresh_17_gateway_client_edits_host_and_masked_key() {
         );
         assert!(matches!(
             enter_text(&mut ui, &mut renderer, host, "x").as_slice(),
-            [Message::Settings(SettingsMessage::GatewayClient(GatewayClientMessage::HostChanged(value)))]
-                if value == "gateway.example.invalidx"
-        ));
+            [Message::Settings(__inner)]
+                if matches!(__inner.as_ref(), SettingsMessage::GatewayClient(GatewayClientMessage::HostChanged(value)) if value == "gateway.example.invalidx")));
         assert!(matches!(
             enter_text(&mut ui, &mut renderer, secret, "x").as_slice(),
-            [Message::Settings(SettingsMessage::GatewayClient(GatewayClientMessage::SkeyChanged(value)))]
-                if value == "test-keyx"
-        ));
+            [Message::Settings(__inner)]
+                if matches!(__inner.as_ref(), SettingsMessage::GatewayClient(GatewayClientMessage::SkeyChanged(value)) if value == "test-keyx")));
     }
 
     let size = Size::new(420, 1100);
@@ -283,9 +281,8 @@ async fn ui_refresh_17_gateway_client_edits_host_and_masked_key() {
     );
     assert!(matches!(
         enter_text(&mut ui, &mut renderer, secret, "new-key").as_slice(),
-        [Message::Settings(SettingsMessage::GatewayClient(GatewayClientMessage::SkeyChanged(value)))]
-            if value == "new-key"
-    ));
+        [Message::Settings(__inner)]
+            if matches!(__inner.as_ref(), SettingsMessage::GatewayClient(GatewayClientMessage::SkeyChanged(value)) if value == "new-key")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -313,7 +310,7 @@ async fn settings_tabs_capabilities_appearance_channels() {
                     ChannelsSettingsTab::Webhook
                 ))
             ));
-            let _ = app.update(Message::Settings(webhook));
+            let _ = app.update(Message::Settings(Box::new(webhook)));
             assert_eq!(app.channels_settings.active_tab, ChannelsSettingsTab::Webhook);
             let labels = scene.labels(view(app));
             assert!(labels.contains("fixture channel error"));
@@ -326,7 +323,7 @@ async fn settings_tabs_capabilities_appearance_channels() {
                     ChannelsSettingsTab::Feishu
                 ))
             ));
-            let _ = app.update(Message::Settings(feishu));
+            let _ = app.update(Message::Settings(Box::new(feishu)));
             assert_eq!(app.channels_settings.active_tab, ChannelsSettingsTab::Feishu);
         },
     )

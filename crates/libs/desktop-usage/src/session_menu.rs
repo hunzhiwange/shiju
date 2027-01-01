@@ -160,7 +160,8 @@ pub fn kv_with_menu<'a>(
                 )
                 .show(true)
                 .anchor(app.session_menu_anchor.unwrap_or(Point::ORIGIN))
-                .on_close(Message::SessionMenuClose),
+                .on_close(Message::SessionMenuClose)
+                .context_menu(),
             )
         } else {
             right_click

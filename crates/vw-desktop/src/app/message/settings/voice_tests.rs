@@ -1,6 +1,25 @@
 use super::*;
 use desktop_voice::preferences::Preferences;
 use config_voice::VoiceConfig;
+
+#[test]
+fn failed_voice_load_releases_its_endpoint_when_settings_close() {
+    let (mut app, _) = App::new();
+    app.voice.recordings.initialized = true;
+    app.navigation_panels.show_system_settings = true;
+    app.navigation_panels.system_settings_tab =
+        crate::app::components::system_settings::SystemTab::Voice;
+    let _ = update(&mut app, Event::Open);
+    let _ = update(&mut app, Event::Loaded(1, Err("unavailable".into())));
+    assert!(!app.voice.settings.busy);
+    assert!(app.voice.settings.edit.is_none());
+    assert!(app.voice.settings.has_endpoint());
+
+    app.navigation_panels.show_system_settings = false;
+    crate::app::message::voice::invalidate(&mut app);
+    assert!(!app.voice.settings.has_endpoint());
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn voice_task_13_route_change_cancels_activity_without_persisting() {

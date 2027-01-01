@@ -4,7 +4,7 @@ use iced::Task;
 use vw_gateway_client::GatewayClient;
 
 fn mapped(effect: Effect) -> Message {
-    Message::Settings(SettingsMessage::AppProviderEffect(effect))
+    Message::Settings(Box::new(SettingsMessage::AppProviderEffect(effect)))
 }
 pub(super) fn run(app: &mut App, update: impl FnOnce(&mut State, &str, Option<&desktop_provider_apps::state::list::Snapshot>) -> Task<Effect>) -> Task<Message> {
     let list = &mut app.app_providers;

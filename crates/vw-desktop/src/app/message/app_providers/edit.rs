@@ -2,7 +2,7 @@ use crate::app::{App, Message, message::SettingsMessage};
 pub use desktop_provider_apps::message::edit::EditMessage;
 use iced::Task;
 pub(crate) fn message(value: EditMessage) -> Message {
-    Message::Settings(SettingsMessage::AppProviderEdit(value))
+    Message::Settings(Box::new(SettingsMessage::AppProviderEdit(value)))
 }
 pub(crate) fn update(app: &mut App, event: EditMessage) -> Task<Message> {
     if matches!(

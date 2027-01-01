@@ -7,7 +7,7 @@ use directories::BaseDirs;
 use iced::Task;
 
 pub(super) fn start(app: &mut App) -> Task<Message> {
-    desktop_account_ui::native::start(app.account.native_shiju_skill.clone()).map(Message::Account)
+    desktop_account_ui::native::start(app.account.native_shiju_skill.clone()).map(|msg| Message::Account(Box::new(msg)))
 }
 
 pub(super) fn finished(

@@ -3,8 +3,8 @@ use crate::app::{App, Message};
 
 mod common;
 mod edit;
-mod lifecycle;
-mod open;
+pub(super) mod lifecycle;
+pub(super) mod open;
 mod worktree;
 
 pub(crate) use lifecycle::{
@@ -12,7 +12,7 @@ pub(crate) use lifecycle::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use open::open_employee_session_draft;
-pub(crate) use open::{open_existing_checkout, open_project_session, open_session_draft};
+pub(crate) use open::{open_existing_checkout, open_project_session, open_session_draft, reset_draft_view};
 
 #[cfg(test)]
 mod lifecycle_tests;

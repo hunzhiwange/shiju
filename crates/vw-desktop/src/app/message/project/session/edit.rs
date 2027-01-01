@@ -5,7 +5,7 @@ use desktop_workspace::project_message::edit::{self, Effect, Event, ProjectEditT
 use crate::app::message::task_board::next_agent_scheduler_status_generation;
 use crate::app::views::workflow_manager::{load_project_workflow, select_project_workflow};
 use vw_api_agent_scheduler::AgentSchedulerSelectWorkflowRequest;
-use vw_api_project::{ProjectScopeDto, ResolveProjectRequest, UpdateProjectRequest};
+use vw_api_project::{ProjectScopeDto, UpdateProjectRequest};
 
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
     #[cfg(not(target_arch = "wasm32"))]
@@ -104,7 +104,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     if let Some(path) = editor.project_edit_path.as_ref()
                         && app.navigation_tabs.project_path.as_ref() == Some(path)
                     {
-                        app.task_board.task_board_workflow_generation =
+                        app.resource_tabs.boards.workspace_mut(&mut app.task_board).task_board_workflow_generation =
                             next_agent_scheduler_status_generation();
                     }
                     Event::ProjectEditSaved
@@ -142,7 +142,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             };
             return Some(iced::Task::perform(
                 async move { select_project_workflow(&path, request).await },
-                move |result| Message::Project(ProjectMessage::ProjectEditWorkflowSaved(generation, result)),
+                move |result| Message::Project(Box::new(ProjectMessage::ProjectEditWorkflowSaved(generation, result))),
             ));
         }
         ProjectMessage::ProjectToolsMenuToggled(value) => {
@@ -173,7 +173,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             load_task = iced::Task::batch([
                 iced::Task::perform(
                     async move { load_project_workflow(&workflow_path).await },
-                    move |result| Message::Project(ProjectMessage::ProjectEditWorkflowLoaded(generation, result)),
+                    move |result| Message::Project(Box::new(ProjectMessage::ProjectEditWorkflowLoaded(generation, result))),
                 ),
                 iced::Task::perform(
                     async move {
@@ -182,7 +182,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         let detail = client.project_get(&scope).await?;
                         Ok((origin, scope, detail.task_prefix))
                     },
-                    move |result| Message::Project(ProjectMessage::ProjectEditTaskPrefixLoaded(generation, result)),
+                    move |result| Message::Project(Box::new(ProjectMessage::ProjectEditTaskPrefixLoaded(generation, result))),
                 ),
             ]);
             Event::ProjectEditOpened(path)
@@ -194,6 +194,20 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         ProjectMessage::ProjectEditIconHovered(value) => Event::ProjectEditIconHovered(value),
         ProjectMessage::ProjectEditIconPickFile => Event::ProjectEditIconPickFile,
         ProjectMessage::ProjectEditIconFilePicked(value) => Event::ProjectEditIconFilePicked(value),
+        ProjectMessage::ProjectEditSampleScreenColor => {
+            let path = app.project_editor.project_edit_path.clone()?;
+            return Some(crate::app::components::color_picker::sample_screen_color(move |hex| {
+                Message::Project(Box::new(ProjectMessage::ProjectEditScreenColorSelected(path.clone(), hex)))
+            }));
+        }
+        ProjectMessage::ProjectEditScreenColorSelected(path, hex) => {
+            if !app.project_editor.project_edit_icon_color_picker_open
+                || app.project_editor.project_edit_path.as_ref() != Some(&path)
+            {
+                return Some(iced::Task::none());
+            }
+            Event::ProjectEditIconColorChanged(hex)
+        }
         ProjectMessage::ProjectEditIconColorChanged(value) => Event::ProjectEditIconColorChanged(value),
         ProjectMessage::ProjectEditIconColorPresetSelected(value) => Event::ProjectEditIconColorPresetSelected(value),
         ProjectMessage::ProjectEditIconColorPickerToggled => Event::ProjectEditIconColorPickerToggled,
@@ -237,7 +251,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             if editor.project_edit_path.is_some()
                 && editor.project_edit_path == app.navigation_tabs.project_path
             {
-                let active = &app.task_board.task_board_settings;
+                let active = &app.resource_tabs.boards.workspace(&app.task_board).task_board_settings;
                 editor.project_edit_task_board_settings.workflow_id = active.workflow_id.clone();
                 editor.project_edit_task_board_settings.workflow_snapshot = active.workflow_snapshot.clone();
             }
@@ -279,7 +293,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         recent_projects_meta: &mut app.workspace_state.recent_projects_meta,
         session_menu_anchor: &mut app.workspace_state.session_menu_anchor,
         session_menu_id: &mut app.workspace_state.session_menu_id,
-        task_board_settings: &mut app.task_board.task_board_settings,
+        task_board_settings: &mut app.resource_tabs.boards.workspace_mut(&mut app.task_board).task_board_settings,
         work_current_project_menu: &mut app.navigation_mode.work_current_project_menu,
     }, event);
     let mut tasks = vec![load_task];
@@ -290,12 +304,12 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 { rfd::AsyncFileDialog::new().add_filter("Image", &["png", "jpg", "jpeg", "gif", "webp", "bmp"]).pick_file().await.map(|f| f.path().to_string_lossy().to_string()) }
                 #[cfg(target_arch = "wasm32")]
                 { None }
-            }, |picked| Message::Project(ProjectMessage::ProjectEditIconFilePicked(picked)))),
+            }, |picked| Message::Project(Box::new(ProjectMessage::ProjectEditIconFilePicked(picked))))),
             Effect::SaveWorktree(path, enabled) => tasks.push(crate::app::message::settings::set_worktree_enabled(app, path, enabled)),
             Effect::SaveMeta => save_recent_projects_meta_background(app.workspace_state.recent_projects_meta.clone()),
             Effect::OpenFirst => {
                 #[cfg(not(target_arch = "wasm32"))]
-                if app.navigation_tabs.screen == crate::app::Screen::TaskBoard {
+                if app.task_board_active() {
                     use crate::app::project_order::{ProjectList, ordered_projects};
 
                     let list = ProjectList::Page(crate::app::Screen::TaskBoard);
@@ -330,7 +344,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                             .await;
                         crate::app::message::ViewMessage::PathRevealFinished { path, result }
                     },
-                    Message::View,
+                    |msg| Message::View(Box::new(msg)),
                 ));
             }
             Effect::RuntimeError(err) => {
@@ -355,7 +369,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         icon,
                         commands: Some(vw_api_project::CommandsUpdateDto { start: start_command }),
                     }).await.map(|_| ())
-                }, |res| Message::Project(ProjectMessage::ProjectEditRuntimeSaved(res))));
+                }, |res| Message::Project(Box::new(ProjectMessage::ProjectEditRuntimeSaved(res)))));
             }
         }
     }
@@ -373,11 +387,8 @@ async fn project_client(
     let tenant = endpoint.tenant_scope().clone();
     let client = vw_gateway_client::GatewayClient::new(endpoint)?;
     let client = gateway_project::GatewayProjectClient::new(client.transport().clone());
-    let resolved = client.project_resolve(
-        &tenant,
-        &ResolveProjectRequest { directory: path.to_string(), create_if_missing: true },
-    ).await?;
-    let scope = ProjectScopeDto::new(tenant, resolved.project.id).map_err(|error| error.to_string())?;
+    let checkout = client.git_resolve(&tenant, path).await?;
+    let scope = ProjectScopeDto::new(tenant, checkout.project_id).map_err(|error| error.to_string())?;
     Ok((client, scope))
 }
 
@@ -409,7 +420,7 @@ fn save_task_prefix(app: &mut App) -> iced::Task<Message> {
             client.project_update(&scope, &request).await?
                 .task_prefix.ok_or_else(|| "gateway did not save the task prefix".to_string())
         },
-        move |result| Message::Project(ProjectMessage::ProjectEditTaskPrefixSaved(generation, result)),
+        move |result| Message::Project(Box::new(ProjectMessage::ProjectEditTaskPrefixSaved(generation, result))),
     )
 }
 

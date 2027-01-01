@@ -93,9 +93,12 @@ pub fn store_snapshot<S: super::view_cache::ViewSnapshot>(
     message_ids: &mut HashMap<String, Vec<Option<String>>>,
     views: &mut super::view_cache::SessionViewCache<S>,
 ) -> bool {
-    let signature = super::loading::session_content_signature(&chat, &ids);
-    let invalidated =
-        active != Some(id.as_str()) && views.invalidate_if_content_changed(&id, signature);
+    let invalidated = active != Some(id.as_str())
+        && views.contains(&id)
+        && views.invalidate_if_content_changed(
+            &id,
+            super::loading::session_content_signature(&chat, &ids),
+        );
     chats.insert(id.clone(), chat);
     message_ids.insert(id, ids);
     invalidated
@@ -110,7 +113,9 @@ pub fn cache_active_snapshot<R, S: super::view_cache::ViewSnapshot>(
     message_ids: &mut HashMap<String, Vec<Option<String>>>,
     views: &mut super::view_cache::SessionViewCache<S>,
 ) {
-    if let Some(id) = active {
+    if let Some(id) = active
+        && runtimes.get(id).is_some_and(retains_snapshot)
+    {
         store_snapshot(
             active,
             id.to_owned(),
@@ -123,18 +128,18 @@ pub fn cache_active_snapshot<R, S: super::view_cache::ViewSnapshot>(
     }
     prune_runtime_snapshots(runtimes, chats, message_ids);
 }
+
+fn retains_snapshot<R>(runtime: &super::agent::SessionRuntimeState<R>) -> bool {
+    runtime.request_lifecycle.is_requesting || runtime.has_reopenable_draft()
+}
+
 pub fn prune_runtime_snapshots<R>(
     runtimes: &HashMap<String, super::agent::SessionRuntimeState<R>>,
     chats: &mut HashMap<String, SharedChatMessages>,
     ids: &mut HashMap<String, Vec<Option<String>>>,
 ) {
     prune_snapshots(
-        runtimes
-            .iter()
-            .filter(|(_, runtime)| {
-                runtime.request_lifecycle.is_requesting || runtime.has_reopenable_draft()
-            })
-            .map(|(id, _)| id.as_str()),
+        runtimes.iter().filter(|(_, runtime)| retains_snapshot(runtime)).map(|(id, _)| id.as_str()),
         chats,
         ids,
     );

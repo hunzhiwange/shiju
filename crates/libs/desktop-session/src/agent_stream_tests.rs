@@ -2848,7 +2848,7 @@ async fn collab_29_wire_body_replay_corruption_and_plain_chat() {
     use iced::futures::StreamExt;
     use serde_json::{Value, json};
     let mut req = sample_agent_request(false, false, Some("/repo"));
-    req.query = " 请@甲 看图".into();
+    req.query = "/collab 请@甲 看图".into();
     req.collaboration = Some(crate::message::chat::request::CollaborationSend {
         mode: vw_api_session::CollaborationMode::Plan,
         nonce: 5,
@@ -2858,12 +2858,13 @@ async fn collab_29_wire_body_replay_corruption_and_plain_chat() {
             mentions: vec![vw_api_session::CollaborationMention {
                 key: "a".into(),
                 label: "@甲".into(),
-                start: 4,
-                end: 8,
+                start: "/collab 请".len(),
+                end: "/collab 请@甲".len(),
             }],
             ..Default::default()
         },
         attachments: vec!["图.png".into()],
+        layout: None,
         skills: vec!["review".into()],
         tools: vec![],
         shiju_skills: vec![],
@@ -2875,6 +2876,7 @@ async fn collab_29_wire_body_replay_corruption_and_plain_chat() {
     for plain in [false, true] {
         if plain {
             req.collaboration = None;
+            req.query = "请@甲 看图".into();
         }
         let data = if plain {
             "id: 1\ndata: {\"type\":\"chat.done\"}\n\n".to_string()
@@ -2906,7 +2908,10 @@ async fn collab_29_wire_body_replay_corruption_and_plain_chat() {
         assert!(headers.contains(&rpc));
         assert_eq!(body["messages"][0]["content"][0]["text"], req.query);
         assert!(payload.contains("[IMAGE:图.png]") && payload.contains("review"));
-        assert_eq!(body["options"]["collaboration"]["selection"]["mentions"][0]["start"], 4);
+        assert_eq!(
+            body["options"]["collaboration"]["selection"]["mentions"][0]["start"],
+            "/collab 请".len()
+        );
         assert!(body["options"].get("_vw_input_source").is_none());
         assert!(
             matches!(&output[..], [StreamMessage::AgentCollaboration(_, snapshot), StreamMessage::AgentStreamError(..)]

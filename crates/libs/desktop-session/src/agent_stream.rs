@@ -545,7 +545,9 @@ fn gateway_agent_stream(
                 return;
             }
             if let Some(send) = &req.collaboration {
-                if employee.is_some()
+                if send.uses_main_session()
+                    || !send.draft.workbench.is_empty()
+                    || employee.is_some()
                     || req.workflow_mode_enabled
                     || req.goal_mode_enabled
                     || req.acp_test

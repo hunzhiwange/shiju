@@ -171,6 +171,32 @@ fn cache_pruning_retains_requesting_sessions_and_removes_inactive_sessions() {
 }
 
 #[test]
+fn active_snapshot_tracks_reopenable_drafts_and_clears_finished_sessions() {
+    let mut app = Fixture {
+        active_session_id: Some("draft".to_owned()),
+        chat: vec![message(ChatRole::User, "pending")],
+        chat_message_ids: vec![Some("user".to_owned())],
+        ..Default::default()
+    };
+    let runtime = app.get_session_runtime_mut("draft");
+    runtime.draft = Some(crate::session::agent::SessionDraft {
+        collaboration: Default::default(),
+        project_path: "/project".into(),
+        directory: "/project".into(),
+        history_len: 0,
+    });
+    runtime.draft_publication_pending = true;
+    app.cache_active_session_chat();
+    assert_eq!(app.chats["draft"][0].content, "pending");
+    assert_eq!(app.ids["draft"][0].as_deref(), Some("user"));
+
+    app.get_session_runtime_mut("draft").draft_publication_pending = false;
+    app.cache_active_session_chat();
+    assert!(!app.chats.contains_key("draft"));
+    assert!(!app.ids.contains_key("draft"));
+}
+
+#[test]
 fn known_session_directory_prefers_loaded_sessions_then_searches_projects() {
     let mut app = Fixture {
         sessions: vec![session_info("duplicate", "/loaded", 1)],

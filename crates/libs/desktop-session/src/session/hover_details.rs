@@ -16,15 +16,15 @@ pub async fn load_session_hover_details(client: Option<vw_gateway_client::Gatewa
         let (project, summary) = tokio::join!(
             async {
                 let scope = scope.map_err(|error| error.to_string())?;
-                gateway_project::GatewayProjectClient::new(client.transport().clone()).project_get(&scope).await
+                gateway_project::GatewayProjectClient::new(client.transport().clone()).project_metadata(&scope).await
             },
             session_client.session_ui_summary(&session_id, Some(&directory)),
         );
         if let Ok(response) = project
-            && response.project.git.is_repo
+            && response.git.is_repo
         {
             details.primary_workspace = Some(
-                std::path::Path::new(&response.project.directory)
+                std::path::Path::new(&response.directory)
                     == std::path::Path::new(&directory),
             );
         }

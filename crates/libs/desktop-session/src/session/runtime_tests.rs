@@ -107,6 +107,78 @@ fn native_reset_without_connection_only_clears_draft_intent() {
 }
 
 #[test]
+fn acp_native_17_preset_is_draft_intent_only() {
+    use crate::message::chat::native::{Native, NativeAction, NativeReply, NativeScope};
+    use vw_api_acp_model::native_options::*;
+    let mut scope = NativeScope::draft(
+        &gateway_endpoint::GatewayEndpoint::new("localhost", 1),
+        None,
+        "chat".into(),
+        Some("p".into()),
+        Some("/repo".into()),
+        "acp-claude".into(),
+        "claude".into(),
+    );
+    let entry = AcpNativeEntry {
+        address: AcpNativeAddress::Config("model".into()),
+        value: AcpNativeValue::Select("opus".into()),
+    };
+    let catalog = |current| {
+        AcpNativeResponse::Catalog(AcpNativeCatalog {
+            backend: "claude".into(),
+            options: vec![AcpNativeOption {
+                address: entry.address.clone(),
+                category: Some("model".into()),
+                name: "Model".into(),
+                description: None,
+                current,
+                state: AcpNativeState::Preset,
+                read_only: None,
+                kind: AcpNativeKind::Select(vec![AcpNativeChoice {
+                    unavailable: false,
+                    id: "opus".into(),
+                    name: "Opus".into(),
+                    description: None,
+                    group: None,
+                }]),
+            }],
+        })
+    };
+    let mut state = Native::default();
+    state.bind("claude");
+    for (action, selected) in [
+        (NativeAction::Load, false),
+        (NativeAction::Select(entry.clone()), true),
+        (NativeAction::Retry, true),
+        (NativeAction::Reset, false),
+    ] {
+        state.start(action);
+        let request = state.take_native_request().unwrap();
+        assert_eq!(request.acp_native_selection.is_some(), selected);
+        assert!(!state.ready("claude"));
+        let reply = NativeReply {
+            scope: scope.clone(),
+            generation: request.generation,
+            response: catalog(selected.then(|| entry.value.clone())),
+        };
+        assert!(state.apply_reply(&scope, reply));
+        assert!(state.ready("claude"));
+        assert_eq!(state.acp_native_selection().is_some(), selected);
+    }
+    scope.session = Some("live".into());
+    state.refresh_live();
+    let reply = NativeReply {
+        scope: scope.clone(),
+        generation: state.generation(),
+        response: catalog(Some(entry.value.clone())),
+    };
+    assert!(state.apply_reply(&scope, reply));
+    assert_eq!(state.native_error(), Some(AcpNativeError::Stale));
+    assert!(state.acp_native_selection().is_none());
+    assert!(!state.ready("claude"));
+}
+
+#[test]
 fn acp_native_17_window_form_step_and_agent_isolate_live_readback() {
     use crate::message::chat::native::{Native, NativeAction, NativeReply, NativeScope};
     use vw_api_acp_model::native_options::*;

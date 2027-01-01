@@ -158,7 +158,9 @@ impl ActiveSessionOpen {
 }
 
 pub struct SessionViewCache<S> {
-    entries: HashMap<String, S>,
+    // Estimating a snapshot may serialize tool output. Reuse that measurement
+    // when a session is restored, replaced or evicted.
+    entries: HashMap<String, (S, usize)>,
     most_recent_last: VecDeque<String>,
     estimated_bytes: usize,
     active_open: Option<ActiveSessionOpen>,
@@ -249,14 +251,14 @@ impl<S: ViewSnapshot> SessionViewCache<S> {
             };
         }
 
-        if let Some(previous) = self.entries.remove(&session_id) {
-            self.estimated_bytes = self.estimated_bytes.saturating_sub(previous.estimated_bytes());
+        if let Some((_, previous_bytes)) = self.entries.remove(&session_id) {
+            self.estimated_bytes = self.estimated_bytes.saturating_sub(previous_bytes);
             self.most_recent_last.retain(|existing| existing != &session_id);
         }
 
         self.estimated_bytes = self.estimated_bytes.saturating_add(snapshot_bytes);
         self.most_recent_last.push_back(session_id.clone());
-        self.entries.insert(session_id, snapshot);
+        self.entries.insert(session_id, (snapshot, snapshot_bytes));
 
         let mut evicted_session_ids = Vec::new();
         let mut evicted_for_entry_limit = false;
@@ -269,9 +271,8 @@ impl<S: ViewSnapshot> SessionViewCache<S> {
             let Some(oldest_session_id) = self.most_recent_last.pop_front() else {
                 break;
             };
-            if let Some(evicted) = self.entries.remove(&oldest_session_id) {
-                self.estimated_bytes =
-                    self.estimated_bytes.saturating_sub(evicted.estimated_bytes());
+            if let Some((_, bytes)) = self.entries.remove(&oldest_session_id) {
+                self.estimated_bytes = self.estimated_bytes.saturating_sub(bytes);
                 evicted_session_ids.push(oldest_session_id);
             }
         }
@@ -290,6 +291,11 @@ impl<S: ViewSnapshot> SessionViewCache<S> {
         SessionViewCacheInsertResult::Inserted { evicted_session_ids }
     }
 
+    /// Reading a visible sibling pane must not consume its hot restore entry.
+    pub fn peek(&self, session_id: &str) -> Option<&S> {
+        self.entries.get(session_id).map(|(snapshot, _)| snapshot)
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn get(&mut self, session_id: &str) -> Option<&S> {
         if !self.entries.contains_key(session_id) {
@@ -297,12 +303,12 @@ impl<S: ViewSnapshot> SessionViewCache<S> {
         }
         self.most_recent_last.retain(|existing| existing != session_id);
         self.most_recent_last.push_back(session_id.to_owned());
-        self.entries.get(session_id)
+        self.entries.get(session_id).map(|(snapshot, _)| snapshot)
     }
 
     pub fn take(&mut self, session_id: &str) -> Option<S> {
-        let snapshot = self.entries.remove(session_id)?;
-        self.estimated_bytes = self.estimated_bytes.saturating_sub(snapshot.estimated_bytes());
+        let (snapshot, bytes) = self.entries.remove(session_id)?;
+        self.estimated_bytes = self.estimated_bytes.saturating_sub(bytes);
         self.most_recent_last.retain(|existing| existing != session_id);
         Some(snapshot)
     }
@@ -315,7 +321,7 @@ impl<S: ViewSnapshot> SessionViewCache<S> {
         if self
             .entries
             .get(session_id)
-            .is_none_or(|snapshot| snapshot.content_signature() == content_signature)
+            .is_none_or(|(snapshot, _)| snapshot.content_signature() == content_signature)
         {
             return false;
         }
@@ -326,7 +332,6 @@ impl<S: ViewSnapshot> SessionViewCache<S> {
         self.take(session_id)
     }
 
-    #[cfg(any(test, feature = "test-support"))]
     pub fn contains(&self, session_id: &str) -> bool {
         self.entries.contains_key(session_id)
     }

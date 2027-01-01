@@ -32,3 +32,5 @@ mod app_view_status;
 pub(crate) use app_view_status::STATUS_BAR_HEIGHT;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod app_perf_guardrails_tests;

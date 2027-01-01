@@ -61,7 +61,9 @@ fn status_bar_builds_ready_and_global_status_for_tab_without_server_key() {
 fn status_bar_builds_ready_when_active_path_has_no_matching_tab() {
     let (mut app, _) = crate::app::App::new();
     app.navigation_tabs.active_preview_path = Some("/workspace/src/missing.rs".to_string());
-    app.navigation_tabs.preview_tabs.push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
+    app.navigation_tabs
+        .preview_tabs
+        .push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
     app.preview_state.lsp_status = Some("LSP: starting".to_string());
 
     std::hint::black_box(super::status_bar(&app));
@@ -72,7 +74,9 @@ fn status_bar_builds_ready_when_active_path_has_no_matching_tab() {
 fn status_bar_builds_active_tab_lsp_variants() {
     let (mut app, _) = crate::app::App::new();
     app.navigation_tabs.active_preview_path = Some("/workspace/src/main.rs".to_string());
-    app.navigation_tabs.preview_tabs.push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
+    app.navigation_tabs
+        .preview_tabs
+        .push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
 
     std::hint::black_box(super::status_bar(&app));
 
@@ -90,8 +94,13 @@ fn status_bar_builds_active_tab_lsp_variants() {
     app.spinner_frame = 99;
     std::hint::black_box(super::status_bar(&app));
 
-    app.preview_state.lsp_progress.get_mut("rust-analyzer").unwrap().get_mut("token").unwrap().percentage =
-        Some(100);
+    app.preview_state
+        .lsp_progress
+        .get_mut("rust-analyzer")
+        .unwrap()
+        .get_mut("token")
+        .unwrap()
+        .percentage = Some(100);
     std::hint::black_box(super::status_bar(&app));
 }
 
@@ -100,7 +109,9 @@ fn status_bar_builds_active_tab_lsp_variants() {
 fn status_bar_builds_global_status_when_server_has_no_progress_map() {
     let (mut app, _) = crate::app::App::new();
     app.navigation_tabs.active_preview_path = Some("/workspace/src/main.rs".to_string());
-    app.navigation_tabs.preview_tabs.push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
+    app.navigation_tabs
+        .preview_tabs
+        .push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
     app.preview_state.lsp_status = Some("LSP: initializing".to_string());
 
     std::hint::black_box(super::status_bar(&app));
@@ -111,8 +122,12 @@ fn status_bar_builds_global_status_when_server_has_no_progress_map() {
 fn status_bar_builds_server_key_when_progress_map_is_empty() {
     let (mut app, _) = crate::app::App::new();
     app.navigation_tabs.active_preview_path = Some("/workspace/src/main.rs".to_string());
-    app.navigation_tabs.preview_tabs.push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
-    app.preview_state.lsp_progress.insert("rust-analyzer".to_string(), std::collections::HashMap::new());
+    app.navigation_tabs
+        .preview_tabs
+        .push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
+    app.preview_state
+        .lsp_progress
+        .insert("rust-analyzer".to_string(), std::collections::HashMap::new());
 
     std::hint::black_box(super::status_bar(&app));
 }
@@ -122,7 +137,9 @@ fn status_bar_builds_server_key_when_progress_map_is_empty() {
 fn status_bar_builds_running_progress_with_missing_optional_fields() {
     let (mut app, _) = crate::app::App::new();
     app.navigation_tabs.active_preview_path = Some("/workspace/src/main.rs".to_string());
-    app.navigation_tabs.preview_tabs.push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
+    app.navigation_tabs
+        .preview_tabs
+        .push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
     app.preview_state.lsp_progress.insert(
         "rust-analyzer".to_string(),
         std::collections::HashMap::from([(
@@ -139,7 +156,9 @@ fn status_bar_builds_running_progress_with_missing_optional_fields() {
 fn status_bar_builds_overcomplete_progress_as_completion() {
     let (mut app, _) = crate::app::App::new();
     app.navigation_tabs.active_preview_path = Some("/workspace/src/main.rs".to_string());
-    app.navigation_tabs.preview_tabs.push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
+    app.navigation_tabs
+        .preview_tabs
+        .push(preview_tab("/workspace/src/main.rs", Some("rust-analyzer")));
     app.preview_state.lsp_progress.insert(
         "rust-analyzer".to_string(),
         std::collections::HashMap::from([(
@@ -244,10 +263,10 @@ async fn status_bar_exposes_terminal_beside_notification() {
     };
 
     assert!(click(notification.bounds()).into_iter().any(|message| {
-        matches!(message, Message::Notification(NotificationMessage::ToggleExpanded))
+        matches!(message, Message::Notification(__inner) if matches!(__inner.as_ref(), NotificationMessage::ToggleExpanded))
     }));
     assert!(click(terminal.bounds()).into_iter().any(|message| {
-        matches!(message, Message::View(crate::app::message::ViewMessage::ToggleTerminalPanel))
+        matches!(message, Message::View(__inner) if matches!(__inner.as_ref(), crate::app::message::ViewMessage::ToggleTerminalPanel))
     }));
 }
 
@@ -273,9 +292,9 @@ fn project_terminal_docks_and_toggles_without_changing_the_active_page() {
         assert!(!app.terminal.is_fullscreen);
         assert!(app.terminal.height > 0.0);
 
-        let _ = app.update(Message::Terminal(TerminalMessage::ToggleFullscreen));
+        let _ = app.update(Message::Terminal(Box::new(TerminalMessage::ToggleFullscreen)));
         assert!(app.terminal.is_fullscreen);
-        let _ = app.update(Message::Terminal(TerminalMessage::ToggleFullscreen));
+        let _ = app.update(Message::Terminal(Box::new(TerminalMessage::ToggleFullscreen)));
         assert!(!app.terminal.is_fullscreen);
 
         let hide = project_switcher::terminal_entry_message(&app);
@@ -310,7 +329,7 @@ fn project_terminal_returns_to_current_chat_and_only_highlights_its_terminal() {
     assert_eq!(app.terminal_project_path(), Some(other_path));
     assert!(!project_switcher::project_terminal_active(&app));
 
-    let _ = app.update(Message::View(ViewMessage::OpenProjects));
+    let _ = app.update(Message::View(Box::new(ViewMessage::OpenProjects)));
     assert_eq!(app.navigation_tabs.screen, Screen::Projects);
     assert!(!project_switcher::project_terminal_active(&app));
     let open = project_switcher::terminal_entry_message(&app);
@@ -336,4 +355,24 @@ fn status_bar_builds_account_entry_and_open_menu() {
     std::hint::black_box(super::status_bar(&app));
     app.account.menu_open = true;
     std::hint::black_box(super::status_bar(&app));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn status_bar_adapts_to_dark_light_and_reduced_transparency_glass_tokens() {
+    use config_ui::VisualQualityMode;
+    use desktop_ui_controls::glass::resolve_glass_tokens;
+    use iced::Theme;
+
+    let (mut app, _) = crate::app::App::new();
+    for theme in [Theme::Dark, Theme::Light] {
+        for mode in [
+            VisualQualityMode::Ultra,
+            VisualQualityMode::Balanced,
+            VisualQualityMode::ReducedTransparency,
+        ] {
+            app.appearance.glass_tokens = resolve_glass_tokens(&theme, None, mode, false, false);
+            std::hint::black_box(super::status_bar(&app));
+        }
+    }
 }

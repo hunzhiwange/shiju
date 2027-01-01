@@ -15,11 +15,33 @@
     "background": "background.webp"
   },
   "appearance": {
-    "panel_bg": "#292c2f",
-    "input_bg": "#2b2f32",
+    "panel_bg": "#272a2d",
+    "panel_border": "#393e43",
+    "input_bg": "#2b2f33",
+    "input_border": "#40464c",
+    "input_text": "#f5f3ef",
     "button_bg": "#5d9eff",
     "button_text": "#f8fafc",
     "radius_px": 14,
-    "panel_alpha": 184
+    "panel_alpha": 206,
+    "chat_header_alpha": 188,
+    "chat_body_alpha": 198,
+    "chat_input_alpha": 216,
+    "glass_style": "liquid",
+    "blur_radius_px": 24,
+    "specular_intensity": 78,
+    "hairline_alpha": 9,
+    "ambient_glow": "subtle",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 200,
+    "topbar_alpha": 190,
+    "modal_alpha": 236,
+    "sidebar_fade_px": 34,
+    "chrome_density": "balanced"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "monochrome"
   }
 }

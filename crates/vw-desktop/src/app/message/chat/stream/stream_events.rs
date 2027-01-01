@@ -172,7 +172,7 @@ fn complete_quick_message_handoff(
                     crate::app::message::GitMessage::CommitSelected
                 }
             };
-            Some(Task::done(Message::Git(message)))
+            Some(Task::done(Message::Git(Box::new(message))))
         }
     }
 }
@@ -180,12 +180,11 @@ fn complete_quick_message_handoff(
 fn prepare_scroll_for_active_stream_growth(app: &mut App) {
     if app.chat_view.chat_auto_scroll {
         app.chat_view.chat_virtualizer.snap_to_tail();
-    } else if app.chat_view.chat_virtualizer.turn_focus_user_index().is_none() {
+    } else {
         app.chat_view.chat_virtualizer.preserve_current_anchor_around();
     }
     app.sync_chat_scroll_compat_fields();
 }
-
 
 fn finish_active_stream_tail_update(
     app: &mut App,
@@ -194,12 +193,37 @@ fn finish_active_stream_tail_update(
     now: u64,
     previous_content_len: Option<usize>,
 ) -> Task<Message> {
-    app.chat_view.chat_render_cache.remove(&changed_idx);
-    if let Some(visible_text) = app.chat_view.chat_visible_text_cache.get_mut(changed_idx) {
-        *visible_text = None;
-    }
-    if let Some(copy_hash) = app.chat_view.chat_copy_hash_cache.get_mut(changed_idx) {
-        *copy_hash = None;
+    let stream_render_state =
+        std::mem::take(&mut app.get_session_runtime_mut(&session_id).stream_render_state);
+    app.update_streaming_render_cache(changed_idx, &stream_render_state);
+    app.get_session_runtime_mut(&session_id).stream_render_state = stream_render_state;
+    if let Some(entry) = app.chat_view.chat_render_cache.get(&changed_idx) {
+        if let Some(streaming) = entry.streaming.as_ref() {
+            if app.chat_view.chat_visible_text_cache.len() <= changed_idx {
+                app.chat_view.chat_visible_text_cache.resize(changed_idx + 1, None);
+            }
+            app.chat_view.chat_visible_text_cache[changed_idx] =
+                Some(streaming.visible_text.clone());
+        } else if let Some(visible_text) =
+            app.chat_view.chat_visible_text_cache.get_mut(changed_idx)
+        {
+            *visible_text = None;
+        }
+        if let Some(copy_hash) = entry.copy_content_hash {
+            if app.chat_view.chat_copy_hash_cache.len() <= changed_idx {
+                app.chat_view.chat_copy_hash_cache.resize(changed_idx + 1, None);
+            }
+            app.chat_view.chat_copy_hash_cache[changed_idx] = Some(copy_hash);
+        } else if let Some(copy_hash) = app.chat_view.chat_copy_hash_cache.get_mut(changed_idx) {
+            *copy_hash = None;
+        }
+    } else {
+        if let Some(visible_text) = app.chat_view.chat_visible_text_cache.get_mut(changed_idx) {
+            *visible_text = None;
+        }
+        if let Some(copy_hash) = app.chat_view.chat_copy_hash_cache.get_mut(changed_idx) {
+            *copy_hash = None;
+        }
     }
     app.session_state.session_chat_cache.remove(&session_id);
     app.session_state.session_chat_message_id_cache.remove(&session_id);
@@ -212,7 +236,6 @@ fn finish_active_stream_tail_update(
     };
     app.apply_stream_tail_estimated_height(changed_idx, estimated_height);
 
-    let should_snap_to_bottom = app.chat_view.chat_virtualizer.should_follow_tail_after_growth();
     if let Some(stream_generation) = stream_generation {
         app.get_session_runtime_mut(&session_id)
             .stream_tail_state
@@ -225,7 +248,9 @@ fn finish_active_stream_tail_update(
     mark_agent_stream_session_dirty(app, &session_id, changed_idx, now, previous_content_len);
     let save_task = schedule_agent_stream_session_save(app, &session_id);
 
-    if should_snap_to_bottom
+    if app.chat_view.chat_virtualizer.focused_turn_overflows() {
+        Task::batch([scroll_chat_to_bottom_task(app), save_task])
+    } else if app.chat_view.chat_virtualizer.should_follow_tail_after_growth()
         && let Some(scroll) = super::super::throttled_stream_autoscroll_task(app)
     {
         Task::batch([scroll, save_task])
@@ -235,13 +260,17 @@ fn finish_active_stream_tail_update(
 }
 
 fn refresh_stream_replacement_projection(app: &mut App, session_id: &str, message_idx: usize) {
-    let generation = app.session_state.session_runtime_states
+    let generation = app
+        .session_state
+        .session_runtime_states
         .get(session_id)
         .and_then(|runtime| runtime.request_lifecycle.active_agent_request.as_ref())
         .map_or(0, |request| request.id);
     let mut render =
         std::mem::take(&mut app.get_session_runtime_mut(session_id).stream_render_state);
-    if let Some(content) = app.chat_view.chat.get(message_idx).map(|message| message.content.as_str()) {
+    if let Some(content) =
+        app.chat_view.chat.get(message_idx).map(|message| message.content.as_str())
+    {
         render.begin(session_id, generation, message_idx, content);
         let _ = render.replace_from_stable_boundary(session_id, generation, message_idx, content);
     }
@@ -257,7 +286,9 @@ pub(super) fn schedule_agent_stream_session_save(app: &mut App, session_id: &str
     if let Some(delay) = delay {
         crate::app::message::after(
             delay,
-            Message::Chat(super::ChatMessage::AgentStreamSessionSaveFlush(session_id.into())),
+            Message::Chat(Box::new(super::ChatMessage::AgentStreamSessionSaveFlush(
+                session_id.into(),
+            ))),
         )
     } else {
         Task::none()
@@ -271,8 +302,8 @@ pub(super) fn mark_agent_stream_session_dirty(
     updated_ms: u64,
     previous_content_len: Option<usize>,
 ) {
-    let writes_workflow_parent = app.session_state.session_runtime_states.get(session_id)
-        .is_some_and(|runtime| {
+    let writes_workflow_parent =
+        app.session_state.session_runtime_states.get(session_id).is_some_and(|runtime| {
             !runtime.is_plan_run_session
                 && !runtime.is_employee_chat()
                 && runtime.request_lifecycle.active_agent_request.as_ref().is_some_and(|request| {
@@ -286,13 +317,17 @@ pub(super) fn mark_agent_stream_session_dirty(
         return;
     }
     let is_active = app.session_state.active_session_id.as_deref() == Some(session_id);
-    let seq_no = app.session_state.session_runtime_states
+    let seq_no = app
+        .session_state
+        .session_runtime_states
         .get(session_id)
         .map_or(0, |runtime| runtime.stream_save.seq_base)
         + index as u64;
     let message = if is_active {
         app.chat_view.chat.get(index).map(|source| {
-            let (message, _cloned) = app.session_state.session_runtime_states
+            let (message, _cloned) = app
+                .session_state
+                .session_runtime_states
                 .get_mut(session_id)
                 .map(|runtime| runtime.stream_save.snapshot(source, seq_no, previous_content_len))
                 .unwrap_or_else(|| (source.clone(), true));
@@ -313,13 +348,22 @@ pub(super) fn mark_agent_stream_session_dirty(
     let message_id = if is_active {
         app.chat_view.chat_message_ids.get(index).cloned().flatten()
     } else {
-        app.cached_chat_message_ids(session_id).and_then(|ids| ids.get(index).cloned()).flatten()
+        app.session_state
+            .session_chat_message_id_cache
+            .get(session_id)
+            .and_then(|ids| ids.get(index))
+            .cloned()
+            .flatten()
     };
-    let base_updated_ms = app.session_state.sessions
+    let base_updated_ms = app
+        .session_state
+        .sessions
         .iter()
         .find(|session| session.id == session_id)
         .map_or(0, |session| session.time.updated);
-    let request_generation = app.session_state.session_runtime_states
+    let request_generation = app
+        .session_state
+        .session_runtime_states
         .get(session_id)
         .and_then(|runtime| runtime.request_lifecycle.active_agent_request.as_ref())
         .map(|request| request.id);
@@ -348,7 +392,10 @@ fn clear_agent_stream_session_save_flush(app: &mut App, session_id: &str) {
     app.get_session_runtime_mut(session_id).stream_save.flush_scheduled = false;
 }
 
-pub(in crate::app::message::chat) fn save_latest_agent_stream_session(app: &mut App, session_id: &str) -> Task<Message> {
+pub(in crate::app::message::chat) fn save_latest_agent_stream_session(
+    app: &mut App,
+    session_id: &str,
+) -> Task<Message> {
     let directory = session_directory_for_save(app, session_id);
     let runtime = app.get_session_runtime_mut(session_id);
     let Some((generation, revision, delta)) =
@@ -361,7 +408,8 @@ pub(in crate::app::message::chat) fn save_latest_agent_stream_session(app: &mut 
     let result_session_id = session_id.to_string();
     Task::perform(
         async move {
-            desktop_session::session_gateway::gateway_session_message_delta_async(crate::app::config::gateway_client_endpoint(),
+            desktop_session::session_gateway::gateway_session_message_delta_async(
+                crate::app::config::gateway_client_endpoint(),
                 &saved_session_id,
                 directory.as_deref(),
                 &delta,
@@ -370,13 +418,13 @@ pub(in crate::app::message::chat) fn save_latest_agent_stream_session(app: &mut 
             .map(|_| ())
         },
         move |result| {
-            Message::Chat(super::ChatMessage::AgentStreamSessionDeltaSaved {
+            Message::Chat(Box::new(super::ChatMessage::AgentStreamSessionDeltaSaved {
                 session_id: result_session_id.clone(),
                 generation,
                 revision,
                 updated_ms,
                 result,
-            })
+            }))
         },
     )
 }
@@ -396,7 +444,9 @@ pub(super) fn handle_agent_stream_session_delta_saved(
         runtime.request_lifecycle.active_agent_request.as_ref().map(|request| request.id);
     let mut save = std::mem::take(&mut runtime.stream_save);
     let is_active = app.session_state.active_session_id.as_deref() == Some(session_id.as_str());
-    let base_updated_ms = app.session_state.sessions
+    let base_updated_ms = app
+        .session_state
+        .sessions
         .iter()
         .find(|session| session.id == session_id)
         .map_or(0, |session| session.time.updated);
@@ -491,10 +541,19 @@ pub(super) fn confirm_cancelled_turn_ids(
     } else {
         app.cached_chat_message_ids(session_id).unwrap_or_default()
     };
-    apply_stream_done_message_ids(&chat, &mut ids, Some(assistant_id.clone()), Some(user_id.clone()));
-    app.get_session_runtime_mut(session_id)
-        .stream_save
-        .confirm_terminal_ids(generation, &chat, &ids, Some(&user_id), Some(&assistant_id));
+    apply_stream_done_message_ids(
+        &chat,
+        &mut ids,
+        Some(assistant_id.clone()),
+        Some(user_id.clone()),
+    );
+    app.get_session_runtime_mut(session_id).stream_save.confirm_terminal_ids(
+        generation,
+        &chat,
+        &ids,
+        Some(&user_id),
+        Some(&assistant_id),
+    );
     if is_active {
         app.chat_view.chat_message_ids = ids.clone();
     }
@@ -515,7 +574,9 @@ pub(super) fn force_save_agent_stream_session(app: &mut App, session_id: &str) -
         let mut chat = cached.iter().cloned().collect::<Vec<_>>();
         let calibration = calibrate_stream_tail_at_terminal(app, session_id, &mut chat, now);
         if calibration.is_some() {
-            let message_ids = app.session_state.session_chat_message_id_cache
+            let message_ids = app
+                .session_state
+                .session_chat_message_id_cache
                 .get(session_id)
                 .cloned()
                 .unwrap_or_else(|| vec![None; chat.len()]);
@@ -551,7 +612,8 @@ pub(super) fn settle_interrupted_compaction(app: &mut App, session_id: &str, con
     let mut chat = if is_active {
         app.chat_view.chat.clone()
     } else {
-        app.session_state.session_chat_cache
+        app.session_state
+            .session_chat_cache
             .get(session_id)
             .map(|chat| chat.iter().cloned().collect::<Vec<_>>())
             .unwrap_or_default()
@@ -568,7 +630,8 @@ pub(super) fn settle_interrupted_compaction(app: &mut App, session_id: &str, con
     let ids = if is_active {
         app.chat_view.chat_message_ids.clone()
     } else {
-        app.session_state.session_chat_message_id_cache
+        app.session_state
+            .session_chat_message_id_cache
             .get(session_id)
             .cloned()
             .unwrap_or_else(|| vec![None; chat.len()])
@@ -608,7 +671,8 @@ pub(super) fn handle_agent_todo_continuation(app: &mut App, id: u64) -> Task<Mes
     let mut chat = if is_active {
         app.chat_view.chat.clone()
     } else {
-        app.session_state.session_chat_cache
+        app.session_state
+            .session_chat_cache
             .get(&session_id)
             .map(|messages| messages.iter().cloned().collect())
             .unwrap_or_default()
@@ -616,7 +680,11 @@ pub(super) fn handle_agent_todo_continuation(app: &mut App, id: u64) -> Task<Mes
     let mut message_ids = if is_active {
         app.chat_view.chat_message_ids.clone()
     } else {
-        app.session_state.session_chat_message_id_cache.get(&session_id).cloned().unwrap_or_default()
+        app.session_state
+            .session_chat_message_id_cache
+            .get(&session_id)
+            .cloned()
+            .unwrap_or_default()
     };
     let changed_idx = desktop_session::message::chat::stream::stream_events::append_system_notice(
         &mut chat,
@@ -656,7 +724,8 @@ pub(super) fn handle_agent_compaction_status(
     let mut chat = if is_active {
         std::mem::take(&mut app.chat_view.chat)
     } else {
-        app.session_state.session_chat_cache
+        app.session_state
+            .session_chat_cache
             .get(&session_id)
             .map(|messages| messages.iter().cloned().collect())
             .unwrap_or_default()
@@ -664,7 +733,8 @@ pub(super) fn handle_agent_compaction_status(
     let mut ids = if is_active {
         std::mem::take(&mut app.chat_view.chat_message_ids)
     } else {
-        app.session_state.session_chat_message_id_cache
+        app.session_state
+            .session_chat_message_id_cache
             .get(&session_id)
             .cloned()
             .unwrap_or_else(|| vec![None; chat.len()])
@@ -713,7 +783,7 @@ pub(super) fn queue_agent_session_delta(
         DeltaEffect::Immediate(delta) => apply_agent_session_delta(app, session_id, delta),
         DeltaEffect::Schedule => crate::app::message::after(
             interval,
-            Message::Chat(super::ChatMessage::AgentStreamDeltaFlush(session_id)),
+            Message::Chat(Box::new(super::ChatMessage::AgentStreamDeltaFlush(session_id))),
         ),
         DeltaEffect::Buffered => Task::none(),
     }
@@ -724,7 +794,7 @@ pub(super) fn flush_agent_stream_delta(app: &mut App, session_id: String) -> Tas
         let runtime = app.get_session_runtime_mut(&session_id);
         domain::flush_runtime_delta(runtime)
     };
-    if delta.is_empty() { Task::none() } else { apply_agent_session_delta(app, session_id, delta) }
+    apply_agent_session_delta(app, session_id, delta)
 }
 
 pub(super) fn flush_agent_stream_delta_for_request(app: &mut App, id: u64) -> Task<Message> {
@@ -753,6 +823,10 @@ pub(super) fn handle_agent_session_delta(
 }
 
 fn apply_agent_session_delta(app: &mut App, session_id: String, delta: String) -> Task<Message> {
+    if delta.is_empty() {
+        return Task::none();
+    }
+    app.request_session_redraw(&session_id);
     app.session_ui_projection.agent_sessions.get_mut().take();
     let now = now_ms();
     let is_active = app.session_state.active_session_id.as_ref() == Some(&session_id);
@@ -762,14 +836,24 @@ fn apply_agent_session_delta(app: &mut App, session_id: String, delta: String) -
     };
     if is_active {
         let changed_idx = domain::tail_target(&app.chat_view.chat);
-        let generation = app.session_state.session_runtime_states
+        let generation = app
+            .session_state
+            .session_runtime_states
             .get(&session_id)
             .and_then(|runtime| runtime.request_lifecycle.active_agent_request.as_ref())
             .map_or(0, |request| request.id);
         {
-            let render = &mut app.get_session_runtime_mut(&session_id).stream_render_state;
-            render.begin(&session_id, generation, changed_idx, "");
-            let _ = render.append_delta(&session_id, generation, changed_idx, &delta);
+            let existing_content = app
+                .chat_view
+                .chat
+                .get(changed_idx)
+                .filter(|message| message.role == models::ChatRole::Assistant)
+                .map_or("", |message| message.content.as_str());
+            if let Some(runtime) = app.session_state.session_runtime_states.get_mut(&session_id) {
+                let render = &mut runtime.stream_render_state;
+                render.begin(&session_id, generation, changed_idx, existing_content);
+                let _ = render.append_delta(&session_id, generation, changed_idx, &delta);
+            }
         }
         let applied = domain::apply_delta(
             &mut app.chat_view.chat,
@@ -792,24 +876,38 @@ fn apply_agent_session_delta(app: &mut App, session_id: String, delta: String) -
         );
     }
 
-    let mut live_chat: Vec<models::ChatMessage> = app.session_state.session_chat_cache
-        .get(&session_id)
-        .map(|cached| cached.iter().cloned().collect())
-        .unwrap_or_default();
-    let mut live_ids = app.session_state.session_chat_message_id_cache
-        .get(&session_id)
-        .cloned()
-        .unwrap_or_else(|| vec![None; live_chat.len()]);
-
-    let changed_idx =
-        append_stream_delta_to_tail(&mut live_chat, &mut live_ids, delta, now, &mut tail_state);
+    // Keep shared snapshots immutable. Cached views still need the full store
+    // path to check their content signature before the next restore.
+    let changed_idx = if !app.session_state.session_view_cache.contains(&session_id)
+        && app.session_state.session_chat_message_id_cache.contains_key(&session_id)
+        && let Some(chat) = app.session_state.session_chat_cache.get_mut(&session_id)
+        && let Some(messages) = std::sync::Arc::get_mut(chat)
+        && let Some(idx) = domain::append_to_assistant_tail(messages, &delta, now, &mut tail_state)
+    {
+        idx
+    } else {
+        let mut live_chat = app
+            .session_state
+            .session_chat_cache
+            .get(&session_id)
+            .map(|cached| cached.to_vec())
+            .unwrap_or_default();
+        let mut live_ids = app
+            .session_state
+            .session_chat_message_id_cache
+            .get(&session_id)
+            .cloned()
+            .unwrap_or_else(|| vec![None; live_chat.len()]);
+        let idx =
+            append_stream_delta_to_tail(&mut live_chat, &mut live_ids, delta, now, &mut tail_state);
+        app.store_session_chat_snapshot(
+            session_id.clone(),
+            crate::app::session::shared_chat_messages(live_chat),
+            live_ids,
+        );
+        idx
+    };
     app.get_session_runtime_mut(&session_id).stream_tail_state = tail_state;
-
-    app.store_session_chat_snapshot(
-        session_id.clone(),
-        crate::app::session::shared_chat_messages(live_chat),
-        live_ids,
-    );
     mark_agent_stream_session_dirty(app, &session_id, changed_idx, now, None);
     app.sync_task_pet_from_runtime();
     Task::batch([
@@ -912,11 +1010,15 @@ fn handle_agent_tool_blocks_update(
         ]);
     }
 
-    let mut live_chat: Vec<models::ChatMessage> = app.session_state.session_chat_cache
+    let mut live_chat: Vec<models::ChatMessage> = app
+        .session_state
+        .session_chat_cache
         .get(&session_id)
         .map(|cached| cached.iter().cloned().collect())
         .unwrap_or_default();
-    let mut live_ids = app.session_state.session_chat_message_id_cache
+    let mut live_ids = app
+        .session_state
+        .session_chat_message_id_cache
         .get(&session_id)
         .cloned()
         .unwrap_or_else(|| vec![None; live_chat.len()]);
@@ -1040,7 +1142,8 @@ pub(super) fn complete_agent_stream(
     let mut persisted_ids = if is_active_session {
         app.chat_view.chat_message_ids.clone()
     } else {
-        app.session_state.session_chat_message_id_cache
+        app.session_state
+            .session_chat_message_id_cache
             .get(&session_id)
             .cloned()
             .unwrap_or_else(|| vec![None; persisted_chat.len()])
@@ -1148,7 +1251,9 @@ pub(super) fn complete_agent_stream(
         Task::none()
     };
     let session_todos_task = if is_active_session {
-        let directory = app.session_state.sessions
+        let directory = app
+            .session_state
+            .sessions
             .iter()
             .find(|entry| entry.id == session_id)
             .map(|entry| entry.directory.clone())
@@ -1173,7 +1278,7 @@ pub(super) fn complete_agent_stream(
             .session_get::<session_info::Info>(&summary_session, summary_directory.as_deref())
             .await
         },
-        |result| Message::Chat(super::ChatMessage::SessionSummaryReloaded(result)),
+        |result| Message::Chat(Box::new(super::ChatMessage::SessionSummaryReloaded(result))),
     );
     let completion = if is_active_session && app.chat_view.chat_auto_scroll {
         scroll_chat_to_bottom_task(app)
@@ -1188,7 +1293,11 @@ pub(super) fn complete_agent_stream(
     .chain(next)
     .chain(handoff_task.unwrap_or_else(Task::none));
     let native = if is_active_session && !has_pending_queue {
-        super::super::acp_options::native(app, &session_id, desktop_session::message::chat::native::NativeAction::Load)
+        super::super::acp_options::native(
+            app,
+            &session_id,
+            desktop_session::message::chat::native::NativeAction::Load,
+        )
     } else {
         Task::none()
     };
@@ -1212,7 +1321,8 @@ pub(super) fn refresh_committed_chat(app: &App, session_id: &str) -> Task<Messag
     {
         return Task::none();
     }
-    let Some(directory) = app.known_session_directory(session_id)
+    let Some(directory) = app
+        .known_session_directory(session_id)
         .or_else(|| app.navigation_tabs.project_path.clone())
     else {
         return Task::none();
@@ -1234,12 +1344,14 @@ pub(super) fn refresh_committed_chat(app: &App, session_id: &str) -> Task<Messag
             )
             .await
         },
-        move |result| Message::Project(ProjectMessage::SessionMessagesRefreshed {
-            gateway_user_generation,
-            open_generation,
-            stream_generation,
-            result,
-        }),
+        move |result| {
+            Message::Project(Box::new(ProjectMessage::SessionMessagesRefreshed {
+                gateway_user_generation,
+                open_generation,
+                stream_generation,
+                result,
+            }))
+        },
     )
 }
 
@@ -1252,7 +1364,9 @@ pub(super) fn handle_agent_post_tool_round(
     let Some(found_session_id) = app.find_session_by_request_id(id) else {
         return Task::none();
     };
-    if found_session_id != session_id || app.session_state.active_session_id.as_ref() != Some(&session_id) {
+    if found_session_id != session_id
+        || app.session_state.active_session_id.as_ref() != Some(&session_id)
+    {
         return Task::none();
     }
 
@@ -1312,7 +1426,10 @@ pub(super) fn settle_agent_stream_error(
             }
             app.sync_task_pet_from_runtime();
         }
-        return app.show_message_toast(crate::app::state::ToastKind::Error, desktop_i18n::input::feedback(&(display_err)));
+        return app.show_message_toast(
+            crate::app::state::ToastKind::Error,
+            desktop_i18n::input::feedback(&(display_err)),
+        );
     };
     let display_err = if app
         .get_session_runtime(&session_id)
@@ -1377,7 +1494,10 @@ pub(super) fn settle_agent_stream_error(
         app.popover_visibility.send_mode = false;
     }
 
-    let toast_task = app.show_message_toast(crate::app::state::ToastKind::Error, desktop_i18n::input::feedback(&(display_err.clone())));
+    let toast_task = app.show_message_toast(
+        crate::app::state::ToastKind::Error,
+        desktop_i18n::input::feedback(&(display_err.clone())),
+    );
 
     let mut persisted_chat = if is_active_session {
         app.chat_view.chat.clone()
@@ -1392,7 +1512,8 @@ pub(super) fn settle_agent_stream_error(
     let mut persisted_ids = if is_active_session {
         app.chat_view.chat_message_ids.clone()
     } else {
-        app.session_state.session_chat_message_id_cache
+        app.session_state
+            .session_chat_message_id_cache
             .get(&session_id)
             .cloned()
             .unwrap_or_else(|| vec![None; persisted_chat.len()])
@@ -1492,7 +1613,10 @@ pub(super) fn handle_agent_model_recovery(
         gateway_chat_stream::GatewayModelRecoveryPhase::Waiting => {
             app.show_toast(crate::app::state::ToastKind::Info, text)
         }
-        gateway_chat_stream::GatewayModelRecoveryPhase::Stopped => app.show_message_toast(crate::app::state::ToastKind::Error, desktop_i18n::input::feedback(&(text))),
+        gateway_chat_stream::GatewayModelRecoveryPhase::Stopped => app.show_message_toast(
+            crate::app::state::ToastKind::Error,
+            desktop_i18n::input::feedback(&(text)),
+        ),
         gateway_chat_stream::GatewayModelRecoveryPhase::Recovered
         | gateway_chat_stream::GatewayModelRecoveryPhase::Cancelled => Task::none(),
     }

@@ -29,13 +29,13 @@ pub(super) fn reload_after_response(
             None
         },
         move |publication| {
-            Message::Chat(ChatMessage::DraftResponseReloaded {
+            Message::Chat(Box::new(ChatMessage::DraftResponseReloaded {
                 id,
                 usage: usage.clone(),
                 assistant_message_id: assistant_message_id.clone(),
                 parent_message_id: parent_message_id.clone(),
                 publication,
-            })
+            }))
         },
     )
 }
@@ -74,11 +74,11 @@ pub(crate) fn refresh_pending_publication(app: &App, session_id: &str) -> Task<M
             Some((session_id, publication))
         },
         move |result| match result {
-            Some((session_id, publication)) => Message::Chat(ChatMessage::DraftPublicationRefreshed {
+            Some((session_id, publication)) => Message::Chat(Box::new(ChatMessage::DraftPublicationRefreshed {
                 gateway_user_generation,
                 session_id,
                 publication: Box::new(publication),
-            }),
+            })),
             None => Message::None,
         },
     )
@@ -104,7 +104,7 @@ pub(super) fn recover_expired_replay(
             .await
         },
         move |recovered| {
-            Message::Chat(ChatMessage::DraftReplayChecked { id, error: error.clone(), recovered })
+            Message::Chat(Box::new(ChatMessage::DraftReplayChecked { id, error: error.clone(), recovered }))
         },
     )
 }
@@ -197,7 +197,7 @@ pub(super) fn publish(
         },
         |result| {
             result.map_or(Message::None, |info| {
-                Message::Chat(ChatMessage::PublishedSessionTitleLoaded(info))
+                Message::Chat(Box::new(ChatMessage::PublishedSessionTitleLoaded(info)))
             })
         },
     )

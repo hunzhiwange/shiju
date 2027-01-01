@@ -40,14 +40,14 @@ pub(super) fn poll_question_list_soon() -> Task<Message> {
         handle_question_poll_tick(),
         crate::app::message::after(
             std::time::Duration::from_millis(150),
-            Message::Chat(ChatMessage::QuestionPollTick),
+            Message::Chat(Box::new(ChatMessage::QuestionPollTick)),
         ),
     ])
 }
 
 pub(super) fn handle_question_poll_tick() -> Task<Message> {
     Task::perform(async move { session_gateway::gateway_question_list_async(crate::app::config::gateway_client_endpoint()).await }, |res| {
-        Message::Chat(ChatMessage::QuestionListLoaded(res))
+        Message::Chat(Box::new(ChatMessage::QuestionListLoaded(res)))
     })
 }
 
@@ -130,7 +130,7 @@ pub(super) fn handle_question_submit(app: &mut App) -> Task<Message> {
     };
     Task::perform(
         async move { session_gateway::gateway_question_reply_async(crate::app::config::gateway_client_endpoint(), &request_id, answers).await },
-        |res| Message::Chat(ChatMessage::QuestionReplySubmitted(res)),
+        |res| Message::Chat(Box::new(ChatMessage::QuestionReplySubmitted(res))),
     )
 }
 
@@ -159,7 +159,7 @@ pub(super) fn handle_question_reject(app: &mut App) -> Task<Message> {
     };
     Task::perform(
         async move { session_gateway::gateway_question_reject_async(crate::app::config::gateway_client_endpoint(), &request_id).await },
-        |res| Message::Chat(ChatMessage::QuestionRejected(res)),
+        |res| Message::Chat(Box::new(ChatMessage::QuestionRejected(res))),
     )
 }
 

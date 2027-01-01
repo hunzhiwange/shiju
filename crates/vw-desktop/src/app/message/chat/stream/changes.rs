@@ -33,7 +33,7 @@ pub(crate) fn fetch(requests: Vec<ChangeRequest>) -> Task<Message> {
             }
         })
         .buffer_unordered(4);
-    Task::run(responses, |reply| Message::Chat(ChatMessage::SessionChangesLoaded(reply)))
+    Task::run(responses, |reply| Message::Chat(Box::new(ChatMessage::SessionChangesLoaded(reply))))
 }
 
 pub(crate) fn history(app: &mut App, reconnect: bool) -> Task<Message> {

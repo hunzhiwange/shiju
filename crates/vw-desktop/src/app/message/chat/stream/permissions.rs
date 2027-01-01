@@ -56,7 +56,7 @@ fn submit_permission_replies_scoped(
             }
             Ok(())
         },
-        |res| Message::Chat(ChatMessage::PermissionReplySubmitted(res)),
+        |res| Message::Chat(Box::new(ChatMessage::PermissionReplySubmitted(res))),
     )
 }
 
@@ -87,7 +87,7 @@ fn submit_permission_replies(
             }
             Ok(())
         },
-        |res| Message::Chat(ChatMessage::PermissionReplySubmitted(res)),
+        |res| Message::Chat(Box::new(ChatMessage::PermissionReplySubmitted(res))),
     )
 }
 
@@ -123,7 +123,7 @@ pub(super) fn handle_permission_poll_tick(_app: &App) -> Task<Message> {
             )
             .await
         },
-        |res| Message::Chat(ChatMessage::PermissionListLoaded(res)),
+        |res| Message::Chat(Box::new(ChatMessage::PermissionListLoaded(res))),
     )
 }
 
@@ -207,11 +207,11 @@ pub(super) fn handle_toggle_full_access_permission(app: &mut App) -> Task<Messag
                     .await
             },
             move |result| {
-                Message::Chat(ChatMessage::SessionFullAccessSaved {
+                Message::Chat(Box::new(ChatMessage::SessionFullAccessSaved {
                     session_id: session_id.clone(),
                     previous: !full_access_enabled,
                     result,
-                })
+                }))
             },
         )
     });

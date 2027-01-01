@@ -100,9 +100,9 @@ fn stream_session_save_message(completed: Option<StreamSessionSaveResult>) -> Me
         SaveNotification, save_notification,
     };
     match save_notification(completed) {
-        SaveNotification::Ack => Message::Chat(ChatMessage::SessionSaveAck),
+        SaveNotification::Ack => Message::Chat(Box::new(ChatMessage::SessionSaveAck)),
         SaveNotification::None => Message::None,
-        SaveNotification::Failed(error) => Message::Chat(ChatMessage::SessionSaveFailed(error)),
+        SaveNotification::Failed(error) => Message::Chat(Box::new(ChatMessage::SessionSaveFailed(error))),
     }
 }
 
@@ -114,10 +114,10 @@ pub(super) fn save_session_task(
     Task::perform(
         async move { session_gateway::gateway_save_session_async(crate::app::config::gateway_client_endpoint(), &session, directory.as_deref()).await },
         |result| match result {
-            Ok(_) => Message::Chat(ChatMessage::SessionSaveAck),
+            Ok(_) => Message::Chat(Box::new(ChatMessage::SessionSaveAck)),
             Err(error) => {
                 tracing::warn!(target: "vw_desktop", error = %error, "failed to save session");
-                Message::Chat(ChatMessage::SessionSaveFailed(error))
+                Message::Chat(Box::new(ChatMessage::SessionSaveFailed(error)))
             }
         },
     )
@@ -273,6 +273,7 @@ pub(crate) fn sync_confirmation_sidebar<T>(
     let out = mutate(app);
     if confirmation_session_ids(app) != before {
         app.session_ui_projection.sidebar.get_mut().take();
+        app.main_windows.request_all_redraws();
     }
     out
 }
@@ -328,6 +329,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     });
                 }
                 if failed {
+                    app.request_window_redraw();
                     return app.show_localized_toast(
                         crate::app::state::ToastKind::Error,
                         "MCP 应用加载或通信失败，请重试",
@@ -466,7 +468,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                                 )
                                 .await
                         },
-                        |result| Message::Chat(ChatMessage::VisibleTaskSessionLoaded(result)),
+                        |result| Message::Chat(Box::new(ChatMessage::VisibleTaskSessionLoaded(result))),
                     )
                 })
                 .unwrap_or_else(Task::none);
@@ -716,7 +718,11 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             if crate::app::digital_employees::chat::request_is_retired(app, id) => Task::none(),
         ChatMessage::AgentStreamStopFinished(id, Ok(false))
             if app.find_session_by_request_id(id)
-                .is_some_and(|session| app.get_session_runtime(&session).is_employee_chat()) =>
+                .is_some_and(|session| {
+                    let runtime = app.get_session_runtime(&session);
+                    runtime.is_employee_chat()
+                        || runtime.request_lifecycle.pending_collaboration_stop == Some(id)
+                }) =>
         {
             app.show_localized_toast(crate::app::state::ToastKind::Warning, "网关尚未确认停止，请稍后重试", vec![])
         }
@@ -760,9 +766,13 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         ChatMessage::PermissionPollTick => permissions::handle_permission_poll_tick(app),
         ChatMessage::LoadInputPanelTodos => todos::handle_load_input_panel_todos(app),
         ChatMessage::TodoPollTick => todos::handle_todo_poll_tick(app),
-        ChatMessage::QuestionListLoaded(res) => questions::handle_question_list_loaded(app, res),
+        ChatMessage::QuestionListLoaded(res) => {
+            let task = questions::handle_question_list_loaded(app, res);
+            Task::batch([task, crate::app::session_actions::reconcile(app)])
+        }
         ChatMessage::PermissionListLoaded(res) => {
-            permissions::handle_permission_list_loaded(app, res)
+            let task = permissions::handle_permission_list_loaded(app, res);
+            Task::batch([task, crate::app::session_actions::reconcile(app)])
         }
         ChatMessage::InputPanelTodosLoaded(session_id, res) => {
             todos::handle_input_panel_todos_loaded(app, session_id, res)
@@ -919,12 +929,12 @@ pub(in crate::app) fn stop_agent_stream(app: &mut App, session_id: &str) -> Task
     };
     let collaboration = if request.collaboration.is_some() {
         let lifecycle = &mut app.get_session_runtime_mut(session_id).request_lifecycle;
-        let Some(snapshot) = lifecycle.collaboration_runs.get(&request.id) else {
-            // The stop endpoint requires an accepted run and its persisted version.
+        // Keep the versioned stop queued if acceptance races the pending stop.
+        let run = lifecycle.collaboration_runs.get(&request.id).map(|s| s.run.clone());
+        if run.is_none() {
             lifecycle.pending_collaboration_stop = Some(request.id);
-            return Task::none();
-        };
-        Some(snapshot.run.clone())
+        }
+        run
     } else {
         None
     };
@@ -957,6 +967,12 @@ pub(in crate::app) fn stop_agent_stream(app: &mut App, session_id: &str) -> Task
                     .map(|_| true)
                     .map_err(|error| error.to_string());
             }
+            if let Some(send) = &request.collaboration {
+                let parent = (!send.new_parent).then_some(request.session.as_str());
+                return gateway_session::GatewaySessionClient::new(client.transport().clone())
+                    .stop_pending_collaboration(&request_id, request.root.as_deref(), parent)
+                    .await;
+            }
             desktop_session::message::chat::stream::projection::stop_stream(
                 &client,
                 &request_id,
@@ -964,6 +980,6 @@ pub(in crate::app) fn stop_agent_stream(app: &mut App, session_id: &str) -> Task
             )
             .await
         },
-        move |result| Message::Chat(ChatMessage::AgentStreamStopFinished(id, result)),
+        move |result| Message::Chat(Box::new(ChatMessage::AgentStreamStopFinished(id, result))),
     )
 }

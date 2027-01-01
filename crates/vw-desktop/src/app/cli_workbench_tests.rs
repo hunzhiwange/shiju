@@ -1266,6 +1266,7 @@ fn native_23_catalog(level: &str) -> vw_api_acp_model::native_options::AcpNative
                 ["low", "high"]
                     .into_iter()
                     .map(|id| AcpNativeChoice {
+                        unavailable: false,
                         name: id.into(),
                         id: id.into(),
                         group: None,

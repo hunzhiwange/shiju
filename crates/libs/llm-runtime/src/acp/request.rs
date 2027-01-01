@@ -23,11 +23,13 @@ use crate::{Error, StreamEvent};
 use super::config::{lookup_acp_command, normalize_acp_agent_config, parse_acp_options};
 use super::replay::{build_request_prompt, parse_recent_count, parse_replay_strategy};
 use super::session::{
-    acp_session_name, close_cached_acp_client_if_unshared, find_or_create_cached_session_record,
-    CachedRecordPolicy,
-    get_cached_acp_client_with_approval, should_abort,
+    CachedRecordPolicy, SessionModelLeaseInput, acp_session_name,
+    close_cached_acp_client_if_unshared, evict_cached_acp_client,
+    find_or_create_cached_session_record, find_reusable_session_model_client,
+    get_cached_acp_client_with_approval, register_leased_session_model_client,
+    schedule_session_model_idle_eviction, session_model_lease_key, should_abort,
 };
-use super::updates::{AcpToolUpdates, forward_acp_message};
+use super::updates::{AcpToolUpdates, dispatch_acp_message};
 use super::{acp_option_error, is_acp_session_changed_error, to_api_error};
 
 fn requires_aionrs_text_replay(
@@ -687,7 +689,7 @@ pub async fn do_stream_request_acp<H: Host>(
             .map_err(acp_option_error)?;
     }
 
-    // Selection values are session controls. They must not change the process cache key.
+    // Live controls do not affect the process cache key. Claude SDK flags are launch-only.
     let previous_native = if local && let Some(previous) = locked_selection {
         let mut anchor = acp_storage::resolve_session_record(&previous.record_id).await.map_err(to_api_error)?;
         if anchor.vwacp_record_id != previous.record_id || anchor.cwd != cwd_text
@@ -702,6 +704,23 @@ pub async fn do_stream_request_acp<H: Host>(
     if local && (native_patch.is_some() || previous_native.is_some() || recovered.is_some()) {
         if let Some(options) = parsed_options.session_options.as_mut() { options.model = None; }
         parsed_options.session_config_options.retain(|(id, _)| !is_reasoning_config_id(id));
+    }
+
+    if local && acp_agent_name == "claude" {
+        let intent = match &native_patch {
+            Some(patch) => patch.as_ref(),
+            None => previous_native.as_ref()
+                .or_else(|| recovered.as_ref().and_then(|r| super::native_apply::saved(&r.record)))
+                .and_then(|state| state.acp_native_selection.as_ref()),
+        };
+        let cfg = acp_types::AcpAgentConfig {
+            command: normalized_acp_cfg.command.clone(),
+            args: normalized_acp_cfg.args.clone(),
+            env: normalized_acp_cfg.env.clone(),
+        };
+        parsed_options.claude_settings = super::native_modes::settings(
+            &acp_agent_name, Some(&cfg), intent,
+        ).map_err(to_api_error)?;
     }
 
     let vtcode_selected = acp_agent_name == "vtcode" && parsed_options.skill_view.is_some();
@@ -795,6 +814,107 @@ pub async fn do_stream_request_acp<H: Host>(
     } else {
         serde_json::Map::new()
     };
+    let explicit_close_client_after_request = parse_close_client_after_request(merged_options)?;
+    let _workflow_mcp = H::mount_workflow_mcp(session_id, merged_options, &mut parsed_options).await?;
+    validate_linux_session_mcp(&acp_agent_name, source, parsed_options.workflow_mcp.is_some())?;
+    if acp_agent_name == "antigravity" && parsed_options.workflow_mcp.is_some() {
+        validate_antigravity_access(
+            source, &parsed_options,
+            merged_options.get("disable_tools").and_then(Value::as_bool) == Some(true),
+        )?;
+    }
+    if let Some(server) = &parsed_options.workflow_mcp
+        && let Some(messages) = chat_messages.as_array_mut()
+    {
+        messages.push(serde_json::json!({
+            "role": "system",
+            "content": format!(
+                "阶段提示中的 `move_workflow_step` 指 `{}` MCP 服务提供的工具。请使用工具目录中的实际名称（某些 ACP 会加服务名前缀），以工具返回结果确认流转。",
+                server.name,
+            ),
+        }));
+    }
+    let session_model_force_new = !employee
+        && fork_replay.is_none()
+        && recovered.is_none()
+        && workbench_turn.is_none()
+        && (requires_aionrs_text_replay(&acp_agent_name, source, true)
+            || (cfg!(target_os = "linux") && acp_agent_name == "harn" && require_read_only_desktop)
+            || restricted_droid
+            || restricted_openclaw
+            || vtcode_mcp
+            || vtcode_selected
+            || autohand_selected
+            || autohand_mcp
+            || merged_options
+                .get("acp_force_new_session")
+                .and_then(Value::as_bool)
+                .unwrap_or(false));
+    let session_model_lease_eligible = source == AcpModelSource::SessionModel
+        && !employee
+        && !explicit_close_client_after_request
+        && !session_model_force_new
+        && parsed_options.workflow_mcp.is_none();
+    let restricted_flags: u16 = u16::from(restricted_auggie)
+        | (u16::from(restricted_hermes) << 1)
+        | (u16::from(restricted_droid) << 2)
+        | (u16::from(restricted_kilocode) << 3)
+        | (u16::from(restricted_pi) << 4)
+        | (u16::from(restricted_opencode) << 5)
+        | (u16::from(restricted_openclaw) << 6)
+        | (u16::from(require_read_only_desktop) << 7)
+        | (u16::from(cursor_skill_reads_disabled) << 8)
+        | (u16::from(vtcode_reads) << 9);
+    let session_model_lease_key = session_model_lease_eligible.then(|| {
+        session_model_lease_key::<H>(&SessionModelLeaseInput {
+            scoped_session: &scoped_session,
+            acp_agent_name: &acp_agent_name,
+            base_acp_cfg: &normalized_acp_cfg,
+            cwd: &cwd,
+            model,
+            provider_info,
+            auth_info,
+            parsed_options: &parsed_options,
+            openclaw_mcp: &openclaw_mcp,
+            restricted_flags,
+            config_revision: config::runtime::config_revision(),
+        })
+    });
+    let mut reused_session_model = if let Some(lease_key) = session_model_lease_key.as_deref() {
+        find_reusable_session_model_client(&H::tenant(), &scoped_session, lease_key).await
+    } else {
+        None
+    };
+
+    let (
+        launch_profile,
+        auggie_sandbox,
+        droid_sandbox,
+        hermes_sandbox,
+        openclaw_sandbox,
+        mut normalized_acp_cfg,
+        opencode_sandbox,
+        kilocode_sandbox,
+        mut reused_client_entry,
+    ) = if let Some((entry, profile, resolved_cfg)) = reused_session_model.take() {
+        if mimo_mcp || !openclaw_mcp.is_empty() || restricted_openclaw {
+            parsed_options.mcp_servers.clear();
+        }
+        if let Some((servers, _)) = profile.managed_mcp.as_ref() {
+            parsed_options.mcp_servers = servers.clone();
+        }
+        (
+            Some(profile),
+            None,
+            None,
+            None,
+            None,
+            resolved_cfg,
+            None,
+            None,
+            Some(entry),
+        )
+    } else {
     let mut launch_profile = match source {
         vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel => {
             let cancellation = async {
@@ -1020,26 +1140,6 @@ pub async fn do_stream_request_acp<H: Host>(
     if let Some((servers, _)) = launch_profile.as_ref().and_then(|profile| profile.managed_mcp.as_ref()) {
         parsed_options.mcp_servers = servers.clone();
     }
-    let _workflow_mcp = H::mount_workflow_mcp(session_id, merged_options, &mut parsed_options).await?;
-    validate_linux_session_mcp(&acp_agent_name, source, parsed_options.workflow_mcp.is_some())?;
-    if acp_agent_name == "antigravity" && parsed_options.workflow_mcp.is_some() {
-        validate_antigravity_access(
-            source, &parsed_options,
-            merged_options.get("disable_tools").and_then(Value::as_bool) == Some(true),
-        )?;
-    }
-    if let Some(server) = &parsed_options.workflow_mcp
-        && let Some(messages) = chat_messages.as_array_mut()
-    {
-        messages.push(serde_json::json!({
-            "role": "system",
-            "content": format!(
-                "阶段提示中的 `move_workflow_step` 指 `{}` MCP 服务提供的工具。请使用工具目录中的实际名称（某些 ACP 会加服务名前缀），以工具返回结果确认流转。",
-                server.name,
-            ),
-        }));
-    }
-    let mut request_usage = std::collections::HashMap::new();
     if acp_agent_name == "glm-acp-agent"
         && super::skill_mounts::glm_acp_agent::supports_session_view_target()
         && let Some(profile) = launch_profile.as_mut()
@@ -1078,6 +1178,43 @@ pub async fn do_stream_request_acp<H: Host>(
             .env
             .insert("SHIJU_ACP_CURSOR_DISABLE_SKILL_READS".into(), "1".into());
     }
+    if !employee && acp_agent_name != "openclaw" {
+        H::scanner(
+            &acp_agent_name,
+            &mut normalized_acp_cfg,
+            parsed_options.skill_view.as_ref(),
+        )?;
+    }
+    let opencode_sandbox = if restricted_opencode {
+        let profile = launch_profile.as_ref().ok_or_else(|| acp_option_error("Missing restricted OpenCode launch"))?;
+        Some(super::skill_mounts::opencode::sandbox(
+            profile, &mut normalized_acp_cfg, &cwd, parsed_options.skill_view.as_ref(),
+        ).map_err(to_api_error)?)
+    } else {
+        None
+    };
+    let kilocode_sandbox = if restricted_kilocode {
+        super::skill_mounts::kilocode::validate_mcp(&parsed_options.mcp_servers)?;
+        let profile = launch_profile.as_ref().ok_or_else(|| acp_option_error("Missing restricted Kilocode launch"))?;
+        Some(super::skill_mounts::kilocode::sandbox(
+            profile, &mut normalized_acp_cfg, &cwd, parsed_options.skill_view.as_ref(),
+        ).map_err(to_api_error)?)
+    } else {
+        None
+    };
+    (
+        launch_profile.map(Arc::new),
+        auggie_sandbox,
+        droid_sandbox,
+        hermes_sandbox,
+        openclaw_sandbox,
+        normalized_acp_cfg,
+        opencode_sandbox,
+        kilocode_sandbox,
+        None,
+    )
+    };
+    let mut request_usage = std::collections::HashMap::new();
     let command = normalized_acp_cfg.command.trim();
     if command.is_empty() {
         tracing::warn!(
@@ -1094,7 +1231,7 @@ pub async fn do_stream_request_acp<H: Host>(
     let aionrs_text_replay = requires_aionrs_text_replay(&acp_agent_name, source, launch_profile.is_some());
     #[cfg(target_os = "linux")]
     let harn_text_replay = requires_harn_text_replay(
-        &acp_agent_name, require_read_only_desktop, launch_profile.as_ref(),
+        &acp_agent_name, require_read_only_desktop, launch_profile.as_deref(),
     );
     #[cfg(not(target_os = "linux"))]
     let harn_text_replay = false;
@@ -1136,39 +1273,21 @@ pub async fn do_stream_request_acp<H: Host>(
         command,
         args_count = normalized_acp_cfg.args.len(),
         prompt_len = initial_prompt_len,
+        reused_session_model_client = reused_client_entry.is_some(),
         "resolved ACP request configuration"
     );
     let acp_agent_name = acp_agent_name.to_string();
-    if !employee && acp_agent_name != "openclaw" {
-        H::scanner(
-            &acp_agent_name,
-            &mut normalized_acp_cfg,
-            parsed_options.skill_view.as_ref(),
-        )?;
-    }
-    let opencode_sandbox = if restricted_opencode {
-        let profile = launch_profile.as_ref().ok_or_else(|| acp_option_error("Missing restricted OpenCode launch"))?;
-        Some(super::skill_mounts::opencode::sandbox(
-            profile, &mut normalized_acp_cfg, &cwd, parsed_options.skill_view.as_ref(),
-        ).map_err(to_api_error)?)
-    } else {
-        None
-    };
-    let kilocode_sandbox = if restricted_kilocode {
-        super::skill_mounts::kilocode::validate_mcp(&parsed_options.mcp_servers)?;
-        let profile = launch_profile.as_ref().ok_or_else(|| acp_option_error("Missing restricted Kilocode launch"))?;
-        Some(super::skill_mounts::kilocode::sandbox(
-            profile, &mut normalized_acp_cfg, &cwd, parsed_options.skill_view.as_ref(),
-        ).map_err(to_api_error)?)
-    } else {
-        None
-    };
     if !employee && source == AcpModelSource::CliLocal && launch_profile.is_none() {
         H::apply_workbench_child_environment(session_id, &cwd, &mut normalized_acp_cfg.env);
     }
-    let close_client_after_request =
-        employee || parse_close_client_after_request(merged_options)? || launch_profile.is_some();
-    let codex_responses = launch_profile.as_ref().filter(|profile| {
+    let session_model_reusable = session_model_lease_eligible
+        && launch_profile.is_some()
+        && !requested_force_new_session
+        && parsed_options.workflow_mcp.is_none();
+    let close_client_after_request = employee
+        || explicit_close_client_after_request
+        || (launch_profile.is_some() && !session_model_reusable);
+    let codex_responses = launch_profile.as_deref().filter(|profile| {
         acp_agent_name == "codex"
             && source == AcpModelSource::SessionModel
             && model.provider_id == "openai"
@@ -1178,7 +1297,7 @@ pub async fn do_stream_request_acp<H: Host>(
                     matches!(route.target, ModelProtocol::Responses | ModelProtocol::Chat)
                 })
     });
-    let claude_responses = launch_profile.as_ref().filter(|profile| {
+    let claude_responses = launch_profile.as_deref().filter(|profile| {
         acp_agent_name == "claude"
             && model.connection().is_some()
             && super::model_source::drivers::launch_route("claude", profile)
@@ -1225,17 +1344,19 @@ pub async fn do_stream_request_acp<H: Host>(
         if let Some(view) = &parsed_options.skill_view {
             view.validate().map_err(to_api_error)?;
         }
-        super::session::stop_incompatible_cached_clients::<H>(
-            &acp_agent_name,
-            &normalized_acp_cfg,
-            &cwd,
-            &parsed_options,
-        )
-        .await?;
+        if reused_client_entry.is_none() {
+            super::session::stop_incompatible_cached_clients::<H>(
+                &acp_agent_name,
+                &normalized_acp_cfg,
+                &cwd,
+                &parsed_options,
+            )
+            .await?;
+        }
         #[cfg(target_os = "linux")]
         if auggie_sandbox.is_some() {
             super::skill_mounts::auggie::validate_protocol_owner(
-                launch_profile.as_ref(), &parsed_options.mcp_servers,
+                launch_profile.as_deref(), &parsed_options.mcp_servers,
             ).map_err(to_api_error)?;
         }
         #[cfg(target_os = "linux")]
@@ -1256,22 +1377,46 @@ pub async fn do_stream_request_acp<H: Host>(
                 model,
                 &scoped_session,
             );
-            verify_read_only_desktop_launch(&acp_agent_name, launch_profile.as_ref(), &identity)
+            verify_read_only_desktop_launch(&acp_agent_name, launch_profile.as_deref(), &identity)
                 .map_err(to_api_error)?;
         }
-        let cached_client_entry = get_cached_acp_client_with_approval::<H>(
-            &acp_agent_name,
-            &normalized_acp_cfg,
-            &cwd,
-            &parsed_options,
-            auggie_sandbox.clone(),
-            hermes_sandbox.clone(),
-            droid_sandbox.clone(),
-            kilocode_sandbox.clone(),
-            opencode_sandbox.clone(),
-            openclaw_sandbox.clone(),
-            launch_profile.as_ref(),
-        );
+        let cached_client_entry = if let Some(reused) = reused_client_entry.take() {
+            reused
+        } else if session_model_reusable
+            && let (Some(profile), Some(lease_key)) =
+                (launch_profile.as_ref(), session_model_lease_key.as_ref())
+        {
+            register_leased_session_model_client::<H>(
+                &acp_agent_name,
+                &normalized_acp_cfg,
+                &cwd,
+                &parsed_options,
+                auggie_sandbox.clone(),
+                hermes_sandbox.clone(),
+                droid_sandbox.clone(),
+                kilocode_sandbox.clone(),
+                opencode_sandbox.clone(),
+                openclaw_sandbox.clone(),
+                Arc::clone(profile),
+                lease_key.clone(),
+                super::cache::DEFAULT_SESSION_MODEL_IDLE_TTL,
+            )
+        } else {
+            get_cached_acp_client_with_approval::<H>(
+                &acp_agent_name,
+                &normalized_acp_cfg,
+                &cwd,
+                &parsed_options,
+                auggie_sandbox.clone(),
+                hermes_sandbox.clone(),
+                droid_sandbox.clone(),
+                kilocode_sandbox.clone(),
+                opencode_sandbox.clone(),
+                openclaw_sandbox.clone(),
+                launch_profile.as_deref(),
+            )
+        };
+        let _ = cached_client_entry.client.touch();
         let _request_cleanup = super::session::RequestClientCleanup::new(&cached_client_entry);
         let cached_client = &cached_client_entry.client;
         if let Some(lease) = &worktree_use {
@@ -1527,6 +1672,8 @@ pub async fn do_stream_request_acp<H: Host>(
             if launch_profile.is_some() {
                 config_options.retain(|id, _| id != "model" && native_config(id).is_none());
             }
+            let implicit_effort = !native && !config_options.keys().any(|id| is_reasoning(id));
+            let configured_ids: Vec<_> = config_options.keys().cloned().collect();
             let mut config_options = config_options.into_iter().collect::<Vec<_>>();
             config_options.sort_by_key(|(id, _)| is_reasoning(id));
             let explicit_config = merged_options.get("acp_session_config").and_then(Value::as_object);
@@ -1578,6 +1725,44 @@ pub async fn do_stream_request_acp<H: Host>(
                         &cached_client_entry,
                     )
                     .await;
+                    return Err(to_api_error(err));
+                }
+            }
+            // A model or mode change can replace the available levels. Use live declarations
+            // rather than the previous session's snapshot, and never save a default as intent.
+            if implicit_effort && local
+                && let Ok(cat) = super::native_apply::catalog(&cached_client.client, &record, &acp_agent_name)
+                && !cat.options.iter().any(|o| {
+                    o.category.as_deref() == Some("thought_level") && match &o.address {
+                        vw_api_acp_model::native_options::AcpNativeAddress::Mode =>
+                            acp_access_policy::session_mode_preference::get_desired_mode_id(record.vwacp.as_ref()).is_some(),
+                        vw_api_acp_model::native_options::AcpNativeAddress::Config(id) =>
+                            configured_ids.contains(id),
+                        _ => false,
+                    }
+                })
+                && let Err(error) = super::native_apply::apply_default_effort(
+                    &cached_client.client, &record, &acp_agent_name, cat, &[], &mut false,
+                ).await
+            {
+                close_client_after_request_if_needed(close_client_after_request, &cached_client_entry).await;
+                return Err(acp_option_error(error.to_string()));
+            }
+            if implicit_effort && launch_profile.as_ref().is_some_and(|p| p.model_supports_reasoning) {
+                let live = cached_client.client.session_capabilities(&acp_session_id)
+                    .and_then(|info| info.config_options).unwrap_or_default();
+                let supports = |level: &str| model_protocol::responses::supports_effort(model, level);
+                if claude_responses.is_some() || (codex_responses.is_some()
+                    && is_unadvertised_reasoning_config(Some(&live), "reasoning_effort"))
+                {
+                    responses_effort = super::controls::EFFORT_LEVELS.into_iter()
+                        .find(|level| supports(level)).map(str::to_owned);
+                } else if let Some((id, value)) = super::controls::managed_default_effort(
+                    &acp_agent_name, &live, |level| model.capabilities.reasoning_options.is_none() || supports(level),
+                ) && let Err(err) = cached_client.client
+                    .set_session_config_option(acp_session_id.clone(), &cwd, id, value).await
+                {
+                    close_client_after_request_if_needed(close_client_after_request, &cached_client_entry).await;
                     return Err(to_api_error(err));
                 }
             }
@@ -1696,7 +1881,14 @@ pub async fn do_stream_request_acp<H: Host>(
         }
         if native && let Some(expected) = super::native_apply::saved(&record).and_then(|s| s.acp_native_selection.as_ref()) {
             let current = super::native_apply::catalog(&cached_client.client, &record, &acp_agent_name).map_err(to_api_error)?;
-            super::native_apply::confirm(&current, &expected.values).map_err(to_api_error)?;
+            let launch = super::native_modes::settings(
+                &acp_agent_name, record.agent_config.as_ref(), Some(expected),
+            ).map_err(to_api_error)?;
+            if launch != parsed_options.claude_settings {
+                return Err(acp_option_error("Claude session settings changed, refresh and retry"));
+            }
+            let live = super::native_modes::live_entries(expected);
+            super::native_apply::confirm(&current, &live).map_err(to_api_error)?;
         }
         let approval = H::approval(&cached_client.permission_confirmation, session_id);
         let mut acp_task = tokio::spawn(async move {
@@ -1801,18 +1993,17 @@ pub async fn do_stream_request_acp<H: Host>(
                     }
                     maybe_message = acp_message_rx.recv() => {
                         if let Some(message) = maybe_message {
-                            if !employee && launch_profile.is_none()
-                                && let Some((id, usage)) = super::updates::request_usage(&message)
-                            {
-                                if request_usage.len() < 4096 || request_usage.contains_key(&id) {
-                                    request_usage.insert(id, usage);
-                                } else {
-                                    tracing::warn!("ACP request usage observation limit reached");
-                                }
-                            }
-                            if !employee || super::updates::extract_delta_from_acp_message(&message).is_some() {
-                                forward_acp_message(&message, on_event, &mut latest_usage, &mut delta_count, &mut tool_updates, H::tool_input_preview);
-                            }
+                            dispatch_acp_message(
+                                &message,
+                                employee,
+                                !employee && launch_profile.is_none(),
+                                &mut request_usage,
+                                on_event,
+                                &mut latest_usage,
+                                &mut delta_count,
+                                &mut tool_updates,
+                                H::tool_input_preview,
+                            );
                         }
                     }
                     joined = &mut acp_task => {
@@ -1841,18 +2032,17 @@ pub async fn do_stream_request_acp<H: Host>(
                             }
                         }
                         while let Ok(message) = acp_message_rx.try_recv() {
-                            if !employee && launch_profile.is_none()
-                                && let Some((id, usage)) = super::updates::request_usage(&message)
-                            {
-                                if request_usage.len() < 4096 || request_usage.contains_key(&id) {
-                                    request_usage.insert(id, usage);
-                                } else {
-                                    tracing::warn!("ACP request usage observation limit reached");
-                                }
-                            }
-                            if !employee || super::updates::extract_delta_from_acp_message(&message).is_some() {
-                                forward_acp_message(&message, on_event, &mut latest_usage, &mut delta_count, &mut tool_updates, H::tool_input_preview);
-                            }
+                            dispatch_acp_message(
+                                &message,
+                                employee,
+                                !employee && launch_profile.is_none(),
+                                &mut request_usage,
+                                on_event,
+                                &mut latest_usage,
+                                &mut delta_count,
+                                &mut tool_updates,
+                                H::tool_input_preview,
+                            );
                         }
                         break;
                     }
@@ -1870,18 +2060,17 @@ pub async fn do_stream_request_acp<H: Host>(
                     }
                     maybe_message = acp_message_rx.recv() => {
                         if let Some(message) = maybe_message {
-                            if !employee && launch_profile.is_none()
-                                && let Some((id, usage)) = super::updates::request_usage(&message)
-                            {
-                                if request_usage.len() < 4096 || request_usage.contains_key(&id) {
-                                    request_usage.insert(id, usage);
-                                } else {
-                                    tracing::warn!("ACP request usage observation limit reached");
-                                }
-                            }
-                            if !employee || super::updates::extract_delta_from_acp_message(&message).is_some() {
-                                forward_acp_message(&message, on_event, &mut latest_usage, &mut delta_count, &mut tool_updates, H::tool_input_preview);
-                            }
+                            dispatch_acp_message(
+                                &message,
+                                employee,
+                                !employee && launch_profile.is_none(),
+                                &mut request_usage,
+                                on_event,
+                                &mut latest_usage,
+                                &mut delta_count,
+                                &mut tool_updates,
+                                H::tool_input_preview,
+                            );
                         }
                     }
                     joined = &mut acp_task => {
@@ -1910,18 +2099,17 @@ pub async fn do_stream_request_acp<H: Host>(
                             }
                         }
                         while let Ok(message) = acp_message_rx.try_recv() {
-                            if !employee && launch_profile.is_none()
-                                && let Some((id, usage)) = super::updates::request_usage(&message)
-                            {
-                                if request_usage.len() < 4096 || request_usage.contains_key(&id) {
-                                    request_usage.insert(id, usage);
-                                } else {
-                                    tracing::warn!("ACP request usage observation limit reached");
-                                }
-                            }
-                            if !employee || super::updates::extract_delta_from_acp_message(&message).is_some() {
-                                forward_acp_message(&message, on_event, &mut latest_usage, &mut delta_count, &mut tool_updates, H::tool_input_preview);
-                            }
+                            dispatch_acp_message(
+                                &message,
+                                employee,
+                                !employee && launch_profile.is_none(),
+                                &mut request_usage,
+                                on_event,
+                                &mut latest_usage,
+                                &mut delta_count,
+                                &mut tool_updates,
+                                H::tool_input_preview,
+                            );
                         }
                         break;
                     }
@@ -1958,14 +2146,17 @@ pub async fn do_stream_request_acp<H: Host>(
                     "ACP session changed during prompt; retrying the original session"
                 );
                 close_client_after_request_if_needed(
-                    close_client_after_request,
+                    close_client_after_request || session_model_reusable,
                     &cached_client_entry,
                 )
                 .await;
                 continue;
             }
-            close_client_after_request_if_needed(close_client_after_request, &cached_client_entry)
-                .await;
+            close_client_after_request_if_needed(
+                close_client_after_request || session_model_reusable,
+                &cached_client_entry,
+            )
+            .await;
             return Err(err);
         }
 
@@ -1974,7 +2165,7 @@ pub async fn do_stream_request_acp<H: Host>(
             return Err(acp_option_error("ACP workbench peer changed the original session ID"));
         }
         let now = acp_storage::iso_now();
-        if let Some(profile) = launch_profile.as_ref()
+        if let Some(profile) = launch_profile.as_deref()
             && profile.model_api.as_ref().is_some_and(|api| match acp_agent_name.as_str() {
                 "codex" | "claude" => {
                     super::model_source::drivers::launch_route(&acp_agent_name, profile)
@@ -2044,8 +2235,12 @@ pub async fn do_stream_request_acp<H: Host>(
             delta_count,
             "forwarding ACP deltas to stream consumer"
         );
-        close_client_after_request_if_needed(close_client_after_request, &cached_client_entry)
-            .await;
+        if close_client_after_request {
+            close_client_after_request_if_needed(true, &cached_client_entry).await;
+        } else if session_model_reusable {
+            let final_generation = cached_client_entry.client.touch();
+            schedule_session_model_idle_eviction(&cached_client_entry, final_generation);
+        }
         return Ok(());
     }
 }
@@ -2255,7 +2450,9 @@ fn employee_launch_config(
 }
 
 async fn close_client_after_request_if_needed(should_close: bool, entry: &CachedAcpClientEntry) {
-    if should_close {
+    if entry.client.is_session_model_leased() {
+        evict_cached_acp_client(entry).await;
+    } else if should_close {
         close_cached_acp_client_if_unshared(entry).await;
     }
 }

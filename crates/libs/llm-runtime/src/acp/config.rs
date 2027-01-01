@@ -282,6 +282,7 @@ pub fn parse_acp_options<S>(
         non_interactive_permissions,
         auth_policy,
         session_mode,
+        claude_settings: Default::default(),
         session_options,
         session_config_options,
     })

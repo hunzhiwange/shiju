@@ -295,6 +295,28 @@ fn native_select(id: &str, category: &str) -> serde_json::Value {
 }
 
 #[test]
+fn managed_default_effort_uses_lowest_common_live_level() {
+    for (agent, id, category, low) in [
+        ("codex", "reasoning_effort", "thought_level", "none"),
+        ("claude", "effort", "effort", "high"),
+        ("copilot", "reasoning_effort", "thought_level", "minimal"),
+        ("opencode", "effort", "thought_level", "low"),
+    ] {
+        let mut option = native_select(id, category);
+        option["currentValue"] = json!("max");
+        option["options"] = json!([
+            {"group":"a","name":"A","options":[{"value":"max","name":"Max"}]},
+            {"group":"b","name":"B","options":[{"value":low,"name":"Lowest"}]}
+        ]);
+        let options = native_info(json!([option])).config_options.unwrap();
+        assert_eq!(managed_default_effort(agent, &options, |_| true), Some((id.into(), low.into())));
+        assert_eq!(managed_default_effort(agent, &options, |level| level == "max"), None);
+        assert_eq!(managed_default_effort(agent, &options, |_| false), None);
+        assert_eq!(managed_default_effort("unknown", &options, |_| true), None);
+    }
+}
+
+#[test]
 fn acp_native_04_grouped_model_and_typed_settings() {
     let info = native_info(json!([
         {"id":"engine","category":"model","name":"Model","description":"Details","type":"select","currentValue":"",
@@ -461,4 +483,22 @@ fn acp_native_04_empty_catalog_and_missing_categories() {
     assert_eq!(catalog.options[0].category.as_deref(), Some("thought_level"));
     assert_eq!(catalog.options[1].category.as_deref(), Some("speed"));
     assert_eq!(catalog.options[0].current, Some(AcpNativeValue::Select("low".into())));
+}
+
+#[test]
+fn native_mode_projection_preserves_access_locks_and_wire_values() {
+    let info = native_info(json!([
+        {"id":"fast-mode","name":"Fast","type":"boolean","currentValue":false,"category":"speed"},
+        {"id":"ultracode","name":"Ultracode","type":"boolean","currentValue":true},
+        {"id":"ultra-code","name":"Private","type":"boolean","currentValue":true,"category":"permission"}
+    ]));
+    let project = |access| project_native_catalog("claude", access, AcpModelSource::CliLocal, &info).unwrap();
+    let live = project(NativeAccess::VerifiedBuiltin);
+    assert_eq!(live.options[0].current, Some(AcpNativeValue::Boolean(false)));
+    assert_eq!(live.options[1].category.as_deref(), Some("ultracode"));
+    assert_eq!(live.options[1].read_only, None);
+    assert_eq!(live.options[2].read_only, Some(AcpNativeReadOnly::Permission));
+    assert_eq!(live.options[2].current, None);
+    assert_eq!(project(NativeAccess::Custom).options[1].read_only, Some(AcpNativeReadOnly::UnknownSemantics));
+    assert_eq!(project(NativeAccess::Restricted).options[0].read_only, Some(AcpNativeReadOnly::Policy));
 }

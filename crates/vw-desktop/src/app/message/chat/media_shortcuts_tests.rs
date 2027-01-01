@@ -63,6 +63,7 @@ fn acp_native_23_shortcut_roundtrips_vendor_values_only_after_confirmation() {
                         id: value.into(),
                         name: value.into(),
                         group: None,
+                        unavailable: false,
                         description: None,
                     }]),
                 }],

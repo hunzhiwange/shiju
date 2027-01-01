@@ -27,6 +27,7 @@ fn acp_native_25_draft_requires_confirmed_choice_and_preserves_it_for_regenerati
                 ["default", "A/起草"]
                     .into_iter()
                     .map(|id| AcpNativeChoice {
+                        unavailable: false,
                         id: id.into(),
                         name: id.into(),
                         description: None,

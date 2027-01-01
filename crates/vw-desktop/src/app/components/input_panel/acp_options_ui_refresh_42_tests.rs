@@ -626,7 +626,7 @@ async fn acp_native_17_draft_click_confirm_and_first_send_without_providers() {
                     current: Some(AcpNativeValue::Select(id.into())),
                     state: AcpNativeState::Confirmed,
                     kind: AcpNativeKind::Select(["A", "组织/B 2"].into_iter().map(|value| {
-                        AcpNativeChoice { id: value.into(), name: value.into(), group: None, description: None }
+                        AcpNativeChoice { id: value.into(), name: value.into(), group: None, description: None, unavailable: false }
                     }).collect()),
                 }],
             }),

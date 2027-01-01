@@ -454,6 +454,7 @@ fn native_catalog() -> AcpNativeCatalog {
         read_only: None,
     };
     let choice = |id: &str, name: &str| AcpNativeChoice {
+        unavailable: false,
         id: id.into(),
         name: name.into(),
         description: None,

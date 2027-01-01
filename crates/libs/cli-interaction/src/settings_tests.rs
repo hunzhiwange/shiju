@@ -27,6 +27,19 @@ use cli_interaction_model::{
 };
 use cli_interaction_state::TuiState;
 
+#[test]
+fn effort_picker_hides_auto_but_keeps_explicit_none() {
+    use cli_interaction_model::session_mode::visible_effort_id;
+    let mut caps = SessionCapabilityMatrix::default();
+    caps.efforts = vec![ReasoningEffort::Auto, ReasoningEffort::None, ReasoningEffort::High];
+    caps.model_efforts.insert("specific".into(), vec![ReasoningEffort::Auto, ReasoningEffort::High]);
+    assert_eq!(caps.visible_efforts(None).collect::<Vec<_>>(), [ReasoningEffort::None, ReasoningEffort::High]);
+    assert_eq!(caps.visible_efforts(Some("specific")).next(), Some(ReasoningEffort::High));
+    assert!(!visible_effort_id("Auto"));
+    assert!(!visible_effort_id("default"));
+    assert!(visible_effort_id("none"));
+}
+
 fn spawn_json_sequence_server(
     responses: Vec<&'static str>,
 ) -> (u16, thread::JoinHandle<Vec<String>>) {

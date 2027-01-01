@@ -140,6 +140,7 @@ fn parse_acp_options_maps_cli_style_runtime_overrides() {
                 allowed_tools: Some(vec!["read_file".to_string(), "apply_patch".to_string()]),
                 max_turns: Some(12),
             }),
+            claude_settings: Default::default(),
             session_config_options: vec![
                 ("sandbox_mode".to_string(), "workspace-write".to_string()),
                 ("reasoning_effort".to_string(), "high".to_string()),

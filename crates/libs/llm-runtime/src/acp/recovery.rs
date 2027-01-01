@@ -438,8 +438,18 @@ fn validate_native_model(
             switching |= option.and_then(|o| o.current.as_ref()) != Some(&entry.value);
         }
     }
+    super::native_modes::settings(backend, record.agent_config.as_ref(), Some(selection))
+        .map_err(|_| ReopenError::HistoryMismatch)?;
     if !switching {
-        catalog.validate_selection(selection).map_err(|_| ReopenError::HistoryMismatch)?;
+        let mut values = super::native_modes::live_entries(selection).into_owned();
+        if !values.is_empty() {
+            for entry in &mut values {
+                super::native_apply::normalize_speed(&catalog, entry);
+            }
+            catalog.validate_selection(&AcpNativeSelection {
+                backend: selection.backend.clone(), values,
+            }).map_err(|_| ReopenError::HistoryMismatch)?;
+        }
     }
     Ok(())
 }

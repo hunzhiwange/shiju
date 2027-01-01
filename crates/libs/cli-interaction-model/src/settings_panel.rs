@@ -203,9 +203,7 @@ impl SettingsPanel {
                 }
                 SettingKey::Effort
                     if panel.pending.acp_backend.is_none()
-                        && capabilities
-                            .efforts_for_model(panel.pending.model.as_deref())
-                            .is_empty() =>
+                        && capabilities.visible_efforts(panel.pending.model.as_deref()).next().is_none() =>
                 {
                     Some("当前 provider 未声明推理强度能力".to_string())
                 }
@@ -275,6 +273,7 @@ impl SettingsPanel {
             SettingKey::GoalMode => {
                 if self.pending.goal_mode == GoalMode::Enabled { "开" } else { "关" }.to_string()
             }
+            SettingKey::Effort if self.pending.effort == ReasoningEffort::Auto => "—".into(),
             SettingKey::Effort => format!("{:?}", self.pending.effort).to_ascii_lowercase(),
             SettingKey::Fast => if self.pending.fast { "开" } else { "关" }.to_string(),
             SettingKey::Theme => self.pending.theme.clone(),

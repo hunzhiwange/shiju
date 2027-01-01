@@ -1,4 +1,4 @@
-use super::native_apply;
+use super::{native_apply, native_models};
 use vw_api_acp_model::native_options::{AcpNativeCatalog, AcpNativeEntry, AcpNativeError, AcpNativeSelection, AcpNativeSessionUpdate, AcpNativeValue};
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 use super::cache::{ACP_CLIENT_CACHE, CachedAcpClient};
@@ -34,6 +34,28 @@ pub fn is_managed_effort_config(
             ),
             _ => option.category == Some(SessionConfigOptionCategory::ThoughtLevel),
         }
+}
+
+pub(super) const EFFORT_LEVELS: [&str; 9] = [
+    "none", "off", "minimal", "low", "medium", "normal", "high", "xhigh", "max",
+];
+
+pub(super) fn managed_default_effort(
+    agent: &str,
+    options: &[agent_client_protocol::SessionConfigOption],
+    supported: impl Fn(&str) -> bool,
+) -> Option<(String, String)> {
+    use acp_access_policy::session_mode_preference::{is_reasoning_config, validate_select_value};
+    let mut candidates = options.iter().filter(|o| is_reasoning_config(o));
+    let option = candidates.next()?;
+    if candidates.next().is_some() || !is_managed_effort_config(agent, option) {
+        return None;
+    }
+    let SessionConfigKind::Select(select) = &option.kind else { return None };
+    let value = EFFORT_LEVELS.into_iter().find(|level| {
+        validate_select_value(option, level).is_ok() && supported(level)
+    })?;
+    (select.current_value.0.as_ref() != value).then(|| (option.id.to_string(), value.to_owned()))
 }
 
 pub use acp_access_policy::session_mode_preference::is_private_config as is_permission_config;
@@ -286,17 +308,18 @@ fn annotate_access(
     });
 }
 
-async fn connected(
+async fn session_record(
     host: &Host,
     session_id: &str,
     directory: &str,
     saved: Option<&super::lifecycle::Selection>,
-) -> Result<Option<(acp_types::SessionRecord, Arc<CachedAcpClient>)>, String> {
+) -> Result<Option<(acp_types::SessionRecord, Option<Arc<CachedAcpClient>>)>, String> {
     let identity = super::lifecycle::session_identity(&(host.tenant)(), session_id, directory);
     let scoped = saved.map(|s| format!("{session_id}:acp-source-{}:{identity}", s.generation));
     let name = (host.session_name)(scoped.as_deref().unwrap_or(session_id));
     let records = acp_storage::list_sessions().await.map_err(|e| e.to_string())?;
     let cache = ACP_CLIENT_CACHE.lock();
+    let mut parked = None;
     for record in records {
         if saved.is_some_and(|selection| record.vwacp_record_id != selection.record_id)
             || record.name != name
@@ -312,10 +335,14 @@ async fn connected(
                 && c.client.get_agent_lifecycle_snapshot().pid == record.pid
                 && c.client.session_capabilities(&record.acp_session_id).is_some()
         }) {
-            return Ok(Some((record, client.clone())));
+            return Ok(Some((record, Some(client.clone()))));
+        }
+        // Only a bound record can identify the original program while disconnected.
+        if saved.is_some() && parked.is_none() {
+            parked = Some((record, None));
         }
     }
-    Ok(None)
+    Ok(parked)
 }
 
 async fn parked_effort_record(
@@ -377,12 +404,12 @@ pub async fn read(host: &Host, session_id: &str, directory: &str) -> Result<AcpS
     let selection = (host.open)(session_id, directory)
         .and_then(|store| store.read())
         .map_err(|e| e.to_string())?;
-    let connection = connected(host, session_id, directory, selection.as_ref()).await?;
+    let connection = session_record(host, session_id, directory, selection.as_ref()).await?;
     let info = connection
         .as_ref()
-        .and_then(|(record, client)| client.client.session_capabilities(&record.acp_session_id));
+        .and_then(|(record, client)| client.as_ref()?.client.session_capabilities(&record.acp_session_id));
     let mut options = project_options(host, info, selection.as_ref());
-    if let Some((record, client)) = connection.as_ref() {
+    if let Some((record, Some(client))) = connection.as_ref() {
         annotate_access(&mut options, &client.client, record);
     } else if let Some(saved) = selection.as_ref()
         && let Some(record) = parked_effort_record(saved, directory).await?
@@ -392,7 +419,7 @@ pub async fn read(host: &Host, session_id: &str, directory: &str) -> Result<AcpS
     Ok(options)
 }
 
-/// Read or update an already connected native session. Never launches a process.
+/// Read native options or update a connected session. Never launches a process.
 pub async fn native_session(
     host: &Host, session_id: &str, directory: &str, update: Option<AcpNativeSessionUpdate>,
 ) -> Result<AcpNativeCatalog, AcpNativeError> {
@@ -412,18 +439,34 @@ pub async fn bound_native_session(
     if saved.model.source != AcpModelSource::CliLocal || saved.agent == acp_agent_registry::EMPLOYEE_ACP_BACKEND {
         return Err(AcpNativeError::SourceMismatch);
     }
-    let (mut record, client) = connected(host,session_id,directory,Some(&saved)).await
+    let (mut record, client) = session_record(host,session_id,directory,Some(&saved)).await
         .map_err(|_| AcpNativeError::Rejected)?.ok_or(AcpNativeError::ConnectionRequired)?;
+    let presets = record.agent_config.as_ref()
+        .and_then(|cfg| native_models::for_command(&saved.agent, cfg));
+    let Some(client) = client else {
+        let models = presets.filter(|_| update.is_none()).ok_or(AcpNativeError::ConnectionRequired)?;
+        return native_models::present(AcpNativeCatalog { backend: saved.agent, options: vec![] }, models);
+    };
     let _guard = client.prompt_lock.try_lock().map_err(|_| AcpNativeError::Busy)?;
     native_apply::migrate(&mut record, &saved.agent);
-    let Some(update) = update else {
-        return Ok(native_apply::display(native_apply::catalog(&client.client,&record,&saved.agent)?, &record));
+    let mut catalog = if let Some(update) = update {
+        let patch = match update {
+            AcpNativeSessionUpdate::Clear => None,
+            AcpNativeSessionUpdate::Set { acp_native_selection } => Some(acp_native_selection),
+        };
+        native_apply::save(&client.client, &mut record, &saved.agent, Some(patch)).await?
+    } else {
+        native_apply::display(native_apply::catalog(&client.client, &record, &saved.agent)?, &record)
     };
-    let patch = match update {
-        AcpNativeSessionUpdate::Clear => None,
-        AcpNativeSessionUpdate::Set { acp_native_selection } => Some(acp_native_selection),
-    };
-    native_apply::save(&client.client,&mut record,&saved.agent,Some(patch)).await
+    match presets {
+        Some(models) => {
+            let intent = native_apply::saved(&record).and_then(|s| s.acp_native_selection.as_ref());
+            let cfg = record.agent_config.as_ref().ok_or(AcpNativeError::ConnectionRequired)?;
+            super::native_modes::append(&mut catalog, cfg, intent, false)?;
+            native_models::present(catalog, models)
+        }
+        None => Ok(catalog),
+    }
 }
 
 pub async fn select(
@@ -437,7 +480,7 @@ pub async fn select(
     let saved = (host.open)(session_id, directory)
         .and_then(|store| store.read())
         .map_err(|e| e.to_string())?;
-    let Some((record, client)) = connected(host, session_id, directory, saved.as_ref()).await? else {
+    let Some((record, Some(client))) = session_record(host, session_id, directory, saved.as_ref()).await? else {
         let AcpOptionKind::Config { id } = &selection.kind else {
             return Err("ACP session is not connected".into());
         };

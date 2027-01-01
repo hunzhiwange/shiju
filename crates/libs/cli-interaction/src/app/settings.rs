@@ -10,7 +10,7 @@ use super::{
 };
 
 use cli_gateway_transport::gateway::block_on_gateway;
-use cli_interaction_model::session_mode::managed_reasoning_effort_option;
+use cli_interaction_model::session_mode::{managed_reasoning_effort_option, visible_effort_id};
 use gateway_session::GatewaySessionClient;
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason, AcpModelSourceUpdate,
@@ -148,6 +148,9 @@ impl V3GatewayApp {
                         .acp_reasoning_label()
                         .unwrap_or("ACP 会话提供")
                         .to_string()
+                } else if row.key == SettingKey::Effort && panel.pending.effort == ReasoningEffort::Auto {
+                    self.state.session_capabilities.visible_efforts(panel.pending.model.as_deref())
+                        .next().map(effort_id).unwrap_or("—").to_owned()
                 } else {
                     panel.value_label(row.key)
                 };
@@ -401,9 +404,10 @@ impl V3GatewayApp {
                 push_runner_error(self, "当前 ACP 智能体未声明可调整的推理强度选项");
                 return;
             };
-            let items = option
+            let items: Vec<_> = option
                 .choices
                 .iter()
+                .filter(|choice| visible_effort_id(&choice.id))
                 .map(|choice| {
                     let selected = choice.id == option.current;
                     let label = if choice.name.eq_ignore_ascii_case(&choice.id) {
@@ -420,6 +424,10 @@ impl V3GatewayApp {
                     item
                 })
                 .collect();
+            if items.is_empty() {
+                push_runner_error(self, "当前 ACP 智能体未声明可调整的推理强度选项");
+                return;
+            }
             self.widget.show_selection_overlay(
                 SETTINGS_ACP_OPTIONS_SURFACE,
                 format!("选择{}（ACP）", option.name),
@@ -427,22 +435,17 @@ impl V3GatewayApp {
             );
             return;
         }
-        if self
-            .state
-            .session_capabilities
-            .efforts_for_model(self.state.session_options.model.as_deref())
-            .is_empty()
-        {
+        let efforts = self.state.session_capabilities
+            .visible_efforts(self.state.session_options.model.as_deref()).collect::<Vec<_>>();
+        let Some(&lowest) = efforts.first() else {
             push_runner_error(self, "当前 provider 没有声明推理强度能力");
             return;
-        }
-        let current = self.state.session_options.effort;
-        let items = self
-            .state
-            .session_capabilities
-            .efforts_for_model(self.state.session_options.model.as_deref())
-            .iter()
-            .copied()
+        };
+        let current = match self.state.session_options.effort {
+            ReasoningEffort::Auto => lowest,
+            effort => effort,
+        };
+        let items = efforts.into_iter()
             .map(|effort| {
                 let id = effort_id(effort);
                 setting_item(id, id, effort == current)

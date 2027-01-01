@@ -1,11 +1,12 @@
 use super::*;
 use vw_api_acp_model::native_options::*;
 
-fn choices(option: &AcpNativeOption) -> Vec<(String, AcpNativeValue)> {
+fn choices(option: &AcpNativeOption) -> Vec<(String, AcpNativeValue, bool)> {
     match &option.kind {
-        AcpNativeKind::Boolean => {
-            [true, false].into_iter().map(|v| (v.to_string(), AcpNativeValue::Boolean(v))).collect()
-        }
+        AcpNativeKind::Boolean => [true, false]
+            .into_iter()
+            .map(|v| (v.to_string(), AcpNativeValue::Boolean(v), false))
+            .collect(),
         AcpNativeKind::Select(values) => values
             .iter()
             .map(|v| {
@@ -14,7 +15,7 @@ fn choices(option: &AcpNativeOption) -> Vec<(String, AcpNativeValue)> {
                 } else {
                     v.name.clone()
                 };
-                (name, AcpNativeValue::Select(v.id.clone()))
+                (name, AcpNativeValue::Select(v.id.clone()), v.unavailable)
             })
             .collect(),
         AcpNativeKind::Unsupported(_) => Vec::new(),
@@ -91,7 +92,7 @@ impl V3GatewayApp {
         selection: Option<AcpNativeSelection>,
     ) -> Result<(), String> {
         if let Some(intent) = &selection {
-            catalog.validate_selection(intent).map_err(|_| "原生选项失效，请重选")?;
+            catalog.validate_picker_selection(intent).map_err(|_| "原生选项失效，请重选")?;
             for entry in &intent.values {
                 let option = catalog
                     .options
@@ -137,7 +138,7 @@ impl V3GatewayApp {
         let reset = |selected| setting_item("native:null", "全部跟随智能体默认", selected);
         if let Err(error) = self.refresh_native() {
             push_runner_error(self, error);
-            if self.state.session_options.acp_native_selection.is_some() {
+            if target != SettingKey::Effort && self.state.session_options.acp_native_selection.is_some() {
                 self.widget.show_selection_overlay(
                     SETTINGS_ACP_OPTIONS_SURFACE,
                     "ACP 原生选项",
@@ -168,14 +169,17 @@ impl V3GatewayApp {
                 items.push(item);
                 continue;
             }
-            for (label, value) in choices(option) {
+            for (label, value, unavailable) in choices(option) {
                 let raw = match &value {
                     AcpNativeValue::Select(s) => s.clone(),
                     AcpNativeValue::Boolean(v) => v.to_string(),
                 };
+                if target == SettingKey::Effort && !super::visible_effort_id(&raw) {
+                    continue;
+                }
                 let entry = AcpNativeEntry { address: option.address.clone(), value };
                 if let Some(query) = query {
-                    if query == raw.as_str() || label.eq_ignore_ascii_case(query) {
+                    if !unavailable && (query == raw.as_str() || label.eq_ignore_ascii_case(query)) {
                         matches.push(entry);
                     }
                     continue;
@@ -184,12 +188,16 @@ impl V3GatewayApp {
                 let id = format!("native:{}", serde_json::json!(entry));
                 let mut item = setting_item(&id, &format!("{} · {label}", option.name), selected);
                 item.search_value = Some(format!("{} {label} {raw}", option.name));
-                if selected {
+                if unavailable {
+                    item.disabled = true;
+                    item.disabled_reason = Some("当前会话不可用".into());
+                    item.description = item.disabled_reason.clone();
+                } else if selected {
                     let explicit = session
                         .acp_native_selection
                         .as_ref()
                         .is_some_and(|s| s.values.contains(&entry));
-                    let state = if explicit { "已选择" } else { "智能体默认" };
+                    let state = if explicit || target == SettingKey::Effort { "已选择" } else { "智能体默认" };
                     item.description =
                         Some(if label == raw { state.into() } else { format!("{state} · {raw}") });
                 } else if label != raw {
@@ -257,7 +265,7 @@ impl V3GatewayApp {
             values.retain(|old| old.address != entry.address);
             values.push(entry);
             let intent = AcpNativeSelection { backend: catalog.backend.clone(), values };
-            catalog.validate_selection(&intent).map_err(|_| "选项不可写或已失效，请重选")?;
+            catalog.validate_picker_selection(&intent).map_err(|_| "选项不可写或已失效，请重选")?;
             Some(intent)
         } else {
             None

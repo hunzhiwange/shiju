@@ -33,6 +33,7 @@ fn parsed_options() -> ParsedAcpOptions {
         skill_mounts: Vec::new(),
         skill_view: None,
         mcp_servers: Vec::new(),
+        workflow_mcp: None,
         permission_mode: Some(PermissionMode::DenyAll),
         full_access: false,
         non_interactive_permissions: Some(NonInteractivePermissionPolicy::Fail),
@@ -43,6 +44,7 @@ fn parsed_options() -> ParsedAcpOptions {
             allowed_tools: Some(vec![" shell ".to_string(), "".to_string(), "edit".to_string()]),
             max_turns: Some(7),
         }),
+        claude_settings: Default::default(),
         session_config_options: vec![("reasoning_effort".to_string(), "high".to_string())],
     }
 }
@@ -476,4 +478,22 @@ fn agent_acp_defaults_reach_new_session_and_prompt_openclaw_projection() {
 
     options.mcp_servers.clear();
     assert!(project(&options, SessionModel).unwrap().is_empty());
+}
+
+#[test]
+fn claude_session_modes_partition_the_client_cache() {
+    let cfg = acp_config("claude-agent-acp");
+    let key = |options: &ParsedAcpOptions| {
+        acp_client_cache_key("claude", &cfg, Path::new("/project"), options)
+    };
+    let mut options = parsed_options();
+    let inherited = key(&options);
+    options.claude_settings.fast_mode = Some(false);
+    let standard = key(&options);
+    assert_ne!(inherited, standard);
+    options.claude_settings.fast_mode = Some(true);
+    let fast = key(&options);
+    assert_ne!(standard, fast);
+    options.claude_settings.ultracode = Some(true);
+    assert_ne!(fast, key(&options));
 }

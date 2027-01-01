@@ -45,6 +45,7 @@ fn choice(value: &SessionConfigSelectOption, group: Option<AcpNativeGroup>) -> A
         name: value.name.clone(),
         description: value.description.clone(),
         group,
+        unavailable: false,
     }
 }
 
@@ -54,7 +55,13 @@ fn selected(value: String) -> Option<AcpNativeValue> {
 
 fn config(option: &SessionConfigOption, builtin: Option<&str>) -> AcpNativeOption {
     let id = option.id.0.as_ref();
-    let category = category(option);
+    let category = match (id, category(option)) {
+        ("ultracode" | "ultra-code", Some("model_config")) => Some("ultracode"),
+        ("ultracode" | "ultra-code", None) if builtin == Some("claude") => Some("ultracode"),
+        ("fast-mode" | "fast_mode" | "fastMode", None)
+            if matches!(builtin, Some("claude" | "codex")) => Some("speed"),
+        (_, category) => category,
+    };
     let role = matches!(builtin, Some("opencode" | "kilocode"))
         && id == "mode"
         && category == Some("mode");
@@ -107,12 +114,15 @@ fn config(option: &SessionConfigOption, builtin: Option<&str>) -> AcpNativeOptio
         Some(AcpNativeReadOnly::Policy)
     } else if matches!(kind, AcpNativeKind::Unsupported(_)) {
         Some(AcpNativeReadOnly::UnsupportedType)
+    } else if matches!(id, CLAUDE_FAST_MODE | CLAUDE_ULTRACODE) {
+        Some(AcpNativeReadOnly::Policy)
     } else if id == "model" && category != Some("model") {
         Some(AcpNativeReadOnly::UnknownSemantics)
     } else {
         match category {
             Some("model") if matches!(kind, AcpNativeKind::Select(_)) => None,
             Some("thought_level" | "speed" | "model_config") => None,
+            Some("ultracode") if matches!(id, "ultracode" | "ultra-code") => None,
             None | Some("_display" | "display" | "_custom")
                 if matches!(
                     id,
@@ -185,6 +195,7 @@ pub fn project_native_catalog(
                     name: m.name.clone(),
                     description: m.description.clone(),
                     group: None,
+                    unavailable: false,
                 })
                 .collect(),
             None,
@@ -232,6 +243,7 @@ pub fn project_native_catalog(
                         name: m.name.clone(),
                         description: m.description.clone(),
                         group: None,
+                        unavailable: false,
                     })
                     .collect(),
                 lock,

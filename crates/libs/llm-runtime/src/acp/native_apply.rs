@@ -1,4 +1,5 @@
 //! Apply only live, host-authorized controls under the session and prompt locks.
+use super::native_modes::launch_entry;
 use super::native_options::{NativeAccess, project_native_catalog};
 use acp_access_policy::session_mode_preference as preference;
 use acp_client::AcpClient;
@@ -33,7 +34,30 @@ pub(super) fn catalog(
     let info = client
         .session_capabilities(&record.acp_session_id)
         .ok_or(AcpNativeError::ConnectionRequired)?;
-    project_native_catalog(backend, access(backend, record), AcpModelSource::CliLocal, &info)
+    let mut cat =
+        project_native_catalog(backend, access(backend, record), AcpModelSource::CliLocal, &info)?;
+    if let Some(models) = super::native_models::direct(backend, record) {
+        super::native_models::accept_direct(&mut cat, models);
+        cat.validate()?;
+    }
+    Ok(cat)
+}
+
+/// session/set_model acknowledges before its config update is applied locally.
+async fn await_readback(
+    client: &AcpClient,
+    record: &SessionRecord,
+    backend: &str,
+    entry: &AcpNativeEntry,
+) -> Result<(), AcpNativeError> {
+    for _ in 0..20 {
+        let cat = catalog(client, record, backend)?;
+        if option(&cat, entry).and_then(|o| o.current.as_ref()) == Some(&entry.value) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    Ok(())
 }
 
 fn option<'a>(
@@ -46,6 +70,36 @@ fn option<'a>(
 fn is_model(catalog: &AcpNativeCatalog, entry: &AcpNativeEntry) -> bool {
     entry.address == AcpNativeAddress::Model
         || option(catalog, entry).and_then(|o| o.category.as_deref()) == Some("model")
+}
+
+fn default_effort(cat: &AcpNativeCatalog, selected: &[AcpNativeEntry]) -> Option<AcpNativeEntry> {
+    let mut options = cat.options.iter().filter(|o| {
+        o.category.as_deref() == Some("thought_level") && o.read_only.is_none()
+    });
+    let option = options.next()?;
+    if options.next().is_some() || selected.iter().any(|e| e.address == option.address) {
+        return None;
+    }
+    let AcpNativeKind::Select(choices) = &option.kind else { return None };
+    let level = super::controls::EFFORT_LEVELS.into_iter()
+        .find(|level| choices.iter().any(|c| c.id == *level))?;
+    let value = AcpNativeValue::Select(level.into());
+    (option.current.as_ref() != Some(&value))
+        .then(|| AcpNativeEntry { address: option.address.clone(), value })
+}
+
+pub(super) async fn apply_default_effort(
+    client: &AcpClient,
+    record: &SessionRecord,
+    backend: &str,
+    cat: AcpNativeCatalog,
+    selected: &[AcpNativeEntry],
+    touched: &mut bool,
+) -> Result<AcpNativeCatalog, AcpNativeError> {
+    let Some(entry) = default_effort(&cat, selected) else { return Ok(cat) };
+    let cat = apply_selection(client, record, backend, &mut [entry], touched, None).await?;
+    confirm(&cat, selected)?;
+    Ok(cat)
 }
 
 fn snapshot(catalog: &AcpNativeCatalog) -> Vec<AcpNativeEntry> {
@@ -77,14 +131,42 @@ pub(super) fn display(mut cat: AcpNativeCatalog, record: &SessionRecord) -> AcpN
             if o.address == AcpNativeAddress::Model {
                 o.current = Some(entry.value.clone());
                 o.state = AcpNativeState::Acknowledged;
-            } else if o.current.as_ref() != Some(&entry.value) {
-                o.state = AcpNativeState::Invalidated;
+            } else {
+                let value = legacy_speed(&cat.backend, o, entry);
+                if o.current.as_ref() != Some(value.as_ref().unwrap_or(&entry.value)) {
+                    o.state = AcpNativeState::Invalidated;
+                }
             }
         } else {
             o.state = AcpNativeState::Default;
         }
     }
     cat
+}
+
+// v2 saved fast-mode as a boolean. Match it only to the reviewed tier IDs,
+// then validate the converted value against the current model as usual.
+fn legacy_speed(
+    backend: &str,
+    option: &AcpNativeOption,
+    entry: &AcpNativeEntry,
+) -> Option<AcpNativeValue> {
+    let AcpNativeValue::Boolean(fast) = &entry.value else { return None };
+    if backend == "codex"
+        && matches!(&option.address, AcpNativeAddress::Config(id) if id == "fast-mode")
+        && option.category.as_deref() == Some("speed")
+        && matches!(option.kind, AcpNativeKind::Select(_))
+    {
+        Some(AcpNativeValue::Select(if *fast { "fast" } else { "standard" }.into()))
+    } else {
+        None
+    }
+}
+
+pub(super) fn normalize_speed(cat: &AcpNativeCatalog, entry: &mut AcpNativeEntry) {
+    if let Some(value) = option(cat, entry).and_then(|o| legacy_speed(&cat.backend, o, entry)) {
+        entry.value = value;
+    }
 }
 
 fn validate(cat: &AcpNativeCatalog, entry: &AcpNativeEntry) -> Result<(), AcpNativeError> {
@@ -99,9 +181,11 @@ pub(super) fn confirm(
     entries: &[AcpNativeEntry],
 ) -> Result<(), AcpNativeError> {
     for entry in entries {
-        validate(cat, entry)?;
+        let mut entry = entry.clone();
+        normalize_speed(cat, &mut entry);
+        validate(cat, &entry)?;
         if entry.address != AcpNativeAddress::Model
-            && option(cat, entry).and_then(|o| o.current.as_ref()) != Some(&entry.value)
+            && option(cat, &entry).and_then(|o| o.current.as_ref()) != Some(&entry.value)
         {
             return Err(AcpNativeError::Stale);
         }
@@ -135,7 +219,9 @@ async fn apply_selection(
     }
     let id = &record.acp_session_id;
     let cwd = &record.cwd;
-    for entry in entries.iter() {
+    let direct = super::native_models::direct(backend, record);
+    for entry in entries.iter_mut() {
+        normalize_speed(&cat, entry);
         validate(&cat, entry)?;
         // A legacy set_model acknowledgement never updates the remote readback.
         if entry.address != AcpNativeAddress::Model
@@ -144,7 +230,19 @@ async fn apply_selection(
             continue;
         }
         *touched = true;
+        let model = is_model(&cat, entry);
         match (&entry.address, &entry.value) {
+            // The Claude adapter maps unknown config values to the nearest alias.
+            (AcpNativeAddress::Config(_), AcpNativeValue::Select(value))
+                if model
+                    && direct.is_some_and(|m| super::native_models::is_direct(m, value)) =>
+            {
+                client
+                    .set_session_model_with_evidence(id, cwd, value)
+                    .await
+                    .map_err(|_| AcpNativeError::Rejected)?;
+                await_readback(client, record, backend, entry).await?;
+            }
             (AcpNativeAddress::Model, AcpNativeValue::Select(value)) => {
                 client
                     .set_session_model_with_evidence(id, cwd, value)
@@ -169,7 +267,6 @@ async fn apply_selection(
             }
             _ => return Err(AcpNativeError::InvalidType),
         }
-        let model = is_model(&cat, entry);
         cat = catalog(client, record, backend)?;
         if model && let Some(defaults) = model_defaults.take() {
             *defaults = snapshot(&cat);
@@ -288,7 +385,19 @@ pub(super) async fn transact<F: Future<Output = bool>>(
             return Err(AcpNativeError::BackendMismatch);
         }
     }
-    let mut entries = next.as_ref().map(|s| s.values.clone()).unwrap_or_default();
+    // Keep launch preferences in the same atomic intent, but never send them
+    // through the peer's config setter, including during reset and rollback.
+    let launch = super::native_modes::settings(backend, record.agent_config.as_ref(), next.as_ref())?;
+    if before.options.iter().any(|o| match o.category.as_deref() {
+        Some("speed") => launch.fast_mode.is_some(),
+        Some("ultracode") => launch.ultracode.is_some(),
+        _ => false,
+    }) {
+        return Err(AcpNativeError::Stale);
+    }
+    let live = next.as_ref().map(super::native_modes::live_entries);
+    let selected = live.as_deref().unwrap_or_default();
+    let mut entries = selected.to_vec();
     if entries
         .iter()
         .filter(|e| {
@@ -318,7 +427,7 @@ pub(super) async fn transact<F: Future<Output = bool>>(
             .iter()
             .find(|e| is_model(&before, e))
             .is_some_and(|e| option(&before, e).and_then(|o| o.current.as_ref()) != Some(&e.value));
-    for old in previous.iter().flat_map(|s| &s.values) {
+    for old in previous.iter().flat_map(|s| &s.values).filter(|e| !launch_entry(e)) {
         if entries.iter().any(|e| e.address == old.address)
             || (changing_model && !is_model(&before, old))
         {
@@ -337,6 +446,7 @@ pub(super) async fn transact<F: Future<Output = bool>>(
     // Persist a barrier before a multi-step edit. Even a cancelled future or a
     // second disk failure cannot turn a partial change into a confirmed turn.
     let editing = next != previous
+        || default_effort(&before, selected).is_some()
         || entries.iter().any(|e| e.address == AcpNativeAddress::Model)
         || (next.is_some() && confirm(&before, &entries).is_err());
     if editing {
@@ -356,6 +466,11 @@ pub(super) async fn transact<F: Future<Output = bool>>(
         changing_model.then_some(&mut state.model_defaults),
     )
     .await;
+    // Model edits can replace the effort choices. Never persist the computed level as intent.
+    let result = match result {
+        Ok(cat) => apply_default_effort(client, record, backend, cat, selected, &mut touched).await,
+        Err(error) => Err(error),
+    };
     let mut attempted_save = false;
     let failure = match result {
         Ok(cat) => {

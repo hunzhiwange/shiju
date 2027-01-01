@@ -12,6 +12,7 @@ pub struct ParsedAcpOptions<S> {
     pub non_interactive_permissions: Option<NonInteractivePermissionPolicy>,
     pub auth_policy: Option<AuthPolicy>,
     pub session_mode: Option<String>,
+    pub claude_settings: acp_client::ClaudeSessionSettings,
     pub session_options: Option<AcpSessionOptions>,
     pub session_config_options: Vec<(String, String)>,
 }
@@ -35,4 +36,4 @@ pub enum AcpReplayStrategy {
     Recent,
 }
 
-impl<S> Default for ParsedAcpOptions<S> { fn default() -> Self { Self { runtime_identity: Default::default(), desktop_workspace: Default::default(), skill_mounts: Default::default(), skill_view: Default::default(), mcp_servers: Default::default(), workflow_mcp: Default::default(), permission_mode: Default::default(), full_access: Default::default(), non_interactive_permissions: Default::default(), auth_policy: Default::default(), session_mode: Default::default(), session_options: Default::default(), session_config_options: Default::default() } } }
+impl<S> Default for ParsedAcpOptions<S> { fn default() -> Self { Self { runtime_identity: Default::default(), desktop_workspace: Default::default(), skill_mounts: Default::default(), skill_view: Default::default(), mcp_servers: Default::default(), workflow_mcp: Default::default(), permission_mode: Default::default(), full_access: Default::default(), non_interactive_permissions: Default::default(), auth_policy: Default::default(), session_mode: Default::default(), claude_settings: Default::default(), session_options: Default::default(), session_config_options: Default::default() } } }

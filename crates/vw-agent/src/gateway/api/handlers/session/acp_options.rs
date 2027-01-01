@@ -38,7 +38,7 @@ impl gateway_session::acp_host::AcpHost for Host {
             // Only the reviewed executable with its exact arguments can use the
             // read-only, offline draft sandbox. Project overrides stay stateless.
             // The reviewed Codex bridge spawns an app-server, which the draft
-            // sandbox forbids. Keep stateless discovery and defer to the live session.
+            // sandbox forbids. Draft model presets do not launch the bridge.
             if cfg!(target_os = "macos")
                 && backend != "codex"
                 && cfg.env.is_empty()

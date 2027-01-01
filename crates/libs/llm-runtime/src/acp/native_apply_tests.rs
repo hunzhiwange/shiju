@@ -126,6 +126,28 @@ fn acp_native_10_legacy_ack_and_async_invalidation_are_distinct() {
 }
 
 #[test]
+fn native_effort_default_uses_live_choices_without_overriding_explicit_selection() {
+    let info = acp_types::SessionCapabilities {
+        session_id: "s".into(),
+        models: None,
+        modes: None,
+        config_options: Some(serde_json::from_value(json!([{
+            "id":"custom", "name":"Reasoning", "category":"thought_level", "type":"select",
+            "currentValue":"high", "options":[{"value":"high","name":"High"},
+            {"value":"low","name":"Low"},{"value":"minimal","name":"Minimal"}]
+        }])).unwrap()),
+    };
+    let mut cat = project_native_catalog("fixture", NativeAccess::Custom, AcpModelSource::CliLocal, &info).unwrap();
+    assert_eq!(default_effort(&cat, &[]).unwrap().value, AcpNativeValue::Select("minimal".into()));
+    assert_eq!(default_effort(&cat, &snapshot(&cat)), None);
+    let AcpNativeKind::Select(choices) = &mut cat.options[0].kind else { panic!() };
+    choices.pop();
+    assert_eq!(default_effort(&cat, &[]).unwrap().value, AcpNativeValue::Select("low".into()));
+    cat.options[0].read_only = Some(AcpNativeReadOnly::Policy);
+    assert_eq!(default_effort(&cat, &[]), None);
+}
+
+#[test]
 fn acp_native_18_live_default_is_not_an_explicit_choice() {
     let record = record(std::path::Path::new("/fixture"));
     let catalog = AcpNativeCatalog {
@@ -144,4 +166,38 @@ fn acp_native_18_live_default_is_not_an_explicit_choice() {
     let shown = display(catalog, &record);
     assert_eq!(shown.options[0].state, AcpNativeState::Default);
     assert_eq!(shown.options[0].current, Some(AcpNativeValue::Boolean(false)));
+}
+
+#[test]
+fn codex_speed_accepts_only_advertised_tiers_and_preserves_old_fast_mode() {
+    let info = acp_types::SessionCapabilities {
+        session_id: "s".into(),
+        models: None,
+        modes: None,
+        config_options: Some(serde_json::from_value(json!([{
+            "id":"fast-mode", "name":"Speed", "category":"speed", "type":"select",
+            "currentValue":"fast", "options":[
+                {"value":"standard","name":"Standard"},
+                {"value":"fast","name":"Fast"},
+                {"value":"ultrafast","name":"Ultrafast"}
+            ]
+        }])).unwrap()),
+    };
+    let mut cat = project_native_catalog(
+        "codex", NativeAccess::VerifiedBuiltin, AcpModelSource::CliLocal, &info,
+    ).unwrap();
+    let speed = |value| [AcpNativeEntry {
+        address: AcpNativeAddress::Config("fast-mode".into()),
+        value,
+    }];
+    assert_eq!(confirm(&cat, &speed(AcpNativeValue::Boolean(true))), Ok(()));
+    let ultra = AcpNativeValue::Select("ultrafast".into());
+    assert_eq!(confirm(&cat, &speed(ultra.clone())), Err(AcpNativeError::Stale));
+    cat.options[0].current = Some(ultra.clone());
+    assert_eq!(confirm(&cat, &speed(ultra.clone())), Ok(()));
+    cat.options[0].current = Some(AcpNativeValue::Select("standard".into()));
+    assert_eq!(confirm(&cat, &speed(AcpNativeValue::Boolean(false))), Ok(()));
+    let AcpNativeKind::Select(items) = &mut cat.options[0].kind else { panic!() };
+    items.pop();
+    assert_eq!(confirm(&cat, &speed(ultra)), Err(AcpNativeError::InvalidChoice));
 }

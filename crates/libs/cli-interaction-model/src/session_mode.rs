@@ -125,6 +125,10 @@ pub struct SessionCapabilityMatrix {
 }
 
 impl SessionCapabilityMatrix {
+    pub fn visible_efforts(&self, model: Option<&str>) -> impl Iterator<Item = ReasoningEffort> + '_ {
+        self.efforts_for_model(model).iter().copied().filter(|e| *e != ReasoningEffort::Auto)
+    }
+
     pub fn efforts_for_model(&self, model: Option<&str>) -> &[ReasoningEffort] {
         model
             .and_then(|model| self.model_efforts.get(model))
@@ -226,7 +230,7 @@ impl SessionOptions {
                 option.read_only.is_none()
                     && matches!(
                         option.state,
-                        AcpNativeState::Confirmed | AcpNativeState::Acknowledged
+                        AcpNativeState::Confirmed | AcpNativeState::Acknowledged | AcpNativeState::Scheduled
                     )
             })
             .filter_map(|option| {
@@ -286,9 +290,12 @@ impl SessionOptions {
 
     pub fn acp_reasoning_label(&self) -> Option<&str> {
         if self.uses_native() {
-            return self.native_label("thought_level");
+            return self.native_label("thought_level").filter(|label| visible_effort_id(label));
         }
         let option = managed_reasoning_effort_option(&self.acp_options)?;
+        if !visible_effort_id(&option.current) {
+            return None;
+        }
         option
             .choices
             .iter()
@@ -332,4 +339,8 @@ impl SessionOptions {
     pub fn set_subagent_mode(&mut self, enabled: bool) {
         self.subagent_mode = if enabled { SubagentMode::Enabled } else { SubagentMode::Disabled };
     }
+}
+
+pub fn visible_effort_id(id: &str) -> bool {
+    !matches!(id.trim().to_ascii_lowercase().as_str(), "auto" | "default" | "默认" | "")
 }

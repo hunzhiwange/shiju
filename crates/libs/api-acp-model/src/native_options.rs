@@ -135,6 +135,9 @@ impl AcpNativeSelection {
 }
 
 pub const ACP_NATIVE_SELECTION: &str = "acp_native_selection";
+/// Gateway-owned launch preferences, separate from ACP peer config IDs.
+pub const CLAUDE_FAST_MODE: &str = "shiju.claude.fast";
+pub const CLAUDE_ULTRACODE: &str = "shiju.claude.ultracode";
 
 /// Omitted keeps the previous intent, null clears it, an object replaces it in full.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,6 +179,9 @@ pub struct AcpNativeChoice {
     pub name: String,
     pub description: Option<String>,
     pub group: Option<AcpNativeGroup>,
+    /// A fixed preset that the connected agent did not offer for this session.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unavailable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +206,10 @@ pub enum AcpNativeReadOnly {
 #[serde(rename_all = "snake_case")]
 pub enum AcpNativeState {
     Default,
+    /// A draft choice from the gateway's bundled list. Check it against the live session before use.
+    Preset,
+    /// Saved by the gateway for the next launch, without a live peer readback.
+    Scheduled,
     Pending,
     Acknowledged,
     Confirmed,
@@ -312,6 +322,23 @@ impl AcpNativeCatalog {
 
     /// Use only with a fresh gateway projection, never a client-supplied catalog.
     pub fn validate_selection(&self, selection: &AcpNativeSelection) -> Result<(), AcpNativeError> {
+        self.check_selection(selection, false)
+    }
+
+    /// A picker may retain a confirmed model from an older session even when it is
+    /// absent from today's presets. Execution still requires strict live validation.
+    pub fn validate_picker_selection(
+        &self,
+        selection: &AcpNativeSelection,
+    ) -> Result<(), AcpNativeError> {
+        self.check_selection(selection, true)
+    }
+
+    fn check_selection(
+        &self,
+        selection: &AcpNativeSelection,
+        retain_current_model: bool,
+    ) -> Result<(), AcpNativeError> {
         self.validate()?;
         selection.validate()?;
         if self.backend != selection.backend {
@@ -329,7 +356,16 @@ impl AcpNativeCatalog {
             match (&option.kind, &entry.value) {
                 (AcpNativeKind::Boolean, AcpNativeValue::Boolean(_)) => {}
                 (AcpNativeKind::Select(choices), AcpNativeValue::Select(id)) => {
-                    if !choices.iter().any(|choice| &choice.id == id) {
+                    let valid = match choices.iter().find(|choice| &choice.id == id) {
+                        Some(choice) => !choice.unavailable,
+                        None => {
+                            retain_current_model
+                                && option.category.as_deref() == Some("model")
+                                && option.state == AcpNativeState::Confirmed
+                                && option.current.as_ref() == Some(&entry.value)
+                        }
+                    };
+                    if !valid {
                         return Err(AcpNativeError::InvalidChoice);
                     }
                 }

@@ -4,6 +4,7 @@ use crate::acp::{
     cache::DraftRequest,
     config::{acp_override_specs, normalize_acp_agent_config},
     host::{DraftAccess, DraftScope},
+    native_models,
     native_options::{NativeAccess, project_native_catalog},
 };
 use acp_client::{AcpClient, DraftFailure};
@@ -73,10 +74,24 @@ pub async fn discover<H: SelectionHost>(
             );
             let mut cfg =
                 acp_types::AcpAgentConfig { command: cfg.command, args: cfg.args, env: cfg.env };
-            resolve_command(&mut cfg, &directory)?;
+            let presets = native_models::for_command(backend, &cfg);
+            if presets.is_none() {
+                resolve_command(&mut cfg, &directory)?;
+            }
             AcpClient::ensure_desktop_native_access(backend, false)
                 .map_err(|_| Failure::ConnectionRequired)?;
             let permission = authorize(&cfg)?;
+            let _lease = H::worktree_lease(&directory).map_err(|_| Failure::MissingDirectory)?;
+            if request.stop.is_cancelled()
+                || tenant != H::tenant()
+                || H::project_id().as_deref() != Some(scope.project)
+            {
+                return Err(Failure::Stale);
+            }
+            // No process (including npx) is needed to validate a bundled draft choice.
+            if let Some(models) = presets {
+                return native_models::preview(backend, models, intent.as_ref(), &cfg);
+            }
             let access = if cfg.env.is_empty()
                 && acp_agent_registry::agent_registry::built_in_agent_key(backend) == Some(backend)
                 && acp_agent_registry::reviewed_agent_command(backend)
@@ -88,13 +103,6 @@ pub async fn discover<H: SelectionHost>(
             } else {
                 NativeAccess::Custom
             };
-            let _lease = H::worktree_lease(&directory).map_err(|_| Failure::MissingDirectory)?;
-            if request.stop.is_cancelled()
-                || tenant != H::tenant()
-                || H::project_id().as_deref() != Some(scope.project)
-            {
-                return Err(Failure::Stale);
-            }
             let client = AcpClient::new(backend, cfg);
             let response =
                 probe(client, &directory, Preview::new(backend, access, intent), permission).await;

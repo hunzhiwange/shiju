@@ -94,6 +94,7 @@ fn acp_native_17_first_send_carries_only_confirmed_intent_then_inherits() {
             state: AcpNativeState::Default,
             current: None,
             kind: AcpNativeKind::Select(vec![AcpNativeChoice {
+                unavailable: false,
                 id: model.into(),
                 name: "Model A".into(),
                 group: None,

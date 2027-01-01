@@ -1,34 +1,25 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::json;
-use tokio::sync::mpsc;
-use acp_types::{
-    AcpJsonRpcMessage,
-    AcpSessionOptions,
-    AuthPolicy,
-    DEFAULT_EVENT_MAX_SEGMENTS,
-    DEFAULT_EVENT_SEGMENT_MAX_BYTES,
-    PermissionMode,
-    SessionAcpxState,
-    SessionEventLog,
-    SessionRecord,
-    SessionStateOptions,
-    default_session_event_log,
-    session_event_log,
-};
+use acp_access_policy::session_mode_preference::set_desired_mode_id;
 use acp_lifecycle::apply_lifecycle_snapshot_to_record;
 use acp_storage::{create_session_conversation, write_session_record};
-use acp_access_policy::session_mode_preference::set_desired_mode_id;
+use acp_types::{
+    AcpJsonRpcMessage, AcpSessionOptions, AuthPolicy, DEFAULT_EVENT_MAX_SEGMENTS,
+    DEFAULT_EVENT_SEGMENT_MAX_BYTES, PermissionMode, SessionAcpxState, SessionEventLog,
+    SessionRecord, SessionStateOptions, default_session_event_log, session_event_log,
+};
+use serde_json::json;
+use tokio::sync::mpsc;
 
-use agent_config as config;
 use super::host::{Host, SkillLease};
 use super::model_source::profile::AcpLaunchProfile;
 use super::options::ParsedAcpOptions;
 use crate::Error;
+use agent_config as config;
 
-use super::config::build_acp_command_line;
 use super::cache::{ACP_CLIENT_CACHE, CachedAcpClient};
+use super::config::build_acp_command_line;
 use super::to_api_error;
 
 pub struct CachedAcpClientEntry {
@@ -90,7 +81,8 @@ pub fn desktop_workspace(
         return Err(to_api_error("ACP desktop permissions require the current host session"));
     }
     let cwd = context
-        .workspace.clone()
+        .workspace
+        .clone()
         .ok_or_else(|| to_api_error("ACP desktop permissions require a host workspace"))?;
     let root = cwd.canonicalize().map_err(to_api_error)?;
     if !root.is_dir()
@@ -151,9 +143,270 @@ pub fn acp_client_cache_key<H: Host>(
         "nonInteractivePermissions": parsed_options.non_interactive_permissions,
         "authPolicy": parsed_options.auth_policy,
         "sessionOptions": session_options,
+        "claudeFastMode": parsed_options.claude_settings.fast_mode,
+        "claudeUltracode": parsed_options.claude_settings.ultracode,
     })
     .to_string();
     super::model_source::fingerprint(material.as_bytes())
+}
+
+pub struct SessionModelLeaseInput<'a, S> {
+    pub scoped_session: &'a str,
+    pub acp_agent_name: &'a str,
+    pub base_acp_cfg: &'a config::schema::AcpAgentConfig,
+    pub cwd: &'a Path,
+    pub model: &'a model_types::Model,
+    pub provider_info: &'a model_types::Info,
+    pub auth_info: Option<&'a agent_auth::Info>,
+    pub parsed_options: &'a ParsedAcpOptions<S>,
+    pub openclaw_mcp: &'a serde_json::Map<String, serde_json::Value>,
+    pub restricted_flags: u16,
+    pub config_revision: u64,
+}
+
+fn credential_fingerprint(
+    provider_info: &model_types::Info,
+    auth_info: Option<&agent_auth::Info>,
+) -> String {
+    let mut env_keys = provider_info.env.iter().collect::<Vec<_>>();
+    env_keys.sort();
+    let env_values = env_keys.into_iter().map(|key| (key, agent_env::get(key))).collect::<Vec<_>>();
+    let auth_payload = auth_info.and_then(|info| serde_json::to_value(info).ok());
+    let material = json!({
+        "providerKey": provider_info.key,
+        "providerEnv": env_values,
+        "auth": auth_payload,
+    })
+    .to_string();
+    super::model_source::fingerprint(material.as_bytes())
+}
+
+pub fn session_model_lease_key<H: Host>(input: &SessionModelLeaseInput<'_, H::Skills>) -> String {
+    let mut env = input.base_acp_cfg.env.iter().collect::<Vec<_>>();
+    env.sort_by(|left, right| left.0.cmp(right.0));
+    let mut session_options = input.parsed_options.session_options.clone();
+    if let Some(tools) = session_options.as_mut().and_then(|options| options.allowed_tools.as_mut())
+    {
+        tools.sort();
+    }
+    let connection =
+        input.model.connection().map(|conn| json!({ "id": conn.id, "revision": conn.revision }));
+    let material = json!({
+        "leaseVersion": 1,
+        "tenant": H::tenant(),
+        "scopedSession": input.scoped_session,
+        "cwd": input.cwd,
+        "agentName": input.acp_agent_name,
+        "command": input.base_acp_cfg.command,
+        "args": input.base_acp_cfg.args,
+        "env": env.into_iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+        "providerId": input.model.provider_id,
+        "modelId": input.model.id,
+        "modelStatus": input.model.status,
+        "modelApi": input.model.api,
+        "modelBinding": connection,
+        "credentialFingerprint": credential_fingerprint(input.provider_info, input.auth_info),
+        "configRevision": input.config_revision,
+        "desktopWorkspace": input.parsed_options.desktop_workspace,
+        "skillMounts": input.parsed_options.skill_mounts,
+        "skillFingerprint": input.parsed_options.skill_view.as_ref().map(|view| view.fingerprint()),
+        "mcpServers": input.parsed_options.mcp_servers,
+        "openclawMcp": input.openclaw_mcp,
+        "workflowMcp": input.parsed_options.workflow_mcp,
+        "sessionMode": input.parsed_options.session_mode,
+        "sessionConfigOptions": input.parsed_options.session_config_options,
+        "permissionMode": input.parsed_options.permission_mode,
+        "fullAccess": input.parsed_options.full_access,
+        "nonInteractivePermissions": input.parsed_options.non_interactive_permissions,
+        "authPolicy": input.parsed_options.auth_policy,
+        "sessionOptions": session_options,
+        "claudeFastMode": input.parsed_options.claude_settings.fast_mode,
+        "claudeUltracode": input.parsed_options.claude_settings.ultracode,
+        "restrictedFlags": input.restricted_flags,
+    })
+    .to_string();
+    super::model_source::fingerprint(material.as_bytes())
+}
+
+fn collect_expired_leased_clients() -> Vec<Arc<CachedAcpClient>> {
+    let mut cache = ACP_CLIENT_CACHE.lock();
+    let expired_keys = cache
+        .iter()
+        .filter(|(_, client)| client.is_session_model_leased() && client.is_idle_expired())
+        .map(|(key, _)| key.clone())
+        .collect::<Vec<_>>();
+    expired_keys.into_iter().filter_map(|key| cache.remove(&key)).collect()
+}
+
+pub async fn sweep_expired_leased_clients() {
+    for client in collect_expired_leased_clients() {
+        let _guard = client.prompt_lock.lock().await;
+        let _ = client.client.close().await;
+    }
+}
+
+pub(super) async fn find_reusable_session_model_client(
+    tenant: &vw_api_transport::TenantScope,
+    scoped_session: &str,
+    lease_key: &str,
+) -> Option<(CachedAcpClientEntry, Arc<AcpLaunchProfile>, config::schema::AcpAgentConfig)> {
+    sweep_expired_leased_clients().await;
+
+    let (matching, stale) = {
+        let mut cache = ACP_CLIENT_CACHE.lock();
+        let mut matching = None;
+        let mut stale_keys = Vec::new();
+        for (key, client) in cache.iter() {
+            if client.tenant != *tenant
+                || client.runtime_identity.as_deref() != Some(scoped_session)
+                || !client.is_session_model_leased()
+            {
+                continue;
+            }
+            if client.session_model_lease_key.as_deref() == Some(lease_key)
+                && client.is_lease_valid()
+                && matching.is_none()
+            {
+                matching = Some((key.clone(), Arc::clone(client)));
+            } else {
+                stale_keys.push(key.clone());
+            }
+        }
+        let stale = stale_keys.into_iter().filter_map(|key| cache.remove(&key)).collect::<Vec<_>>();
+        (matching, stale)
+    };
+
+    for client in stale {
+        let _guard = client.prompt_lock.lock().await;
+        let _ = client.client.close().await;
+    }
+
+    let (key, client) = matching?;
+    let (profile, resolved_cfg) = {
+        let _guard = client.prompt_lock.lock().await;
+        if !client.is_lease_valid() {
+            let removed = {
+                let mut cache = ACP_CLIENT_CACHE.lock();
+                if cache.get(&key).is_some_and(|existing| Arc::ptr_eq(existing, &client)) {
+                    cache.remove(&key)
+                } else {
+                    None
+                }
+            };
+            if let Some(stale_client) = removed {
+                let _ = stale_client.client.close().await;
+            }
+            return None;
+        }
+        let profile = client.launch_profile.as_ref().map(Arc::clone)?;
+        let resolved_cfg = client.resolved_acp_cfg.clone()?;
+        (profile, resolved_cfg)
+    };
+    Some((CachedAcpClientEntry { request_owned: false, key, client }, profile, resolved_cfg))
+}
+
+#[expect(clippy::too_many_arguments, reason = "Keep the existing request forwarding interface")]
+pub(super) fn register_leased_session_model_client<H: Host>(
+    acp_agent_name: &str,
+    acp_cfg: &config::schema::AcpAgentConfig,
+    cwd: &Path,
+    parsed_options: &ParsedAcpOptions<H::Skills>,
+    auggie_sandbox: Option<acp_client::AuggieSandbox>,
+    hermes_sandbox: Option<acp_client::HermesSandbox>,
+    droid_sandbox: Option<acp_client::DroidSandbox>,
+    kilocode_sandbox: Option<acp_client::KilocodeSandbox>,
+    opencode_sandbox: Option<acp_client::OpenCodeSandbox>,
+    openclaw_sandbox: Option<acp_client::OpenClawSandbox>,
+    profile: Arc<AcpLaunchProfile>,
+    lease_key: String,
+    idle_ttl: std::time::Duration,
+) -> CachedAcpClientEntry {
+    let mut key = acp_client_cache_key::<H>(acp_agent_name, acp_cfg, cwd, parsed_options);
+    if let Some(sandbox) = profile.vtcode_linux_sandbox.as_ref() {
+        key.push_str(&super::model_source::fingerprint(
+            sandbox.model_config.as_os_str().as_encoded_bytes(),
+        ));
+    }
+    let client = build_cached_acp_client_inner::<H>(
+        acp_agent_name,
+        acp_cfg,
+        parsed_options,
+        auggie_sandbox,
+        hermes_sandbox,
+        droid_sandbox,
+        kilocode_sandbox,
+        opencode_sandbox,
+        openclaw_sandbox,
+        Some(profile.as_ref()),
+        Some(Arc::clone(&profile)),
+        Some(acp_cfg.clone()),
+        Some(lease_key),
+        Some(idle_ttl),
+    );
+    let mut cache = ACP_CLIENT_CACHE.lock();
+    cache.insert(key.clone(), Arc::clone(&client));
+    CachedAcpClientEntry { request_owned: false, key, client }
+}
+
+pub(super) fn schedule_session_model_idle_eviction(entry: &CachedAcpClientEntry, generation: u64) {
+    let Some(ttl) = entry.client.idle_ttl() else {
+        return;
+    };
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let key = entry.key.clone();
+    let weak = Arc::downgrade(&entry.client);
+    runtime.spawn(async move {
+        tokio::time::sleep(ttl).await;
+        evict_idle_leased_client_if_unused(&key, &weak, generation, ttl).await;
+    });
+}
+
+async fn evict_idle_leased_client_if_unused(
+    key: &str,
+    weak: &std::sync::Weak<CachedAcpClient>,
+    expected_generation: u64,
+    ttl: std::time::Duration,
+) {
+    let Some(client) = weak.upgrade() else {
+        return;
+    };
+    if client.use_generation() != expected_generation {
+        return;
+    }
+    let Ok(_prompt_guard) = client.prompt_lock.try_lock() else {
+        return;
+    };
+    if client.use_generation() != expected_generation || client.last_used_at.lock().elapsed() < ttl
+    {
+        return;
+    }
+    let removed = {
+        let mut cache = ACP_CLIENT_CACHE.lock();
+        if cache.get(key).is_some_and(|existing| Arc::ptr_eq(existing, &client)) {
+            cache.remove(key)
+        } else {
+            None
+        }
+    };
+    if let Some(removed_client) = removed {
+        let _ = removed_client.client.close().await;
+    }
+}
+
+pub async fn evict_cached_acp_client(entry: &CachedAcpClientEntry) {
+    let removed = {
+        let mut cache = ACP_CLIENT_CACHE.lock();
+        if cache.get(&entry.key).is_some_and(|existing| Arc::ptr_eq(existing, &entry.client)) {
+            cache.remove(&entry.key)
+        } else {
+            None
+        }
+    };
+    if let Some(client) = removed {
+        let _ = client.client.close().await;
+    }
 }
 
 fn launch_reference(cfg: &config::schema::AcpAgentConfig) -> Option<&str> {
@@ -200,6 +453,41 @@ fn build_cached_acp_client_with_approval<H: Host>(
     opencode_sandbox: Option<acp_client::OpenCodeSandbox>,
     openclaw_sandbox: Option<acp_client::OpenClawSandbox>,
     profile: Option<&AcpLaunchProfile>,
+) -> Arc<CachedAcpClient> {
+    build_cached_acp_client_inner::<H>(
+        acp_agent_name,
+        acp_cfg,
+        parsed_options,
+        auggie_sandbox,
+        hermes_sandbox,
+        droid_sandbox,
+        kilocode_sandbox,
+        opencode_sandbox,
+        openclaw_sandbox,
+        profile,
+        None,
+        None,
+        None,
+        None,
+    )
+}
+
+#[expect(clippy::too_many_arguments, reason = "Keep the existing request forwarding interface")]
+fn build_cached_acp_client_inner<H: Host>(
+    acp_agent_name: &str,
+    acp_cfg: &config::schema::AcpAgentConfig,
+    parsed_options: &ParsedAcpOptions<H::Skills>,
+    auggie_sandbox: Option<acp_client::AuggieSandbox>,
+    hermes_sandbox: Option<acp_client::HermesSandbox>,
+    droid_sandbox: Option<acp_client::DroidSandbox>,
+    kilocode_sandbox: Option<acp_client::KilocodeSandbox>,
+    opencode_sandbox: Option<acp_client::OpenCodeSandbox>,
+    openclaw_sandbox: Option<acp_client::OpenClawSandbox>,
+    profile: Option<&AcpLaunchProfile>,
+    retained_profile: Option<Arc<AcpLaunchProfile>>,
+    resolved_acp_cfg: Option<config::schema::AcpAgentConfig>,
+    session_model_lease_key: Option<String>,
+    idle_ttl: Option<std::time::Duration>,
 ) -> Arc<CachedAcpClient> {
     let permission_confirmation =
         Arc::new(parking_lot::Mutex::new(None::<acp_host_io::permissions::PermissionConfirmation>));
@@ -282,6 +570,7 @@ fn build_cached_acp_client_with_approval<H: Host>(
     }))
     .with_auth_policy(parsed_options.auth_policy.unwrap_or(AuthPolicy::Skip))
     .with_session_options(parsed_options.session_options.clone())
+    .with_claude_settings(parsed_options.claude_settings)
     .with_acp_output_message_callback(Some(callback))
     .with_verbose(false);
 
@@ -307,6 +596,12 @@ fn build_cached_acp_client_with_approval<H: Host>(
         }),
         prompt_lock: Arc::new(tokio::sync::Mutex::new(())),
         output_tx,
+        launch_profile: retained_profile,
+        resolved_acp_cfg,
+        session_model_lease_key,
+        last_used_at: parking_lot::Mutex::new(web_time::Instant::now()),
+        idle_ttl,
+        use_generation: std::sync::atomic::AtomicU64::new(0),
     })
 }
 
@@ -392,16 +687,16 @@ pub async fn stop_incompatible_cached_clients<H: Host>(
             .filter(|(candidate, client)| {
                 client.tenant == tenant
                     && client.runtime_identity.as_ref() == Some(owner)
-                    && (**candidate != key || client.validate_skill_view.is_some())
+                    && (**candidate != key
+                        || client.validate_skill_view.is_some()
+                        || client.is_session_model_leased())
             })
             .map(|(key, client)| (key.clone(), client.clone()))
             .collect()
     };
     for (candidate, client) in candidates {
         let _guard = client.prompt_lock.lock().await;
-        if candidate == key
-            && client.validate_skill_view.as_ref().is_none_or(|validate| validate().is_ok())
-        {
+        if candidate == key && client.is_lease_valid() {
             continue;
         }
         client.client.close().await.map_err(to_api_error)?;
@@ -636,9 +931,8 @@ pub(super) async fn find_or_create_cached_session_record<H: Host>(
     };
 
     if !matches!(policy, CachedRecordPolicy::Reuse)
-        && let Some(existing) = acp_storage::find_session_by_directory_walk(&lookup)
-            .await
-            .map_err(to_api_error)?
+        && let Some(existing) =
+            acp_storage::find_session_by_directory_walk(&lookup).await.map_err(to_api_error)?
     {
         if matches!(policy, CachedRecordPolicy::NewWorker) {
             acp_storage::retire_inactive_session(existing).await.map_err(to_api_error)?;
@@ -647,9 +941,8 @@ pub(super) async fn find_or_create_cached_session_record<H: Host>(
         }
     }
     if !matches!(policy, CachedRecordPolicy::NewWorker)
-        && let Some(existing) = acp_storage::find_session_by_directory_walk(&lookup)
-            .await
-            .map_err(to_api_error)?
+        && let Some(existing) =
+            acp_storage::find_session_by_directory_walk(&lookup).await.map_err(to_api_error)?
     {
         return Ok(existing);
     }
@@ -681,7 +974,6 @@ pub fn missing_session_error(
         ),
     })
 }
-
 
 pub struct RequestClientCleanup {
     key: String,

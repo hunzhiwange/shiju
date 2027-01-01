@@ -13,7 +13,7 @@ pub fn build_settings_overlay<'a>(app: &'a App, content_base: Element<'a, Messag
             Some(app.appearance.app_theme.palette().text), I18n::new(app.general_settings.desktop_locale),
         ),
         crate::app::components::editor_settings_fields::view(app, 240.0),
-        Message::Editor(EditorMessage::ToggleSettings), content_base,
+        Message::Editor(Box::new(EditorMessage::ToggleSettings)), content_base,
     )
 }
 

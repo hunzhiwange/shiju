@@ -137,7 +137,7 @@ fn capture(
     assert!(
         redraw
             .iter()
-            .all(|message| matches!(message, Message::Terminal(TerminalMessage::Event(_)))),
+            .all(|message| matches!(message, Message::Terminal(__inner) if matches!(__inner.as_ref(), TerminalMessage::Event(_)))),
         "{redraw:?}"
     );
     ui.draw(
@@ -226,7 +226,7 @@ fn preview(app: &App) -> Element<'_, Message> {
         iced::widget::mouse_area(
             container(text("Preview fixture")).width(Length::Fill).height(Length::Fill),
         )
-        .on_press(Message::Terminal(TerminalMessage::Add)),
+        .on_press(Message::Terminal(Box::new(TerminalMessage::Add))),
     )
     .width(Length::Fill)
     .height(Length::Fill);
@@ -325,38 +325,33 @@ async fn ui_refresh_40_terminal_rename_isolates_card_and_preserves_messages() {
     let changed = key(&mut ui, &mut renderer, Key::Character("界".into()), Some("界"));
     assert!(matches!(
         changed.as_slice(),
-        [Message::Terminal(TerminalMessage::RenameChanged(tab, value))]
-            if *tab == id && value.replace('界', "") == title
-    ));
+        [Message::Terminal(__inner)]
+            if matches!(__inner.as_ref(), TerminalMessage::RenameChanged(tab, value) if *tab == id && value.replace('界', "") == title)));
     assert!(matches!(
         key(&mut ui, &mut renderer, Key::Named(Named::Enter), None).as_slice(),
-        [Message::Terminal(TerminalMessage::RenameSave(tab))] if *tab == id
-    ));
+        [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::RenameSave(tab) if *tab == id)));
     let confirm = position(&controls.labels, i18n.__("确定"));
     assert!(matches!(
         click(&mut ui, &mut renderer, confirm.center()).as_slice(),
-        [Message::Terminal(TerminalMessage::RenameSave(tab))] if *tab == id
-    ));
+        [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::RenameSave(tab) if *tab == id)));
     let cancel = position(&controls.labels, i18n.__("取消"));
     let cancelled = click(&mut ui, &mut renderer, cancel.center());
     assert!(matches!(
         cancelled.as_slice(),
-        [Message::Terminal(TerminalMessage::RenameCancel(tab))] if *tab == id
-    ));
+        [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::RenameCancel(tab) if *tab == id)));
     assert!(matches!(
         click(&mut ui, &mut renderer, Point::new(5.0, 5.0)).as_slice(),
-        [Message::Terminal(TerminalMessage::RenameCancel(tab))] if *tab == id
-    ));
+        [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::RenameCancel(tab) if *tab == id)));
     drop(ui);
     let [Message::Terminal(changed)]: [Message; 1] = changed.try_into().unwrap() else {
         unreachable!()
     };
-    let _task = terminal::update(&mut app, changed);
+    let _task = terminal::update(&mut app, *changed);
     assert!(app.terminal.tabs[0].edit_title.as_deref().unwrap().contains('界'));
     let [Message::Terminal(cancelled)]: [Message; 1] = cancelled.try_into().unwrap() else {
         unreachable!()
     };
-    let _task = terminal::update(&mut app, cancelled);
+    let _task = terminal::update(&mut app, *cancelled);
     assert_eq!(app.terminal.active_id, Some(id));
     assert_eq!(app.terminal.tabs.len(), 1);
     assert_eq!(app.terminal.tabs[0].title, title);
@@ -524,12 +519,12 @@ async fn ui_refresh_40_layout_and_interaction() {
     }
     assert!(matches!(
         keyboard(&mut ui, &mut renderer, Named::Enter).as_slice(),
-        [Message::Editor(EditorMessage::LanguageChanged(Language::ChineseSimplified))]
-    ));
+        [Message::Editor(__inner)]
+     if matches!(__inner.as_ref(), EditorMessage::LanguageChanged(Language::ChineseSimplified))));
     assert!(matches!(
         click(&mut ui, &mut renderer, done.center()).as_slice(),
-        [Message::Editor(EditorMessage::ToggleSettings)]
-    ));
+        [Message::Editor(__inner)]
+     if matches!(__inner.as_ref(), EditorMessage::ToggleSettings)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -552,7 +547,7 @@ async fn ui_refresh_40_preserves_values_and_disabled_states() {
     drop(ui);
     for message in messages {
         if let Message::Editor(message) = message {
-            let _task = crate::app::message::editor::update(&mut app, message);
+            let _task = crate::app::message::editor::update(&mut app, *message);
         }
     }
     assert!(app.preview_state.current_line_height > 50.0);

@@ -787,6 +787,31 @@ fn open_project_tabs_keep_order_and_empty_lists_per_user() {
 }
 
 #[test]
+fn layout_is_personal_and_only_valid_with_the_matching_tab_list() {
+    use gateway_desktop_settings::{OPEN_PROJECT_TABS_PREF_KEY as TABS, OPEN_TAB_LAYOUT_PREF_KEY as LAYOUT};
+    use vw_api_transport::id::UserId;
+
+    let home = tempfile::tempdir().unwrap();
+    let store = GatewaySettingsStore::new(GlobalDatabase::for_home(home.path()).unwrap()).unwrap();
+    let first = TenantScope::default().with_user_id(UserId::new("first").unwrap());
+    let second = TenantScope::default().with_user_id(UserId::new("second").unwrap());
+    let layout = json!({"selected": 0, "sessions": [[0, "session-a"]], "groups": []});
+    let pair = json!({(TABS): ["/a"], (LAYOUT): layout});
+    let _ = preferences_patch_in_store(&store, &first, Json(pair.clone())).unwrap();
+    assert_eq!(preferences_get_from_store(&store, &first).unwrap().0[LAYOUT], layout);
+    assert!(preferences_get_from_store(&store, &second).unwrap().0.get(LAYOUT).is_none());
+
+    let mut current = pair;
+    merge_preferences_patch(&mut current, &json!({(LAYOUT): {"selected": 1}}));
+    assert_eq!(current[LAYOUT], layout);
+    merge_preferences_patch(&mut current, &json!({(TABS): ["/b"]}));
+    assert!(current.get(LAYOUT).is_none());
+    merge_preferences_patch(&mut current, &json!({(TABS): [null, "/c"], (LAYOUT): layout}));
+    assert_eq!(current[TABS], json!(["/c"]));
+    assert!(current.get(LAYOUT).is_none());
+}
+
+#[test]
 fn tab_aliases_preserve_valid_targets_and_strip_generated_titles() {
     use gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY as TABS;
 

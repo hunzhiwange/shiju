@@ -14,43 +14,107 @@ pub(crate) type SessionUiProjection = desktop_session::session::ui_projection::S
 use desktop_session::session::ui_projection::{load_pins, write_pin};
 
 fn preserves_projection(message: &Message) -> bool {
+    use crate::app::message::{GeneralSettingsMessage, SettingsMessage};
     match message {
-        Message::Chat(event) if crate::app::message::chat::input::is_composer_event(event) => true,
+        Message::Settings(settings) => match settings.as_ref() {
+            #[cfg(any(unix, windows))]
+            SettingsMessage::General(GeneralSettingsMessage::InstanceTick) => true,
+            SettingsMessage::General(GeneralSettingsMessage::TrayTick) => true,
+            _ => false,
+        },
         #[cfg(not(target_arch = "wasm32"))]
-        Message::GitWorkbench(_) => true,
+        Message::Voice(event) => {
+            matches!(event.as_ref(), crate::app::message::voice::Event::HotkeyTick)
+        }
+        Message::Terminal(msg) => match msg.as_ref() {
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::app::message::TerminalMessage::CheckpointWorkspace
+            | crate::app::message::TerminalMessage::PtyEvent(..) => true,
+            crate::app::message::TerminalMessage::Event(_) => true,
+            _ => false,
+        },
         #[cfg(not(target_arch = "wasm32"))]
-        Message::Terminal(crate::app::message::TerminalMessage::PtyEvent(..)) => true,
-        #[cfg(not(target_arch = "wasm32"))]
-        Message::ShijuAppPreview(_) | Message::EmbeddedWebviewMainWindowUnavailable(_) => true,
-        Message::Terminal(crate::app::message::TerminalMessage::Event(_))
-        | Message::View(ViewMessage::WorkBrowserRuntimeTick | ViewMessage::WorkBrowserViewportChanged(_) | ViewMessage::DynamicWorkBrowser(..))
-        | Message::GatewayHealthTick => true,
-        Message::Chat(
-            ChatMessage::SubmitTick
-            | ChatMessage::SessionSaveAck
-            | ChatMessage::QuestionPollTick
-            | ChatMessage::PermissionPollTick
-            | ChatMessage::TodoPollTick
-            | ChatMessage::LoadInputPanelTodos
-            | ChatMessage::QuestionListLoaded(_)
-            | ChatMessage::PermissionListLoaded(_)
-            | ChatMessage::InputPanelTodosLoaded(..),
-        ) => true,
-        Message::None
+        Message::GitWorkbench(_)
+        | Message::ShijuAppPreview(_)
+        | Message::EmbeddedWebviewMainWindowUnavailable(_)
+        | Message::PreviewLspTick => true,
+        Message::GatewayHealthTick
+        | Message::None
+        | Message::AmbientGlowTick
+        | Message::FrostedWallpaperReady { .. }
         | Message::CopyDone
         | Message::Batch(_)
         | Message::ProjectOrdering(_)
         | Message::SessionPinsLoaded(..)
         | Message::SessionDetailsHovered { .. }
-        | Message::SessionDetailsLoaded(..) => true,
-        Message::Chat(
-            ChatMessage::AgentStreamDelta(..)
-            | ChatMessage::AgentStreamDeltaFlush(_)
-            | ChatMessage::AgentStreamSessionSaveFlush(_)
-            | ChatMessage::AgentStreamSessionDeltaSaved { .. },
-        ) => true,
-        Message::View(
-            ViewMessage::PointerMoved(..)
+        | Message::SessionDetailsLoaded(..)
+        | Message::Preview(_)
+        | Message::Editor(_)
+        | Message::ChatMarkdownSelectionChanged { .. } => true,
+        Message::Chat(event) => {
+            crate::app::message::chat::input::is_composer_event(event)
+                || matches!(
+                    event.as_ref(),
+                    ChatMessage::SubmitTick
+                        | ChatMessage::SessionSaveAck
+                        | ChatMessage::QuestionPollTick
+                        | ChatMessage::PermissionPollTick
+                        | ChatMessage::TodoPollTick
+                        | ChatMessage::LoadInputPanelTodos
+                        | ChatMessage::QuestionListLoaded(_)
+                        | ChatMessage::PermissionListLoaded(_)
+                        | ChatMessage::InputPanelTodosLoaded(..)
+                        | ChatMessage::AgentStreamDelta(..)
+                        | ChatMessage::AgentStreamDeltaFlush(_)
+                        | ChatMessage::AgentStreamSessionSaveFlush(_)
+                        | ChatMessage::AgentStreamSessionDeltaSaved { .. }
+                        | ChatMessage::ScrollChanged { .. }
+                        | ChatMessage::VisibleMessageMeasurements(_)
+                        | ChatMessage::ScrollToBottom
+                        | ChatMessage::TodoAnimTick
+                        | ChatMessage::ThinkHover(..)
+                        | ChatMessage::ThinkHoverLeave
+                        | ChatMessage::ToolHover(..)
+                        | ChatMessage::ToolHoverLeave
+                        | ChatMessage::ToolFileHover(_)
+                        | ChatMessage::ToolFileHoverLeave
+                        | ChatMessage::FullscreenOverlayEntered
+                        | ChatMessage::FullscreenOverlayExited
+                        | ChatMessage::InputAreaDragHoverChanged(_)
+                        | ChatMessage::FileReferenceHoverChanged(_)
+                        | ChatMessage::InputChanged(_)
+                        | ChatMessage::Mention(_)
+                        | ChatMessage::InputEditorAction(_)
+                        | ChatMessage::FileSearchInputChanged(_)
+                        | ChatMessage::FileSearchRefreshDue
+                        | ChatMessage::FileSearchNavigateUp
+                        | ChatMessage::FileSearchNavigateDown
+                        | ChatMessage::FileSearchSelectCurrent
+                        | ChatMessage::FileSearchSelect(_)
+                        | ChatMessage::MessageEditorAction(..)
+                        | ChatMessage::SpecialTextEditorAction(..)
+                        | ChatMessage::ToolTextEditorAction(..)
+                        | ChatMessage::MarkdownBlockEditorAction(..)
+                        | ChatMessage::ThinkEditorAction(..)
+                )
+        }
+        Message::View(view) => match view.as_ref() {
+            ViewMessage::SessionAction(action) => {
+                use desktop_workspace::views::project::components::session_actions::Action;
+                matches!(
+                    action,
+                    Action::Check
+                        | Action::Query(_)
+                        | Action::Next(_)
+                        | Action::Earlier
+                        | Action::CloseFind
+                        | Action::Edit(_)
+                )
+            }
+            ViewMessage::WorkBrowserRuntimeTick
+            | ViewMessage::WorkBrowserViewportChanged(_)
+            | ViewMessage::DynamicWorkBrowser(..)
+            | ViewMessage::PointerMoved(..)
             | ViewMessage::ActivityAnimationTick
             | ViewMessage::Subagents(_)
             | ViewMessage::GlobalCursorLeft
@@ -90,50 +154,19 @@ fn preserves_projection(message: &Message) -> bool {
             | ViewMessage::CreateProjectBrowseParent
             | ViewMessage::CreateProjectParentPicked(_)
             | ViewMessage::CreateProjectInitGitToggled(_)
-            | ViewMessage::CreateProjectCancelled,
-        ) => true,
-        Message::Preview(_) | Message::Editor(_) | Message::ChatMarkdownSelectionChanged { .. } => {
-            true
+            | ViewMessage::CreateProjectCancelled => true,
+            _ => false,
+        },
+        Message::Project(project) => {
+            matches!(project.as_ref(), ProjectMessage::SessionUiPrepared { .. })
         }
-        Message::Chat(
-            ChatMessage::ScrollChanged { .. }
-            | ChatMessage::VisibleMessageMeasurements(_)
-            | ChatMessage::ScrollToBottom
-            | ChatMessage::TodoAnimTick
-            | ChatMessage::ThinkHover(..)
-            | ChatMessage::ThinkHoverLeave
-            | ChatMessage::ToolHover(..)
-            | ChatMessage::ToolHoverLeave
-            | ChatMessage::ToolFileHover(_)
-            | ChatMessage::ToolFileHoverLeave
-            | ChatMessage::FullscreenOverlayEntered
-            | ChatMessage::FullscreenOverlayExited
-            | ChatMessage::InputAreaDragHoverChanged(_)
-            | ChatMessage::FileReferenceHoverChanged(_)
-            | ChatMessage::InputChanged(_)
-            | ChatMessage::Mention(_)
-            | ChatMessage::InputEditorAction(_)
-            | ChatMessage::FileSearchInputChanged(_)
-            | ChatMessage::FileSearchRefreshDue
-            | ChatMessage::FileSearchNavigateUp
-            | ChatMessage::FileSearchNavigateDown
-            | ChatMessage::FileSearchSelectCurrent
-            | ChatMessage::FileSearchSelect(_)
-            | ChatMessage::MessageEditorAction(..)
-            | ChatMessage::SpecialTextEditorAction(..)
-            | ChatMessage::ToolTextEditorAction(..)
-            | ChatMessage::MarkdownBlockEditorAction(..)
-            | ChatMessage::ThinkEditorAction(..),
-        ) => true,
-        Message::Project(ProjectMessage::SessionUiPrepared { .. }) => true,
         #[cfg(not(target_arch = "wasm32"))]
-        Message::PreviewLspTick => true,
-        #[cfg(not(target_arch = "wasm32"))]
-        Message::WorkbenchProjects(
+        Message::WorkbenchProjects(event) => matches!(
+            event.as_ref(),
             crate::app::workbench_projects::Event::SearchOpened(_)
-            | crate::app::workbench_projects::Event::SearchChanged(..)
-            | crate::app::workbench_projects::Event::SearchClosed(_),
-        ) => true,
+                | crate::app::workbench_projects::Event::SearchChanged(..)
+                | crate::app::workbench_projects::Event::SearchClosed(_)
+        ),
         _ => false,
     }
 }
@@ -158,7 +191,9 @@ impl App {
                 .await
                 .unwrap_or_else(|| Err("pin write task failed".to_owned()))
             },
-            move |result| Message::Project(ProjectMessage::SessionPinSaved(key.clone(), result)),
+            move |result| {
+                Message::Project(Box::new(ProjectMessage::SessionPinSaved(key.clone(), result)))
+            },
         )
     }
 
@@ -171,6 +206,7 @@ impl App {
         match result {
             Ok(pinned) => {
                 self.session_ui_projection.apply_pin(key, pinned);
+                self.main_windows.bump_shared_projection_revision();
                 self.refresh_session_pins_task()
             }
             Err(error) => self.show_localized_toast(
@@ -187,54 +223,64 @@ impl App {
             ProjectionChange::Preserve
         } else if matches!(
             message,
-            Message::Chat(
-                ChatMessage::AgentToolLifecycle(..)
-                    | ChatMessage::AgentWorkflowNodeUpdate(..)
-                    | ChatMessage::AgentTodoContinuation(..)
-                    | ChatMessage::AgentCollaboration(..)
-                    | ChatMessage::AgentKnowledge(..)
-                    | ChatMessage::KnowledgeDisplay(_)
-                    | ChatMessage::AgentCompactionStatus(..)
-                    | ChatMessage::AgentContextLoaded(..)
-            )
+            Message::Chat(chat)
+                if matches!(
+                    chat.as_ref(),
+                    ChatMessage::AgentToolLifecycle(..)
+                        | ChatMessage::AgentWorkflowNodeUpdate(..)
+                        | ChatMessage::AgentTodoContinuation(..)
+                        | ChatMessage::AgentCollaboration(..)
+                        | ChatMessage::AgentKnowledge(..)
+                        | ChatMessage::KnowledgeDisplay(_)
+                        | ChatMessage::AgentCompactionStatus(..)
+                        | ChatMessage::AgentContextLoaded(..)
+                )
         ) {
             ProjectionChange::Agent
         } else {
             ProjectionChange::All
         };
+        if change == ProjectionChange::All {
+            self.main_windows.bump_shared_projection_revision();
+        }
         if self.session_ui_projection.prepare(change) {
             match message {
                 Message::Chat(event) => {
-                    tracing::debug!(target: "vw_desktop::session_ui", family = "chat", event = ?std::mem::discriminant(event), "sidebar invalidated")
+                    tracing::debug!(target: "vw_desktop::session_ui", family = "chat", event = ?std::mem::discriminant(event.as_ref()), "sidebar invalidated")
                 }
                 Message::View(event) => {
-                    tracing::debug!(target: "vw_desktop::session_ui", family = "view", event = ?std::mem::discriminant(event), "sidebar invalidated")
+                    tracing::debug!(target: "vw_desktop::session_ui", family = "view", event = ?std::mem::discriminant(event.as_ref()), "sidebar invalidated")
                 }
                 Message::Project(event) => {
-                    tracing::debug!(target: "vw_desktop::session_ui", family = "project", event = ?std::mem::discriminant(event), "sidebar invalidated")
+                    tracing::debug!(target: "vw_desktop::session_ui", family = "project", event = ?std::mem::discriminant(event.as_ref()), "sidebar invalidated")
                 }
                 _ => {
                     tracing::debug!(target: "vw_desktop::session_ui", family = "app", event = ?std::mem::discriminant(message), "sidebar invalidated")
                 }
             }
         }
-        matches!(
-            message,
-            Message::Project(
+        match message {
+            Message::Project(project) => matches!(
+                project.as_ref(),
                 ProjectMessage::SessionsLoaded(_)
                     | ProjectMessage::SessionBootstrapLoaded { .. }
                     | ProjectMessage::ProjectSessionsLoaded(..)
                     | ProjectMessage::RecentProjectsLoaded(_)
-            ) | Message::GatewayHealthTick
-                | Message::Chat(
-                    ChatMessage::AgentPostToolRound(..) | ChatMessage::AgentStreamDone(..)
-                )
-        )
+            ),
+            Message::GatewayHealthTick => true,
+            Message::Chat(chat) => matches!(
+                chat.as_ref(),
+                ChatMessage::AgentPostToolRound(..) | ChatMessage::AgentStreamDone(..)
+            ),
+            _ => false,
+        }
     }
 
     pub(crate) fn refresh_session_pins_task(&mut self) -> Task<Message> {
         let generation = self.session_ui_projection.begin_pins_refresh();
-        let projects: HashSet<String> = self.session_state.sessions
+        let projects: HashSet<String> = self
+            .session_state
+            .sessions
             .iter()
             .chain(self.workspace_state.project_sessions.values().flatten())
             .map(|session| session.project_id.clone())
@@ -245,7 +291,7 @@ impl App {
                     .await
                     .unwrap_or_else(|| Err("读取置顶会话任务失败".to_string()))
             },
-            move |result| Message::SessionPinsLoaded(generation, result),
+            move |result| Message::SessionPinsLoaded(generation, result.map(Box::new)),
         )
     }
 
@@ -254,7 +300,12 @@ impl App {
         generation: u64,
         result: Result<HashSet<(String, String)>, String>,
     ) {
+        let changed = generation == self.session_ui_projection.pins_generation
+            && result.as_ref().is_ok_and(|pins| *pins != self.session_ui_projection.pinned);
         self.session_ui_projection.apply_pins(generation, result);
+        if changed {
+            self.main_windows.bump_shared_projection_revision();
+        }
     }
 }
 

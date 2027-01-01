@@ -15,7 +15,7 @@ impl App {
         let client = crate::app::gateway_client().ok();
         Task::perform(
             desktop_session::session::hover_details::load_session_hover_details(client, session_id, project_id, directory),
-            |(id, details)| Message::SessionDetailsLoaded(id, details),
+            |(id, details)| Message::SessionDetailsLoaded(id, Box::new(details)),
         )
     }
 }

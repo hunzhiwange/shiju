@@ -82,6 +82,10 @@ impl SessionViewSnapshot {
     }
 
     pub(crate) fn chat(&self) -> &[ChatMessage] { self.0.chat() }
+    pub(crate) fn usage(&self) -> (&[session_ui_types::ChatSessionStep], &session_ui_types::TokenUsage) {
+        (&self.0.active_session_view_state.steps, &self.0.usage)
+    }
+    pub(crate) fn message_ids(&self) -> &[Option<String>] { &self.0.chat_message_ids }
     pub(crate) fn content_signature(&self) -> u64 { self.0.content_signature() }
     pub(crate) fn estimated_bytes(&self) -> usize {
         self.0.estimated_bytes(self.0.active_session_view_state.estimated_bytes())

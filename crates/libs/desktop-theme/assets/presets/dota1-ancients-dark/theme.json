@@ -1,0 +1,50 @@
+{
+  "id": "dota1-ancients-dark",
+  "name": "dota1 冰封王座",
+  "tagline": "YaphetS 影魔中路对线，河道兵线铺满聊天区，底栏嵌入经典小地图与英雄装备。",
+  "palette": {
+    "background": "#0a111a",
+    "text": "#e7f1fa",
+    "primary": "#42a8f5",
+    "success": "#45bf72",
+    "warning": "#e6ab42",
+    "danger": "#eb5a50"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#0e1724",
+    "panel_border": "#29496b",
+    "input_bg": "#111d2e",
+    "input_border": "#315880",
+    "input_text": "#e7f1fa",
+    "button_bg": "#186bb5",
+    "button_text": "#ffffff",
+    "radius_px": 5,
+    "panel_alpha": 216,
+    "chat_header_alpha": 138,
+    "chat_body_alpha": 216,
+    "chat_input_alpha": 224,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 58,
+    "hairline_alpha": 11,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 174,
+    "topbar_alpha": 214,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

@@ -110,17 +110,34 @@ fn append_error(label: &mut String, i: I18n, error: Option<vw_api_session::Colla
     }
 }
 
-fn node_label(i: I18n, n: &Attempt, facts: &Facts) -> String {
-    let phase = match n.phase {
-        Phase::Plan => i.__("规划"),
+fn phase_label(i: I18n, phase: Phase, attempt: u64) -> &'static str {
+    match phase {
+        Phase::Plan => i.__("主会话规划"),
         Phase::Delegate => i.__("委派"),
-        Phase::Review if n.attempt > 1 => i.__("复审"),
+        Phase::Review if attempt > 1 => i.__("复审"),
         Phase::Review => i.__("审查"),
         Phase::Revise => i.__("修订"),
         Phase::Implement => i.__("实现"),
         Phase::Verify => i.__("验证"),
         Phase::Summarize => i.__("汇总"),
-    };
+    }
+}
+
+pub fn plan_summary(i: I18n, n: &Attempt) -> Option<String> {
+    if n.phase != Phase::Plan || n.plan.is_empty() {
+        return None;
+    }
+    let mut summary = i.__("主会话规划").to_owned();
+    for (index, step) in n.plan.iter().enumerate() {
+        let phase = phase_label(i, step.phase, step.key.attempt);
+        let agent = session_ui_types::collaboration_line(&step.agent_key);
+        summary.push_str(&format!("\n{}. {phase} · {agent}", index + 1));
+    }
+    Some(summary)
+}
+
+fn node_label(i: I18n, n: &Attempt, facts: &Facts) -> String {
+    let phase = phase_label(i, n.phase, n.attempt);
     let role = facts.display_name.as_deref().unwrap_or(&n.agent_key);
     let title = chat::collaboration_attempt(i, role, n.attempt, "");
     let mut label = format!("♙ {title}\n{phase} · {} · v{}", badge(i, n.status), n.version);

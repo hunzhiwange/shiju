@@ -27,6 +27,7 @@ impl<'a> WorkspaceLinks<'a> {
             visible: std::rc::Rc::new(move |t| visible.visible_target(t)),
             open: std::rc::Rc::new(move |_, t| open.open(t)),
             thumbnail: std::rc::Rc::new(|_, _| None),
+            inline_video: None,
         }
     }
 }

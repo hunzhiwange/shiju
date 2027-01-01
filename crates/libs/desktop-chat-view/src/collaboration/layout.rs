@@ -103,10 +103,17 @@ impl Graph {
                 let n = &nodes[index];
                 let x = rail + col as f32 * (w + GAP);
                 let id = NodeId { step: n.step_id.clone(), attempt: n.attempt };
-                let detail = (info[index].public_report || view.detail(&id.step, id.attempt).is_some())
+                let target = view.detail(&id.step, id.attempt);
+                let detail = (info[index].public_report || target.is_some())
                     .then(|| Target::Details(id.clone()));
-                let mut height =
-                    add(node_label(i, n, &info[index]), detail, failed(n.status), x, y, w);
+                let mut label = node_label(i, n, &info[index]);
+                if matches!(target, Some(session_ui_types::CollaborationDetail::ChildSession(_))) {
+                    label.push_str(&format!("\n↗ {}", i.__("打开子会话")));
+                } else if info[index].public_report && n.phase == Phase::Plan && !n.plan.is_empty()
+                {
+                    label.push_str(&format!("\n▸ {}", i.__("查看计划")));
+                }
+                let mut height = add(label, detail, failed(n.status), x, y, w);
                 if !n.evidence_refs.is_empty()
                     && view.node_actions(&id.step, id.attempt).contains(&Action::ViewEvidence)
                 {

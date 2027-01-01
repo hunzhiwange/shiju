@@ -243,6 +243,7 @@ impl RenderFixture {
         let links = self.workspace_links();
         let open = links.clone();
         MessageViewSnapshot {
+            user_references: None,
             collaboration: None,
             knowledge: None,
             changes: None,
@@ -279,6 +280,7 @@ impl RenderFixture {
                 visible: Rc::new(move |t| links.visible_target(t)),
                 open: Rc::new(move |_, t| Message::View(open.open(t))),
                 thumbnail: Rc::new(|_, _| None),
+                inline_video: None,
             },
             emit: Rc::new(action),
             tools: ToolViews {

@@ -416,9 +416,12 @@ async fn knowledge_store_from_global_config(
     tenant: TenantScope,
 ) -> Result<Arc<SqliteKnowledgeStore>, ApiError> {
     let config = agent_config::runtime::get().await;
-    let home = agent_paths::paths().home;
-    agent_knowledge::runtime_store::cached_knowledge_store_from_config_async(config, &home, tenant)
-        .await
+    agent_knowledge::runtime_store::cached_knowledge_store_from_config_async(
+        config,
+        &agent_paths::paths().home,
+        tenant,
+    )
+    .await
 }
 
 fn knowledge_store_from_config(

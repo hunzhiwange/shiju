@@ -421,7 +421,6 @@ impl MainWindows {
         self.redraw_requests.clone_from(&self.ordered_ids);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn inactive_mut(&mut self) -> impl Iterator<Item = &mut MainWindowState> {
         self.inactive.values_mut()
     }

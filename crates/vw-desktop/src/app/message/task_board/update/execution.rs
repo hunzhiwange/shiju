@@ -6,7 +6,7 @@ fn wake_agent_scheduler_after_registering_pending(
     app: &crate::app::App,
     mapper: fn(Result<AgentSchedulerWakeResponse, String>) -> TaskBoardMessage,
 ) -> iced::Task<crate::app::Message> {
-    let Some(project_path) = app.navigation_tabs.project_path.clone() else {
+    let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
         return iced::Task::none();
     };
     let Some(workflow) = app.task_board.task_board_settings.workflow() else {
@@ -37,7 +37,7 @@ fn wake_agent_scheduler_after_registering_pending(
                 .await?;
             Ok(response)
         },
-        move |result| Message::TaskBoard(mapper(result)),
+        move |result| Message::TaskBoard(Box::new(mapper(result))),
     )
 }
 
@@ -55,8 +55,9 @@ pub(super) fn update(app: &mut crate::app::App, message: TaskBoardMessage) -> ic
         app.task_board.task_board_next_scheduler_tick_at_ms =
             next_deadline_ms(scheduler_tick_interval_secs(app));
     }
+    let mut project_path = app.board_project().clone();
     let mut state = ExecutionState {
-        project_path: &mut app.navigation_tabs.project_path,
+        project_path: &mut project_path,
         task_board_settings: &mut app.task_board.task_board_settings,
         task_board_tasks: &mut app.task_board.task_board_tasks,
         task_board_executor: &mut app.task_board.task_board_executor,
@@ -70,7 +71,7 @@ pub(super) fn update(app: &mut crate::app::App, message: TaskBoardMessage) -> ic
     let mut tasks = Vec::new();
     for effect in effects {
         match effect {
-            ExecutionEffect::Message(message) => tasks.push(iced::Task::done(Message::TaskBoard(message))),
+            ExecutionEffect::Message(message) => tasks.push(iced::Task::done(Message::TaskBoard(Box::new(message)))),
             ExecutionEffect::Error(error) => tasks.push(app.show_error_toast(error)),
             ExecutionEffect::SyncLogs(task) => {
                 if let Some(task) = task {
@@ -113,7 +114,7 @@ pub(super) fn dispatch_tick(app: &mut App) -> iced::Task<Message> {
         iced::Task::none()
     };
     let wake = if app.task_board.scheduler_dispatch_enabled == Some(true)
-        && app.navigation_tabs.project_path.is_some()
+        && app.resource_tabs.boards.project(&app.navigation_tabs).is_some()
         && now >= app.task_board.task_board_next_scheduler_tick_at_ms
     {
         update(app, TaskBoardMessage::ExecutionTick)

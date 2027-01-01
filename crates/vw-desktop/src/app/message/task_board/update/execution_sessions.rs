@@ -5,7 +5,7 @@ use vw_api_agent_scheduler::AgentSchedulerTaskLogsResponse;
 use crate::app::message::TaskBoardMessage;
 use crate::app::state::TaskBoardDetailTab;
 use crate::app::subagents::execution;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 
 pub(super) fn sync(
     app: &mut App,
@@ -63,19 +63,19 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 return Task::none();
             }
             state.pending_poll = None;
-            if app.navigation_tabs.screen != Screen::TaskBoard
+            if !app.task_board_active()
                 || !execution::log_scope_matches(app)
                 || generation < app.task_board.task_board_workflow_generation
             {
                 return Task::none();
             }
             let Ok(mut logs) = result else { return Task::none() };
-            let Some(project) = app.navigation_tabs.project_path.clone() else { return Task::none() };
+            let Some(project) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else { return Task::none() };
             let update = sync(app, &project, generation, &mut logs);
             let _ = super::apply_agent_scheduler_logs(app, logs);
             Task::batch([update, execution::refresh_initial_history(app)])
         }
-        _ if app.navigation_tabs.screen != Screen::TaskBoard => Task::none(),
+        _ if !app.task_board_active() => Task::none(),
         Event::OpenFromHistory { task_id, run_id } => {
             if !execution::log_scope_matches(app)
                 || !app.task_board.task_board_viewing_logs.as_ref().is_some_and(|task| task.id == task_id)
@@ -113,7 +113,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             super::detail_update::update(app, desktop_task_board::detail::Event::Reload)
         }
         Event::Refresh => {
-            match (&app.navigation_tabs.project_path, &app.task_board.task_board_viewing_logs) {
+            match (app.resource_tabs.boards.project(&app.navigation_tabs), &app.task_board.task_board_viewing_logs) {
                 (Some(project), Some(task)) => super::sync_agent_scheduler_logs_for_project_path(
                     project.clone(),
                     task.id.clone(),

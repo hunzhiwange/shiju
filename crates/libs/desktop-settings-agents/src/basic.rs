@@ -1,5 +1,4 @@
 use crate::help::{settings_group_heading_with_help, settings_flexible_row_with_help};
-use crate::shared::section_card;
 use crate::message::{Event, AgentsMessage};
 use crate::state::*;
 
@@ -15,8 +14,8 @@ pub fn shows_registration_controls(entry: &DelegateAgentSettingsEntry) -> bool {
     entry.can_disable
 }
 
-pub fn shows_delegation_controls(entry: &DelegateAgentSettingsEntry) -> bool {
-    !entry.role_controls_locked
+fn shows_delegation_limits(entry: &DelegateAgentSettingsEntry) -> bool {
+    !entry.role_controls_locked && matches!(entry.runtime, config_agent_profile::AgentRuntime::Native)
 }
 
 pub fn view<'a>(
@@ -213,41 +212,28 @@ pub fn view<'a>(
             .into(),
     );
 
-    let delegation_section: Element<'_, Event> = if shows_delegation_controls(entry) {
-        column![
-            settings_group_heading_with_help(input.help,
-                i18n,
-                input.theme,
-                tr(input.locale, "子智能体委托"),
-                tr(
-                    input.locale,
-                    "控制该 Agent 是否可被平台委托；原生引擎还可配置发起委托的并发上限。"
-                )
-            ),
-            settings_group_card(
-                column![
-                    allow_as_subagent_row,
-                    native.then(settings_divider),
-                    native.then_some(max_parallel_subagents_row),
-                    native.then(settings_divider),
-                    native.then_some(max_depth_row),
-                ]
-                .spacing(12),
-            )
-            .padding([14, 0]),
-        ]
-        .spacing(8)
-        .into()
-    } else {
-        section_card(
-            tr(input.locale, "角色边界"),
-            tr(
-                input.locale,
-                "委托资格、并发上限和递归深度由内置角色目录固定，不能在此放宽。",
-            ),
+    let limits = shows_delegation_limits(entry);
+    let delegation_section = column![
+        settings_group_heading_with_help(
+            input.help,
+            i18n,
+            input.theme,
+            tr(input.locale, "子智能体委托"),
+            tr(input.locale, "只有开启后，该 Agent 才会出现在 AgentTool 的可选列表中。"),
+        ),
+        settings_group_card(
+            column![
+                allow_as_subagent_row,
+                limits.then(settings_divider),
+                limits.then_some(max_parallel_subagents_row),
+                limits.then(settings_divider),
+                limits.then_some(max_depth_row),
+            ]
+            .spacing(12),
         )
-        .into()
-    };
+        .padding([14, 0]),
+    ]
+    .spacing(8);
 
     let runtime_section = native.then(|| {
         settings_group_card(

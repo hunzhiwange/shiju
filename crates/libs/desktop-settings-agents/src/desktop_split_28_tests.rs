@@ -203,7 +203,7 @@ fn agents_settings_patch_uses_current_main_model_and_combines_runtime_fields() {
 
     assert_eq!(patch["agents"]["main"]["provider"], "openrouter");
     assert_eq!(patch["agents"]["main"]["model"], "glm-5");
-    assert!(patch["agents"]["main"].get("allow_as_subagent").is_none());
+    assert_eq!(patch["agents"]["main"]["allow_as_subagent"], false);
     assert_eq!(patch["agents"]["main"]["max_parallel_subagents"], 3);
     assert_eq!(patch["agents"]["main"]["max_iterations"], 50_002);
     assert_eq!(patch["agents"]["main"]["max_history_messages"], 456);
@@ -316,7 +316,8 @@ fn fresh_agents_settings_patch_preserves_builtin_role_boundaries() {
     let patch = build_agents_settings_patch(&entries).expect("fresh settings should serialize");
     let researcher = &patch["agents"]["researcher"];
 
-    for field in ["allow_as_subagent", "max_parallel_subagents", "max_depth", "agentic"] {
+    assert_eq!(researcher["allow_as_subagent"], true);
+    for field in ["max_parallel_subagents", "max_depth", "agentic"] {
         assert!(researcher.get(field).is_none(), "unexpected fixed boundary: {field}");
     }
     assert_eq!(researcher["max_iterations"], 50_000);
@@ -343,6 +344,29 @@ fn agents_settings_patch_removes_legacy_general_entry() {
     let patch = build_agents_settings_patch(&entries).expect("settings patch should serialize");
 
     assert_eq!(patch["agents"].get("general"), Some(&Value::Null));
+}
+
+#[test]
+fn primary_agent_subagent_opt_out_survives_saving_the_profile() {
+    for key in ["main", "shiju-butler"] {
+        let mut app = test_app();
+        let draft = DelegateAgentSettingsEntry::from_config(key, None);
+        assert!(draft.allow_as_subagent);
+        app.profile_modal = Some(draft);
+        let _ = update(
+            &mut app,
+            SettingsMessage::Agents(AgentsMessage::AllowAsSubagentToggled(key.into(), false)),
+        );
+        let draft = app.profile_modal.as_ref().unwrap();
+        let patch = build_agents_settings_patch(std::slice::from_ref(draft)).unwrap();
+        assert_eq!(patch["agents"][key]["allow_as_subagent"], false);
+        let saved = serde_json::from_value(patch["agents"][key].clone()).unwrap();
+        let merged = config_agent::merged_agent_configs(&std::collections::HashMap::from([
+            (key.to_owned(), saved),
+        ]));
+        assert!(!merged[key].allow_as_subagent);
+        assert!(merged[key].enabled);
+    }
 }
 
 #[test]

@@ -411,7 +411,6 @@ pub fn build_agents_settings_patch(
         } else {
             agent = serde_json::json!({
                 "enabled": if entry.key == MAIN_AGENT_KEY { true } else { entry.enabled },
-                "allow_as_subagent": entry.allow_as_subagent,
                 "max_parallel_subagents": entry.max_parallel_subagents.clamp(1, config_agent::MAX_PARALLEL_SUBAGENTS as u32),
                 "provider": provider,
                 "model": model,
@@ -426,6 +425,7 @@ pub fn build_agents_settings_patch(
             .expect("agent settings patch is an object")
             .clone();
         }
+        agent.insert("allow_as_subagent".to_string(), entry.allow_as_subagent.into());
         agent.insert(
             "max_history_messages".to_string(),
             serde_json::json!(entry

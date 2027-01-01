@@ -785,7 +785,7 @@ async fn help_rollout_08_identity_and_tools_keep_controls_visible() {
             assert_help_dismissed(&mut identity, &mut renderer, &theme);
         }
         let mut tools = Scene::new(inputs::tools(&app, draft), &mut renderer, width, 1000);
-        tools.geometry(&renderer).label(tr(locale, "未选择的工具不可调用。"));
+        tools.geometry(&renderer).label(tr(locale, "其他可用工具可在对话中按需选择。"));
         assert_contextual_help(
             &mut tools,
             &mut renderer,
@@ -1057,13 +1057,13 @@ async fn settings_help_gap_05_fixed_role_and_tool_controls_remain_visible() {
         let geometry = scene.geometry(&renderer);
         for label in [
             "更改后用于新会话。",
-            "角色边界",
-            "委托资格、并发上限和递归深度由内置角色目录固定，不能在此放宽。",
+            "子智能体委托",
+            "允许作为子智能体",
         ] {
             geometry.label(label);
         }
         for label in
-            ["删除智能体", "允许作为子智能体", "固定运行引擎：native"]
+            ["删除智能体", "最大深度", "并行子智能体数量", "固定运行引擎：native"]
         {
             assert!(!geometry.labels.iter().any(|(value, _)| value == label), "{label}");
         }
@@ -1079,14 +1079,14 @@ async fn settings_help_gap_05_fixed_role_and_tool_controls_remain_visible() {
     app.agents_settings.active_detail_tab = AGENT_DETAIL_TOOLS_TAB.into();
     let mut scene = Scene::new(profile(&app), &mut renderer, 420, 820);
     let geometry = scene.geometry(&renderer);
-    geometry.label("未选择的工具不可调用。");
+    geometry.label("其他可用工具可在对话中按需选择。");
     assert_modal_help(
         &mut scene,
         &mut renderer,
         &app.app_theme,
         app.desktop_locale,
-        "注册工具",
-        "选择在对话开始时注册给模型的工具。",
+        "默认工具",
+        "选择智能体在每轮对话中默认使用的工具。",
     );
     let toggle = scroll_to(&mut scene, &mut renderer, geometry.label("screenshot"));
     assert!(matches!(scene.click(&mut renderer, toggle.center()).as_slice(),

@@ -77,6 +77,23 @@ fn loaded_completed_todos_auto_collapse_open_panel() {
 }
 
 #[test]
+fn blocked_items_stay_visible_until_resolved_or_cancelled() {
+    let mut app = Fixture {
+        active_session_id: Some("active".to_string()),
+        ..Default::default()
+    };
+    for (status, expanded) in [("blocked", true), ("cancelled", false)] {
+        super::apply_loaded_session_todos(
+            &mut app.panel(),
+            "active".to_string(),
+            Ok(vec![todo("1", "completed"), todo("2", status)]),
+        );
+        assert_eq!(app.chat_todo_expanded, expanded);
+        assert_eq!(app.chat_todo_items[1].status, status);
+    }
+}
+
+#[test]
 fn loaded_todos_error_records_session_and_clears_items() {
     let mut app = Fixture {
         active_session_id: Some("active".to_string()),

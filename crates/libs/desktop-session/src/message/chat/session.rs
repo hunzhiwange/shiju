@@ -36,8 +36,20 @@ pub fn compose_query_with_session_context(
     selected_skills: &[String],
     selected_shiju_skills: &[ShijuSkillSelection],
 ) -> String {
+    compose_query_with_context(query, selected_tools, selected_skills, selected_shiju_skills, None)
+}
+
+pub fn compose_query_with_context(
+    query: &str,
+    selected_tools: &[String],
+    selected_skills: &[String],
+    selected_shiju_skills: &[ShijuSkillSelection],
+    orchestration: Option<String>,
+) -> String {
     let trimmed = query.trim();
-    if selected_tools.is_empty() && selected_skills.is_empty() && selected_shiju_skills.is_empty() {
+    if selected_tools.is_empty() && selected_skills.is_empty() && selected_shiju_skills.is_empty()
+        && orchestration.is_none()
+    {
         return trimmed.to_string();
     }
     let mut effective_skills = selected_skills.to_vec();
@@ -68,6 +80,7 @@ pub fn compose_query_with_session_context(
                 .to_string(),
         );
     }
+    lines.extend(orchestration);
     lines.push("</session_control_selection>".to_string());
 
     let context = lines.join("\n");

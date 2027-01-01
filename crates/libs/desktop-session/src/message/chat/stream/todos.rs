@@ -5,6 +5,10 @@ pub struct TodoPanel<'a> {
  pub chat_todo_expanded: &'a mut bool,
  pub chat_todo_anim: &'a mut f32,
 }
+fn has_unfinished_items(todos: &[todo_types::Todo]) -> bool {
+    todos.iter().any(|todo| !matches!(todo.status.as_str(), "completed" | "cancelled"))
+}
+
 pub fn maybe_auto_collapse_todo_panel(app: &mut TodoPanel<'_>) -> bool {
     if !(*app.chat_todo_expanded) && (*app.chat_todo_anim) <= 0.001 {
         return false;
@@ -21,10 +25,7 @@ pub fn maybe_auto_collapse_todo_panel(app: &mut TodoPanel<'_>) -> bool {
     }
 
     let todos = &(*app.chat_todo_items);
-    if todos.is_empty() {
-        return false;
-    }
-    if todos.iter().any(|t| t.status != "completed") {
+    if todos.is_empty() || has_unfinished_items(todos) {
         return false;
     }
 
@@ -52,10 +53,7 @@ pub fn apply_loaded_session_todos(
         Ok(todos) => {
             (*app.chat_todo_session_id) = Some(session_id);
             (*app.chat_todo_items) = todos;
-            if session_changed
-                && !(*app.chat_todo_items).is_empty()
-                && (*app.chat_todo_items).iter().any(|todo| todo.status != "completed")
-            {
+            if session_changed && has_unfinished_items(app.chat_todo_items) {
                 (*app.chat_todo_expanded) = true;
                 (*app.chat_todo_anim) = 1.0;
             }

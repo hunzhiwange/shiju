@@ -277,10 +277,10 @@ async fn metric_deadline(task: iced::Task<crate::app::Message>) -> EditorMessage
     use iced_runtime::futures::futures::StreamExt;
 
     let mut actions = iced_runtime::task::into_stream(task).expect("slider must schedule a commit");
-    let Some(iced_runtime::Action::Output(Message::Editor(
-        message @ EditorMessage::CommitMetricsDue(_),
-    ))) = actions.next().await
-    else {
+    let Some(iced_runtime::Action::Output(Message::Editor(editor))) = actions.next().await else {
+        panic!("expected a scheduled metrics commit");
+    };
+    let message @ EditorMessage::CommitMetricsDue(_) = *editor else {
         panic!("expected a scheduled metrics commit");
     };
     message
@@ -467,12 +467,10 @@ fn editor_metrics_preview_commits_latest_once() {
                 });
                 max_patch_time = max_patch_time.max(start.elapsed());
                 requests = result.0;
-                let Some(iced_runtime::Action::Output(Message::Editor(
-                    EditorMessage::ConfigSaved(Ok(())),
-                ))) = result.1
-                else {
+                let Some(iced_runtime::Action::Output(Message::Editor(editor))) = result.1 else {
                     panic!("expected successful editor save");
                 };
+                assert!(matches!(editor.as_ref(), EditorMessage::ConfigSaved(Ok(()))));
                 let next = update(&mut app, EditorMessage::ConfigSaved(Ok(())));
                 if app.preview_state.editor_config_persistence.wait_for_idle().is_some() {
                     save = Some(next);
@@ -544,7 +542,7 @@ fn editor_settings_save_ignores_gateway_delay_and_persists_latest() {
         let Message::Editor(message) = message else {
             panic!("save task must report an editor message");
         };
-        update(app, message)
+        update(app, *message)
     }
 
     fn patch(request: &str) -> serde_json::Value {

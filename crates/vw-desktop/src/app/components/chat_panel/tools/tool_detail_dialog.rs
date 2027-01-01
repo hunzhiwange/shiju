@@ -27,7 +27,7 @@ fn input(app: &App) -> DetailInput<'_> {
     }
 }
 fn map(message: Local) -> Message {
- Message::Chat(match message {
+ Message::Chat(Box::new(match message {
  Local::CloseToolDetail => ChatMessage::CloseToolDetail,
  Local::CopyToolDetail(kind) => ChatMessage::CopyToolDetail(kind),
  Local::ToolDetailEditorAction(action) => ChatMessage::ToolDetailEditorAction(action),
@@ -41,7 +41,7 @@ fn map(message: Local) -> Message {
  Local::ToolDetailContextMenuCut => ChatMessage::ToolDetailContextMenuCut,
  Local::ToolDetailContextMenuPaste => ChatMessage::ToolDetailContextMenuPaste,
  Local::ToolDetailContextMenuDelete => ChatMessage::ToolDetailContextMenuDelete,
- })
+ }))
 }
 pub fn tool_detail_dialog_view(app: &App) -> Option<iced::Element<'_, Message>> {
     let dialog = app.chat_interaction.tool_detail_dialog.as_ref()?;
@@ -63,7 +63,7 @@ pub(crate) fn with_tool_detail_dialog<'a>(
     let card = panel
         .filter(|panel| crate::app::subagents::tool_detail_visible(app, panel))
         .and_then(|_| domain::tool_detail_dialog_card(input(app)));
-    let close = Message::Chat(ChatMessage::CloseToolDetail);
+    let close = Message::Chat(Box::new(ChatMessage::CloseToolDetail));
     let open = card.is_some();
     let layer = settings_optional_modal_overlay(base, card.map(|card| (close.clone(), card.map(map))));
     if open {

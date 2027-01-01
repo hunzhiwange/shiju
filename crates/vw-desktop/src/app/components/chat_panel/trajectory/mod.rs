@@ -39,7 +39,7 @@ pub(crate) fn view(app: &App) -> iced::Element<'_, Message> {
     )
     .map(|event| {
         use desktop_chat_view::trajectory::view::Message as Event;
-        Message::Chat(match event {
+        Message::Chat(Box::new(match event {
             Event::TrajectoryRecordSelected(id) => ChatMessage::TrajectoryRecordSelected(id),
             Event::TrajectoryDurationToggled => ChatMessage::TrajectoryDurationToggled,
             Event::TrajectoryTurnsToggled => ChatMessage::TrajectoryTurnsToggled,
@@ -77,7 +77,7 @@ pub(crate) fn view(app: &App) -> iced::Element<'_, Message> {
                     }
                 }
             }
-        })
+        }))
     })
 }
 

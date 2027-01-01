@@ -1,7 +1,7 @@
 use crate::app::{Message, message};
 use desktop_chat_tools::advanced_input::Message as LocalMessage;
 pub(super) fn map_message(local: LocalMessage) -> Message {
-    Message::Chat(match local {
+    Message::Chat(Box::new(match local {
         LocalMessage::OpenSubagent(id) => {
             return crate::app::subagents::message(crate::app::subagents::Event::Open(id));
         }
@@ -12,5 +12,5 @@ pub(super) fn map_message(local: LocalMessage) -> Message {
             message::ChatMessage::OpenMessageContextMenu { target, x, y, text }
         }
         LocalMessage::Text(v) => return super::super::tool_text_support::map_message(v),
-    })
+    }))
 }

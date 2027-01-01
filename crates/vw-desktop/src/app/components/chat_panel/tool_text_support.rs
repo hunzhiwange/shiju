@@ -16,10 +16,10 @@ pub(crate) fn text_state(app: &App) -> domain::ToolTextState<'_> {
     }
 }
 pub(crate) fn map_message(message: domain::Message) -> Message {
-    Message::Chat(match message {
+    Message::Chat(Box::new(match message {
         domain::Message::SpecialTextEditorAction(m, t, a) => message::ChatMessage::SpecialTextEditorAction(m, t, a),
         domain::Message::ToolTextEditorAction(m, t, x, a) => message::ChatMessage::ToolTextEditorAction(m, t, x, a),
-    })
+    }))
 }
 pub fn selected_chat_text_for_message(app: &App, msg_idx: usize) -> Option<String> { domain::selected_chat_text_for_message(&text_state(app), msg_idx) }
 pub fn selected_chat_text_for_tool(app: &App, msg_idx: usize, tool_idx: usize) -> Option<String> { domain::selected_chat_text_for_tool(&text_state(app), msg_idx, tool_idx) }

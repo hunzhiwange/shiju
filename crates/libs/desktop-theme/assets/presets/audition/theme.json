@@ -1,0 +1,50 @@
+{
+  "id": "audition",
+  "name": "劲舞团 天台斗舞",
+  "tagline": "晴空下的天台舞池，两位街舞选手跟着方向箭头斗舞。",
+  "palette": {
+    "background": "#eafaff",
+    "text": "#08283f",
+    "primary": "#006a85",
+    "success": "#1f8f62",
+    "warning": "#d17b15",
+    "danger": "#d62f48"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#f3fcff",
+    "panel_border": "#78bfd4",
+    "input_bg": "#ffffff",
+    "input_border": "#78bfd4",
+    "input_text": "#08283f",
+    "button_bg": "#006a85",
+    "button_text": "#ffffff",
+    "radius_px": 10,
+    "panel_alpha": 212,
+    "chat_header_alpha": 74,
+    "chat_body_alpha": 198,
+    "chat_input_alpha": 228,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 86,
+    "hairline_alpha": 12,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 154,
+    "topbar_alpha": 206,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

@@ -19,7 +19,7 @@ pub use conversion::{
 pub use hsv::Hsv;
 pub use pickers::{AlphaPicker, HuePicker, SaturationValuePicker};
 pub use render_full::{
-    render_color_picker, render_opaque_color_picker, render_opaque_color_picker_with_commit,
+    color_input_row, render_color_picker, render_opaque_color_picker, render_opaque_color_picker_with_commit,
 };
 pub use render_mini::render_mini_color_picker;
 
@@ -65,4 +65,19 @@ pub enum Message {
     ColorCommitted(iced::Color),
     FormatChanged(ColorFormat),
     Eyedropper,
+}
+
+fn sample_preview<'a, M: Clone + 'a>(
+    preview: iced::Element<'a, M>,
+    sample: M,
+) -> iced::Element<'a, M> {
+    if cfg!(target_os = "macos") {
+        iced::widget::button(preview)
+            .padding(0)
+            .style(iced::widget::button::text)
+            .on_press(sample)
+            .into()
+    } else {
+        preview
+    }
 }

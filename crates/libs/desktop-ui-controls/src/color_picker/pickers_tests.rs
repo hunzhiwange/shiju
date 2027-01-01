@@ -97,8 +97,8 @@ fn saturation_value_picker_publishes_press_drag_and_release_values() {
     assert_close(observed[0].v, 0.75);
     assert_close(observed[1].s, 1.0);
     assert_close(observed[1].v, 0.0);
-    assert_close(observed[2].s, 0.25);
-    assert_close(observed[2].v, 0.75);
+    assert_close(observed[2].s, 1.0);
+    assert_close(observed[2].v, 0.0);
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn hue_picker_only_drags_after_left_press_and_maps_full_width_to_360_degrees() {
 }
 
 #[test]
-fn hue_picker_publishes_drag_updates_and_current_hue_on_release() {
+fn hue_picker_publishes_drag_updates_and_release_position() {
     let observed = Rc::new(RefCell::new(Vec::new()));
     let picker = HuePicker {
         hsv: Hsv { h: 45.0, s: 0.5, v: 0.8 },
@@ -250,12 +250,12 @@ fn hue_picker_publishes_drag_updates_and_current_hue_on_release() {
     assert_eq!(observed.len(), 3);
     assert_close(observed[0].h, 0.0);
     assert_close(observed[1].h, 180.0);
-    assert_close(observed[2].h, 45.0);
+    assert_close(observed[2].h, 180.0);
     assert!(!state.is_dragging);
 }
 
 #[test]
-fn alpha_picker_rejects_outside_events_and_restores_current_alpha_on_release() {
+fn alpha_picker_rejects_outside_events_and_keeps_clicked_alpha_on_release() {
     let observed = Rc::new(RefCell::new(Vec::new()));
     let picker = AlphaPicker {
         rgb: iced::Color::from_rgb(0.2, 0.4, 0.6),
@@ -316,7 +316,7 @@ fn alpha_picker_rejects_outside_events_and_restores_current_alpha_on_release() {
     let observed = observed.borrow();
     assert_eq!(observed.len(), 2);
     assert_close(observed[0], 0.5);
-    assert_close(observed[1], 0.35);
+    assert_close(observed[1], 0.5);
 }
 
 #[test]
@@ -370,4 +370,16 @@ fn alpha_picker_publishes_drag_updates_only_while_dragging() {
     assert_eq!(observed.len(), 2);
     assert_close(observed[0], 0.0);
     assert_close(observed[1], 1.0);
+}
+
+#[test]
+fn releasing_outside_or_losing_focus_ends_color_drag() {
+    for event in [
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        Event::Window(iced::window::Event::Unfocused),
+    ] {
+        let mut dragging = true;
+        assert!(super::drag_position(&mut dragging, &event, bounds(), mouse::Cursor::Unavailable).is_none());
+        assert!(!dragging);
+    }
 }

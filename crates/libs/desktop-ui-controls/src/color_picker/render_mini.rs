@@ -425,6 +425,8 @@ where
             ..Default::default()
         });
 
+    let sample = on_eyedropper();
+    let preview = super::sample_preview(preview.into(), sample.clone());
     let eyedropper_icon = svg(assets::get_icon(Icon::Pen))
         .width(10)
         .height(10)
@@ -438,10 +440,11 @@ where
     let eyedropper = button(eyedropper_icon)
         .style(if picking { primary_action_btn_style } else { button::secondary })
         .padding(4)
-        .on_press((on_eyedropper)());
+        .on_press(sample);
+    let eyedropper = cfg!(target_os = "macos").then_some(eyedropper);
 
     let controls_row =
-        row![preview, format_switcher, eyedropper].spacing(5).align_y(iced::Alignment::Center);
+        row![preview, format_switcher].extend(eyedropper.map(Element::from)).spacing(5).align_y(iced::Alignment::Center);
 
     column![sv_picker, hue_picker, a_slider, controls_row, inputs].spacing(5).into()
 }

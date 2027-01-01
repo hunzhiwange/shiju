@@ -105,6 +105,38 @@ fn parse_hsla_channel_input(input: &str) -> Option<u16> {
     input.parse::<u16>().ok()
 }
 
+pub fn color_input_row<'a, M: Clone + 'a>(
+    color: Color,
+    field: Element<'a, M>,
+    picking: bool,
+    sample: M,
+) -> Element<'a, M> {
+    let preview =
+        container(Space::new().width(32).height(32)).style(move |_: &Theme| preview_style(color));
+
+    let preview = super::sample_preview(preview.into(), sample.clone());
+    let eyedropper_icon = svg(assets::get_icon(Icon::Pen))
+        .width(14)
+        .height(14)
+        .style(move |theme: &Theme, _| svg::Style {
+            color: Some(if picking { Color::WHITE } else { theme.palette().text }),
+        });
+    let eyedropper = button(eyedropper_icon)
+        .style(move |_theme: &Theme, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            eyedropper_button_style(picking, hovered)
+        })
+        .padding(8)
+        .on_press(sample);
+    let eyedropper = cfg!(target_os = "macos").then_some(eyedropper);
+
+    row![preview, field]
+        .extend(eyedropper.map(Element::from))
+        .spacing(10)
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
 pub fn render_opaque_color_picker<'a>(
     color: Color,
     on_change: impl Fn(Color) -> Message + Clone + 'static,
@@ -412,50 +444,31 @@ where
         }
     };
 
-    let preview =
-        container(Space::new().width(32).height(32)).style(move |_: &Theme| preview_style(color));
-
-    let eyedropper_icon = svg(assets::get_icon(Icon::Pen))
-        .width(14)
-        .height(14)
-        .style(|_, _| svg::Style { color: Some(Color::WHITE) });
-    let eyedropper = button(eyedropper_icon)
-        .style(move |_theme: &Theme, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            eyedropper_button_style(picking, hovered)
-        })
-        .padding(8)
-        .on_press((on_eyedropper)());
-
-    let controls_row = if format == ColorFormat::Hex {
+    let field: Element<'a, Message> = if format == ColorFormat::Hex {
         let hex_str = conversion::format_rgba_to_hex(color.r, color.g, color.b, color.a);
-        row![
-            preview,
-            container(
-                text_input::<Message, Theme, iced::Renderer>("HEX", &hex_str)
-                    .on_input({
-                        let on_change = on_change.clone();
-                        move |s| {
-                            if let Some(c) = conversion::parse_color(&s) {
-                                on_change(c)
-                            } else {
-                                Message::None
-                            }
+        container(
+            text_input::<Message, Theme, iced::Renderer>("HEX", &hex_str)
+                .on_input({
+                    let on_change = on_change.clone();
+                    move |s| {
+                        if let Some(c) = conversion::parse_color(&s) {
+                            on_change(c)
+                        } else {
+                            Message::None
                         }
-                    })
-                    .style(prop_text_input_style)
-                    .width(Length::Fill)
-            )
-            .padding([2, 8])
-            .style(hex_input_container_style)
-            .width(Length::Fill),
-            eyedropper
-        ]
-        .spacing(10)
-        .align_y(iced::Alignment::Center)
+                    }
+                })
+                .style(prop_text_input_style)
+                .width(Length::Fill)
+        )
+        .padding([2, 8])
+        .style(hex_input_container_style)
+        .width(Length::Fill)
+        .into()
     } else {
-        row![preview, format_switcher, eyedropper].spacing(10).align_y(iced::Alignment::Center)
+        format_switcher.into()
     };
+    let controls_row = color_input_row(color, field, picking, on_eyedropper());
 
     column![sv_picker, hue_picker, a_slider, controls_row, inputs].spacing(10).into()
 }

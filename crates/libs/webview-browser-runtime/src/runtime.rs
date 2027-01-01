@@ -177,6 +177,15 @@ pub fn run(args: Vec<String>) {
         }
     };
 
+    #[cfg(target_os = "macos")]
+    if embedded_mode && local_root.is_none() && let Some(target) = initial_url {
+        crate::macos_passwords::install(&webview, dialog_i18n.clone());
+        if webview.load_url(target).is_err() {
+            show_error_dialog("VibeWindow WebView", i18n.__("无法打开网页"));
+            return;
+        }
+    }
+
     #[cfg(windows)]
     if webview_external_protocol::block_native_external_launches(&webview, local_root.is_some()).is_err() {
         show_error_dialog("VibeWindow WebView", i18n.__("无法安装外部协议保护。"));
@@ -244,8 +253,9 @@ pub fn run(args: Vec<String>) {
     }
 
     #[cfg(target_os = "macos")]
-    let embedded_visibility =
-        embedded_mode.then(|| crate::macos_visibility::EmbeddedVisibility::new(proxy.clone()));
+    let embedded_visibility = embedded_mode.then(|| {
+        crate::macos_visibility::EmbeddedVisibility::new(proxy.clone(), read_only_address)
+    });
     let mut events = crate::window_events::BrowserEvents {
         page_find: crate::page_find::PageFind::new(!embedded_mode, locale),
         downloads_page: crate::downloads::Page::default(),
@@ -281,6 +291,14 @@ pub fn run(args: Vec<String>) {
                 }
                 ControlFlow::Exit
             };
+            #[cfg(target_os = "macos")]
+            if let Some(deadline) = crate::macos_passwords::expire_requests() {
+                *control_flow = match *control_flow {
+                    ControlFlow::Wait => ControlFlow::WaitUntil(deadline),
+                    ControlFlow::WaitUntil(previous) => ControlFlow::WaitUntil(previous.min(deadline)),
+                    other => other,
+                };
+            }
             #[cfg(target_os = "windows")]
             if !events.downloads_page.active()
                 && let Some(hover_check) = content_hover.update(&events.window, &events.webview)

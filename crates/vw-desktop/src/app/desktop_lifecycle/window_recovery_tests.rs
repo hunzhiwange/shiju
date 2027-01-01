@@ -42,6 +42,40 @@ fn layout_round_trip_preserves_window_order_focus_and_aliases() {
 }
 
 #[test]
+fn secondary_window_restores_its_own_focused_split() {
+    use crate::app::resource_tabs::{Event, update};
+    use iced::widget::pane_grid::Direction;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main-windows.json");
+    let mut source = primary();
+    source.restore_main_tabs(&json!({(KEY): [{"id": "knowledge"}]}));
+    let other = window::Id::unique();
+    source.insert_secondary_window(other, MainWindowState::new_default());
+    source.swap_in_window(other);
+    source.restore_main_tabs(&json!({(KEY): []}));
+    let _ = update(&mut source, Event::NewMain);
+    let first = source.navigation_tabs.active_tab_id.clone().unwrap();
+    let _ = update(&mut source, Event::SplitMain(first, Direction::Up));
+    let second = source.navigation_tabs.active_tab_id.clone().unwrap();
+    let _ = update(&mut source, Event::NewSubtab(second));
+    let saved = Layout::capture(&source).unwrap();
+    write_json(&path, &saved).unwrap();
+    drop(source);
+
+    let mut app = primary();
+    let layout = app.read_window_layout(path).unwrap();
+    let _ = app.restore_window_layout(layout);
+    let group = app.navigation_tabs.active_group().unwrap();
+    assert_eq!(group.panes.grid.len(), 2);
+    assert_eq!(group.focused(), app.navigation_tabs.open_tabs[3].id);
+    let primary_id = app.main_windows.ordered_ids()[0];
+    app.swap_in_window(primary_id);
+    assert!(app.navigation_tabs.tab_groups.is_empty());
+    assert_eq!(app.navigation_tabs.screen, Screen::Home);
+}
+
+#[test]
 fn damaged_or_outdated_layout_leaves_startup_alone() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("main-windows.json");

@@ -11,22 +11,22 @@ pub(crate) fn failure_feedback(app: &mut App, error: String) -> Task<Message> {
     ) {
         Some(id) => crate::app::message::after(
             std::time::Duration::from_millis(2200),
-            Message::Notification(crate::app::message::NotificationMessage::HideToast(id)),
+            Message::Notification(Box::new(crate::app::message::NotificationMessage::HideToast(id))),
         ),
         None => Task::none(),
     }
 }
 pub(crate) fn completion_task(locale: DesktopLocale) -> Task<Message> {
     Task::perform(desktop_platform::desktop_notification::completion(locale), |result| {
-        Message::Settings(SettingsMessage::General(
+        Message::Settings(Box::new(SettingsMessage::General(
             GeneralSettingsMessage::TaskCompletionNotificationSent(result),
-        ))
+        )))
     })
 }
 pub(crate) fn permission_task(locale: DesktopLocale) -> Task<Message> {
     Task::perform(desktop_platform::desktop_notification::permission(locale), |result| {
-        Message::Settings(SettingsMessage::General(
+        Message::Settings(Box::new(SettingsMessage::General(
             GeneralSettingsMessage::TaskCompletionNotificationPermissionChecked(result),
-        ))
+        )))
     })
 }

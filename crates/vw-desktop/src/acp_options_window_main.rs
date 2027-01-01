@@ -64,16 +64,16 @@ impl Harness {
                 match self.scene {
                     1 => {
                         return self
-                            .update(Message::Ui(AppMessage::Chat(ChatMessage::AcpOptionsOpen)));
+                            .update(Message::Ui(AppMessage::Chat(Box::new(ChatMessage::AcpOptionsOpen))));
                     }
                     2 => {
                         let option = &self.app.current_session_runtime().acp_options_state.options.options[0];
-                        return self.update(Message::Ui(AppMessage::Chat(
+                        return self.update(Message::Ui(AppMessage::Chat(Box::new(
                             ChatMessage::AcpOptionSelected(AcpSessionSelection {
                                 kind: option.kind.clone(),
                                 value: "high".into(),
                             }),
-                        )));
+                        ))));
                     }
                     3 => {
                         let mut options = self.app.current_session_runtime().acp_options_state.options;
@@ -90,6 +90,7 @@ impl Harness {
                 }
             }
             Message::Ui(AppMessage::Chat(message)) => {
+                let message = *message;
                 let opening = matches!(message, ChatMessage::AcpOptionsOpen);
                 drop(chat::update(&mut self.app, message));
                 if opening {

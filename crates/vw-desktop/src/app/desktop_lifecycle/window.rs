@@ -41,6 +41,7 @@ fn main_window_settings_with_position(
         maximized: is_primary
             && cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos"), not(windows))),
         position,
+        transparent: cfg!(any(target_os = "macos", windows)),
         platform_specific: main_window_platform_settings(),
         exit_on_close_request: false,
         visible: !cfg!(windows),
@@ -171,8 +172,9 @@ impl crate::app::App {
         }
         .map(move |msg| crate::app::impls::wrap_for_window(new_id, msg));
 
+        let backdrop = self.apply_native_backdrop_to_window(new_id);
         Task::batch([
-            open.discard().chain(prepare).chain(show_main_window(new_id)),
+            open.discard().chain(prepare).chain(backdrop).chain(show_main_window(new_id)),
             target_task,
         ])
     }
@@ -189,10 +191,141 @@ impl crate::app::App {
             let (id, open) = window::open(main_window_settings(true));
             self.register_primary_window(id);
             let restore = self.restore_main_window_state_for(id, true);
-            return open.discard().chain(restore).chain(show_main_window(id));
+            let backdrop = self.apply_native_backdrop_to_window(id);
+            return open.discard().chain(restore).chain(backdrop).chain(show_main_window(id));
         }
         #[cfg(not(target_os = "macos"))]
         Task::none()
+    }
+
+    pub fn map_window_backdrop_preference(
+        pref: desktop_theme::WindowBackdropPreference,
+    ) -> desktop_platform::window_backdrop::NativeWindowBackdrop {
+        use desktop_platform::window_backdrop::NativeWindowBackdrop;
+        use desktop_theme::WindowBackdropPreference;
+
+        match pref {
+            WindowBackdropPreference::None => NativeWindowBackdrop::None,
+            WindowBackdropPreference::Vibrancy => NativeWindowBackdrop::UnderWindowVibrancy,
+            WindowBackdropPreference::Mica => NativeWindowBackdrop::Mica,
+            WindowBackdropPreference::Acrylic => NativeWindowBackdrop::Acrylic,
+            WindowBackdropPreference::LiquidGlass => NativeWindowBackdrop::LiquidGlass,
+        }
+    }
+
+    pub fn effective_native_backdrop(
+        &self,
+    ) -> desktop_platform::window_backdrop::NativeWindowBackdrop {
+        let supported = desktop_platform::window_backdrop::supports_native_backdrop();
+        Self::map_window_backdrop_preference(self.appearance.requested_window_backdrop(supported))
+    }
+
+    pub(crate) fn main_window_ids(&self) -> Vec<window::Id> {
+        let mut ids: Vec<window::Id> = self.main_windows.ordered_ids().to_vec();
+        if ids.is_empty()
+            && let Some(id) = self.main_window_id
+        {
+            ids.push(id);
+        }
+        if let Some(pet_id) = self.task_pet_window_id {
+            ids.retain(|id| *id != pet_id);
+        }
+        ids
+    }
+
+    pub fn apply_native_backdrop_to_window(&self, id: window::Id) -> Task<crate::app::Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if !desktop_platform::window_backdrop::supports_native_backdrop() {
+                return Task::none();
+            }
+            let backdrop = self.effective_native_backdrop();
+            let dark = self.appearance.app_theme.extended_palette().is_dark;
+            window::run(id, move |handle| {
+                match desktop_platform::window_backdrop::apply_window_backdrop(
+                    handle, backdrop, dark,
+                ) {
+                    Ok(desktop_platform::window_backdrop::BackdropApplyOutcome::Unsupported(
+                        reason,
+                    )) => {
+                        tracing::debug!(
+                            target: "vw_desktop",
+                            ?backdrop,
+                            reason,
+                            "native window backdrop unsupported"
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(
+                            target: "vw_desktop",
+                            ?backdrop,
+                            %error,
+                            "failed to apply native window backdrop"
+                        );
+                    }
+                }
+            })
+            .discard()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = id;
+            Task::none()
+        }
+    }
+
+    pub fn apply_native_backdrop_to_windows(&self) -> Task<crate::app::Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if !desktop_platform::window_backdrop::supports_native_backdrop() {
+                return Task::none();
+            }
+            let ids = self.main_window_ids();
+            if ids.is_empty() {
+                return Task::none();
+            }
+            Task::batch(ids.into_iter().map(|id| self.apply_native_backdrop_to_window(id)))
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Task::none()
+        }
+    }
+
+    pub fn refresh_appearance_runtime_only(&mut self) -> Task<crate::app::Message> {
+        let supported = desktop_platform::window_backdrop::supports_native_backdrop();
+        let task = match self.appearance.refresh_appearance_runtime(supported) {
+            Some(key) => spawn_frosted_wallpaper_task(key),
+            None => Task::none(),
+        };
+        if !self.should_animate_ambient_glow() {
+            self.ambient_glow_phase = 0.0;
+        }
+        task
+    }
+
+    pub fn finish_appearance_runtime_sync(
+        &mut self,
+        pending_frosted: Option<desktop_theme::FrostedCacheKey>,
+    ) -> Task<crate::app::Message> {
+        if !self.should_animate_ambient_glow() {
+            self.ambient_glow_phase = 0.0;
+        }
+        let frosted = pending_frosted.map(spawn_frosted_wallpaper_task).unwrap_or_else(Task::none);
+        let backdrop = self.apply_native_backdrop_to_windows();
+        match (frosted.units(), backdrop.units()) {
+            (0, 0) => Task::none(),
+            (_, 0) => frosted,
+            (0, _) => backdrop,
+            _ => Task::batch([frosted, backdrop]),
+        }
+    }
+
+    pub fn sync_appearance_runtime(&mut self) -> Task<crate::app::Message> {
+        let supported = desktop_platform::window_backdrop::supports_native_backdrop();
+        let pending_frosted = self.appearance.refresh_appearance_runtime(supported);
+        self.finish_appearance_runtime_sync(pending_frosted)
     }
 
     pub fn restore_main_window_state(&mut self) -> Task<crate::app::Message> {
@@ -233,9 +366,9 @@ impl crate::app::App {
 pub(crate) fn windows_title_bar_insets(id: window::Id) -> Task<crate::app::Message> {
     window::run(id, desktop_platform::windows_title_bar::insets).then(move |insets| {
         insets.map_or_else(Task::none, |insets| {
-            Task::done(crate::app::Message::View(
+            Task::done(crate::app::Message::View(Box::new(
                 crate::app::message::ViewMessage::WindowsTitleBar(id, insets),
-            ))
+            )))
         })
     })
 }
@@ -255,4 +388,64 @@ pub(crate) fn show_main_window<T: MaybeSend + 'static>(id: window::Id) -> Task<T
             .chain(window::set_mode(id, window::Mode::Windowed))
             .chain(window::gain_focus(id))
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn spawn_frosted_wallpaper_task(
+    key: desktop_theme::FrostedCacheKey,
+) -> Task<crate::app::Message> {
+    let Some(themes_root) = desktop_theme::current_themes_root() else {
+        return Task::none();
+    };
+    let cache_root = desktop_theme::frosted_cache_dir(themes_root);
+    Task::perform(
+        async move {
+            let task_key = key.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                let prepared = desktop_theme::prepare_frosted_wallpaper(&cache_root, &task_key)?;
+                let _ = desktop_theme::prune_frosted_cache_dir(
+                    &cache_root,
+                    desktop_theme::FROSTED_CACHE_MAX_MEMORY_ENTRIES.saturating_mul(2),
+                );
+                Ok::<_, anyhow::Error>(prepared.handle)
+            })
+            .await;
+            match result {
+                Ok(Ok(handle)) => Some((key, handle)),
+                Ok(Err(error)) => {
+                    tracing::warn!(
+                        target: "vw_desktop",
+                        source = %key.source_path.display(),
+                        blur_radius = key.blur_radius,
+                        is_dark = key.is_dark,
+                        %error,
+                        "failed to prepare frosted wallpaper"
+                    );
+                    None
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        target: "vw_desktop",
+                        %error,
+                        "frosted wallpaper worker task panicked or was cancelled"
+                    );
+                    None
+                }
+            }
+        },
+        |ready| match ready {
+            Some((key, handle)) => crate::app::Message::FrostedWallpaperReady {
+                key: Box::new(key),
+                handle: Box::new(handle),
+            },
+            None => crate::app::Message::None,
+        },
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn spawn_frosted_wallpaper_task(
+    _key: desktop_theme::FrostedCacheKey,
+) -> Task<crate::app::Message> {
+    Task::none()
 }

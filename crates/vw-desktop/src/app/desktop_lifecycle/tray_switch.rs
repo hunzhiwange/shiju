@@ -33,14 +33,14 @@ pub(crate) fn start(app: &mut App, id: String) -> Task<Message> {
             desktop_provider_apps::tray_switch::switch(client, worker_scope, worker_id, token).await
         },
         move |result| {
-            Message::Settings(SettingsMessage::General(
+            Message::Settings(Box::new(SettingsMessage::General(
                 GeneralSettingsMessage::TrayProviderSwitched {
                     scope: scope.clone(),
                     generation,
                     id: id.clone(),
                     result,
                 },
-            ))
+            )))
         },
     )
 }

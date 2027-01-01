@@ -5,36 +5,36 @@ use iced::Element;
 pub(crate) use desktop_settings_security::system_settings_security::SECURITY_TABS;
 fn map(message: Local) -> Message {
     match message {
-        Local::SecurityBashSecurityEnabledToggled(a) => Message::Settings(SettingsMessage::SecurityBashSecurityEnabledToggled(a)),
-        Local::SecurityBashPolicyCheckToggled(a, b) => Message::Settings(SettingsMessage::SecurityBashPolicyCheckToggled(a, b)),
-        Local::SecurityBashValidatorCheckToggled(a, b) => Message::Settings(SettingsMessage::SecurityBashValidatorCheckToggled(a, b)),
-        Local::SecurityPolicyExpanded(expanded) => Message::Settings(SettingsMessage::SecurityPolicyExpanded(expanded)),
-        Local::SecurityValidatorsExpanded(expanded) => Message::Settings(SettingsMessage::SecurityValidatorsExpanded(expanded)),
-        Local::SecurityTabSelected(a) => Message::Settings(SettingsMessage::SecurityTabSelected(a)),
-        Local::SecurityListDraftChanged(a, b) => Message::Settings(SettingsMessage::SecurityListDraftChanged(a, b)),
-        Local::SecurityListAdd(a) => Message::Settings(SettingsMessage::SecurityListAdd(a)),
-        Local::SecurityListRemoveRequested(a, b) => Message::Settings(SettingsMessage::SecurityListRemoveRequested(a, b)),
-        Local::SecurityListRemoveConfirmed(a, b) => Message::Settings(SettingsMessage::SecurityListRemoveConfirmed(a, b)),
-        Local::SecurityListRemoveCanceled => Message::Settings(SettingsMessage::SecurityListRemoveCanceled),
-        Local::DockerImageChanged(v) => Message::Settings(SettingsMessage::SecurityDockerImageChanged(v)),
-        Local::DockerReadOnlyChanged(v) => Message::Settings(SettingsMessage::SecurityDockerReadOnlyChanged(v)),
-        Local::DockerMountChanged(v) => Message::Settings(SettingsMessage::SecurityDockerMountChanged(v)),
-        Local::DockerMemoryLimitChanged(v) => Message::Settings(SettingsMessage::SecurityDockerMemoryLimitChanged(v)),
-        Local::DockerCpuLimitChanged(v) => Message::Settings(SettingsMessage::SecurityDockerCpuLimitChanged(v)),
-        Local::SecuritySandboxEnabledChanged(a) => Message::Settings(SettingsMessage::SecuritySandboxEnabledChanged(a)),
-        Local::SecurityResourcesMaxMemoryMbChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxMemoryMbChanged(a)),
-        Local::SecurityResourcesMaxCpuTimeSecondsChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxCpuTimeSecondsChanged(a)),
-        Local::SecurityResourcesMaxSubprocessesChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxSubprocessesChanged(a)),
-        Local::SecurityResourcesMemoryMonitoringToggled(a) => Message::Settings(SettingsMessage::SecurityResourcesMemoryMonitoringToggled(a)),
-        Local::SecurityAuditEnabledToggled(a) => Message::Settings(SettingsMessage::SecurityAuditEnabledToggled(a)),
-        Local::SecurityAuditLogOpen => Message::Settings(SettingsMessage::SecurityAuditLogOpen),
-        Local::SecurityAuditLogPathChanged(a) => Message::Settings(SettingsMessage::SecurityAuditLogPathChanged(a)),
-        Local::SecurityAuditMaxSizeMbChanged(a) => Message::Settings(SettingsMessage::SecurityAuditMaxSizeMbChanged(a)),
-        Local::SecurityAuditSignEventsToggled(a) => Message::Settings(SettingsMessage::SecurityAuditSignEventsToggled(a)),
-        Local::SecuritySave => Message::Settings(SettingsMessage::SecuritySave),
-        Local::SecurityHelpOpen => Message::Settings(SettingsMessage::SecurityHelpOpen),
-        Local::SecurityHelpClose => Message::Settings(SettingsMessage::SecurityHelpClose),
-        Local::CopyCode(value) => Message::CopyCode(value), Local::OpenUrlExternal(value) => Message::View(crate::app::message::ViewMessage::OpenUrlExternal(value)), Local::AppendText(value) => Message::Chat(crate::app::message::ChatMessage::AppendText(value)),
+        Local::SecurityBashSecurityEnabledToggled(a) => Message::Settings(Box::new(SettingsMessage::SecurityBashSecurityEnabledToggled(a))),
+        Local::SecurityBashPolicyCheckToggled(a, b) => Message::Settings(Box::new(SettingsMessage::SecurityBashPolicyCheckToggled(a, b))),
+        Local::SecurityBashValidatorCheckToggled(a, b) => Message::Settings(Box::new(SettingsMessage::SecurityBashValidatorCheckToggled(a, b))),
+        Local::SecurityPolicyExpanded(expanded) => Message::Settings(Box::new(SettingsMessage::SecurityPolicyExpanded(expanded))),
+        Local::SecurityValidatorsExpanded(expanded) => Message::Settings(Box::new(SettingsMessage::SecurityValidatorsExpanded(expanded))),
+        Local::SecurityTabSelected(a) => Message::Settings(Box::new(SettingsMessage::SecurityTabSelected(a))),
+        Local::SecurityListDraftChanged(a, b) => Message::Settings(Box::new(SettingsMessage::SecurityListDraftChanged(a, b))),
+        Local::SecurityListAdd(a) => Message::Settings(Box::new(SettingsMessage::SecurityListAdd(a))),
+        Local::SecurityListRemoveRequested(a, b) => Message::Settings(Box::new(SettingsMessage::SecurityListRemoveRequested(a, b))),
+        Local::SecurityListRemoveConfirmed(a, b) => Message::Settings(Box::new(SettingsMessage::SecurityListRemoveConfirmed(a, b))),
+        Local::SecurityListRemoveCanceled => Message::Settings(Box::new(SettingsMessage::SecurityListRemoveCanceled)),
+        Local::DockerImageChanged(v) => Message::Settings(Box::new(SettingsMessage::SecurityDockerImageChanged(v))),
+        Local::DockerReadOnlyChanged(v) => Message::Settings(Box::new(SettingsMessage::SecurityDockerReadOnlyChanged(v))),
+        Local::DockerMountChanged(v) => Message::Settings(Box::new(SettingsMessage::SecurityDockerMountChanged(v))),
+        Local::DockerMemoryLimitChanged(v) => Message::Settings(Box::new(SettingsMessage::SecurityDockerMemoryLimitChanged(v))),
+        Local::DockerCpuLimitChanged(v) => Message::Settings(Box::new(SettingsMessage::SecurityDockerCpuLimitChanged(v))),
+        Local::SecuritySandboxEnabledChanged(a) => Message::Settings(Box::new(SettingsMessage::SecuritySandboxEnabledChanged(a))),
+        Local::SecurityResourcesMaxMemoryMbChanged(a) => Message::Settings(Box::new(SettingsMessage::SecurityResourcesMaxMemoryMbChanged(a))),
+        Local::SecurityResourcesMaxCpuTimeSecondsChanged(a) => Message::Settings(Box::new(SettingsMessage::SecurityResourcesMaxCpuTimeSecondsChanged(a))),
+        Local::SecurityResourcesMaxSubprocessesChanged(a) => Message::Settings(Box::new(SettingsMessage::SecurityResourcesMaxSubprocessesChanged(a))),
+        Local::SecurityResourcesMemoryMonitoringToggled(a) => Message::Settings(Box::new(SettingsMessage::SecurityResourcesMemoryMonitoringToggled(a))),
+        Local::SecurityAuditEnabledToggled(a) => Message::Settings(Box::new(SettingsMessage::SecurityAuditEnabledToggled(a))),
+        Local::SecurityAuditLogOpen => Message::Settings(Box::new(SettingsMessage::SecurityAuditLogOpen)),
+        Local::SecurityAuditLogPathChanged(a) => Message::Settings(Box::new(SettingsMessage::SecurityAuditLogPathChanged(a))),
+        Local::SecurityAuditMaxSizeMbChanged(a) => Message::Settings(Box::new(SettingsMessage::SecurityAuditMaxSizeMbChanged(a))),
+        Local::SecurityAuditSignEventsToggled(a) => Message::Settings(Box::new(SettingsMessage::SecurityAuditSignEventsToggled(a))),
+        Local::SecuritySave => Message::Settings(Box::new(SettingsMessage::SecuritySave)),
+        Local::SecurityHelpOpen => Message::Settings(Box::new(SettingsMessage::SecurityHelpOpen)),
+        Local::SecurityHelpClose => Message::Settings(Box::new(SettingsMessage::SecurityHelpClose)),
+        Local::CopyCode(value) => Message::CopyCode(value), Local::OpenUrlExternal(value) => Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(value))), Local::AppendText(value) => Message::Chat(Box::new(crate::app::message::ChatMessage::AppendText(value))),
         Local::None => Message::None,
     }
 }
@@ -42,7 +42,27 @@ fn inputs(app: &App) -> SecurityView<'_> {
     SecurityView {
         security_settings: &app.security_settings, desktop_locale: app.general_settings.desktop_locale,
         app_theme: &app.appearance.app_theme, last_copied_code_hash: app.clipboard_state.last_copied_code_hash,
-        help_text: |title, body, color, i18n| crate::app::components::chat_panel::message_view::selectable_titled_text(title, body, color, i18n).map(|message| match message { Message::CopyCode(value) => Local::CopyCode(value), Message::View(crate::app::message::ViewMessage::OpenUrlExternal(value)) => Local::OpenUrlExternal(value), Message::Chat(crate::app::message::ChatMessage::AppendText(value)) => Local::AppendText(value), _ => Local::None }),
+        help_text: |title, body, color, i18n| {
+            crate::app::components::chat_panel::message_view::selectable_titled_text(
+                title, body, color, i18n,
+            )
+            .map(|message| match message {
+                Message::CopyCode(value) => Local::CopyCode(value),
+                Message::View(view) => match *view {
+                    crate::app::message::ViewMessage::OpenUrlExternal(value) => {
+                        Local::OpenUrlExternal(value)
+                    }
+                    _ => Local::None,
+                },
+                Message::Chat(chat) => match *chat {
+                    crate::app::message::ChatMessage::AppendText(value) => {
+                        Local::AppendText(value)
+                    }
+                    _ => Local::None,
+                },
+                _ => Local::None,
+            })
+        },
     }
 }
 pub fn view(app: &App) -> Element<'_, Message> {

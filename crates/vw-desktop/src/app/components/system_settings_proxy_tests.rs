@@ -276,19 +276,14 @@ pub(in crate::app::components) mod rollout {
                 assert!(
                     match (index, messages.as_slice()) {
                         (0, [Message::CopyCode(value)]) => value == description,
-                        (
-                            3,
-                            [
-                                Message::View(crate::app::message::ViewMessage::OpenUrlExternal(
-                                    url,
-                                )),
-                            ],
-                        ) => {
-                            *url == format!(
-                                "https://www.google.com/search?q={}",
-                                urlencoding::encode(description)
-                            )
-                        }
+                        (3, [Message::View(view)]) => matches!(
+                            view.as_ref(),
+                            crate::app::message::ViewMessage::OpenUrlExternal(url)
+                                if *url == format!(
+                                    "https://www.google.com/search?q={}",
+                                    urlencoding::encode(description)
+                                )
+                        ),
                         _ => false,
                     },
                     "unexpected help action: {messages:?}"

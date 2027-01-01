@@ -13,29 +13,29 @@ use iced::{Alignment, Element, Length};
 use crate::app::{i18n::I18n, state::ProjectManagementTab};
 fn message(event: Event) -> Message {
     match event {
-        Event::RecentProjectDeleteRequested(idx) => Message::Settings(SettingsMessage::RecentProjectDeleteRequested(idx)),
-        Event::RecentProjectDeleteCanceled => Message::Settings(SettingsMessage::RecentProjectDeleteCanceled),
-        Event::RecentProjectDeleteConfirmed(idx) => Message::Settings(SettingsMessage::RecentProjectDeleteConfirmed(idx)),
-        Event::RecentProjectQueryChanged(query) => Message::Settings(SettingsMessage::RecentProjectQueryChanged(query)),
-        Event::OpenRecentPressed(path) => Message::Project(ProjectMessage::OpenRecentPressed(path)),
-        Event::ProjectToolsMenuToggled(path) => Message::Project(ProjectMessage::ProjectToolsMenuToggled(path)),
-        Event::ProjectEditOpened(path) => Message::Project(ProjectMessage::ProjectEditOpened(path)),
+        Event::RecentProjectDeleteRequested(idx) => Message::Settings(Box::new(SettingsMessage::RecentProjectDeleteRequested(idx))),
+        Event::RecentProjectDeleteCanceled => Message::Settings(Box::new(SettingsMessage::RecentProjectDeleteCanceled)),
+        Event::RecentProjectDeleteConfirmed(idx) => Message::Settings(Box::new(SettingsMessage::RecentProjectDeleteConfirmed(idx))),
+        Event::RecentProjectQueryChanged(query) => Message::Settings(Box::new(SettingsMessage::RecentProjectQueryChanged(query))),
+        Event::OpenRecentPressed(path) => Message::Project(Box::new(ProjectMessage::OpenRecentPressed(path))),
+        Event::ProjectToolsMenuToggled(path) => Message::Project(Box::new(ProjectMessage::ProjectToolsMenuToggled(path))),
+        Event::ProjectEditOpened(path) => Message::Project(Box::new(ProjectMessage::ProjectEditOpened(path))),
         Event::ProjectCopyPathPressed(path) => {
-            Message::Project(ProjectMessage::ProjectCopyPathPressed(path))
+            Message::Project(Box::new(ProjectMessage::ProjectCopyPathPressed(path)))
         }
         Event::OpenProjectDirectory(path) => {
-            Message::Project(ProjectMessage::RecentRevealPressed(path))
+            Message::Project(Box::new(ProjectMessage::RecentRevealPressed(path)))
         }
-        Event::ProjectToolsMenuClosed => Message::Project(ProjectMessage::ProjectToolsMenuClosed),
-        Event::OpenFolderPressed => Message::Project(ProjectMessage::OpenFolderPressed),
+        Event::ProjectToolsMenuClosed => Message::Project(Box::new(ProjectMessage::ProjectToolsMenuClosed)),
+        Event::OpenFolderPressed => Message::Project(Box::new(ProjectMessage::OpenFolderPressed)),
         Event::OpenProjectContextMenu(path, point) => {
-            Message::ProjectOrdering(project_order::Event::OpenManagementMenu(path, point))
+            Message::ProjectOrdering(Box::new(project_order::Event::OpenManagementMenu(path, point)))
         }
-        Event::ToggleProjectPin(path) => Message::ProjectOrdering(project_order::Event::TogglePin(path)),
-        Event::SortProjectsByName => Message::ProjectOrdering(project_order::Event::SortByName(
+        Event::ToggleProjectPin(path) => Message::ProjectOrdering(Box::new(project_order::Event::TogglePin(path))),
+        Event::SortProjectsByName => Message::ProjectOrdering(Box::new(project_order::Event::SortByName(
             project_order::ProjectList::Page(Screen::Projects),
-        )),
-        Event::DragProject(event) => Message::ProjectOrdering(project_order::Event::Drag(project_order::ProjectList::Page(Screen::Projects), event)),
+        ))),
+        Event::DragProject(event) => Message::ProjectOrdering(Box::new(project_order::Event::Drag(project_order::ProjectList::Page(Screen::Projects), event))),
     }
 }
 fn avatar<'a, M: Clone + 'static>(
@@ -133,7 +133,7 @@ fn worktree_project_picker(app: &App, i18n: I18n) -> Element<'_, Message> {
         |path| app.workspace_state.recent_projects_meta.iter()
             .find(|meta| meta.path == path && !meta.name.is_empty())
             .map(|meta| meta.name.as_str()),
-        |path| Message::ProjectWorktrees(WorktreeEvent::ProjectSelected(path)),
+        |path| Message::ProjectWorktrees(Box::new(WorktreeEvent::ProjectSelected(path))),
     )
     .placeholder(i18n.__("选择项目"))
     .width(Length::Fill)
@@ -160,7 +160,7 @@ pub(crate) fn page(app: &App) -> Element<'_, Message> {
             if state.selected_project.is_some() {
                 column![
                     picker,
-                    project_worktrees::inventory(state, i18n, local).map(Message::ProjectWorktrees),
+                    project_worktrees::inventory(state, i18n, local).map(|msg| Message::ProjectWorktrees(Box::new(msg))),
                 ]
                 .spacing(16)
                 .into()
@@ -169,11 +169,11 @@ pub(crate) fn page(app: &App) -> Element<'_, Message> {
             }
         }
         ProjectManagementTab::Configuration => {
-            project_worktrees::configuration(state, i18n).map(Message::ProjectWorktrees)
+            project_worktrees::configuration(state, i18n).map(|msg| Message::ProjectWorktrees(Box::new(msg)))
         }
     };
     let tabs = desktop_settings_shell::centered_content(
-        project_worktrees::tabs(state, i18n).map(Message::ProjectWorktrees),
+        project_worktrees::tabs(state, i18n).map(|msg| Message::ProjectWorktrees(Box::new(msg))),
     );
     let content = desktop_settings_shell::content_page(column![content], false, false);
     let content = iced::widget::keyed::Column::with_children([(state.active_tab, content)])
@@ -183,7 +183,7 @@ pub(crate) fn page(app: &App) -> Element<'_, Message> {
     .spacing(16)
     .height(Length::Fill)
     .into();
-    project_worktrees::overlays(i18n, state, base, Message::ProjectWorktrees)
+    project_worktrees::overlays(i18n, state, base, |msg| Message::ProjectWorktrees(Box::new(msg)))
 }
 
 fn view(app: &App) -> Element<'_, Message> {

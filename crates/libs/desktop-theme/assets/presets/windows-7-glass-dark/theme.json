@@ -1,0 +1,50 @@
+{
+  "id": "windows-7-glass-dark",
+  "name": "Windows 7 烟灰玻璃",
+  "tagline": "柔和高光勾勒出半透明的烟灰色 Aero 标题栏和任务栏。",
+  "palette": {
+    "background": "#191c1b",
+    "text": "#f3f5f4",
+    "primary": "#aecbc0",
+    "success": "#38b878",
+    "warning": "#e8aa46",
+    "danger": "#e85d50"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#222625",
+    "panel_border": "#606966",
+    "input_bg": "#252928",
+    "input_border": "#606966",
+    "input_text": "#f3f5f4",
+    "button_bg": "#aecbc0",
+    "button_text": "#191c1b",
+    "radius_px": 8,
+    "panel_alpha": 166,
+    "chat_header_alpha": 68,
+    "chat_body_alpha": 156,
+    "chat_input_alpha": 210,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 90,
+    "hairline_alpha": 11,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 112,
+    "topbar_alpha": 98,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 26,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

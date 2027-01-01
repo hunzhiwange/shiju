@@ -29,16 +29,59 @@ pub struct AppUiConfig {
     pub system_settings: AppSystemSettingsConfig,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AppColorScheme {
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualQualityMode {
+    Ultra,
+    #[default]
+    Balanced,
+    ReducedTransparency,
+}
+
+impl VisualQualityMode {
+    pub const ALL: [Self; 3] = [Self::Ultra, Self::Balanced, Self::ReducedTransparency];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowBackdropMode {
+    #[default]
+    FollowTheme,
+    Off,
+    NativeVibrancy,
+}
+
+impl WindowBackdropMode {
+    pub const ALL: [Self; 3] = [Self::FollowTheme, Self::Off, Self::NativeVibrancy];
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct AppSystemSettingsConfig {
     #[serde(default)]
     pub desktop_locale: DesktopLocale,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub shiju_cloud_enabled: bool,
     #[serde(default)]
     pub gateway_client: GatewayClientSystemSettingsConfig,
     #[serde(default = "default_app_theme_name")]
     pub app_theme: String,
+    /// Older configurations use the original brightness of the saved theme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_color_scheme: Option<AppColorScheme>,
+    #[serde(default)]
+    pub visual_quality_mode: VisualQualityMode,
+    #[serde(default)]
+    pub window_backdrop_mode: WindowBackdropMode,
+    #[serde(default = "default_true")]
+    pub ambient_glow_enabled: bool,
     #[serde(default = "default_timezone", deserialize_with = "deserialize_timezone")]
     pub timezone: String,
     #[serde(default)]
@@ -126,8 +169,12 @@ impl Default for AppSystemSettingsConfig {
         Self {
             gateway_client: GatewayClientSystemSettingsConfig::default(),
             desktop_locale: DesktopLocale::default(),
-            shiju_cloud_enabled: true,
+            shiju_cloud_enabled: false,
             app_theme: default_app_theme_name(),
+            app_color_scheme: None,
+            visual_quality_mode: VisualQualityMode::default(),
+            window_backdrop_mode: WindowBackdropMode::default(),
+            ambient_glow_enabled: default_true(),
             timezone: default_timezone(),
             task_completion_notification: false,
             terminal_shell: default_terminal_shell(),
@@ -154,3 +201,5 @@ impl Default for AppSystemSettingsConfig {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod visual_quality_tests;

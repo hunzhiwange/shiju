@@ -1,5 +1,5 @@
-use super::*;
 use super::strip::visible_tab_count;
+use super::*;
 
 use crate::components::top_bar::types::AppTab;
 use iced::advanced::clipboard;
@@ -16,6 +16,7 @@ fn test_app() -> State<'static> {
         std::sync::OnceLock::new();
     State {
         open_tabs: TABS.get_or_init(|| vec![tab("home", "首页", Screen::Home)]),
+        tab_groups: &[],
         aliases: ALIASES.get_or_init(Default::default),
         tab_icons: &[],
         active_tab_id: ACTIVE.get_or_init(|| Some("home".to_string())),
@@ -25,6 +26,7 @@ fn test_app() -> State<'static> {
         projects_open: false,
         overflow_open: false,
         context_menu: None,
+        can_duplicate: false,
     }
 }
 
@@ -61,20 +63,16 @@ fn row_bounds(app: &State<'_>, renderer: &Renderer, width: f32) -> Vec<Rectangle
     let mut tree = Tree::new(bar.as_widget());
     let limits = layout::Limits::new(Size::ZERO, Size::new(width, TAB_BAR_HEIGHT));
     let node = bar.as_widget_mut().layout(&mut tree, renderer, &limits);
-    Layout::new(&node)
-        .children()
-        .next()
-        .unwrap()
-        .children()
-        .map(|item| item.bounds())
-        .collect()
+    let outer = Layout::new(&node).children().next().unwrap();
+    let strip_container =
+        if tab_bar_shows_bottom_hairline(app.screen) { outer.children().next().unwrap() } else { outer };
+    strip_container.children().next().unwrap().children().map(|item| item.bounds()).collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn view_filters_internal_tabs_and_keeps_add_button_when_projects_is_open() {
-    let renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
-        .await
-        .unwrap();
+    let renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
     assert_eq!(row_bounds(&test_app(), &renderer, 640.0).len(), 2);
     let mut tabs = vec![
         tab("home", "Home", Screen::Home),
@@ -177,9 +175,8 @@ async fn overflow_keeps_the_last_selected_tab_clickable_beside_home() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn overflow_opens_at_the_end_and_selects_or_closes_hidden_tabs() {
-    let mut renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
-        .await
-        .unwrap();
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
     let tabs = [
         tab("home", "Home", Screen::Home),
         tab("find:internal", "Internal", Screen::Home),
@@ -244,9 +241,8 @@ async fn overflow_opens_at_the_end_and_selects_or_closes_hidden_tabs() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn right_click_targets_an_inactive_tab_and_menu_captures_outside_click() {
-    let mut renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
-        .await
-        .unwrap();
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
     let tabs = [tab("home", "Home", Screen::Home), tab("project", "Project", Screen::Project)];
     let app = State { open_tabs: &tabs, ..test_app() };
     let bounds = Size::new(640.0, 400.0);
@@ -277,6 +273,28 @@ async fn right_click_targets_an_inactive_tab_and_menu_captures_outside_click() {
     );
     assert_eq!(statuses, [iced::event::Status::Captured]);
     assert!(matches!(messages.as_slice(), [Message::TabContextMenu(None)]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn single_click_after_add_button_opens_one_tab() {
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let app = test_app();
+    let bounds = Size::new(640.0, 400.0);
+    let mut ui = UserInterface::build(view(&app), bounds, Cache::new(), &mut renderer);
+    let mut messages = Vec::new();
+    let (_, statuses) = ui.update(
+        &[
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ],
+        mouse::Cursor::Available(Point::new(600.0, TAB_BAR_HEIGHT / 2.0)),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert_eq!(statuses[0], iced::event::Status::Captured);
+    assert!(matches!(messages.as_slice(), [Message::NewTab]));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -342,11 +360,22 @@ async fn context_actions_use_the_clicked_tab_and_skip_home_and_hidden_entries() 
         tab("find:1", "Hidden", Screen::Project),
         tab("b", "Second", Screen::Project),
     ];
-    let mut click = |id: &str, y| {
+    let mut panes = desktop_ui_controls::tab_panes::TabPanes::default();
+    panes.add(panes.focused, 0);
+    panes.add(panes.focused, 1);
+    let slots = [Some("b".into()), Some("child".into())];
+    let groups = [TabGroup::restored(panes, 0, &slots).unwrap()];
+    let mut click = |id: &str, y, can_duplicate| {
         let menu = (id.to_owned(), Point::new(90.0, 40.0));
-        let app = State { open_tabs: &tabs, context_menu: Some(&menu), ..test_app() };
+        let app = State {
+            open_tabs: &tabs,
+            tab_groups: &groups,
+            can_duplicate,
+            context_menu: Some(&menu),
+            ..test_app()
+        };
         let mut ui =
-            UserInterface::build(view(&app), Size::new(640.0, 400.0), Cache::new(), &mut renderer);
+            UserInterface::build(view(&app), Size::new(640.0, 520.0), Cache::new(), &mut renderer);
         let mut messages = Vec::new();
         ui.update(
             &[
@@ -360,6 +389,8 @@ async fn context_actions_use_the_clicked_tab_and_skip_home_and_hidden_entries() 
         );
         messages
     };
+    assert!(matches!(click("a", 90.0, true).as_slice(), [Message::DuplicateTab(id)] if id == "a"));
+    let mut click = |id: &str, y| click(id, y, false);
     assert!(matches!(click("b", 60.0).as_slice(), [Message::RenameTab(id)] if id == "b"));
     assert!(
         matches!(click("b", 90.0).as_slice(), [Message::MoveTab(id, to)] if id == "b" && to == "a")
@@ -369,13 +400,42 @@ async fn context_actions_use_the_clicked_tab_and_skip_home_and_hidden_entries() 
     );
     assert!(click("a", 90.0).is_empty());
     assert!(click("b", 120.0).is_empty());
+    for (y, direction) in [
+        (158.0, Direction::Left),
+        (188.0, Direction::Right),
+        (218.0, Direction::Up),
+        (248.0, Direction::Down),
+    ] {
+        assert!(matches!(click("b", y).as_slice(),
+            [Message::SplitTab(id, actual)] if id == "b" && *actual == direction));
+    }
+    assert!(matches!(click("b", 278.0).as_slice(), [Message::NewSubtab(id)] if id == "b"));
+    assert!(matches!(click("b", 312.0).as_slice(), [Message::CloseSubtab(id)] if id == "child"));
+    assert!(matches!(click("b", 342.0).as_slice(), [Message::TabClosed(id)] if id == "b"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn tab_shortcut_hints_match_the_bound_commands() {
+    use iced::keyboard::{Key, Modifiers};
+
+    let cmd = Modifiers::COMMAND;
+    for (letter, modifiers, mac, other) in [
+        ("d", cmd, "⌘D", "Ctrl+D"),
+        ("D", cmd | Modifiers::SHIFT, "⌘⇧D", "Ctrl+Shift+D"),
+        ("w", cmd, "⌘W", "Ctrl+W"),
+    ] {
+        let action = TabShortcut::from_key(&Key::Character(letter.into()), modifiers).unwrap();
+        assert_eq!(action.hint(), Some(if cfg!(target_os = "macos") { mac } else { other }));
+    }
+    assert_eq!(TabShortcut::Split(Direction::Left).hint(), None);
+    assert_eq!(TabShortcut::Split(Direction::Up).hint(), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn open_overflow_captures_an_outside_press_over_a_visible_tab() {
-    let mut renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
-        .await
-        .unwrap();
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
     let tabs = [
         tab("home", "Home", Screen::Home),
         tab("project", "Project", Screen::Project),
@@ -395,13 +455,8 @@ async fn open_overflow_captures_an_outside_press_over_a_visible_tab() {
         };
         let mut ui = UserInterface::build(view(&app), bounds, Cache::new(), &mut renderer);
         let mut messages = Vec::new();
-        let (_, statuses) = ui.update(
-            &[event],
-            cursor,
-            &mut renderer,
-            &mut clipboard::Null,
-            &mut messages,
-        );
+        let (_, statuses) =
+            ui.update(&[event], cursor, &mut renderer, &mut clipboard::Null, &mut messages);
         assert_eq!(statuses, [iced::event::Status::Captured]);
         assert!(matches!(messages.as_slice(), [Message::ToggleMenu(None)]));
     }
@@ -409,11 +464,24 @@ async fn open_overflow_captures_an_outside_press_over_a_visible_tab() {
 
 #[test]
 fn tab_button_close_layer_requires_hovered_non_home_tab() {
-    let home = element_tree(tab_btn("home".to_string(), "Home".to_string(), None, None, true, true));
-    let idle =
-        element_tree(tab_btn("project".to_string(), "Project".to_string(), None, None, false, false));
-    let hovered =
-        element_tree(tab_btn("project".to_string(), "Project".to_string(), None, None, false, true));
+    let home =
+        element_tree(tab_btn("home".to_string(), "Home".to_string(), None, None, true, true));
+    let idle = element_tree(tab_btn(
+        "project".to_string(),
+        "Project".to_string(),
+        None,
+        None,
+        false,
+        false,
+    ));
+    let hovered = element_tree(tab_btn(
+        "project".to_string(),
+        "Project".to_string(),
+        None,
+        None,
+        false,
+        true,
+    ));
 
     assert_eq!(max_child_count(&home), 1);
     assert_eq!(max_child_count(&idle), 1);
@@ -422,9 +490,8 @@ fn tab_button_close_layer_requires_hovered_non_home_tab() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn moving_left_between_tabs_keeps_the_close_button_available() {
-    let mut renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
-        .await
-        .unwrap();
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
     let tabs = [
         tab("home", "Home", Screen::Home),
         tab("project-a", "Project", Screen::Project),
@@ -485,8 +552,14 @@ async fn moving_left_between_tabs_keeps_the_close_button_available() {
 
 #[test]
 fn tab_button_keeps_shrink_width_and_full_height() {
-    let element =
-        tab_btn("editor".to_string(), "文件编辑器".to_string(), Some(Icon::Rust), None, false, false);
+    let element = tab_btn(
+        "editor".to_string(),
+        "文件编辑器".to_string(),
+        Some(TabIcon::File(Icon::Rust)),
+        None,
+        false,
+        false,
+    );
 
     assert_eq!(element.as_widget().size().width, Length::Shrink);
     assert_eq!(element.as_widget().size().height, Length::Fill);
@@ -570,18 +643,28 @@ async fn add_tab_button_draws_both_strokes_in_both_themes() {
 }
 
 #[test]
-fn tab_bar_style_uses_theme_border_on_pages_without_workspace_panels() {
+fn tab_bar_style_keeps_seamless_edges_and_bottom_hairline_only_without_workspace_panels() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+
+    let dark_tokens =
+        resolve_glass_tokens(&Theme::Dark, None, VisualQualityMode::Balanced, false, false);
+    let light_tokens =
+        resolve_glass_tokens(&Theme::Light, None, VisualQualityMode::Balanced, false, false);
     let dark = tab_bar_style(&Theme::Dark, Screen::Home);
     let light = tab_bar_style(&Theme::Light, Screen::Home);
 
-    assert_eq!(
-        background_color(dark.background),
-        Theme::Dark.extended_palette().background.base.color
-    );
-    assert_eq!(dark.border.width, 1.0);
-    assert_eq!(dark.border.color, Theme::Dark.extended_palette().background.strong.color);
-    assert_eq!(light.border.width, 1.0);
-    assert_eq!(light.border.color, Theme::Light.extended_palette().background.weak.color);
+    assert_eq!(background_color(dark.background), dark_tokens.topbar_bg);
+    assert_eq!(dark.border.width, 0.0);
+    assert_eq!(background_color(light.background), light_tokens.topbar_bg);
+    assert_eq!(light.border.width, 0.0);
+
+    let dark_hairline = tab_bar_bottom_hairline_style(&dark_tokens);
+    let light_hairline = tab_bar_bottom_hairline_style(&light_tokens);
+    assert_eq!(background_color(dark_hairline.background), dark_tokens.hairline);
+    assert!((0.06..=0.09).contains(&background_color(dark_hairline.background).a));
+    assert_eq!(background_color(light_hairline.background), light_tokens.hairline);
+    assert!((0.06..=0.09).contains(&background_color(light_hairline.background).a));
+    assert!(tab_bar_shows_bottom_hairline(Screen::Home));
 
     for theme in [Theme::Light, Theme::Dark] {
         for screen in [
@@ -590,6 +673,7 @@ fn tab_bar_style_uses_theme_border_on_pages_without_workspace_panels() {
             #[cfg(not(target_arch = "wasm32"))]
             Screen::ShijuApps,
         ] {
+            assert!(!tab_bar_shows_bottom_hairline(screen), "{screen:?}");
             assert_eq!(tab_bar_style(&theme, screen).border.width, 0.0, "{screen:?}");
         }
     }
@@ -597,24 +681,54 @@ fn tab_bar_style_uses_theme_border_on_pages_without_workspace_panels() {
 
 #[test]
 fn tab_label_style_covers_active_hovered_and_idle_theme_branches() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+
+    let dark_tokens =
+        resolve_glass_tokens(&Theme::Dark, None, VisualQualityMode::Balanced, false, false);
+    let light_tokens =
+        resolve_glass_tokens(&Theme::Light, None, VisualQualityMode::Balanced, false, false);
+
     let dark_active = tab_label_style(&Theme::Dark, true, false);
     let dark_hovered = tab_label_style(&Theme::Dark, false, true);
     let light_idle = tab_label_style(&Theme::Light, false, false);
 
-    assert_eq!(
-        background_color(dark_active.background),
-        Theme::Dark.extended_palette().background.strong.color.scale_alpha(0.85)
-    );
-    assert_eq!(dark_active.text_color, Some(Theme::Dark.palette().text));
-    assert_eq!(
-        background_color(dark_hovered.background),
-        Theme::Dark.extended_palette().background.weak.color.scale_alpha(0.7)
-    );
-    assert_eq!(dark_hovered.text_color, Some(Theme::Dark.palette().text.scale_alpha(0.78)));
+    assert!(matches!(dark_active.background, Some(Background::Gradient(_))));
+    assert_eq!(dark_active.border.width, 1.0);
+    assert!((0.06..=0.14).contains(&dark_active.border.color.a));
+    assert_eq!(dark_active.border.radius.top_left, dark_active.border.radius.bottom_left);
+    assert_eq!(dark_active.text_color, Some(dark_tokens.text_primary));
+
+    assert_eq!(background_color(dark_hovered.background), dark_tokens.tab_hover_bg);
+    assert_eq!(dark_hovered.border.width, 0.0);
+    assert_eq!(dark_hovered.text_color, Some(dark_tokens.text_primary));
+
     assert_eq!(background_color(light_idle.background), Color::TRANSPARENT);
-    assert_eq!(light_idle.text_color, Some(Theme::Light.palette().text.scale_alpha(0.55)));
-    assert_eq!(light_idle.border.radius.top_left, 6.0);
-    assert_eq!(light_idle.border.radius.bottom_left, 0.0);
+    assert_eq!(light_idle.border.width, 0.0);
+    assert_eq!(light_idle.border.color, Color::TRANSPARENT);
+    assert_eq!(light_idle.text_color, Some(light_tokens.text_secondary));
+    assert!(light_idle.text_color.unwrap().a < light_tokens.text_primary.a);
+}
+
+#[test]
+fn tab_bar_minimal_density_and_elevated_overflow_card_work_with_glass_tokens() {
+    use desktop_ui_controls::glass::{ChromeDensity, VisualQualityMode, resolve_glass_tokens};
+
+    let mut tokens =
+        resolve_glass_tokens(&Theme::Dark, None, VisualQualityMode::Ultra, false, false);
+    tokens.chrome_density = ChromeDensity::Minimal;
+    tokens.specular_top = Color::WHITE.scale_alpha(0.32);
+
+    assert_eq!(tab_bar_height(None), TAB_BAR_HEIGHT);
+    assert_eq!(tab_bar_height(Some(&tokens)), TAB_BAR_MINIMAL_HEIGHT);
+
+    let app = test_app();
+    let minimal_bar = view_with_glass(&app, Some(&tokens));
+    assert_eq!(minimal_bar.as_widget().size().height, Length::Fixed(TAB_BAR_MINIMAL_HEIGHT));
+
+    let overflow_card = strip::overflow_menu_card_glass_style(&tokens);
+    assert!(matches!(overflow_card.background, Some(Background::Gradient(_))));
+    assert_eq!(overflow_card.border.width, 1.0);
+    assert_eq!(overflow_card.shadow, tokens.shadow_elevated);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -653,15 +767,23 @@ async fn view_draws_unicode_tabs_and_selects_home_in_both_themes() {
         }
     }
     let mut renderer = <iced::Renderer as Headless>::new(
-        Font::with_name("Noto Sans CJK SC"), Pixels(16.0), Some("tiny-skia"),
-    ).await.unwrap();
-    let tabs = vec![tab("home", "首页", Screen::Home), tab("project", "项目 Project", Screen::Project)];
+        Font::with_name("Noto Sans CJK SC"),
+        Pixels(16.0),
+        Some("tiny-skia"),
+    )
+    .await
+    .unwrap();
+    let tabs =
+        vec![tab("home", "首页", Screen::Home), tab("project", "项目 Project", Screen::Project)];
     let hovered = Some("project".to_string());
     let app = State { open_tabs: &tabs, hovered_tab_id: &hovered, ..test_app() };
     let size = Size::new(640, TAB_BAR_HEIGHT as u32);
     for theme in [Theme::Dark, Theme::Light] {
         let mut ui = UserInterface::build(
-            view(&app), Size::new(size.width as f32, size.height as f32), Cache::new(), &mut renderer,
+            view(&app),
+            Size::new(size.width as f32, size.height as f32),
+            Cache::new(),
+            &mut renderer,
         );
         let cursor = mouse::Cursor::Available(Point::new(20.0, 18.0));
         let mut messages = Vec::new();
@@ -669,10 +791,24 @@ async fn view_draws_unicode_tabs_and_selects_home_in_both_themes() {
             &[
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
                 Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-            ], cursor, &mut renderer, &mut clipboard::Null, &mut messages,
+            ],
+            cursor,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
         );
-        assert!(messages.iter().any(|message| matches!(message, Message::TabSelected(id) if id == "home")), "{messages:?}");
-        ui.draw(&mut renderer, &theme, &iced::advanced::renderer::Style { text_color: theme.palette().text }, cursor);
+        assert!(
+            messages
+                .iter()
+                .any(|message| matches!(message, Message::TabSelected(id) if id == "home")),
+            "{messages:?}"
+        );
+        ui.draw(
+            &mut renderer,
+            &theme,
+            &iced::advanced::renderer::Style { text_color: theme.palette().text },
+            cursor,
+        );
         let pixels = renderer.screenshot(size, 1.0, Color::TRANSPARENT);
         assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0));
     }
@@ -705,7 +841,8 @@ async fn tab_menu_hover_icon_adapts_only_in_non_dark_themes() {
 
     for theme in [Theme::Light, Theme::CatppuccinLatte] {
         let mut render = |cursor| {
-            let mut ui = UserInterface::build(tab_menu(&app, 1), bounds, Cache::new(), &mut renderer);
+            let mut ui =
+                UserInterface::build(tab_menu(&app, 1), bounds, Cache::new(), &mut renderer);
             let _ = ui.update(
                 &[Event::Window(iced::window::Event::RedrawRequested(iced::time::Instant::now()))],
                 cursor,

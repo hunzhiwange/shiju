@@ -539,9 +539,11 @@ fn relocate(state: &mut Workbench, root: &str, source: &str, target: &str) {
             tab.source = PreviewSource::File(path);
         }
     }
-    if let Some(path) =
-        state.git.git_focused_file.as_deref().and_then(|path| replace_path_prefix(path, &old, &new))
+    for focused in std::iter::once(&mut state.git.git_focused_file)
+        .chain(state.files.inactive_tabs.values_mut().map(|tab| &mut tab.focused_file))
     {
-        state.git.git_focused_file = Some(path);
+        if let Some(path) = focused.as_deref().and_then(|path| replace_path_prefix(path, &old, &new)) {
+            *focused = Some(path);
+        }
     }
 }

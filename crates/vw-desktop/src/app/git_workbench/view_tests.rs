@@ -84,6 +84,10 @@ fn changes_refresh_after_delete_preserves_manual_collapse() {
     assert!(!app.git_workbench.files.expanded.contains("chg:docs"));
     assert!(app.git_workbench.files.expanded.contains("chg:new"));
 
+    let _ = files::update(&mut app, refresh(&[]));
+    let _ = files::update(&mut app, refresh(&["docs/b.md"]));
+    assert!(!app.git_workbench.files.expanded.contains("chg:docs"));
+
     let _ = files::update(&mut app, toggle());
     let _ = files::update(&mut app, refresh(&["docs/b.md"]));
     assert!(app.git_workbench.files.expanded.contains("chg:docs"));
@@ -154,7 +158,7 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     let size = Size::new(550.0, 420.0);
     let theme = Theme::Light;
     let mut render = |app: &App| {
-        let mut view = file_preview(i18n, &app.git_workbench, &theme);
+        let mut view = file_preview(i18n, &app.git_workbench, super::Tab::Combined, &theme);
         tree.diff(view.as_widget());
         let node = view.as_widget_mut().layout(
             &mut tree,
@@ -340,7 +344,7 @@ fn unified_header_supports_project_dropdown_branch_state_and_bottom_terminal_tog
 
     let _ = update(&mut app, Event::ProjectPickerChanged(true));
     assert!(app.git_workbench.project_picker_open());
-    let _ = super::view(&app);
+    let _ = super::view(&app, super::Tab::Combined);
 
     let _ = update(&mut app, Event::ToggleBottomTerminal(Some(repo_dir.clone())));
     assert!(app.terminal.is_visible);

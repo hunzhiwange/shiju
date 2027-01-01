@@ -1,4 +1,4 @@
-use super::{Event, Workbench, files, git_busy, message};
+use super::{Event, Tab, Workbench, files, git_busy, message, tabs};
 use crate::app::components::workbench_sidebar::{
     GitProjectPickerEntry, git_project_picker_dropdown, inline_git_project_picker, matches_project,
     project_avatar_row, project_header, project_query, sidebar_note, sidebar_section,
@@ -44,14 +44,14 @@ const FILE_PREVIEW_PADDING: Padding = Padding { top: 0.0, right: 9.0, bottom: 9.
 const FILE_DIVIDER_HIT_WIDTH: f32 = 13.0;
 const DEFAULT_FILE_MANAGER_WIDTH: f32 = 270.0;
 
-pub(crate) fn view(app: &App) -> Element<'_, Message> {
+pub(crate) fn view(app: &App, tab: Tab) -> Element<'_, Message> {
     let state = &app.git_workbench;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let base = responsive(move |size| {
         if size.width < 680.0 {
             return column![
                 container(projects(app, i18n, state, tooltip::Position::Bottom)).height(154),
-                workspace(app, i18n),
+                workspace(app, i18n, tab),
             ]
             .spacing(2)
             .height(Length::Fill)
@@ -59,7 +59,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         }
         let grid = pane_grid::PaneGrid::new(&state.layout, |_, main, _| {
             pane_grid::Content::new(if *main {
-                workspace(app, i18n)
+                workspace(app, i18n, tab)
             } else {
                 projects(app, i18n, state, tooltip::Position::Right)
             })
@@ -129,15 +129,15 @@ fn projects<'a>(
     sidebar_section(heading, rows)
 }
 
-fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
+fn workspace<'a>(app: &'a App, i18n: I18n, tab: Tab) -> Element<'a, Message> {
     let state = &app.git_workbench;
     let Some(project) = state.project() else {
         let label =
             if state.projects_loading { i18n.__("加载中") } else { i18n.__("请选择项目") };
         return panel(centered(label), 12);
     };
+    let pane = tabs::Pane::new(app, tab);
     responsive(move |size| {
-        let narrow = size.width < 590.0;
         let identity = row![
             workbench_project_picker(app, state, project),
             checkout_select(i18n, state, if size.width < 390.0 { 100.0 } else { 132.0 }),
@@ -159,10 +159,10 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
         .align_y(Alignment::Center);
         let (git_actions, workspace) = if state.switching_branch {
             (None, centered(i18n.__("正在切换分支…")))
-        } else if state.show_editor {
-            (None, file_preview(i18n, state, &app.effective_editor_theme()))
+        } else if pane.show_editor {
+            (None, file_preview(i18n, state, tab, &app.effective_editor_theme()))
         } else if state.repo.is_some() {
-            let (actions, body) = page::workbench_view(&git_input(app));
+            let (actions, body) = page::workbench_view(&git_input(app), pane.git);
             (
                 actions.map(|actions| actions.map(move |event| map_git(state, event))),
                 crate::app::message::git::file_menu::overlay(
@@ -179,91 +179,107 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
         } else {
             (None, centered(i18n.__("未检测到 Git 仓库")))
         };
-        let floating = app.layout_drag.git_files_floating;
-        let toggle =
-            floating_button(i18n, floating, Message::View(ViewMessage::ToggleGitFilesFloating));
-        let header = row![identity.width(Length::Fill), git_actions, toggle]
+        let mut header = row![identity.width(Length::Fill), git_actions]
             .spacing(6)
             .align_y(Alignment::Center);
-        let files = file_manager(app);
-        let workspace: Element<'_, Message> = if floating {
-            let width = app
-                .layout_drag
-                .git_workbench_file_manager_width
-                .unwrap_or(DEFAULT_FILE_MANAGER_WIDTH);
-            let keep_open = floating_files::interacting(&state.files.interaction)
-                || state.files.find.find_results_tab_menu_id.is_some();
-            floating_files::view(
-                workspace,
-                files,
-                width,
-                app.layout_drag.file_tree_left,
-                keep_open,
-                app.layout_drag.dragging_horizontal_pane(HorizontalPane::GitWorkbench),
-                |width, min_width, max_width| {
-                    Message::View(ViewMessage::HorizontalPaneDragStarted {
-                        pane: HorizontalPane::GitWorkbench,
-                        width,
-                        min_width,
-                        max_width,
-                    })
-                },
-            )
-        } else if narrow {
-            column![
-                container(workspace).height(Length::FillPortion(2)),
-                container(files).height(Length::FillPortion(1)),
-            ]
-            .spacing(6)
-            .height(Length::Fill)
-            .into()
-        } else {
-            let available_width = size.width
-                - WORKSPACE_PADDING.left
-                - WORKSPACE_PADDING.right
-                - FILE_DIVIDER_HIT_WIDTH;
-            let min_width = MIN_FILE_MANAGER_WIDTH;
-            let max_width = (available_width - 240.0).min(600.0);
-            let width = app
-                .layout_drag
-                .git_workbench_file_manager_width
-                .unwrap_or(DEFAULT_FILE_MANAGER_WIDTH)
-                .clamp(min_width, max_width);
-            let line =
-                container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style);
-            let divider =
-                mouse_area(container(line).center_x(Length::Fixed(FILE_DIVIDER_HIT_WIDTH)))
-                    .interaction(iced::mouse::Interaction::ResizingHorizontally)
-                    .on_press(Message::View(ViewMessage::HorizontalPaneDragStarted {
-                        pane: HorizontalPane::GitWorkbench,
-                        width,
-                        min_width,
-                        max_width,
-                    }));
-            let workspace = container(workspace).width(Length::Fill).clip(true);
-            let files = container(files).width(Length::Fixed(width)).clip(true);
-            let panes = if app.layout_drag.file_tree_left {
-                row![files, divider, workspace]
+        if tab != Tab::Combined {
+            let icon = if app.layout_drag.file_tree_left {
+                Icon::LayoutSidebar
             } else {
-                row![workspace, divider, files]
+                Icon::LayoutSidebarReverse
             };
-            panes.height(Length::Fill).into()
+            let label = if pane.layout.hidden { i18n.__("显示文件面板") } else { i18n.__("隐藏文件面板") };
+            header = header.push(action(icon, label, !pane.layout.hidden, Some(Event::ToggleFilePanel)));
+        }
+        let workspace = if pane.layout.hidden {
+            workspace
+        } else {
+            header = header.push(floating_button(
+                i18n,
+                pane.layout.floating,
+                Message::View(Box::new(ViewMessage::ToggleGitFilesFloating)),
+            ));
+            with_file_panel(app, pane, size.width, workspace)
         };
         panel(column![header, workspace].spacing(10), WORKSPACE_PADDING)
     })
     .into()
 }
 
+fn resize_file_panel(width: f32, min_width: f32, max_width: f32) -> Message {
+    Message::View(Box::new(ViewMessage::HorizontalPaneDragStarted {
+        pane: HorizontalPane::GitWorkbench,
+        width,
+        min_width,
+        max_width,
+    }))
+}
+
+fn with_file_panel<'a>(
+    app: &'a App,
+    pane: tabs::Pane<'a>,
+    available: f32,
+    workspace: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let state = &app.git_workbench;
+    let files = file_manager(app, pane);
+    let width = pane.layout.width.unwrap_or(DEFAULT_FILE_MANAGER_WIDTH);
+    if pane.layout.floating {
+        let keep_open = floating_files::interacting(&state.files.interaction)
+            || state.files.find.find_results_tab_menu_id.is_some();
+        floating_files::view(
+            workspace,
+            files,
+            width,
+            app.layout_drag.file_tree_left,
+            keep_open,
+            app.layout_drag.dragging_horizontal_pane(HorizontalPane::GitWorkbench),
+            resize_file_panel,
+        )
+    } else if available < 590.0 {
+        column![
+            container(workspace).height(Length::FillPortion(2)),
+            container(files).height(Length::FillPortion(1)),
+        ]
+        .spacing(6)
+        .height(Length::Fill)
+        .into()
+    } else {
+        let available_width = available
+            - WORKSPACE_PADDING.left
+            - WORKSPACE_PADDING.right
+            - FILE_DIVIDER_HIT_WIDTH;
+        let min_width = MIN_FILE_MANAGER_WIDTH;
+        let max_width = (available_width - 240.0).min(600.0);
+        let width = width.clamp(min_width, max_width);
+        let line =
+            container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style);
+        let divider =
+            mouse_area(container(line).center_x(Length::Fixed(FILE_DIVIDER_HIT_WIDTH)))
+                .interaction(iced::mouse::Interaction::ResizingHorizontally)
+                .on_press(resize_file_panel(width, min_width, max_width));
+        let workspace = container(workspace).width(Length::Fill).clip(true);
+        let files = container(files).width(Length::Fixed(width)).clip(true);
+        let panes = if app.layout_drag.file_tree_left {
+            row![files, divider, workspace]
+        } else {
+            row![workspace, divider, files]
+        };
+        panes.height(Length::Fill).into()
+    }
+}
+
 #[derive(Clone, PartialEq)]
 enum CheckoutOption {
     Branch(String),
     Worktree(GitWorktreeOption),
+    Status(String),
 }
 
 impl std::fmt::Display for CheckoutOption {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Branch(branch) => f.write_str(branch),
+            Self::Branch(branch) | Self::Status(branch) => f.write_str(branch),
             Self::Worktree(worktree) => f.write_str(&worktree.label),
         }
     }
@@ -312,7 +328,10 @@ fn workbench_project_picker<'a>(
     )
 }
 
-pub(crate) fn inline_header_leading<'a>(app: &'a App) -> Element<'a, Message> {
+pub(crate) fn inline_header_leading<'a>(
+    app: &'a App,
+    repo_path: Option<&str>,
+) -> Element<'a, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let project_path = app.navigation_tabs.project_path.as_deref();
     let picker = project_path.map(|path| {
@@ -322,9 +341,8 @@ pub(crate) fn inline_header_leading<'a>(app: &'a App) -> Element<'a, Message> {
         );
         inline_git_project_picker(app, title, path)
     });
-    let repo_path = crate::app::components::git_panel::git_repo_path_for_app(app);
     let checkout_directory =
-        app.git.selected_git_worktree_directory.as_deref().or(repo_path.as_deref()).or(project_path);
+        app.git.selected_git_worktree_directory.as_deref().or(repo_path).or(project_path);
     let busy = git_busy(&app.git);
     let modals_open = app.git.show_git_filter_help_modal || app.git.show_git_copy_modal;
     let checkout = checkout_select_control(
@@ -334,6 +352,7 @@ pub(crate) fn inline_header_leading<'a>(app: &'a App) -> Element<'a, Message> {
         checkout_directory,
         busy || modals_open || repo_path.is_none(),
         128.0,
+        Message::Git(Box::new(GitMessage::RefreshWorktreeOptions)),
         |branch| message(Event::SwitchInlineBranch(branch)),
         |worktree| message(Event::SelectInlineWorktree(worktree)),
     );
@@ -363,8 +382,9 @@ fn checkout_select(i18n: I18n, state: &Workbench, width: f32) -> Element<'_, Mes
         &state.git,
         state.project_directory(),
         state.checkout_directory(),
-        state.busy() || state.repo_loading,
+        state.busy() || state.repo_loading || (state.local() && state.repo.is_none()),
         width,
+        source.message(GitMessage::RefreshWorktreeOptions),
         |branch| message(Event::SwitchBranch(branch)),
         move |worktree| source.message(GitMessage::SelectGitWorktree(worktree)),
     )
@@ -377,6 +397,7 @@ fn checkout_select_control<'a>(
     checkout_directory: Option<&str>,
     disabled: bool,
     width: f32,
+    on_open: Message,
     on_branch: impl Fn(String) -> Message + 'a,
     on_worktree: impl Fn(GitWorktreeOption) -> Message + 'a,
 ) -> Element<'a, Message> {
@@ -389,10 +410,18 @@ fn checkout_select_control<'a>(
         .or_else(|| current_worktree.and_then(|option| option.branch.as_ref()));
     let mut options = Vec::new();
     options.extend(git.branches.iter().cloned().map(CheckoutOption::Branch));
-    if worktrees.len() > 1 {
+    if worktrees.len() > 1 || options.is_empty() {
         options.extend(worktrees.iter().cloned().map(CheckoutOption::Worktree));
     }
-    let has_options = !options.is_empty();
+    // The select needs an initial row to open before the gateway returns any worktrees.
+    if options.is_empty() {
+        let status = if git.git_worktree_options_loading || git.git_worktree_options_project_path.is_none() {
+            i18n.__("加载中")
+        } else {
+            i18n.__("未检测到 Git 仓库")
+        };
+        options.push(CheckoutOption::Status(status.to_owned()));
+    }
     let selected = current_worktree
         .filter(|option| {
             git.branches.is_empty()
@@ -416,22 +445,24 @@ fn checkout_select_control<'a>(
     settings_select(options, selected, move |option| match option {
         CheckoutOption::Branch(branch) => on_branch(branch),
         CheckoutOption::Worktree(worktree) => on_worktree(worktree),
+        CheckoutOption::Status(_) => Message::None,
     })
     .format_labels(move |option| match option {
-        CheckoutOption::Branch(branch) => branch.clone(),
+        CheckoutOption::Branch(branch) | CheckoutOption::Status(branch) => branch.clone(),
         CheckoutOption::Worktree(worktree) => {
             format!("{} · {}", i18n.__("工作树"), label(worktree))
         }
     })
     .trigger_label(trigger)
-    .disabled(disabled || !has_options)
+    .reload_on_open(project_directory.unwrap_or_default().to_owned(), on_open)
+    .disabled(disabled || project_directory.is_none())
     .height(28.0)
     .width(width)
     .menu_min_width(250.0)
     .into()
 }
 
-fn file_manager(app: &App) -> Element<'_, Message> {
+fn file_manager<'a>(app: &'a App, pane: tabs::Pane<'a>) -> Element<'a, Message> {
     let state = &app.git_workbench;
     let files = &state.files;
     let interaction = &files.interaction;
@@ -444,19 +475,19 @@ fn file_manager(app: &App) -> Element<'_, Message> {
         file_tree_expanded_set: &files.expanded,
         git_changed_files: &state.git.git_changed_files,
         git_changed_files_loading: state.git.git_changed_files_loading,
-        git_focused_file: &state.git.git_focused_file,
+        git_focused_file: pane.git.focused_file,
         file_manager_refresh_frame: files.refresh_frame,
         file_manager_changes_refreshing: files.changes_refreshing,
         file_manager_file_tree_refreshing: files.files_refreshing,
-        file_manager_show_changes: !files.show_all_files,
-        file_filter: &files.file_filter,
+        file_manager_show_changes: !pane.show_all_files,
+        file_filter: pane.filter,
         file_index: &[],
-        file_tree_model: Some(files.displayed_tree()),
+        file_tree_model: Some(files.tree_for_filter(pane.show_all_files, pane.filter)),
         desktop_locale: app.general_settings.desktop_locale,
         app_theme: &app.appearance.app_theme,
         project_path: &files.root,
         find_results_tabs: &files.find.find_results_tabs,
-        active_find_results_tab_id: &files.find.active_find_results_tab_id,
+        active_find_results_tab_id: pane.search,
         find_results_tab_menu_id: &files.find.find_results_tab_menu_id,
         find_results_tab_menu_pos: files.find.find_results_tab_menu_pos,
         file_tree_rename_value: &interaction.file_tree_rename_value,
@@ -467,14 +498,18 @@ fn file_manager(app: &App) -> Element<'_, Message> {
         file_tree_menu_anchor: interaction.file_tree_menu_anchor,
         can_paste: interaction.file_tree_clipboard.is_some(),
     };
-    desktop_file_tree::view_file_manager(input).map(move |event| match event {
+    let manager = match pane.tab {
+        Tab::Combined => desktop_file_tree::view_file_manager(input),
+        Tab::Changes | Tab::Files => desktop_file_tree::view_single_file_manager(input),
+    };
+    manager.map(move |event| match event {
         desktop_file_tree::Message::Project(event) => state.file_message(files::Event::Tree(event)),
         desktop_file_tree::Message::None => Message::None,
     })
 }
 
-fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<'a, Message> {
-    let active = state.files.active_preview();
+fn file_preview<'a>(i18n: I18n, state: &'a Workbench, tab: Tab, theme: &Theme) -> Element<'a, Message> {
+    let active = state.files.preview_for_tab(tab);
     let tabs = state.files.previews.iter().map(|tab| header_tabs::FileTab {
         key: tab.id,
         title: tab.path().and_then(|path| path.rsplit('/').next()).unwrap_or(&tab.title),
@@ -523,8 +558,7 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
                 .show(true)
                 .anchor(position)
                 .on_close(state.file_message(FileEvent::DismissPreviewMenu))
-                .close_on_target_click(true)
-                .capture_keyboard()
+                .context_menu()
                 .into()
         },
     );
@@ -567,7 +601,7 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
                 document,
                 i18n,
                 theme,
-                |url| Message::Preview(PreviewMessage::DocumentLink(url)),
+                |url| Message::Preview(Box::new(PreviewMessage::DocumentLink(url))),
                 crate::app::message::preview::open_markdown_path,
                 (file.editor().is_some() && !state.switching_branch).then_some(move |toggle| {
                     state.file_message(files::Event::ToggleMarkdownTask(file.id, toggle))
@@ -626,10 +660,10 @@ fn map_git(state: &Workbench, event: page::Message) -> Message {
         page::Message::CopyCode(value) => Message::CopyCode(value),
         page::Message::ToggleSummary => message(Event::ToggleSummary),
         page::Message::AppendChat(value) => {
-            Message::Chat(crate::app::message::ChatMessage::AppendText(value))
+            Message::Chat(Box::new(crate::app::message::ChatMessage::AppendText(value)))
         }
         page::Message::OpenUrl(value) => {
-            Message::View(crate::app::message::ViewMessage::OpenUrlExternal(value))
+            Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(value)))
         }
         page::Message::OpenTerminal => message(Event::ToggleBottomTerminal(
             state.project_directory().map(str::to_owned),

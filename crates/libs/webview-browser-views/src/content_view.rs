@@ -68,6 +68,8 @@ pub fn build_content_view(
         });
     }
 
+    #[cfg(target_os = "macos")]
+    let initial_url = initial_url.filter(|_| independent_mode || local_root.is_some());
     if let Some(initial_url) = initial_url {
         builder = builder.with_url(initial_url);
     }

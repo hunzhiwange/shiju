@@ -37,25 +37,16 @@ pub fn reasoning_levels(
         return Vec::new();
     }
     if let Some(declared) = declared {
-        let mut levels = Vec::new();
-        for option in declared {
-            if let ReasoningOption::Effort { values } = option {
-                for value in values {
-                    let supported = if adapter == "google" {
-                        gemini_thinking_level(value).is_some()
-                    } else {
-                        matches!(
-                            value.as_str(),
-                            "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
-                        )
-                    };
-                    if supported && !levels.contains(value) {
-                        levels.push(value.clone());
-                    }
-                }
-            }
-        }
-        return levels;
+        return ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+            .into_iter()
+            .filter(|&level| adapter != "google" || gemini_thinking_level(level).is_some())
+            .filter(|&level| {
+                declared.iter().any(|option| {
+                    matches!(option, ReasoningOption::Effort { values } if values.iter().any(|v| v == level))
+                })
+            })
+            .map(str::to_owned)
+            .collect();
     }
     reasoning_profile(model, adapter, provider, url)
         .levels

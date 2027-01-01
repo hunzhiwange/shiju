@@ -45,7 +45,7 @@ pub struct CatalogExecutionCapabilities {
     pub connection: Option<ModelConnectionRef>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelConnectionRef {
     pub id: String,
     pub revision: String,

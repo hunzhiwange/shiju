@@ -16,6 +16,28 @@ fn parse_effort(options: &Map<String, Value>) -> aisdk::Result<Option<ReasoningE
         .transpose()
 }
 
+fn model_levels(model: &Model) -> Vec<String> {
+    reasoning_levels(
+        &model.api.id,
+        &model.api.adapter,
+        &model.provider_id,
+        &model.api.url,
+        model.capabilities.reasoning_options.as_deref(),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn apply_default_effort(model: &Model, options: &mut Value) {
+    if model.capabilities.reasoning
+        && let Some(options) = options.as_object_mut()
+        && !options.contains_key("reasoning_effort")
+        && !options.contains_key("thinking_budget")
+        && let Some(level) = model_levels(model).into_iter().next()
+    {
+        options.insert("reasoning_effort".into(), Value::String(level));
+    }
+}
+
 pub fn validate_reasoning(model: &Model, options: &Value) -> aisdk::Result<()> {
     let Some(options) = options.as_object() else {
         return Ok(());
@@ -23,13 +45,7 @@ pub fn validate_reasoning(model: &Model, options: &Value) -> aisdk::Result<()> {
     let Some(effort) = parse_effort(options)? else {
         return Ok(());
     };
-    let levels = reasoning_levels(
-        &model.api.id,
-        &model.api.adapter,
-        &model.provider_id,
-        &model.api.url,
-        model.capabilities.reasoning_options.as_deref(),
-    );
+    let levels = model_levels(model);
     if !model.capabilities.reasoning || !levels.iter().any(|level| level == effort.as_str()) {
         return Err(aisdk::Error::InvalidInput(format!(
             "model {}/{} does not support reasoning_effort={}; supported levels: {}",

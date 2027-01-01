@@ -146,7 +146,7 @@ pub async fn handle_new_session(
                 if let Some(effort) = &route.reasoning_effort {
                     anyhow::ensure!(
                         effort_levels(&model).contains(effort),
-                        "当前推理强度已不可用，请先使用 /effort default"
+                        "当前推理强度已不可用，请先使用 /effort reset"
                     );
                 }
                 persist_current_route(ctx, &get_route_selection(ctx, sender_key)).await?;
@@ -224,7 +224,7 @@ pub async fn handle_effort(
     level: &str,
 ) -> String {
     let level = level.to_ascii_lowercase();
-    if level == "default" {
+    if matches!(level.as_str(), "reset" | "default") {
         let mut next = current.clone();
         next.reasoning_effort = None;
         if persist_current_route(ctx, &next).await.is_err() {
@@ -232,7 +232,7 @@ pub async fn handle_effort(
         }
         *current = next;
         set_route_selection(ctx, key, current.clone());
-        return "推理强度已恢复默认。".into();
+        return "推理强度已重置为最低档。".into();
     }
     let model = match provider::get_model(&current.provider, &current.model).await {
         Ok(model) => model,
@@ -244,8 +244,8 @@ pub async fn handle_effort(
     let levels = effort_levels(&model);
     if level.is_empty() {
         return format!(
-            "当前推理强度：{}\n可用强度：{}；default 恢复默认。",
-            current.reasoning_effort.as_deref().unwrap_or("default"),
+            "当前推理强度：{}\n可用强度：{}；/effort reset 重置为最低档。",
+            current.reasoning_effort.as_deref().unwrap_or("最低"),
             levels.join(", ")
         );
     }
@@ -295,7 +295,7 @@ pub async fn handle_status(
         session.as_deref().unwrap_or("未创建"),
         current.provider,
         current.model,
-        current.reasoning_effort.as_deref().unwrap_or("default"),
+        current.reasoning_effort.as_deref().unwrap_or("最低"),
         status,
         if current.task_mode_enabled { "开启" } else { "关闭" }
     )

@@ -34,6 +34,32 @@ fn model(provider: &str, id: &str, adapter: &str, url: &str) -> Model {
 }
 
 #[test]
+fn default_effort_uses_only_supported_levels_and_preserves_request_options() {
+    for (id, expected) in [("gpt-5.4", "none"), ("gpt-5", "minimal"), ("o3", "low")] {
+        let model = model("openai", id, "openai-compatible", "");
+        let mut options = json!({});
+        apply_default_effort(&model, &mut options);
+        assert_eq!(options["reasoning_effort"], expected);
+        validate_reasoning(&model, &options).unwrap();
+    }
+
+    let mut model = model("openai", "gpt-5.4", "openai-compatible", "");
+    for original in [json!({"reasoning_effort": "high"}), json!({"thinking_budget": 100})] {
+        let mut options = original.clone();
+        apply_default_effort(&model, &mut options);
+        assert_eq!(options, original);
+    }
+    let mut options = json!({});
+    model.capabilities.reasoning_options = Some(vec![]);
+    apply_default_effort(&model, &mut options);
+    assert_eq!(options, json!({}));
+    model.capabilities.reasoning_options = None;
+    model.capabilities.reasoning = false;
+    apply_default_effort(&model, &mut options);
+    assert_eq!(options, json!({}));
+}
+
+#[test]
 fn reasoning_validation_rejects_unknown_invalid_disabled_and_collapsed_levels() {
     for (id, effort) in [
         ("qwen3.7-plus", "low"),

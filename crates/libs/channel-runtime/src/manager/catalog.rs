@@ -210,7 +210,7 @@ pub const COMMANDS: &[CommandMetadata] = &[
         min_args: 0,
         max_args: 1,
         usage: "/effort [level]",
-        description: "查看可用推理强度或切换；default 恢复默认",
+        description: "查看或切换推理强度；/effort reset 重置为最低档",
         example: "/effort high",
         aliases: &[],
         approval: false,

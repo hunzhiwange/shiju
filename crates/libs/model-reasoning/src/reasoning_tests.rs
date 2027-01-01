@@ -30,7 +30,10 @@ fn reasoning_profiles_only_expose_effective_levels() {
 
 #[test]
 fn declared_reasoning_levels_override_inference_and_preserve_empty_controls() {
-    let options = vec![ReasoningOption::Effort { values: vec!["high".into(), "max".into()] }];
+    let options = vec![
+        ReasoningOption::Effort { values: vec!["max".into(), "unknown".into()] },
+        ReasoningOption::Effort { values: vec!["high".into(), "max".into()] },
+    ];
     assert_eq!(
         reasoning_levels("glm-5.2", "openai-compatible", "shiju", "", Some(&options)),
         ["high", "max"]

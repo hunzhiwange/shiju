@@ -70,12 +70,22 @@ pub fn resolve_stream_provider_info(
     }
 }
 
+pub use super::prompt::{ResolvedStreamContext, TURN_STREAM_CONTEXT, TurnStreamCache};
+
 pub async fn stream<H: Host>(
     input: StreamInput,
     on_event: impl FnMut(StreamEvent) + Send + 'static,
 ) -> Result<(), Error> {
+    stream_with_resolved::<H>(input, None, on_event).await
+}
+
+pub async fn stream_with_resolved<H: Host>(
+    input: StreamInput,
+    resolved: Option<ResolvedStreamContext>,
+    on_event: impl FnMut(StreamEvent) + Send + 'static,
+) -> Result<(), Error> {
     let Some(mut abort) = input.abort.clone() else {
-        return stream_inner::<H>(input, on_event).await;
+        return stream_inner::<H>(input, resolved, on_event).await;
     };
     if *abort.borrow() {
         return Err(Error::Aborted);
@@ -83,12 +93,13 @@ pub async fn stream<H: Host>(
     tokio::select! {
         biased;
         _ = abort.changed() => Err(Error::Aborted),
-        result = stream_inner::<H>(input, on_event) => result,
+        result = stream_inner::<H>(input, resolved, on_event) => result,
     }
 }
 
 async fn stream_inner<H: Host>(
     input: StreamInput,
+    resolved: Option<ResolvedStreamContext>,
     mut on_event: impl FnMut(StreamEvent) + Send + 'static,
 ) -> Result<(), Error> {
     let l = LOGGER
@@ -118,36 +129,85 @@ async fn stream_inner<H: Host>(
             .map_err(|error| Error::Api(message::AssistantError::Unknown { message: error }))?
             == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal;
     let connection = if cli_local { None } else { input.model.connection() };
-    let (cfg, provider_info, auth_info) = tokio::join!(
-        async { config::get().await },
-        async {
-            if cli_local {
-                Ok(Some(acp_route_provider_info()))
-            } else if let Some(connection) = connection {
-                provider::get_provider_for_bound_model(
-                    &input.model.provider_id, &input.model.id, connection, &input.model.api,
+    let current_config_revision = config::config_revision();
+    let passed_resolved = resolved.filter(|ctx| {
+        ctx.model.provider_id == input.model.provider_id && ctx.model.id == input.model.id
+    });
+    let cached_resolved = if passed_resolved.is_some() {
+        passed_resolved
+    } else {
+        TURN_STREAM_CONTEXT
+            .try_with(|cache| {
+                cache.get_if_matching(
+                    current_config_revision,
+                    &input.model.provider_id,
+                    &input.model.id,
+                    connection,
+                    cli_local,
                 )
-                .await
-            } else {
-                provider::get_provider(&input.model.provider_id).await
-            }
-        },
-        async { if cli_local || connection.is_some() { None } else { auth::get(&input.model.provider_id) } },
-    );
+            })
+            .ok()
+            .flatten()
+    };
+
+    let (cfg, provider_info, auth_info) = if let Some(ctx) = cached_resolved {
+        (ctx.config, ctx.provider_info, ctx.auth_info)
+    } else {
+        let (cfg, provider_info, auth_info) = tokio::join!(
+            async { config::get_arc().await },
+            async {
+                if cli_local {
+                    Ok(Some(acp_route_provider_info()))
+                } else if let Some(connection) = connection {
+                    provider::get_provider_for_bound_model(
+                        &input.model.provider_id,
+                        &input.model.id,
+                        connection,
+                        &input.model.api,
+                    )
+                    .await
+                } else {
+                    provider::get_provider(&input.model.provider_id).await
+                }
+            },
+            async {
+                if cli_local || connection.is_some() {
+                    None
+                } else {
+                    auth::get(&input.model.provider_id)
+                }
+            },
+        );
+        let provider_info = resolve_stream_provider_info(
+            &input.model.provider_id,
+            provider_info.map_err(|error| {
+                let error = crate::catalog_error::assistant_error(error);
+                on_event(StreamEvent::Error(error.clone()));
+                Error::Api(error)
+            })?,
+            cli_local,
+        )?;
+        let _ = TURN_STREAM_CONTEXT.try_with(|cache| {
+            cache.store(
+                current_config_revision,
+                input.model.provider_id.clone(),
+                input.model.id.clone(),
+                connection.cloned(),
+                cli_local,
+                ResolvedStreamContext {
+                    model: input.model.clone(),
+                    provider_info: provider_info.clone(),
+                    auth_info: auth_info.clone(),
+                    config: cfg.clone(),
+                },
+            );
+        });
+        (cfg, provider_info, auth_info)
+    };
     #[cfg(not(target_arch = "wasm32"))]
     let multimodal_config = cfg.multimodal.clone();
     #[cfg(target_arch = "wasm32")]
     let _ = cfg;
-
-    let provider_info = resolve_stream_provider_info(
-        &input.model.provider_id,
-        provider_info.map_err(|error| {
-            let error = crate::catalog_error::assistant_error(error);
-            on_event(StreamEvent::Error(error.clone()));
-            Error::Api(error)
-        })?,
-        cli_local,
-    )?;
 
     let system_msgs = build_system_messages(&input);
 
@@ -369,12 +429,14 @@ async fn stream_inner<H: Host>(
             },
             None => None,
         };
-        if !is_acp_adapter
-            && let Err(error) =
+        if !is_acp_adapter {
+            super::aisdk::reasoning::apply_default_effort(&input.model, &mut merged_options);
+            if let Err(error) =
                 validate_catalog_request(&input.model, &input.messages, &tools, &merged_options)
-        {
-            on_event(StreamEvent::Error(error.clone()));
-            return Err(Error::Api(error));
+            {
+                on_event(StreamEvent::Error(error.clone()));
+                return Err(Error::Api(error));
+            }
         }
 
         let chat_messages = if employee {
@@ -405,8 +467,18 @@ async fn stream_inner<H: Host>(
             }
         };
 
-        if let Value::Array(msgs) = chat_messages.clone() {
-            on_event(StreamEvent::FullMessages(msgs));
+        let emit_full_messages = cfg!(test)
+            || merged_options
+                .get("debug_full_messages")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            || std::env::var_os("VIBEWINDOW_DEBUG_FULL_MESSAGES").is_some_and(|value| {
+                value.to_str().is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            });
+        if emit_full_messages
+            && let Value::Array(msgs) = &chat_messages
+        {
+            on_event(StreamEvent::FullMessages(msgs.clone()));
         }
 
         let mut aisdk_options = merged_options.clone();

@@ -15,7 +15,7 @@ pub use desktop_settings_sessions::archived_chats::{
     ArchivedChatsMessage, Identity, reset,
 };
 fn event(message: ArchivedChatsMessage) -> Message {
-    Message::Settings(SettingsMessage::ArchivedChats(message))
+    Message::Settings(Box::new(SettingsMessage::ArchivedChats(message)))
 }
 
 pub(crate) fn update(app: &mut App, message: ArchivedChatsMessage) -> Task<Message> {
@@ -107,13 +107,13 @@ fn refresh_project_task(
             Ok((path, sessions))
         },
         move |result| {
-            Message::Settings(SettingsMessage::ArchivedChats(
+            Message::Settings(Box::new(SettingsMessage::ArchivedChats(
                 ArchivedChatsMessage::ProjectRefreshed {
                     identity: identity.clone(),
                     generation,
                     result,
                 },
-            ))
+            )))
         },
     )
 }

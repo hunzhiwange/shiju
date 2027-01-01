@@ -26,12 +26,12 @@ fn cron_job_opens_resolved_session_without_an_active_project() {
     let gateway_user_generation = app.session_state.gateway_user_generation;
     let navigation_generation = app.session_state.session_view_cache.navigation_generation;
     let resolve = |navigation_generation, destination| {
-        Message::Project(ProjectMessage::CronSessionNavigationResolved {
+        Message::Project(Box::new(ProjectMessage::CronSessionNavigationResolved {
             job_id: "report".into(),
             gateway_user_generation,
             navigation_generation,
             destination,
-        })
+        }))
     };
     let _ = app.update(resolve(navigation_generation, None));
     assert_eq!(app.cron_settings.open_job_id.as_deref(), Some("report"));

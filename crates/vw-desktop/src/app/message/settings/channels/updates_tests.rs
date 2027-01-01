@@ -173,9 +173,12 @@ fn wecom_delivery_modal_save_uses_real_config_api_and_retains_draft_on_failure()
                 let mut stream =
                     iced_runtime::task::into_stream(task).ok_or("missing save task")?;
                 match stream.next().await {
-                    Some(iced_runtime::Action::Output(Message::Settings(
-                        SettingsMessage::Channels(message),
-                    ))) => Ok::<_, String>(message),
+                    Some(iced_runtime::Action::Output(Message::Settings(settings))) => {
+                        match *settings {
+                            SettingsMessage::Channels(message) => Ok::<_, String>(message),
+                            _ => Err("missing save result".into()),
+                        }
+                    }
                     _ => Err("missing save result".into()),
                 }
             })

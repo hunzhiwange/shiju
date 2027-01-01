@@ -46,15 +46,15 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             return Task::none();
         }
         match event {
-            Local::Acp(message) => Task::done(Message::Settings(SettingsMessage::Acp(message))),
+            Local::Acp(message) => Task::done(Message::Settings(Box::new(SettingsMessage::Acp(message)))),
             Local::After(duration, message) => {
-                crate::app::message::after(duration, Message::Settings(SettingsMessage::Acp(message)))
+                crate::app::message::after(duration, Message::Settings(Box::new(SettingsMessage::Acp(message))))
             }
         }
     });
     let mut tasks = vec![task];
     if refresh_chat_source {
-        tasks.push(Task::done(Message::Chat(crate::app::message::ChatMessage::AcpSourceRefresh)));
+        tasks.push(Task::done(Message::Chat(Box::new(crate::app::message::ChatMessage::AcpSourceRefresh))));
     }
     for toast in toasts {
         tasks.push(match toast {

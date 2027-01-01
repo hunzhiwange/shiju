@@ -5,15 +5,15 @@ use iced::Element;
 pub(super) fn map(outcome: Outcome<Event>) -> Message {
     match outcome {
         Outcome::Event(event) => {
-            Message::View(ViewMessage::UsageCenter(super::Event::Display(event)))
+            Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Display(event))))
         }
-        Outcome::Refresh => Message::View(ViewMessage::UsageCenter(super::Event::Refresh)),
-        Outcome::Error(message) => Message::View(ViewMessage::UsageCenter(super::Event::Display(
+        Outcome::Refresh => Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Refresh))),
+        Outcome::Error(message) => Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Display(
             Event::Feedback(false, message),
-        ))),
-        Outcome::Success(message) => Message::View(ViewMessage::UsageCenter(
+        )))),
+        Outcome::Success(message) => Message::View(Box::new(ViewMessage::UsageCenter(
             super::Event::Display(Event::Feedback(true, message)),
-        )),
+        ))),
     }
 }
 pub fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {

@@ -5,8 +5,8 @@ pub fn view(
     open_menu: Option<FilterMenu>,
 ) -> iced::Element<'_, crate::app::Message> {
     desktop_usage::center::overview::view(i18n, query, open_menu).map(|change| {
-        crate::app::Message::View(crate::app::message::ViewMessage::UsageCenter(
+        crate::app::Message::View(Box::new(crate::app::message::ViewMessage::UsageCenter(
             super::Event::Filter(change),
-        ))
+        )))
     })
 }

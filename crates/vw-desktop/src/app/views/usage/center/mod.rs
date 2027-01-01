@@ -6,7 +6,7 @@ pub mod overview;
 pub mod pricing;
 pub mod scan;
 pub mod state;
-use crate::app::{App, Message, Screen, message::ViewMessage};
+use crate::app::{App, Message, message::ViewMessage};
 use iced::{Element, Task};
 
 pub use desktop_usage::Identity;
@@ -18,8 +18,9 @@ fn identity() -> Option<Identity> {
 pub use desktop_usage::center::event::Event;
 
 fn is_usage_screen(app: &App) -> bool {
-    matches!(app.navigation_tabs.screen, Screen::Usage | Screen::ThirdPartyAgents)
-        && !app.navigation_panels.show_system_settings
+    !app.navigation_panels.show_system_settings
+        && !app.terminal.is_fullscreen
+        && crate::app::resource_tabs::visible::usage_center(app)
 }
 
 pub(crate) fn is_visible(app: &App) -> bool {
@@ -47,7 +48,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         feedback: None,
     };
     let task = desktop_usage::center::update::update(&mut input, event)
-        .map(|event| Message::View(ViewMessage::UsageCenter(event)));
+        .map(|event| Message::View(Box::new(ViewMessage::UsageCenter(event))));
     let feedback = input.feedback.take();
     let navigation = desktop_usage::center::scan::take_navigation(&mut app.usage_center.scan);
     let navigation = match navigation {
@@ -83,7 +84,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     .map(|event| match event {
         Event::Logs(event) => logs::map(event),
         Event::Groups(event) => groups::map(event),
-        event => Message::View(ViewMessage::UsageCenter(event)),
+        event => Message::View(Box::new(ViewMessage::UsageCenter(event))),
     });
     display::overlay(app, pricing::overlay(app, scan::overlay(app, content)))
 }

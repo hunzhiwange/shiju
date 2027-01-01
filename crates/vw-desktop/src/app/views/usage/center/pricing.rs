@@ -9,15 +9,15 @@ fn map(outcome: Outcome<Event>) -> Message {
             crate::app::components::text_editor_context_menu::text_context_message(effect)
         }
         Outcome::Event(event) => {
-            Message::View(ViewMessage::UsageCenter(super::Event::Pricing(event)))
+            Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Pricing(event))))
         }
-        Outcome::Refresh => Message::View(ViewMessage::UsageCenter(super::Event::Refresh)),
-        Outcome::Error(message) => Message::View(ViewMessage::UsageCenter(super::Event::Pricing(
+        Outcome::Refresh => Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Refresh))),
+        Outcome::Error(message) => Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Pricing(
             Event::Feedback(false, message),
-        ))),
-        Outcome::Success(message) => Message::View(ViewMessage::UsageCenter(
+        )))),
+        Outcome::Success(message) => Message::View(Box::new(ViewMessage::UsageCenter(
             super::Event::Pricing(Event::Feedback(true, message)),
-        )),
+        ))),
     }
 }
 pub fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {

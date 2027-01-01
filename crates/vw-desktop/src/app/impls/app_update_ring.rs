@@ -53,11 +53,7 @@ impl RingState {
         if paused {
             return Self::Paused(Some(percent));
         }
-        if downloaded >= total {
-            Self::Verifying
-        } else {
-            Self::Downloading(Some(percent))
-        }
+        if downloaded >= total { Self::Verifying } else { Self::Downloading(Some(percent)) }
     }
 
     fn action(&self) -> Option<ViewMessage> {
@@ -90,7 +86,8 @@ fn ring_state(app: &App) -> Option<(&str, RingState)> {
     let state = if update.busy {
         if update.download_abort.is_some() {
             RingState::downloading(
-                app.update_panel.app_update_progress.as_ref(), update.download_paused(),
+                app.update_panel.app_update_progress.as_ref(),
+                update.download_paused(),
             )
         } else {
             RingState::Installing
@@ -122,8 +119,10 @@ pub(super) fn view(app: &App) -> Option<Element<'_, Message>> {
     };
 
     let trigger: Element<'_, Message> = if let Some(action) = state.action() {
-        let shows_progress =
-            matches!(state, RingState::Downloading(_) | RingState::Paused(_) | RingState::Verifying);
+        let shows_progress = matches!(
+            state,
+            RingState::Downloading(_) | RingState::Paused(_) | RingState::Verifying
+        );
         let content = if shows_progress {
             progress_ring(&state, glyph)
         } else {
@@ -151,7 +150,7 @@ pub(super) fn view(app: &App) -> Option<Element<'_, Message>> {
                 }
                 style
             })
-            .on_press(Message::View(action))
+            .on_press(Message::View(Box::new(action)))
             .into()
     } else {
         container(progress_ring(&state, glyph)).padding(2).into()
@@ -189,9 +188,9 @@ fn progress_ring(state: &RingState, glyph: &'static str) -> Element<'static, Mes
         .style(|theme: &Theme, _| svg::Style {
             color: Some(theme.extended_palette().primary.strong.color),
         });
-    let glyph = text(glyph).size(11).style(|theme: &Theme| text::Style {
-        color: Some(theme.palette().text),
-    });
+    let glyph = text(glyph)
+        .size(11)
+        .style(|theme: &Theme| text::Style { color: Some(theme.palette().text) });
     stack![arc, container(glyph).center(Length::Fill)].width(SIZE).height(SIZE).into()
 }
 
@@ -199,15 +198,16 @@ pub(in crate::app::impls) fn with_install_confirmation<'a>(
     app: &'a App,
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    let show = app.update_panel.app_installer_confirmation_request == Some(app.desktop_update.request)
+    let show = app.update_panel.app_installer_confirmation_request
+        == Some(app.desktop_update.request)
         && !app.desktop_update.busy
         && app.desktop_update.ready.is_some();
     let modal = show.then(|| {
         let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
         let resolve = |install| {
-            Message::View(ViewMessage::AppUpdateAutomation(
+            Message::View(Box::new(ViewMessage::AppUpdateAutomation(
                 PanelMessage::ResolveAppInstallerConfirmation { install },
-            ))
+            )))
         };
         let cancel = resolve(false);
         let actions = row![

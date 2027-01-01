@@ -222,15 +222,68 @@ fn subscription_builds_workflow_and_update_progress_states() {
 #[test]
 fn subscription_builds_preview_lsp_enabled_and_disabled_states() {
     let mut app = test_app();
+    app.preview_state.lsp_disabled = false;
+    app.navigation_tabs.active_preview_path = None;
+    assert_eq!(preview_lsp_interval(&app), None);
+
     let path = "/workspace/src/main.rs";
     app.navigation_tabs.active_preview_path = Some(path.to_string());
     app.navigation_tabs.preview_tabs.push(preview_tab(path));
 
-    app.preview_state.lsp_disabled = false;
+    assert_eq!(preview_lsp_interval(&app), None);
+    app.preview_state.lsp_hover_hide_deadline = Some(std::time::Instant::now());
+    assert!(preview_lsp_interval(&app).is_some());
     subscription_builds(&app);
 
     app.preview_state.lsp_disabled = true;
+    assert_eq!(preview_lsp_interval(&app), None);
     subscription_builds(&app);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn preview_lsp_polls_quickly_only_for_a_focused_visible_attached_editor() {
+    use std::time::{Duration, Instant};
+
+    struct Client;
+    impl iced_code_editor::LspClient for Client {}
+
+    let mut app = test_app();
+    let path = "/workspace/src/main.rs";
+    app.navigation_tabs.screen = Screen::Preview;
+    app.navigation_tabs.active_preview_path = Some(path.to_string());
+    app.navigation_tabs.preview_tabs = vec![preview_tab(path)];
+    app.preview_state.lsp_disabled = false;
+    app.work_browser.window_focused = true;
+    let background = Some(Duration::from_millis(250));
+    let interactive = Some(Duration::from_millis(33));
+
+    assert_eq!(preview_lsp_interval(&app), None);
+    app.navigation_tabs.preview_tabs[0].editor.attach_lsp(
+        Box::new(Client),
+        iced_code_editor::LspDocument::new("file:///workspace/src/main.rs", "rust"),
+    );
+    assert_eq!(preview_lsp_interval(&app), interactive);
+
+    app.preview_state.lsp_hover_pending = Some(desktop_editor::preview::LspHoverPending {
+        path: path.to_string(),
+        position: iced_code_editor::LspPosition { line: 0, character: 0 },
+        point: iced::Point::ORIGIN,
+        ready_at: Instant::now(),
+    });
+    app.work_browser.window_focused = false;
+    assert_eq!(preview_lsp_interval(&app), background);
+    app.work_browser.window_focused = true;
+    assert_eq!(preview_lsp_interval(&app), interactive);
+    let _ = message::preview::tick_lsp(&mut app);
+    assert!(app.preview_state.lsp_hover_pending.is_none());
+
+    app.navigation_panels.show_system_settings = true;
+    assert_eq!(preview_lsp_interval(&app), background);
+    app.navigation_panels.show_system_settings = false;
+    assert_eq!(preview_lsp_interval(&app), interactive);
+    app.navigation_tabs.screen = Screen::Home;
+    assert_eq!(preview_lsp_interval(&app), background);
 }
 
 #[test]
@@ -247,6 +300,22 @@ fn mini_companion_only_ticks_activity_when_visible() {
     assert!(!needs_activity_animation_tick(&app, false));
     app.pet_state.task_pet_items = desktop_task_board::acceptance::items(1);
     assert!(needs_activity_animation_tick(&app, false));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn inactive_main_window_only_animates_the_visible_companion() {
+    let mut app = test_app();
+    app.task_pet_window_id = None;
+    app.work_browser.window_focused = false;
+    assert!(!needs_activity_animation_tick(&app, true));
+    app.task_pet_window_id = Some(window_id());
+    app.companion_navigation.task_pet_visible = true;
+    assert!(needs_activity_animation_tick(&app, false));
+    app.companion_navigation.task_pet_visible = false;
+    assert!(!needs_activity_animation_tick(&app, false));
+    app.work_browser.window_focused = true;
+    assert!(needs_activity_animation_tick(&app, true));
 }
 
 #[test]
@@ -293,17 +362,20 @@ fn map_global_event_wraps_window_scoped_interactions_with_source_window_id() {
             assert!(!items.is_empty());
             assert!(items.iter().any(|item| matches!(
                 item,
-                Message::TaskBoard(message::TaskBoardMessage::ContextMenuClosed)
-            )));
+                Message::TaskBoard(__inner)
+             if matches!(__inner.as_ref(), message::TaskBoardMessage::ContextMenuClosed))));
             assert!(items.iter().any(|item| matches!(
                 item,
                 Message::ForWindow(id, inner)
                     if *id == win_b
-                        && matches!(**inner, Message::View(message::ViewMessage::GlobalKeyPressed(..)))
+                        && matches!(inner.as_ref(), Message::View(__inner) if matches!(__inner.as_ref(), message::ViewMessage::GlobalKeyPressed(..)))
             )));
             for item in &items {
                 match item {
-                    Message::TaskBoard(message::TaskBoardMessage::ContextMenuClosed) => {}
+                    Message::TaskBoard(board)
+                        if matches!(board.as_ref(), message::TaskBoardMessage::ContextMenuClosed) =>
+                    {
+                    }
                     Message::ForWindow(id, _) => assert_eq!(*id, win_b),
                     other => panic!("unexpected item in escape batch: {other:?}"),
                 }
@@ -318,7 +390,7 @@ fn map_global_event_wraps_window_scoped_interactions_with_source_window_id() {
             win_b,
             desktop_navigation::global_events::Message::VoiceChatInterrupt,
         );
-        assert!(matches!(voice_msg, Message::Voice(message::voice::Event::ChatInterrupt)));
+        assert!(matches!(voice_msg, Message::Voice(__inner) if matches!(__inner.as_ref(), message::voice::Event::ChatInterrupt)));
     }
 
     let unfocused_batch = adapt_global_event(
@@ -335,11 +407,12 @@ fn map_global_event_wraps_window_scoped_interactions_with_source_window_id() {
                 &items[0],
                 Message::ForWindow(id, inner)
                     if *id == win_b
-                        && matches!(**inner, Message::Project(message::ProjectMessage::FileTreeDragCancel))
+                        && matches!(inner.as_ref(), Message::Project(__inner) if matches!(__inner.as_ref(), message::ProjectMessage::FileTreeDragCancel))
             ));
             assert!(matches!(
-                items[1],
-                Message::View(message::ViewMessage::WindowUnfocused(id)) if id == win_b
+                &items[1],
+                Message::View(view)
+                    if matches!(view.as_ref(), message::ViewMessage::WindowUnfocused(id) if *id == win_b)
             ));
         }
         other => panic!("expected Message::Batch, got {other:?}"),
@@ -357,7 +430,7 @@ fn map_global_event_wraps_window_scoped_interactions_with_source_window_id() {
         drop_msg,
         Message::ForWindow(id, inner)
             if id == win_b
-                && matches!(*inner, Message::View(message::ViewMessage::DroppedFilePath(_)))
+                && matches!(inner.as_ref(), Message::View(__inner) if matches!(__inner.as_ref(), message::ViewMessage::DroppedFilePath(_)))
     ));
 
     let focused_msg = map_global_event(
@@ -366,7 +439,11 @@ fn map_global_event_wraps_window_scoped_interactions_with_source_window_id() {
         win_b,
     )
     .expect("focus event should map");
-    assert!(matches!(focused_msg, Message::View(message::ViewMessage::WindowFocused(id)) if id == win_b));
+    assert!(matches!(
+        focused_msg,
+        Message::View(view)
+            if matches!(view.as_ref(), message::ViewMessage::WindowFocused(id) if *id == win_b)
+    ));
 
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -380,4 +457,55 @@ fn map_global_event_wraps_window_scoped_interactions_with_source_window_id() {
         assert!(ownership.detach_window(win_a));
         assert_eq!(ownership.owner(), None);
     }
+}
+
+#[test]
+fn map_global_event_drops_idle_cursor_move_and_forwards_while_dragging() {
+    let win = window_id();
+    let move_event = iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+        position: iced::Point::new(128.0, 256.0),
+    });
+
+    assert!(map_global_event(move_event.clone(), iced::event::Status::Ignored, win).is_none());
+
+    let tracked = map_global_event_tracking_pointer(
+        move_event,
+        iced::event::Status::Ignored,
+        win,
+    )
+    .expect("drag tracking should forward PointerMoved");
+    assert!(matches!(
+        tracked,
+        Message::ForWindow(id, inner)
+            if id == win
+                && matches!(inner.as_ref(), Message::View(__inner) if matches!(__inner.as_ref(), message::ViewMessage::PointerMoved(128.0, 256.0)))
+    ));
+}
+
+#[test]
+fn needs_global_pointer_move_tracks_active_drag_states() {
+    let mut app = test_app();
+    assert!(!app.needs_global_pointer_move());
+
+    app.layout_drag.dragging_settings = true;
+    assert!(app.needs_global_pointer_move());
+    app.layout_drag.dragging_settings = false;
+    assert!(!app.needs_global_pointer_move());
+
+    app.navigation_workspace.dragging_work_split = true;
+    assert!(app.needs_global_pointer_move());
+    app.navigation_workspace.dragging_work_split = false;
+
+    app.pet_state.task_pet_dragging = true;
+    assert!(app.needs_global_pointer_move());
+    app.pet_state.task_pet_dragging = false;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        app.terminal.is_dragging = true;
+        assert!(app.needs_global_pointer_move());
+        app.terminal.is_dragging = false;
+    }
+
+    assert!(!app.needs_global_pointer_move());
 }

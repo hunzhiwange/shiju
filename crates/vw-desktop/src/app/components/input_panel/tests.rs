@@ -1,6 +1,6 @@
 use super::{
-    selected_context_card,
-    selected_context_summary, session_tool_tab_buttons, view,
+    ComposerPane,
+    ManualContextItem, selected_context_tags, session_tool_tab_buttons, view,
 };
 use crate::app::state::{
     AcpHistoryReplayMode, ChatSendBehavior, SkillsCatalogItem, SkillsCatalogKind,
@@ -75,15 +75,15 @@ fn todo(id: &str, status: &str, content: &str) -> Todo {
 fn optional_selector_buttons_reflect_app_state() {
     let mut app = crate::app::App::new().0;
     app.current_session_runtime_mut().acp_agent = None;
-    assert!(session_tool_tab_buttons(&app).1.is_some());
+    assert!(session_tool_tab_buttons(&app, app.current_session_runtime_ref().unwrap(), false).1.is_some());
     assert!(super::reasoning_selector::session_reasoning(&app, &app.session_state.model).is_none());
     app.current_session_runtime_mut().tool_selector.toggle_manual_tool("read");
-    assert!(selected_context_summary(&app).is_some());
+    assert!(!selected_context_tags(&app, ComposerPane::active(&app)).is_empty());
 
     for backend in ["claude-code", "codex"] {
         app.current_session_runtime_mut().acp_agent = Some(backend.into());
-        assert!(session_tool_tab_buttons(&app).1.is_none());
-        assert!(selected_context_summary(&app).is_none());
+        assert!(session_tool_tab_buttons(&app, app.current_session_runtime_ref().unwrap(), false).1.is_none());
+        assert!(selected_context_tags(&app, ComposerPane::active(&app)).is_empty());
     }
 }
 
@@ -112,7 +112,9 @@ async fn attachment_icon_reverses_without_resetting_when_the_menu_closes() {
     let size = Size::new(320.0, 240.0);
     let mut frame = |expanded, now| {
         app.popover_visibility.file = expanded;
-        let mut widget = super::attachment::attachment_button(&app, false);
+        let mut widget = super::attachment::attachment_button(
+            &app, false, &app.session_state.files, app.popover_visibility.file,
+        );
         tree.diff(widget.as_widget());
         let node = widget.as_widget_mut().layout(
             &mut tree,
@@ -196,10 +198,10 @@ fn input_panel_layouts_do_not_render_acp_history_interactions() {
 }
 
 #[test]
-fn selected_context_card_is_absent_without_runtime_manual_context() {
+fn context_tags_are_absent_without_runtime_manual_context() {
     let app = crate::app::App::new().0;
 
-    assert!(selected_context_card(&app, &Default::default()).is_none());
+    assert!(selected_context_tags(&app, ComposerPane::active(&app)).is_empty());
 }
 
 #[test]
@@ -208,7 +210,7 @@ fn input_panel_view_falls_back_when_active_session_has_no_runtime() {
     app.session_state.active_session_id = Some("missing-runtime".to_string());
 
     assert!(app.current_session_runtime_ref().is_none());
-    assert!(selected_context_card(&app, &Default::default()).is_none());
+    assert!(selected_context_tags(&app, ComposerPane::active(&app)).is_empty());
 
     let element = view(&app);
     assert_eq!(element.as_widget().size().width, Length::Fill);
@@ -261,22 +263,64 @@ async fn input_panel_aligns_with_chat_column_on_wide_and_narrow_layouts() {
 }
 
 #[test]
-fn selected_context_card_renders_each_manual_selection_shape() {
+fn tool_and_skill_selections_keep_their_own_cursor_locations_across_sessions() {
+    use crate::app::message::chat::ChatMessage;
+    use iced::widget::text_editor::{Content, Cursor, Position};
+
+    let mut app = crate::app::App::new().0;
+    let body = "前文\n请检查后文";
+    app.current_session_runtime_mut().input_editor = Content::with_text(body);
+    for (column, event) in [
+        ("请检查".len(), ChatMessage::SessionSkillSelected("review".into())),
+        ("请".len(), ChatMessage::SessionManualToolSelected("read".into())),
+    ] {
+        app.current_session_runtime_mut().input_editor.move_to(Cursor {
+            position: Position { line: 1, column },
+            selection: None,
+        });
+        let _ = crate::app::message::chat::update(&mut app, event);
+    }
+    let tags = selected_context_tags(&app, ComposerPane::active(&app));
+    assert_eq!(tags[0].byte, "前文\n请".len());
+    assert_eq!(tags[1].byte, "前文\n请检查".len());
+    app.session_state.active_session_id = Some("other".into());
+    assert!(selected_context_tags(&app, ComposerPane::active(&app)).is_empty());
+    app.session_state.active_session_id = None;
+    assert_eq!(selected_context_tags(&app, ComposerPane::active(&app)), tags);
+    assert_eq!(app.current_session_runtime_ref().unwrap().input_editor.text(), body);
+}
+
+#[test]
+fn context_tags_preserve_each_selection_identity() {
     let mut app = crate::app::App::new().0;
     app.skills_settings.catalog = vec![catalog_skill("review", "代码审查")];
 
     app.current_session_runtime_mut().tool_selector.toggle_manual_tool("read");
-    assert!(selected_context_card(&app, &Default::default()).is_some());
+    let tags = selected_context_tags(&app, ComposerPane::active(&app));
+    assert_eq!(tags.len(), 1);
+    assert_eq!(tags[0].item, ManualContextItem::Tool("read".into()));
 
     {
         let selector = &mut app.current_session_runtime_mut().tool_selector;
         selector.toggle_manual_tool("read");
         selector.toggle_manual_skill("review");
     }
-    assert!(selected_context_card(&app, &Default::default()).is_some());
+    let tags = selected_context_tags(&app, ComposerPane::active(&app));
+    assert_eq!(tags.len(), 1);
+    assert_eq!(tags[0].label, "代码审查");
+    assert_eq!(tags[0].item, ManualContextItem::Skill("review".into()));
 
     app.current_session_runtime_mut().tool_selector.toggle_manual_tool("read");
-    assert!(selected_context_card(&app, &Default::default()).is_some());
+    assert_eq!(selected_context_tags(&app, ComposerPane::active(&app)).len(), 2);
+    for _ in 0..2 {
+        let _ = crate::app::message::chat::update(
+            &mut app,
+            message::ChatMessage::SessionManualContextRemoved(ManualContextItem::Tool("read".into())),
+        );
+    }
+    let remaining = selected_context_tags(&app, ComposerPane::active(&app));
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].item, ManualContextItem::Skill("review".into()));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -305,9 +349,12 @@ async fn expert_package_selection_is_visible_and_cancellable_in_both_themes() {
             source_pack: Some("fixture-suite".to_string()),
         }]);
     app.current_session_runtime_mut().tool_selector.select_manual_skill(id);
-    assert_eq!(selected_context_summary(&app).as_deref(), Some("技能 1：中文专家"));
+    let tags = selected_context_tags(&app, ComposerPane::active(&app));
+    assert_eq!(tags[0].label, "中文专家");
     for theme in [Theme::Light, Theme::Dark] {
-        let mut element = selected_context_card(&app, &Default::default()).expect("selected card");
+        let mut element = super::input_editor::build_input_editor(
+            &app, ComposerPane::active(&app), false, tags.clone(),
+        );
         let mut renderer =
             <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
                 .await
@@ -342,11 +389,11 @@ async fn expert_package_selection_is_visible_and_cancellable_in_both_themes() {
         &mut app,
         crate::app::message::chat::ChatMessage::SessionManualContextCleared,
     );
-    assert!(selected_context_card(&app, &Default::default()).is_none());
+    assert!(selected_context_tags(&app, ComposerPane::active(&app)).is_empty());
 }
 
 #[test]
-fn selected_context_card_includes_multiple_shiju_functions() {
+fn context_tags_include_multiple_shiju_functions() {
     let mut app = crate::app::App::new().0;
     app.current_session_runtime_mut().tool_selector.toggle_shiju_skill(
         crate::app::state::ShijuSkillSelection::new(
@@ -363,8 +410,18 @@ fn selected_context_card_includes_multiple_shiju_functions() {
         ),
     );
 
-    assert_eq!(selected_context_summary(&app).as_deref(), Some("识矩 2：文档审查、会议纪要"));
-    assert!(selected_context_card(&app, &Default::default()).is_some());
+    let tags = selected_context_tags(&app, ComposerPane::active(&app));
+    assert_eq!(tags.len(), 2);
+    assert_eq!(tags[0].item, ManualContextItem::Shiju(42));
+    assert_eq!(tags[0].label, "文档审查");
+    assert_eq!(tags[1].label, "会议纪要");
+    let _ = crate::app::message::chat::update(
+        &mut app,
+        message::ChatMessage::SessionManualContextRemoved(ManualContextItem::Shiju(42)),
+    );
+    let remaining = selected_context_tags(&app, ComposerPane::active(&app));
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].item, ManualContextItem::Shiju(43));
 
     let selector = &mut app.current_session_runtime_mut().tool_selector;
     selector.toggle_manual_tool("read");
@@ -376,7 +433,7 @@ fn selected_context_card_includes_multiple_shiju_functions() {
         crate::app::message::chat::ChatMessage::SessionManualContextCleared,
     );
 
-    assert!(selected_context_card(&app, &Default::default()).is_none());
+    assert!(selected_context_tags(&app, ComposerPane::active(&app)).is_empty());
     assert!(app.current_session_runtime().tool_selector.has_tool_filter());
 }
 
@@ -536,25 +593,25 @@ fn scene_recommendations_fill_the_draft_without_sending() {
     let (mut app, _) = crate::app::App::new();
     let scene = ComposerScene::Design;
     app.session_state.input_popovers.set_recommended_prompt(true);
-    let _ = app.update(Message::Chat(message::ChatMessage::ComposerSceneSelected(scene)));
+    let _ = app.update(Message::Chat(Box::new(message::ChatMessage::ComposerSceneSelected(scene))));
     assert_eq!(app.session_state.input_popovers.scene, scene);
     assert!(!app.session_state.input_popovers.recommended_prompt);
 
     let category = Some(1);
-    let _ = app.update(Message::Chat(message::ChatMessage::ComposerCategoryMenuChanged(true)));
+    let _ = app.update(Message::Chat(Box::new(message::ChatMessage::ComposerCategoryMenuChanged(true))));
     assert!(app.session_state.input_popovers.category_menu_open);
-    let _ = app.update(Message::Chat(message::ChatMessage::ComposerCategorySelected(scene, category)));
+    let _ = app.update(Message::Chat(Box::new(message::ChatMessage::ComposerCategorySelected(scene, category))));
     assert_eq!(app.session_state.input_popovers.category, category);
     assert!(!app.session_state.input_popovers.category_menu_open);
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let prompt = prompt_draft(i18n, scene, category, 0).expect("design category recommendation");
     assert_ne!(Some(prompt), prompt_draft(i18n, scene, None, 0));
-    let _ = app.update(Message::Chat(message::ChatMessage::ComposerPromptSelected(scene, None, 0)));
+    let _ = app.update(Message::Chat(Box::new(message::ChatMessage::ComposerPromptSelected(scene, None, 0))));
     assert!(app.current_session_runtime().input_editor.text().is_empty());
-    let _ = app.update(Message::Chat(message::ChatMessage::ComposerPromptSelected(scene, category, 0)));
+    let _ = app.update(Message::Chat(Box::new(message::ChatMessage::ComposerPromptSelected(scene, category, 0))));
     assert_eq!(app.current_session_runtime().input_editor.text(), prompt);
     assert_eq!(app.session_state.input_editor.text(), prompt);
-    let _ = app.update(Message::Chat(message::ChatMessage::ComposerPromptSelected(scene, category, 1)));
+    let _ = app.update(Message::Chat(Box::new(message::ChatMessage::ComposerPromptSelected(scene, category, 1))));
     let second_prompt = prompt_draft(i18n, scene, category, 1).expect("second category recommendation");
     let draft = format!("{prompt}\n{second_prompt}");
     assert_eq!(app.current_session_runtime().input_editor.text(), draft);
@@ -562,8 +619,8 @@ fn scene_recommendations_fill_the_draft_without_sending() {
     assert_eq!(app.session_state.input_text, draft);
     assert!(app.chat_view.chat.is_empty());
 
-    let _ = app.update(Message::Chat(message::ChatMessage::ComposerCategoryMenuChanged(true)));
-    let _ = app.update(Message::Chat(message::ChatMessage::ComposerSceneSelected(ComposerScene::Office)));
+    let _ = app.update(Message::Chat(Box::new(message::ChatMessage::ComposerCategoryMenuChanged(true))));
+    let _ = app.update(Message::Chat(Box::new(message::ChatMessage::ComposerSceneSelected(ComposerScene::Office))));
     assert_eq!(app.session_state.input_popovers.category, None);
     assert!(!app.session_state.input_popovers.category_menu_open);
 }

@@ -14,9 +14,9 @@ pub fn read_todos_for_panel(app: &App) -> Option<(Vec<todo_types::Todo>, Option<
 }
 pub fn todo_panel(app: &App, items: &[todo_types::Todo], anim: u8, surface: TodoPanelSurface) -> iced::Element<'static, Message> {
  domain::todo_panel(input(app), items, anim, surface).map(|message| match message {
- domain::Message::SetPlacement(top) => Message::Chat(message::ChatMessage::SetTodoPanelPlacement(if top { TodoPanelPlacement::ChatTopRight } else { TodoPanelPlacement::InputBottom })),
- domain::Message::Toggle => Message::Chat(message::ChatMessage::ToggleTodoPanel),
- domain::Message::OpenGit => Message::Batch(vec![Message::Project(message::ProjectMessage::FileManagerShowChanges(true)), Message::Git(message::GitMessage::RefreshGitPanelData)]),
+ domain::Message::SetPlacement(top) => Message::Chat(Box::new(message::ChatMessage::SetTodoPanelPlacement(if top { TodoPanelPlacement::ChatTopRight } else { TodoPanelPlacement::InputBottom }))),
+ domain::Message::Toggle => Message::Chat(Box::new(message::ChatMessage::ToggleTodoPanel)),
+ domain::Message::OpenGit => Message::Batch(vec![Message::Project(Box::new(message::ProjectMessage::FileManagerShowChanges(true))), Message::Git(Box::new(message::GitMessage::RefreshGitPanelData))]),
  })
 }
 

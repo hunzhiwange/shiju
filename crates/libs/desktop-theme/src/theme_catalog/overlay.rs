@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use iced::Theme;
 
-use super::assets::{ThemeAssetKind, ThemeAssetSources, copy_theme_asset, relative_asset_name};
+use super::active::ActiveThemeSkin;
+use super::assets::ThemeAssetSources;
 use super::convert::to_iced_theme;
 use super::model::ThemeDefinition;
 use super::store::ThemeStore;
@@ -16,9 +17,10 @@ pub fn builtin_overlay_slug(builtin_name: &str) -> String {
         let lower = c.to_ascii_lowercase();
         if lower.is_ascii_alphanumeric() {
             if let Some(sep) = pending_sep.take()
-                && !out.is_empty() {
-                    out.push(sep);
-                }
+                && !out.is_empty()
+            {
+                out.push(sep);
+            }
             out.push(lower);
         } else if lower == '_' {
             pending_sep = Some('_');
@@ -75,73 +77,11 @@ pub fn save_builtin_overlay_with_sources(
 ) -> Result<ThemeDefinition> {
     let slug = builtin_overlay_slug(builtin_name);
     let mut normalized = definition.clone();
-    normalized.id = slug.clone();
+    normalized.id = slug;
     if normalized.name.trim().is_empty() {
         normalized.name = builtin_name.to_string();
     }
-    normalized.normalize();
-    normalized.validate()?;
-
-    if let Some(cover) = sources.cover.as_deref() {
-        let _ = relative_asset_name(ThemeAssetKind::Cover, cover)?;
-    }
-    if let Some(background) = sources.background.as_deref() {
-        let _ = relative_asset_name(ThemeAssetKind::Background, background)?;
-    }
-    if let Some(chat_header) = sources.chat_header.as_deref() {
-        let _ = relative_asset_name(ThemeAssetKind::ChatHeader, chat_header)?;
-    }
-    if let Some(chat_body) = sources.chat_body.as_deref() {
-        let _ = relative_asset_name(ThemeAssetKind::ChatBody, chat_body)?;
-    }
-    if let Some(chat_input) = sources.chat_input.as_deref() {
-        let _ = relative_asset_name(ThemeAssetKind::ChatInput, chat_input)?;
-    }
-
-    let dir = overlay_dir(&themes_root, builtin_name);
-    let existed = dir.exists();
-    fs::create_dir_all(&dir)
-        .with_context(|| format!("failed to create overlay directory {}", dir.display()))?;
-
-    let write_result = (|| -> Result<()> {
-        if let Some(cover) = sources.cover.as_deref() {
-            let relative = copy_theme_asset(ThemeAssetKind::Cover, cover, &dir)?;
-            normalized.assets.cover = Some(relative);
-        }
-        if let Some(background) = sources.background.as_deref() {
-            let relative = copy_theme_asset(ThemeAssetKind::Background, background, &dir)?;
-            normalized.assets.background = Some(relative);
-        }
-        if let Some(chat_header) = sources.chat_header.as_deref() {
-            let relative = copy_theme_asset(ThemeAssetKind::ChatHeader, chat_header, &dir)?;
-            normalized.assets.chat_header = Some(relative);
-        }
-        if let Some(chat_body) = sources.chat_body.as_deref() {
-            let relative = copy_theme_asset(ThemeAssetKind::ChatBody, chat_body, &dir)?;
-            normalized.assets.chat_body = Some(relative);
-        }
-        if let Some(chat_input) = sources.chat_input.as_deref() {
-            let relative = copy_theme_asset(ThemeAssetKind::ChatInput, chat_input, &dir)?;
-            normalized.assets.chat_input = Some(relative);
-        }
-        normalized.validate()?;
-
-        let path = dir.join("theme.json");
-        let content = serde_json::to_string_pretty(&normalized)
-            .context("failed to serialize builtin overlay")?;
-        fs::write(&path, content)
-            .with_context(|| format!("failed to write overlay file {}", path.display()))?;
-        Ok(())
-    })();
-
-    if let Err(err) = write_result {
-        if !existed {
-            let _ = fs::remove_dir_all(&dir);
-        }
-        return Err(err);
-    }
-
-    Ok(normalized)
+    overlay_theme_store(&themes_root).save_with_sources(&normalized, sources)
 }
 
 pub fn delete_builtin_overlay(themes_root: impl AsRef<Path>, builtin_name: &str) -> Result<()> {
@@ -159,18 +99,27 @@ pub fn overlay_theme_store(themes_root: impl AsRef<Path>) -> ThemeStore {
 }
 
 pub fn resolve_builtin_with_overlay(builtin: &Theme, themes_root: Option<&Path>) -> Result<Theme> {
+    resolve_builtin_appearance(builtin, themes_root).map(|(theme, _)| theme)
+}
+
+pub fn resolve_builtin_appearance(
+    builtin: &Theme,
+    themes_root: Option<&Path>,
+) -> Result<(Theme, Option<ActiveThemeSkin>)> {
     if matches!(builtin, Theme::Custom(_)) {
         bail!("expected a builtin iced theme, got custom");
     }
     let Some(root) = themes_root else {
-        return Ok(builtin.clone());
+        return Ok((builtin.clone(), None));
     };
     let name = builtin.to_string();
     let Some(mut definition) = load_builtin_overlay(root, &name)? else {
-        return Ok(builtin.clone());
+        return Ok((builtin.clone(), None));
     };
     definition.name = name;
-    to_iced_theme(&definition)
+    let theme = to_iced_theme(&definition)?;
+    let skin = ActiveThemeSkin::from_definition(&overlay_theme_store(root), &definition);
+    Ok((theme, Some(skin)))
 }
 
 pub fn find_builtin_theme(name: &str) -> Option<&'static Theme> {

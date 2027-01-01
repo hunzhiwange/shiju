@@ -101,6 +101,9 @@ pub fn diff_comment_editor<'a>(locale: config_ui::DesktopLocale, draft: Option<&
         .on_action(diff_comment_editor_action)
         .height(Length::Fixed(92.0))
         .padding(10);
+    let editor = desktop_ui_controls::selectable_text::with_text_area_menu(
+        desktop_i18n::I18n::new(locale), &draft.editor, editor,
+    );
 
     let actions = iced::widget::row![
         Space::new().width(Length::Fill),

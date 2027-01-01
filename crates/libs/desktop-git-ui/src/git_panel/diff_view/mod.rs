@@ -43,6 +43,7 @@ pub enum DiffMessage {
     OpenDiffContextMenu { file: String, line: usize, is_old: bool, text: String, x: f32, y: f32 },
     OpenDiffCommentDraft, SelectDiffContextStageLines, ClearDiffContextStageLines,
     DiscardDiffSelection, CopyDiffSelection, InsertDiffSelectionToChat, CloseDiffContextMenu,
+    AddDiffToNote(desktop_ui_controls::text_editor_context_menu::NoteTarget),
 }
 pub mod comment_editor;
 pub mod context_menu;
@@ -115,6 +116,8 @@ pub struct DiffViewState<'a> {
     pub active_range: Option<&'a GitDiffLineRange>,
     pub hovered_line: Option<&'a (String, usize, bool)>,
     pub context_menu: Option<&'a GitDiffContextMenuState>,
+    pub scroll_offset_y: f32,
+    pub scroll_viewport_h: f32,
 }
 pub fn wrap_diff_row_with_context_menu<'a>(state: &DiffViewState<'_>, file: &str, line: usize, old: bool, text: String, content: iced::Element<'a, DiffMessage>) -> iced::Element<'a, DiffMessage> {
     context_menu::wrap_diff_row_with_context_menu(state.desktop_locale, state.read_only, state.context_menu, file, line, old, text, content, |event| event)

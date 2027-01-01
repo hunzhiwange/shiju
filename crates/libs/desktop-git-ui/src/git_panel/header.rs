@@ -167,6 +167,10 @@ fn worktree_menu<'a, External: Clone + 'static>(app: &Input<'_>) -> Element<'a, 
     };
 
     let mut items = column![].spacing(2).width(Length::Fixed(WORKTREE_MENU_WIDTH));
+    if app.git_worktree_options.is_empty() {
+        let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+        items = items.push(container(text(i18n.__("加载中")).size(13)).padding(8));
+    }
     for option in app.git_worktree_options {
         let selected =
             selected_directory.is_some_and(|directory| option.directory.as_str() == directory);
@@ -247,7 +251,7 @@ pub(crate) fn view<'a, External: Clone + 'static>(
                 .into();
 
         let worktree_picker: Option<Element<'_, Message<External>>> =
-            (app.git_worktree_options.len() > 1).then(|| {
+            app.has_repo.then(|| {
                 let selected_label = selected_worktree_trigger_label(app);
                 let trigger = button(
                     container(
@@ -389,6 +393,7 @@ pub struct Input<'a> {
  pub git_worktree_options: &'a [super::types::GitWorktreeOption],
  pub selected_git_worktree_directory: &'a Option<String>,
  pub git_worktree_menu_open: bool,
+ pub has_repo: bool,
  pub show_git_diff_summary: bool,
  pub show_git_filter_options: bool,
  pub git_diff_fullscreen: bool,

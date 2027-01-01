@@ -6,6 +6,7 @@ use desktop_ui_controls::status_animation::activity_spinner;
 use desktop_ui_controls::system_settings_common::{
     icon_svg, primary_action_btn_style, settings_divider_style, settings_muted_text_style,
 };
+use desktop_ui_controls::tooltip::tooltip_dark_style;
 use super::messages::UiMessage as Message;
 use super::ui::secondary_action_button_style;
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -72,15 +73,7 @@ pub(crate) fn action<M: Clone + 'static>(
 ) -> Element<'static, M> {
     button(
         row![
-            icon_svg(icon, 14.0).style(move |theme: &iced::Theme, _| iced::widget::svg::Style {
-                color: Some(if !enabled {
-                    theme.palette().text.scale_alpha(0.45)
-                } else if primary {
-                    Color::WHITE
-                } else {
-                    theme.palette().text
-                }),
-            }),
+            action_icon(icon, enabled, primary),
             text(label.to_owned()).size(12)
         ]
         .spacing(5)
@@ -98,12 +91,55 @@ pub(crate) fn action<M: Clone + 'static>(
     .into()
 }
 
-pub fn toolbar<External: Clone + 'static>(app: &Input<'_, External>) -> Element<'static, Message<External>> {
+fn action_icon(icon: Icon, enabled: bool, primary: bool) -> svg::Svg<'static> {
+    icon_svg(icon, 14.0).style(move |theme: &iced::Theme, _| svg::Style {
+        color: Some(if !enabled {
+            theme.palette().text.scale_alpha(0.45)
+        } else if primary {
+            Color::WHITE
+        } else {
+            theme.palette().text
+        }),
+    })
+}
+
+fn toolbar_action<M: Clone + 'static>(
+    icon: Icon,
+    label: &str,
+    message: M,
+    enabled: bool,
+    primary: bool,
+) -> Element<'static, M> {
+    let trigger = button(action_icon(icon, enabled, primary))
+        .padding(7)
+        .style(selected_style(primary && enabled))
+        .on_press_maybe(enabled.then_some(message));
+    let tip = container(text(label.to_owned()).size(11))
+        .padding([3, 6])
+        .style(|theme| {
+            let mut style = tooltip_dark_style(theme);
+            style.border.radius = 5.0.into();
+            style.shadow = Default::default();
+            style
+        });
+    tooltip(trigger, tip, tooltip::Position::Bottom).gap(3).padding(0).into()
+}
+
+pub fn toolbar<External: Clone + 'static>(
+    app: &Input<'_, External>,
+    history: bool,
+) -> Element<'static, Message<External>> {
     let i18n = app.i18n;
     if !app.repo_available {
-        return container(action(Icon::Pencil, i18n.__("变更"), Message::ShowHistory(false), true, true))
-            .padding([4, 7])
-            .into();
+        return container(toolbar_action(
+            Icon::Pencil,
+            i18n.__("变更"),
+            Message::ShowHistory(false),
+            true,
+            true,
+        ))
+        .padding([4, 7])
+        .into();
     }
     let state = app.git_repository;
     let valid = state.repo_path.as_deref()
@@ -121,40 +157,40 @@ pub fn toolbar<External: Clone + 'static>(app: &Input<'_, External>) -> Element<
         String::new()
     };
     let controls = row![
-        action(Icon::Pencil, i18n.__("变更"), Message::ShowHistory(false), true, !state.history),
-        action(Icon::Clock, i18n.__("历史"), Message::ShowHistory(true), true, state.history),
+        toolbar_action(Icon::Pencil, i18n.__("变更"), Message::ShowHistory(false), true, !history),
+        toolbar_action(Icon::Clock, i18n.__("历史"), Message::ShowHistory(true), true, history),
         Space::new().width(Length::Fill),
         text(counts).size(12).style(settings_muted_text_style),
-        action(
-            Icon::ArrowRepeat,
+        toolbar_action(
+            Icon::Download,
             i18n.__("获取"),
             Message::RunRemote(RemoteAction::Fetch),
             enabled && snapshot.remote.is_some(),
             false
         ),
-        action(
+        toolbar_action(
             Icon::CloudDownload,
             if pull_first && ahead > 0 { i18n.__("拉取并合并") } else { i18n.__("拉取") },
             Message::RunRemote(RemoteAction::Pull),
             enabled && snapshot.upstream,
             pull_first
         ),
-        action(
+        toolbar_action(
             Icon::CloudUpload,
             if snapshot.upstream { i18n.__("推送") } else { i18n.__("发布分支") },
             Message::RunRemote(RemoteAction::Push),
             enabled && !pull_first && snapshot.remote.is_some() && snapshot.branch.is_some(),
             !pull_first
         ),
-        action(
+        toolbar_action(
             Icon::ArrowRepeat,
             i18n.__("刷新"),
-            if state.history { Message::RefreshRepository } else { Message::ShowHistory(false) },
+            if history { Message::RefreshRepository } else { Message::ShowHistory(false) },
             !state.loading || !valid,
             false
         ),
     ]
-    .spacing(6)
+    .spacing(4)
     .align_y(Alignment::Center);
     let mut content = column![controls].spacing(9);
     if state.remote_busy {

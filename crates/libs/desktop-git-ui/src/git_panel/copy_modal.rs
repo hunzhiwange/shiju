@@ -47,17 +47,19 @@ pub fn copy_overlay<'a, E: Clone + 'static>(locale: config_ui::DesktopLocale, us
             .padding(6)
             .into()
     } else {
-        text_editor(editor_content)
-            .placeholder(
-                desktop_i18n::I18n::new(locale)
-                    .__("可编辑文本；支持鼠标选择后 ⌘C 直接复制"),
-            )
-            .on_action(|a| CopyMessage::CopyModalEditorAction(a))
-            .height(Length::Fixed(420.0))
-            .padding(12)
-            .font(iced::Font::with_name(desktop_assets::fonts::ui_font_name()))
-            .style(settings_text_editor_style)
-            .into()
+        desktop_ui_controls::selectable_text::with_text_area_menu(
+            desktop_i18n::I18n::new(locale), editor_content,
+            text_editor(editor_content)
+                .placeholder(
+                    desktop_i18n::I18n::new(locale)
+                        .__("可编辑文本；支持鼠标选择后 ⌘C 直接复制"),
+                )
+                .on_action(|a| CopyMessage::CopyModalEditorAction(a))
+                .height(Length::Fixed(420.0))
+                .padding(12)
+                .font(iced::Font::with_name(desktop_assets::fonts::ui_font_name()))
+                .style(settings_text_editor_style),
+        )
     };
 
     let modal = container(column![modal_header, editor].spacing(12))

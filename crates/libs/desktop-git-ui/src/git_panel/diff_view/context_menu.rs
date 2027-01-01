@@ -140,7 +140,11 @@ pub fn diff_selection_menu<'a>(
             ),
         ]
     };
-    container(items.spacing(0).width(Length::Fixed(138.0)))
+    let i18n = desktop_i18n::I18n::new(locale);
+    let items = items.extend(desktop_ui_controls::text_editor_context_menu::NoteTarget::ALL.map(
+        |target| menu_item(target.label(i18n), Message::AddDiffToNote(target)).into(),
+    ));
+    container(items.spacing(0).width(Length::Fixed(156.0)))
         .padding([3, 3])
         .style(diff_selection_menu_container_style)
         .into()
@@ -185,6 +189,7 @@ pub fn wrap_diff_row_with_context_menu<'a, Outer: Clone + 'a>(
             .show(is_open)
             .anchor(iced::Point::new(menu.x, menu.y))
             .gap(2.0)
+            .context_menu()
             .on_close(map(Message::CloseDiffContextMenu))
             .capture_outside_click(read_only)
             .into()

@@ -527,6 +527,7 @@ members = [
   "crates/libs/provider-request-identity",
 ]
 exclude = [
+  "vendor/cryoglyph",
   "vendor/iced_winit",
   "vendor/block",
   "vendor/block/test_utils",
@@ -608,6 +609,9 @@ inherits = "release"
 [patch.crates-io]
 # block 0.1.6 declares an uninhabited extern static (rust-lang/rust#74840).
 block = { path = "vendor/block" }
+
+# Let wgpu manage glyph uploads across split-pane draws.
+cryoglyph = { path = "vendor/cryoglyph" }
 
 # Iced 0.14 Web IME bridge; upstream desktop paths remain unchanged.
 iced_winit = { path = "vendor/iced_winit" }

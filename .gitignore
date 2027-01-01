@@ -47,6 +47,7 @@ target-dir/
 *.wasm
 /vendor/*
 !/vendor/block/
+!/vendor/cryoglyph/
 !/vendor/iced_term/
 .gitnexus
 /config.json

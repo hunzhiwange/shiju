@@ -2,8 +2,14 @@ use super::*;
 
 impl State {
     pub(super) fn in_folder(&self, index: usize) -> bool {
-        let placement = self.book.notes[index].placement;
-        placement.trashed == self.trash && (self.trash || placement.archived == self.archive)
+        self.in_pane_folder(&self.main, index)
+    }
+
+    pub(super) fn in_pane_folder(&self, pane: &Editor, index: usize) -> bool {
+        self.book.notes.get(index).is_some_and(|note| {
+            let placement = note.placement;
+            placement.trashed == pane.trash && (pane.trash || placement.archived == pane.archive)
+        })
     }
 
     pub(super) fn delete_notes(&mut self, indices: Vec<usize>) -> Task<Message> {
@@ -17,9 +23,9 @@ impl State {
         {
             return Task::none();
         }
-        self.batch.reset();
-        self.menu = None;
-        self.pressed = None;
+        self.main.batch.reset();
+        self.main.menu = None;
+        self.main.pressed = None;
         let mut stored = self.book.notes.iter().filter(|n| n.modified != 0).count();
         let mut end = self.book.notes.len();
         let before = self.edits.len();
@@ -28,7 +34,7 @@ impl State {
             end = index;
             if self.book.notes[index].modified == 0 {
                 self.remove_note(index);
-            } else if self.trash && !restore {
+            } else if self.main.trash && !restore {
                 self.edits.push(Edit::Delete(stored));
                 self.remove_note(index);
             } else {
@@ -44,24 +50,36 @@ impl State {
         }
         let save = if before != self.edits.len() { self.changed() } else { Task::none() };
         let select = self.select_in_list(self.visible().first().copied().unwrap_or(0));
-        self.show_list = true;
+        self.main.show_list = true;
         Task::batch([save, select])
     }
 
     pub(super) fn list_indices(&self) -> Vec<usize> {
-        let mut indices: Vec<_> =
-            (0..self.book.notes.len()).filter(|&i| self.in_folder(i)).collect();
+        Self::indices_for(&self.book.notes, self.main.archive, self.main.trash)
+    }
+
+    pub(super) fn indices_for(notes: &[Note], archive: bool, trash: bool) -> Vec<usize> {
+        let mut indices: Vec<_> = (0..notes.len())
+            .filter(|&i| {
+                let p = notes[i].placement;
+                p.trashed == trash && (trash || p.archived == archive)
+            })
+            .collect();
         indices.sort_by_key(|&i| {
-            let placement = self.book.notes[i].placement;
+            let placement = notes[i].placement;
             (!placement.pinned, placement.rank)
         });
         indices
     }
 
     pub(super) fn visible(&self) -> Vec<usize> {
-        let query = self.query.trim().to_lowercase();
-        let i18n = desktop_i18n::I18n::new(self.main.table.locale);
-        self.list_indices()
+        self.visible_in(&self.main)
+    }
+
+    pub(super) fn visible_in(&self, pane: &Editor) -> Vec<usize> {
+        let query = pane.query.trim().to_lowercase();
+        let i18n = desktop_i18n::I18n::new(pane.table.locale);
+        Self::indices_for(&self.book.notes, pane.archive, pane.trash)
             .into_iter()
             .filter(|&i| view::matches(&self.book.notes[i], &query, i18n))
             .collect()
@@ -79,30 +97,30 @@ impl State {
     pub(super) fn list_action(&mut self, action: &Action) -> Option<Task<Message>> {
         let task = match *action {
             Action::Batch(command) => {
-                self.menu = None;
-                self.pressed = None;
+                self.main.menu = None;
+                self.main.pressed = None;
                 self.main.confirmation = None;
                 let visible = self.visible();
-                let indices = self.batch.update(command, &visible);
+                let indices = self.main.batch.update(command, &visible);
                 self.delete_notes(indices)
             }
-            Action::Restore(index) if self.trash => self.move_or_remove(vec![index], true),
-            Action::BatchRestore if self.trash => {
+            Action::Restore(index) if self.main.trash => self.move_or_remove(vec![index], true),
+            Action::BatchRestore if self.main.trash => {
                 let visible = self.visible();
-                let targets = self.batch.take(&visible);
+                let targets = self.main.batch.take(&visible);
                 self.move_or_remove(targets, true)
             }
             Action::BatchPin(_)
             | Action::BatchArchive
             | Action::ListPin(_)
             | Action::Archive(_)
-                if self.trash =>
+                if self.main.trash =>
             {
                 Task::none()
             }
             Action::BatchPin(_) | Action::BatchArchive => {
                 let visible = self.visible();
-                let targets = self.batch.take(&visible);
+                let targets = self.main.batch.take(&visible);
                 let pin = match *action {
                     Action::BatchPin(pin) => Some(pin),
                     _ => None,
@@ -111,50 +129,50 @@ impl State {
             }
             Action::ListMenu(menu) => {
                 if let Some((index, _)) = menu {
-                    self.batch.right_click(index);
+                    self.main.batch.right_click(index);
                 }
-                self.pressed = None;
-                self.menu = menu;
+                self.main.pressed = None;
+                self.main.menu = menu;
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
             Action::DesktopRow(index) => {
-                self.menu = None;
-                self.pressed = None;
-                if index < self.book.notes.len() && !self.trash && self.in_folder(index) {
+                self.main.menu = None;
+                self.main.pressed = None;
+                if index < self.book.notes.len() && !self.main.trash && self.in_folder(index) {
                     self.toggle_window(index)
                 } else {
                     Task::none()
                 }
             }
             Action::PressRow(index) => {
-                self.pressed = Some(index);
-                self.menu = None;
+                self.main.pressed = Some(index);
+                self.main.menu = None;
                 Task::none()
             }
             Action::CancelRowDrag => {
-                self.pressed = None;
+                self.main.pressed = None;
                 Task::none()
             }
-            Action::ReleaseRow(index) => match self.pressed.take() {
+            Action::ReleaseRow(index) => match self.main.pressed.take() {
                 Some(source) if source == index => self.select(index),
-                Some(source) if !self.trash => self.reorder(source, index),
+                Some(source) if !self.main.trash => self.reorder(source, index),
                 Some(_) => Task::none(),
                 None => Task::none(),
             },
             Action::BrowseMain | Action::BrowseArchive | Action::BrowseTrash => {
-                self.batch.reset();
-                self.menu = None;
-                self.pressed = None;
-                self.query.clear();
-                self.archive = matches!(action, Action::BrowseArchive) && !self.archive;
-                self.trash = matches!(action, Action::BrowseTrash) && !self.trash;
+                self.main.batch.reset();
+                self.main.menu = None;
+                self.main.pressed = None;
+                self.main.query.clear();
+                self.main.archive = matches!(action, Action::BrowseArchive) && !self.main.archive;
+                self.main.trash = matches!(action, Action::BrowseTrash) && !self.main.trash;
                 let select = self.select_in_list(self.list_indices().first().copied().unwrap_or(0));
-                self.show_list = true;
+                self.main.show_list = true;
                 select
             }
             Action::DeleteRow(index) => {
-                self.menu = None;
+                self.main.menu = None;
                 let select = self.select(index);
                 self.main.confirmation = Some(Confirm::Delete);
                 select
@@ -165,8 +183,8 @@ impl State {
                 self.place_notes(vec![index], pin)
             }
             _ => {
-                self.menu = None;
-                self.pressed = None;
+                self.main.menu = None;
+                self.main.pressed = None;
                 return None;
             }
         };
@@ -174,8 +192,8 @@ impl State {
     }
 
     fn place_notes(&mut self, targets: Vec<usize>, pin: Option<bool>) -> Task<Message> {
-        self.menu = None;
-        self.batch.reset();
+        self.main.menu = None;
+        self.main.batch.reset();
         let mut tasks = Vec::new();
         let mut stored = 0;
         let mut start = 0;
@@ -204,7 +222,7 @@ impl State {
                         self.visible().first().copied().unwrap_or(self.main.selected),
                     ),
                 );
-                self.show_list = true;
+                self.main.show_list = true;
             }
         }
         Task::batch(tasks)

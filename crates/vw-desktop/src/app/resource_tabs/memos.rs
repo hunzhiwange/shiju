@@ -4,8 +4,8 @@ use super::{note_files, note_markdown as markdown};
 use crate::app::config::{PreferencesScope, gateway_client_endpoint, preferences_scope};
 use crate::app::state::ToastKind;
 use gateway_desktop_settings::memos::{
-    Align, Body, Cell, CellValues, CheckboxLabels, ColumnType, Edit, Fill, Note, Notebook, Sheet,
-    SheetEdit,
+    Align, Body, Cell, CellValues, CheckboxLabels, ColumnType, Edit, Fill, FilterCondition,
+    FilterPreset, FilterRule, Note, Notebook, Sheet, SheetEdit,
 };
 use gateway_desktop_settings::{GatewayDesktopSettingsClient, NoteChanges};
 use iced::widget::{operation, scrollable, text_editor};
@@ -18,7 +18,7 @@ use vw_gateway_client::GatewayClient;
 mod clipboard;
 mod list;
 mod table;
-use table::{FORMULA, FilterCondition, Panel, Table, raw};
+use table::{FORMULA, FilterDraft, Panel, Table, raw};
 mod view;
 mod windows;
 pub(super) use view::view;
@@ -55,30 +55,30 @@ pub(super) struct State {
     status: Status,
     book: Notebook,
     documents: Vec<OnceCell<markdown::Document>>,
-    batch: Batch,
-    query: String,
-    archive: bool,
-    trash: bool,
     #[cfg(not(target_arch = "wasm32"))]
     importing: Option<u64>,
-    menu: Option<(usize, iced::Point)>,
-    pressed: Option<usize>,
-    collapsed: bool,
-    show_list: bool,
     insert_count: u16,
     insert_count_dirty: bool,
     main: Editor,
+    tabs: super::note_tabs::Tabs<Editor>,
     windows: HashMap<window::Id, Editor>,
     closing: HashMap<window::Id, bool>,
 }
 
 #[derive(Default)]
 struct Editor {
+    batch: Batch,
+    query: String,
+    archive: bool,
+    trash: bool,
+    menu: Option<(usize, iced::Point)>,
+    pressed: Option<usize>,
+    collapsed: bool,
+    show_list: bool,
     window: Option<window::Id>,
     pinned: bool,
     expanded_size: Option<Size>,
     toolbar: markdown::Toolbar,
-    selection_anchor: Option<iced::Point>,
     selected: usize,
     editor: text_editor::Content,
     preview: bool,
@@ -118,7 +118,6 @@ pub enum Action {
     ToggleList(bool),
     Preview,
     Format(markdown::Command),
-    SelectionBar(Option<iced::Point>),
     ToggleTask(usize, usize),
     Search(String),
     BrowseArchive,
@@ -137,7 +136,7 @@ pub enum Action {
     #[cfg(not(target_arch = "wasm32"))]
     Import,
     #[cfg(not(target_arch = "wasm32"))]
-    Imported(u64, Result<Option<String>, ()>),
+    Imported(u64, Option<u64>, Result<Option<String>, ()>),
     Select(usize),
     Ask(Option<Confirm>),
     Confirm,
@@ -168,6 +167,7 @@ pub enum Action {
     ReadCells(bool),
     ClipboardCells(usize, u64, u16, Option<u16>, bool, String),
     CopyCells,
+    AddCellsToNote(desktop_ui_controls::text_editor_context_menu::NoteTarget),
     PasteCells(String),
     CellValue(String),
     Bold,
@@ -181,9 +181,13 @@ pub enum Action {
     RowLines(u8),
     ToggleHeader,
     ShowFilter(Option<u16>),
-    SelectGlobalFilter {
-        blank: bool,
-    },
+    AddFilterRule,
+    SelectFilterRule(usize),
+    RemoveFilterRule,
+    FilterRuleColumn(Option<u16>),
+    SelectFilterPreset(Option<usize>),
+    FilterPresetName(String),
+    SaveFilterPreset,
     SetFilterCondition(FilterCondition),
     FilterQuery(String),
     ToggleValue(String),
@@ -238,12 +242,54 @@ fn file_message(action: note_files::Action) -> Message {
     send(Action::Files(action))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn floating_ids(app: &App) -> impl Iterator<Item = window::Id> + '_ {
+    app.resource_tabs.memos.windows.keys().copied()
+}
+
 fn current(app: &App) -> bool {
     active(app).and_then(|id| find(app, id)).is_some_and(|tab| matches!(tab.kind, Kind::Memos))
 }
 
+fn visible_ids(app: &App) -> impl Iterator<Item = u64> + '_ {
+    super::visible::resources(app)
+        .filter(move |&id| find(app, id).is_some_and(|tab| matches!(tab.kind, Kind::Memos)))
+}
+
 pub(super) fn activate(app: &mut App) -> Task<Message> {
-    let visible = current(app);
+    let ids: Vec<_> = visible_ids(app).collect();
+    let store = activate_store(app, !ids.is_empty());
+    let selected = active(app).filter(|id| ids.contains(id));
+    let state = &mut app.resource_tabs.memos;
+    if ids.is_empty() || state.book.notes.is_empty() {
+        return store;
+    }
+    let mut tasks = vec![store];
+    let first = std::cell::LazyCell::new(|| {
+        State::indices_for(&state.book.notes, false, false).first().copied().unwrap_or(0)
+    });
+    let locale = app.general_settings.desktop_locale;
+    if let Some(id) = selected {
+        let fresh = state.tabs.mount(&mut state.main, id);
+        state.main.table.locale = locale;
+        if fresh {
+            tasks.push(state.main.select(*first, &state.book.notes[*first]));
+        } else if !state.in_folder(state.main.selected)
+            && let Some(index) = state.list_indices().first().copied()
+        {
+            tasks.push(state.main.select(index, &state.book.notes[index]));
+        }
+    }
+    for id in ids {
+        if let Some(pane) = state.tabs.ensure(id) {
+            pane.table.locale = locale;
+            tasks.push(pane.select(*first, &state.book.notes[*first]));
+        }
+    }
+    Task::batch(tasks)
+}
+
+fn activate_store(app: &mut App, visible: bool) -> Task<Message> {
     let state = &mut app.resource_tabs.memos;
     if state.closing.values().any(|sent| !sent) {
         return Task::batch(state.closing.iter_mut().filter_map(|(&id, sent)| {
@@ -318,6 +364,10 @@ pub(crate) fn quick_add(app: &mut App, text: String) -> Task<Message> {
 }
 
 impl State {
+    pub(super) fn close_tab(&mut self, id: u64) {
+        self.tabs.close(&mut self.main, id);
+    }
+
     pub(super) fn reset(&mut self) {
         self.close_windows();
         *self = Self {
@@ -325,7 +375,7 @@ impl State {
             main: Editor {
                 table: Table {
                     locale: self.main.table.locale,
-                    revision: self.main.table.revision + 1,
+                    revision: table::next_revision(),
                     ..Table::default()
                 },
                 ..Default::default()
@@ -360,7 +410,7 @@ impl State {
     }
 
     fn load(&mut self) -> Task<Message> {
-        self.batch.reset();
+        self.main.batch.reset();
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.importing = None;
@@ -388,11 +438,17 @@ impl State {
     }
 
     fn remove_note(&mut self, index: usize) {
-        self.batch.reset();
-        self.menu = None;
-        self.pressed = None;
+        self.main.batch.reset();
+        self.main.menu = None;
+        self.main.pressed = None;
         self.hide_window(index);
-        for pane in self.windows.values_mut() {
+        self.tabs.parked.retain(|_, pane| {
+            pane.batch.reset();
+            pane.menu = None;
+            pane.pressed = None;
+            pane.selected != index
+        });
+        for pane in self.windows.values_mut().chain(self.tabs.parked.values_mut()) {
             if pane.selected > index {
                 pane.selected -= 1;
             }
@@ -403,7 +459,10 @@ impl State {
     }
 
     fn insert_blank(&mut self, sheet: bool) {
-        for pane in self.windows.values_mut() {
+        for pane in self.windows.values_mut().chain(self.tabs.parked.values_mut()) {
+            pane.batch.shifted();
+            pane.menu = None;
+            pane.pressed = None;
             pane.selected += 1;
         }
         self.files.front(None);
@@ -423,14 +482,17 @@ impl State {
             return self.select(0);
         }
         self.main.selected += 1;
-        for pane in self.windows.values_mut() {
+        for pane in self.windows.values_mut().chain(self.tabs.parked.values_mut()) {
+            pane.batch.shifted();
+            pane.menu = None;
+            pane.pressed = None;
             pane.selected += 1;
         }
-        self.batch.shifted();
-        if let Some((index, _)) = &mut self.menu {
+        self.main.batch.shifted();
+        if let Some((index, _)) = &mut self.main.menu {
             *index += 1;
         }
-        if let Some(index) = &mut self.pressed {
+        if let Some(index) = &mut self.main.pressed {
             *index += 1;
         }
         self.files.front(None);
@@ -440,15 +502,18 @@ impl State {
     }
 
     fn start_note(&mut self, sheet: bool) {
-        self.batch.reset();
-        self.archive = false;
-        self.trash = false;
-        self.menu = None;
-        self.pressed = None;
-        self.query.clear();
+        self.main.batch.reset();
+        self.main.archive = false;
+        self.main.trash = false;
+        self.main.menu = None;
+        self.main.pressed = None;
+        self.main.query.clear();
         let draft =
             self.book.notes.iter().enumerate().find_map(|(i, note)| {
-                (note.modified == 0 && self.window_id(i).is_none()).then_some(i)
+                (note.modified == 0
+                    && self.window_id(i).is_none()
+                    && !self.tabs.parked.values().any(|pane| pane.selected == i))
+                    .then_some(i)
             });
         if let Some(pos) = draft {
             self.remove_note(pos);
@@ -457,7 +522,7 @@ impl State {
     }
 
     fn select(&mut self, index: usize) -> Task<Message> {
-        self.show_list = false;
+        self.main.show_list = false;
         let calculate = self.main.select(index, &self.book.notes[index]);
         Task::batch([
             operation::snap_to(GRID, scrollable::RelativeOffset::START),
@@ -545,17 +610,8 @@ impl State {
             Action::Desktop if target.is_none() => return self.toggle_window(position),
             Action::Pin | Action::Fold(_) => return pane.window_action(action, note),
             _ if pane.expanded_size.is_some() => return Task::none(),
-            Action::SelectionBar(anchor) => {
-                let cursor = pane.editor.cursor();
-                pane.selection_anchor = anchor.filter(|_| {
-                    !pane.preview && cursor.selection.is_some_and(|end| end != cursor.position)
-                });
-                pane.toolbar.menu = markdown::Menu::Closed;
-                return Task::none();
-            }
             Action::Preview if matches!(note.body, Body::Text(_)) => {
-                pane.toolbar.menu = markdown::Menu::Closed;
-                pane.selection_anchor = None;
+                pane.toolbar.close();
                 pane.preview = !pane.preview;
                 return if pane.preview {
                     Task::none()
@@ -564,17 +620,17 @@ impl State {
                 };
             }
             Action::ToggleList(compact) => {
-                self.batch.reset();
+                pane.batch.reset();
                 if compact {
-                    self.show_list = !self.show_list;
+                    pane.show_list = !pane.show_list;
                 } else {
-                    self.collapsed = !self.collapsed;
+                    pane.collapsed = !pane.collapsed;
                 }
                 return Task::none();
             }
             Action::Search(value) => {
-                self.batch.reset();
-                self.query = value;
+                pane.batch.reset();
+                pane.query = value;
                 return Task::none();
             }
             Action::Select(index) if index < count => return self.select(index),
@@ -597,18 +653,13 @@ impl State {
             Action::Format(command) if !pane.preview => {
                 let Body::Text(body) = &mut note.body else { return Task::none() };
                 use markdown::Command;
-                match command {
-                    Command::Menu(markdown::Menu::Context(point)) => {
-                        let cursor = pane.editor.cursor();
-                        if cursor.selection.is_some_and(|end| end != cursor.position) {
-                            pane.selection_anchor = Some(point);
-                            pane.toolbar.menu = markdown::Menu::SelectionContext;
-                            return Task::none();
-                        }
-                        pane.selection_anchor = None;
+                if let Command::Menu(markdown::Menu::Context(point)) = command {
+                    let cursor = pane.editor.cursor();
+                    if cursor.selection.is_some_and(|end| end != cursor.position) {
+                        pane.toolbar.selection_anchor = Some(point);
+                        pane.toolbar.menu = markdown::Menu::SelectionContext;
+                        return Task::none();
                     }
-                    Command::Menu(_) | Command::Color(_) => {}
-                    _ => pane.selection_anchor = None,
                 }
                 let id = pane.id("memo-body");
                 let (changed, task) = pane.toolbar.update(command, &mut pane.editor, id);
@@ -630,7 +681,6 @@ impl State {
             }
             Action::Edit(action) if !pane.preview => {
                 let Body::Text(body) = &mut note.body else { return Task::none() };
-                pane.selection_anchor = None;
                 let changed = action.is_edit();
                 pane.toolbar.edit(&mut pane.editor, action);
                 if !changed {
@@ -796,6 +846,9 @@ impl State {
                     }
                     Action::Recalculate => return pane.recalculate(sheet),
                     Action::Sort(sort) => {
+                        if sort.is_some_and(|(col, _)| !pane.table.can_sort_column(sheet, col)) {
+                            return Task::none();
+                        }
                         pane.table.sort = sort;
                         pane.table.range_end = None;
                         return operation::snap_to(
@@ -811,26 +864,64 @@ impl State {
                         pane.table.extra_lines = lines.saturating_sub(1).min(9);
                         return Task::none();
                     }
-                    Action::ShowFilter(column) => {
+                    Action::ShowFilter(None) => {
+                        pane.table.panel = Some(Panel::FilterRules(FilterDraft::new(&sheet.filter_rules)));
+                        return Task::none();
+                    }
+                    Action::ShowFilter(column @ Some(_)) => {
                         let filter = pane.table.filters.get(&column).cloned().unwrap_or_default();
                         pane.table.panel = Some(Panel::Filter(column, filter));
                         return Task::none();
                     }
-                    Action::SelectGlobalFilter { blank } => {
-                        let mut filter = pane.table.filters.get(&None).cloned().unwrap_or_default();
-                        if blank {
-                            filter = table::Filter {
-                                condition: FilterCondition::Empty,
-                                ..Default::default()
-                            };
-                        } else if filter.condition == FilterCondition::Empty {
-                            filter = table::Filter::default();
+                    Action::AddFilterRule
+                    | Action::SelectFilterRule(_)
+                    | Action::RemoveFilterRule
+                    | Action::FilterRuleColumn(_)
+                    | Action::SelectFilterPreset(_)
+                    | Action::FilterPresetName(_) => {
+                        let Some(Panel::FilterRules(draft)) = &mut pane.table.panel else {
+                            return Task::none();
+                        };
+                        match action {
+                            Action::AddFilterRule => {
+                                draft.selected = draft.rules.len();
+                                draft.rules.push(FilterRule::default());
+                            }
+                            Action::SelectFilterRule(index) if index < draft.rules.len() => {
+                                draft.selected = index;
+                            }
+                            Action::RemoveFilterRule if !draft.rules.is_empty() => {
+                                draft.rules.remove(draft.selected);
+                                draft.selected = draft.selected.min(draft.rules.len().saturating_sub(1));
+                            }
+                            Action::FilterRuleColumn(column)
+                                if column.is_none_or(|col| col < sheet.columns) =>
+                            {
+                                if let Some(rule) = draft.rules.get_mut(draft.selected)
+                                    && rule.column != column
+                                {
+                                    rule.column = column;
+                                    rule.filter.values.clear();
+                                }
+                            }
+                            Action::SelectFilterPreset(Some(index)) => {
+                                if let Some(preset) = sheet.filter_presets.get(index) {
+                                    *draft = FilterDraft::new(&preset.rules);
+                                    draft.preset = Some(index);
+                                    draft.name = preset.name.clone();
+                                }
+                            }
+                            Action::SelectFilterPreset(None) => {
+                                draft.preset = None;
+                                draft.name.clear();
+                            }
+                            Action::FilterPresetName(name) => draft.name = name,
+                            _ => {}
                         }
-                        pane.table.panel = Some(Panel::Filter(None, filter));
                         return Task::none();
                     }
                     Action::SetFilterCondition(condition) => {
-                        if let Some(Panel::Filter(_, filter)) = &mut pane.table.panel
+                        if let Some(filter) = pane.table.panel.as_mut().and_then(Panel::filter_mut)
                             && filter.condition != condition
                         {
                             filter.condition = condition;
@@ -839,32 +930,59 @@ impl State {
                         return Task::none();
                     }
                     Action::FilterQuery(value) => {
-                        if let Some(Panel::Filter(_, filter)) = &mut pane.table.panel {
+                        if let Some(filter) = pane.table.panel.as_mut().and_then(Panel::filter_mut) {
                             filter.query = value;
                             filter.values.clear();
                         }
                         return Task::none();
                     }
                     Action::ToggleValue(value) => {
-                        if let Some(Panel::Filter(_, filter)) = &mut pane.table.panel {
+                        if let Some(filter) = pane.table.panel.as_mut().and_then(Panel::filter_mut) {
                             if !filter.values.remove(&value) {
                                 filter.values.insert(value);
                             }
                         }
                         return Task::none();
                     }
-                    Action::ApplyFilter => {
-                        if let Some(Panel::Filter(column, filter)) = pane.table.panel.take() {
-                            return pane.filter(sheet, column, filter);
+                    Action::ApplyFilter | Action::SaveFilterPreset => {
+                        match &pane.table.panel {
+                            Some(Panel::Filter(column, filter)) if matches!(action, Action::ApplyFilter) => {
+                                return pane.filter(sheet, *column, filter.clone());
+                            }
+                            Some(Panel::FilterRules(draft)) => {
+                                let rules: Vec<_> = draft.rules.iter()
+                                    .filter(|rule| !rule.filter.empty())
+                                    .cloned()
+                                    .collect();
+                                if matches!(action, Action::SaveFilterPreset) {
+                                    if !draft.can_save(sheet) {
+                                        return Task::none();
+                                    }
+                                    let preset = FilterPreset {
+                                        name: draft.name.trim().to_owned(),
+                                        rules: rules.clone(),
+                                    };
+                                    if let Some(index) = draft.preset {
+                                        sheet.filter_presets[index] = preset;
+                                    } else {
+                                        sheet.filter_presets.push(preset);
+                                    }
+                                } else if sheet.filter_rules == rules {
+                                    return pane.finish_filter(sheet, None);
+                                }
+                                sheet.filter_rules = rules;
+                                scroll = pane.finish_filter(sheet, None);
+                            }
+                            _ => return Task::none(),
                         }
-                        return Task::none();
                     }
                     Action::ClearFilters => {
                         pane.table.filters.clear();
-                        pane.table.range_end = None;
-                        pane.table.editing_row = None;
-                        pane.table.panel = None;
-                        return Task::none();
+                        if sheet.filter_rules.is_empty() {
+                            return pane.finish_filter(sheet, None);
+                        }
+                        sheet.filter_rules.clear();
+                        scroll = pane.finish_filter(sheet, None);
                     }
                     Action::ClosePanel => {
                         pane.table.panel = None;
@@ -1026,7 +1144,7 @@ impl State {
                         if *cell == Cell::default() {
                             sheet.cells.remove(&pane.cell);
                         }
-                        if !pane.table.filters.is_empty() {
+                        if pane.table.has_filters(sheet) {
                             pane.table.editing_row = Some(pane.cell / Sheet::MAX_COLUMNS);
                         }
                         pane.table.results.remove(&pane.cell);
@@ -1044,7 +1162,7 @@ impl State {
             }
         }
         if let Some((edit, columns)) = structure {
-            for editor in std::iter::once(&mut self.main).chain(self.windows.values_mut()) {
+            for editor in std::iter::once(&mut self.main).chain(self.windows.values_mut()).chain(self.tabs.parked.values_mut()) {
                 if editor.selected == position {
                     editor.table.after_structure(edit, columns.clone());
                 }
@@ -1054,19 +1172,22 @@ impl State {
     }
 
     fn commit(&mut self, position: usize, source: Option<window::Id>) -> Task<Message> {
-        self.batch.reset();
+        self.main.batch.reset();
         let index = self.book.notes[..position].iter().filter(|n| n.modified != 0).count();
         let draft = self.book.notes[position].modified == 0;
         let sync = self.sync_editors(position, source);
         self.documents[position].take();
         self.book.notes[position].modified = chrono::Utc::now().timestamp_millis();
         if position != 0 {
-            self.menu = None;
-            self.pressed = None;
+            self.main.menu = None;
+            self.main.pressed = None;
             self.files.front(Some(position));
             self.book.notes[..=position].rotate_right(1);
             self.documents[..=position].rotate_right(1);
-            for pane in std::iter::once(&mut self.main).chain(self.windows.values_mut()) {
+            for pane in std::iter::once(&mut self.main).chain(self.windows.values_mut()).chain(self.tabs.parked.values_mut()) {
+                pane.batch.reset();
+                pane.menu = None;
+                pane.pressed = None;
                 if pane.selected == position {
                     pane.selected = 0;
                 } else if pane.selected < position {
@@ -1093,6 +1214,35 @@ pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
     update_at(app, None, action)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn replace_image(
+    state: &mut State,
+    target: u64,
+    old: &gateway_desktop_settings::note_files::Attachment,
+    replacement: gateway_desktop_settings::note_files::Attachment,
+) -> Option<Task<Message>> {
+    if state.scope.as_ref() != Some(&preferences_scope(&gateway_client_endpoint()))
+        || state.status == Status::Conflict
+    {
+        return None;
+    }
+    let (link, new_link) = note_files::remap_image_link(&old.id, &replacement.id);
+    let index = state.files.replace_image(&mut state.book.notes, target, old, replacement)?;
+    if let Body::Text(source) = &mut state.book.notes[index].body {
+        *source = source.replace(&link, &new_link);
+        for pane in std::iter::once(&mut state.main)
+            .chain(state.windows.values_mut())
+            .chain(state.tabs.parked.values_mut())
+            .filter(|pane| pane.selected == index)
+        {
+            note_files::remap_image_in_editor(
+                Some(&mut pane.editor), &mut pane.toolbar, &link, &new_link,
+            );
+        }
+    }
+    Some(state.commit(index, None))
+}
+
 pub(super) fn update_at(
     app: &mut App,
     target: Option<window::Id>,
@@ -1111,25 +1261,42 @@ pub(super) fn update_at(
         _ => target,
     };
     let visible = target.is_some() || current(app);
+    let reload_visible = visible || (matches!(&action, Action::QuickAdded(..)) && visible_ids(app).next().is_some());
     let locale = app.general_settings.desktop_locale;
     let i18n = desktop_i18n::I18n::new(locale);
+    #[cfg(not(target_arch = "wasm32"))]
+    let preview_open = app.chat_image_preview.is_open();
     let state = &mut app.resource_tabs.memos;
     state.main.table.locale = locale;
     for pane in state.windows.values_mut() {
         pane.table.locale = locale;
     }
+    // A delayed sheet calculation belongs to its original editor, even after
+    // another tab has become the keyboard target.
+    let revision = match &action {
+        Action::Calculate(revision) | Action::Calculated(revision, _) => Some(*revision),
+        _ => None,
+    };
     let pane = match target {
         Some(id) => {
             let Some(pane) = state.windows.get_mut(&id) else { return Task::none() };
             pane
         }
+        None if revision.is_some_and(|rev| rev != state.main.table.revision) => {
+            let Some(editor) = state.tabs.parked.values_mut().find(|e| Some(e.table.revision) == revision)
+            else { return Task::none() };
+            editor
+        }
         None => &mut state.main,
     };
     match action {
         Action::Files(action) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if preview_open && matches!(&action, note_files::Action::Open(_, _, true, _)) {
+                return Task::none();
+            }
             if matches!(action, note_files::Action::Paste(..)) {
-                pane.selection_anchor = None;
-                pane.toolbar.menu = markdown::Menu::Closed;
+                pane.toolbar.close();
             }
             if state.scope.as_ref() != Some(&preferences_scope(&gateway_client_endpoint()))
                 || matches!(state.status, Status::Idle | Status::Loading | Status::LoadFailed)
@@ -1146,11 +1313,7 @@ pub(super) fn update_at(
                 if let Body::Text(source) = &mut state.book.notes[index].body {
                     let selected = pane.selected == index;
                     let before = selected.then(|| pane.toolbar.history.snapshot(&pane.editor));
-                    if result.apply(source, selected.then_some(&mut pane.editor)) && selected {
-                        pane.selection_anchor = None;
-                        pane.toolbar.menu = markdown::Menu::Closed;
-                        pane.preview = true;
-                    }
+                    result.apply(source, selected.then_some(&mut pane.editor));
                     if let Some(before) = before {
                         pane.toolbar.history.record(before, &pane.editor);
                     }
@@ -1165,6 +1328,10 @@ pub(super) fn update_at(
             }
             if let Some(error) = result.error {
                 tasks.push(app.show_error_toast(error));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(event) = result.preview {
+                tasks.push(crate::app::chat_image_preview::update(app, event));
             }
             Task::batch(tasks)
         }
@@ -1191,12 +1358,13 @@ pub(super) fn update_at(
             state.edits.clear();
             state.sent = 0;
             state.documents = book.notes.iter().map(|_| OnceCell::new()).collect();
-            state.batch.reset();
+            state.main.batch.reset();
+            state.tabs.parked.clear();
             state.book = book;
             state.status = Status::Ready;
-            state.query.clear();
-            state.menu = None;
-            state.pressed = None;
+            state.main.query.clear();
+            state.main.menu = None;
+            state.main.pressed = None;
             state.select(state.list_indices().first().copied().unwrap_or(0))
         }
         Action::Calculate(revision) => pane.calculate(revision, &state.book, state.scope.as_ref()),
@@ -1259,7 +1427,7 @@ pub(super) fn update_at(
                         } else if matches!(state.status, Status::Ready | Status::LoadFailed)
                             && state.edits.is_empty()
                         {
-                            if visible {
+                            if reload_visible {
                                 sync_task = state.load();
                             } else if state.windows.is_empty() && !state.files.busy() {
                                 state.reset();
@@ -1290,21 +1458,32 @@ pub(super) fn update_at(
             }
             let generation = state.generation;
             state.importing = Some(generation);
+            let owner = state.tabs.owner;
             Task::perform(markdown::pick_file(), move |result| {
-                send(Action::Imported(generation, result))
+                send(Action::Imported(generation, owner, result))
             })
         }
         #[cfg(not(target_arch = "wasm32"))]
-        Action::Imported(generation, result) => {
+        Action::Imported(generation, owner, result) => {
             if target.is_some() || state.importing != Some(generation) {
                 return Task::none();
             }
             state.importing = None;
             match result {
                 Ok(Some(text)) => {
+                    if !state.tabs.swap_for_import(&mut state.main, owner) {
+                        return Task::none();
+                    }
                     state.start_note(false);
                     state.book.notes[0].body = Body::Text(text);
-                    Task::batch([state.select(0), state.commit(0, None)])
+                    let select = if visible && state.tabs.owner == owner {
+                        state.select(0)
+                    } else {
+                        state.main.select(0, &state.book.notes[0])
+                    };
+                    let save = state.commit(0, None);
+                    state.tabs.swap_for_import(&mut state.main, owner);
+                    Task::batch([select, save])
                 }
                 Ok(None) => Task::none(),
                 Err(()) => {
@@ -1313,6 +1492,7 @@ pub(super) fn update_at(
             }
         }
         Action::CopyCells
+        | Action::AddCellsToNote(_)
         | Action::CopySource
         | Action::ReadCells(_)
         | Action::ClipboardCells(..)
@@ -1331,6 +1511,9 @@ pub(super) fn update_at(
             };
             pane.table.context = None;
             let (text, transpose) = match action {
+                Action::AddCellsToNote(destination) => {
+                    return Task::done(super::add_note(destination, pane.table.copy_cells(sheet, pane.cell)));
+                }
                 Action::CopyCells => {
                     return iced::clipboard::write(pane.table.copy_cells(sheet, pane.cell));
                 }

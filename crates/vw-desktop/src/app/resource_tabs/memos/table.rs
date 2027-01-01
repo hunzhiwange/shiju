@@ -2,55 +2,56 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
+pub(super) fn next_revision() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 pub(super) const FORMULA: &str = "memo-formula";
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub enum FilterCondition {
-    #[default]
-    Contains,
-    NotContains,
-    Equals,
-    NotEquals,
-    Empty,
-    NotEmpty,
-}
+pub(super) use gateway_desktop_settings::memos::SheetFilter as Filter;
 
-impl FilterCondition {
-    pub fn needs_query(self) -> bool {
-        !matches!(self, Self::Empty | Self::NotEmpty)
+fn filter_matches(filter: &Filter, value: &str) -> bool {
+    if !filter.values.is_empty() {
+        return filter.values.contains(if value.trim().is_empty() { "" } else { value });
     }
-
-    fn matches_all_columns(self) -> bool {
-        matches!(self, Self::NotContains | Self::NotEquals | Self::Empty)
+    let lower = || value.to_lowercase();
+    let query = || filter.query.trim().to_lowercase();
+    match filter.condition {
+        FilterCondition::Contains => lower().contains(&query()),
+        FilterCondition::NotContains => !lower().contains(&query()),
+        FilterCondition::Equals => lower() == query(),
+        FilterCondition::NotEquals => lower() != query(),
+        FilterCondition::Empty => value.trim().is_empty(),
+        FilterCondition::NotEmpty => !value.trim().is_empty(),
     }
 }
 
-#[derive(Clone, Default)]
-pub(super) struct Filter {
-    pub condition: FilterCondition,
-    pub query: String,
-    pub values: BTreeSet<String>,
+pub(super) struct FilterDraft {
+    pub rules: Vec<FilterRule>,
+    pub selected: usize,
+    pub preset: Option<usize>,
+    pub name: String,
 }
 
-impl Filter {
-    pub fn empty(&self) -> bool {
-        self.condition.needs_query() && self.query.trim().is_empty() && self.values.is_empty()
-    }
-
-    fn matches(&self, value: &str) -> bool {
-        if !self.values.is_empty() {
-            return self.values.contains(if value.trim().is_empty() { "" } else { value });
+impl FilterDraft {
+    pub fn new(rules: &[FilterRule]) -> Self {
+        Self {
+            rules: if rules.is_empty() { vec![FilterRule::default()] } else { rules.to_vec() },
+            selected: 0,
+            preset: None,
+            name: String::new(),
         }
-        let lower = || value.to_lowercase();
-        let query = || self.query.trim().to_lowercase();
-        match self.condition {
-            FilterCondition::Contains => lower().contains(&query()),
-            FilterCondition::NotContains => !lower().contains(&query()),
-            FilterCondition::Equals => lower() == query(),
-            FilterCondition::NotEquals => lower() != query(),
-            FilterCondition::Empty => value.trim().is_empty(),
-            FilterCondition::NotEmpty => !value.trim().is_empty(),
-        }
+    }
+
+    pub fn can_save(&self, sheet: &Sheet) -> bool {
+        let name = self.name.trim();
+        !name.is_empty()
+            && self.preset.is_none_or(|index| index < sheet.filter_presets.len())
+            && sheet.filter_presets.iter().enumerate().all(|(index, preset)| {
+                Some(index) == self.preset || preset.name != name
+            })
     }
 }
 
@@ -65,7 +66,18 @@ pub(super) enum Panel {
     MultiPicker(BTreeSet<String>),
     Picker(chrono::NaiveDateTime, chrono::NaiveDate),
     Filter(Option<u16>, Filter),
+    FilterRules(FilterDraft),
     Color { hex: String, text: bool },
+}
+
+impl Panel {
+    pub fn filter_mut(&mut self) -> Option<&mut Filter> {
+        match self {
+            Self::Filter(_, filter) => Some(filter),
+            Self::FilterRules(draft) => draft.rules.get_mut(draft.selected).map(|rule| &mut rule.filter),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -168,10 +180,18 @@ impl Table {
             .collect();
     }
 
+    pub fn can_sort_column(&self, sheet: &Sheet, col: u16) -> bool {
+        col < sheet.columns && !self.display(sheet, col).trim().is_empty()
+    }
+
+    pub fn active_sort(&self, sheet: &Sheet) -> Option<(u16, bool)> {
+        self.sort.filter(|&(col, _)| self.can_sort_column(sheet, col))
+    }
+
     pub fn rows(&self, sheet: &Sheet) -> Vec<u16> {
         let i18n = desktop_i18n::I18n::new(self.locale);
         let mut rows: Vec<_> = (0..sheet.rows).filter(|&r| self.visible(sheet, r)).collect();
-        if let Some((col, descending)) = self.sort
+        if let Some((col, descending)) = self.active_sort(sheet)
             && rows.len() > 1
         {
             rows[1..].sort_by(|&a, &b| {
@@ -256,21 +276,27 @@ impl Table {
         text
     }
 
+    pub fn has_filters(&self, sheet: &Sheet) -> bool {
+        !self.filters.is_empty() || !sheet.filter_rules.is_empty()
+    }
+
     pub fn visible(&self, sheet: &Sheet, row: u16) -> bool {
         // The first row is the header. Filtering never changes cell addresses.
+        let matches_rule = |column: Option<u16>, filter: &Filter| {
+            let matches = |col| filter_matches(filter, self.display(sheet, row * Sheet::MAX_COLUMNS + col));
+            match column {
+                Some(col) => matches(col),
+                None if matches!(
+                    filter.condition,
+                    FilterCondition::NotContains | FilterCondition::NotEquals | FilterCondition::Empty
+                ) => (0..sheet.columns).all(matches),
+                None => (0..sheet.columns).any(matches),
+            }
+        };
         row == 0
             || self.editing_row == Some(row)
-            || self.filters.iter().all(|(column, filter)| {
-                let matches =
-                    |col| filter.matches(self.display(sheet, row * Sheet::MAX_COLUMNS + col));
-                match column {
-                    Some(col) => matches(*col),
-                    None if filter.condition.matches_all_columns() => {
-                        (0..sheet.columns).all(matches)
-                    }
-                    None => (0..sheet.columns).any(matches),
-                }
-            })
+            || (self.filters.iter().all(|(&column, filter)| matches_rule(column, filter))
+                && sheet.filter_rules.iter().all(|rule| matches_rule(rule.column, &rule.filter)))
     }
 
     pub fn filter_columns<'a>(&'a self, sheet: &'a Sheet) -> impl Iterator<Item = u16> + 'a {
@@ -290,7 +316,7 @@ impl Table {
     }
 
     pub fn recalculate(&mut self, sheet: &Sheet) -> Task<Message> {
-        self.revision += 1;
+        self.revision = next_revision();
         self.failed = false;
         self.pending = sheet.cells.iter().any(|(&key, c)| {
             !matches!(sheet.cell_type(key), ColumnType::Text) && c.value.starts_with('=')
@@ -372,6 +398,10 @@ impl Editor {
         } else {
             self.table.filters.insert(column, filter);
         }
+        self.finish_filter(sheet, column)
+    }
+
+    pub(super) fn finish_filter(&mut self, sheet: &Sheet, column: Option<u16>) -> Task<Message> {
         self.table.panel = None;
         self.table.range_end = None;
         self.table.editing_row = None;

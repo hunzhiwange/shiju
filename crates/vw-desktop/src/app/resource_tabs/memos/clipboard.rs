@@ -152,7 +152,7 @@ impl Table {
         }
         // Resolve the entire destination before touching values. A pasted value
         // can itself change which rows match the current filter.
-        let limit = if self.filters.is_empty() { Sheet::MAX_ROWS } else { sheet.rows };
+        let limit = if !self.has_filters(sheet) { Sheet::MAX_ROWS } else { sheet.rows };
         if selection.is_empty() {
             return Err(FILTERED);
         }
@@ -164,7 +164,7 @@ impl Table {
             .take(if fill { dest.len() } else { data.len() })
             .collect();
         if rows.len() < data.len() {
-            return Err(if self.filters.is_empty() { TOO_LARGE } else { FILTERED });
+            return Err(if !self.has_filters(sheet) { TOO_LARGE } else { FILTERED });
         }
         let bottom = *rows.last().ok_or(FILTERED)?;
         if fill

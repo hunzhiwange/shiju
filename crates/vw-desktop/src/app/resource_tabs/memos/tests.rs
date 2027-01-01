@@ -101,14 +101,34 @@ fn markdown_import_creates_a_text_memo_after_other_edits() {
     app.resource_tabs.memos = state;
 
     let source = "# 计划\n\n- [ ] 准备材料\n";
-    let _ = update(&mut app, Action::Imported(request, Ok(Some(source.into()))));
+    let _ = update(&mut app, Action::Imported(request, None, Ok(Some(source.into()))));
     let state = &app.resource_tabs.memos;
     assert_eq!(state.book.notes.len(), 2);
     assert_eq!(state.book.notes[1].title, "原备忘录");
-    assert!(!state.archive && state.query.is_empty() && state.main.preview);
+    assert!(!state.main.archive && state.main.query.is_empty() && state.main.preview);
     let Some(Edit::Create(note)) = state.edits.last() else { panic!() };
     assert!(note.valid() && matches!(&note.body, Body::Text(body) if body == source));
     assert!(state.importing.is_none());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn late_markdown_import_does_not_replace_the_focused_editor() {
+    let mut app = App::new().0;
+    let mut state = ready();
+    state.tabs.mount(&mut state.main, 1);
+    let _ = state.edit(Action::Title("existing".into()));
+    let request = state.generation;
+    state.importing = Some(request);
+    state.tabs.mount(&mut state.main, 2);
+    let _ = state.select(0);
+    let _ = state.edit(Action::Search("existing".into()));
+    app.resource_tabs.memos = state;
+    let _ = update(&mut app, Action::Imported(request, Some(1), Ok(Some("imported".into()))));
+    let state = &app.resource_tabs.memos;
+    assert_eq!(state.main.query, "existing");
+    assert_eq!(state.book.notes[state.main.selected].title, "existing");
+    assert_eq!(state.tabs.parked[&1].editor.text(), "imported");
 }
 
 #[test]
@@ -143,6 +163,66 @@ fn multi_column_filters_use_display_values_and_preserve_row_addresses() {
 }
 
 #[test]
+fn saved_table_filters_round_trip_and_can_be_loaded_and_edited() {
+    let mut state = ready();
+    for (key, value) in [
+        (0, "Task"),
+        (1, "Status"),
+        (26, "Alpha"),
+        (27, "Done"),
+        (52, "Alpha"),
+        (53, "Open"),
+        (78, "Beta"),
+        (79, "Done"),
+    ] {
+        let _ = state.edit(Action::SelectCell(key));
+        let _ = state.edit(Action::CellValue(value.into()));
+    }
+    for action in [
+        Action::ShowFilter(None),
+        Action::FilterRuleColumn(Some(0)),
+        Action::FilterQuery("Alpha".into()),
+        Action::AddFilterRule,
+        Action::FilterRuleColumn(Some(1)),
+        Action::FilterQuery("Done".into()),
+        Action::FilterPresetName("Done tasks".into()),
+        Action::SaveFilterPreset,
+        Action::ClearFilters,
+    ] {
+        let _ = state.edit(action);
+    }
+    let wire = serde_json::to_vec(&state.book).unwrap();
+    state.book = serde_json::from_slice(&wire).unwrap();
+    assert!(state.book.valid());
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert!(sheet.filter_rules.is_empty());
+    assert_eq!(sheet.filter_presets[0].rules.len(), 2);
+
+    for action in [
+        Action::ShowFilter(None),
+        Action::SelectFilterPreset(Some(0)),
+        Action::ApplyFilter,
+    ] {
+        let _ = state.edit(action);
+    }
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(&state.main.table.rows(sheet), &[0, 1]);
+    for action in [
+        Action::ShowFilter(None),
+        Action::SelectFilterPreset(Some(0)),
+        Action::SelectFilterRule(1),
+        Action::FilterQuery("Open".into()),
+        Action::SaveFilterPreset,
+    ] {
+        let _ = state.edit(action);
+    }
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(&state.main.table.rows(sheet), &[0, 2]);
+    assert_eq!(sheet.filter_presets.len(), 1);
+    assert_eq!(sheet.filter_presets[0].rules[1].filter.query, "Open");
+}
+
+#[test]
 fn blank_filter_groups_empty_and_whitespace_display_values() {
     let mut state = ready();
     for (key, value) in
@@ -160,10 +240,14 @@ fn blank_filter_groups_empty_and_whitespace_display_values() {
             [true, true, false],
         ),
         (
-            &[Action::ClearFilters, Action::SelectGlobalFilter { blank: true }][..],
+            &[
+                Action::ClearFilters,
+                Action::ShowFilter(None),
+                Action::SetFilterCondition(FilterCondition::Empty),
+            ][..],
             [true, false, false],
         ),
-        (&[Action::SelectGlobalFilter { blank: false }][..], [true, true, true]),
+        (&[Action::ClearFilters, Action::ShowFilter(None)][..], [true, true, true]),
     ] {
         for action in actions.iter().cloned().chain(std::iter::once(Action::ApplyFilter)) {
             let _ = state.edit(action);
@@ -237,6 +321,29 @@ fn custom_color_only_changes_selected_cell() {
     let _ = state.edit(Action::Fill(Fill::None));
     let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
     assert!(sheet.cells[&30].fill == Fill::None && sheet.cells[&82].fill == Fill::None);
+}
+
+#[test]
+fn split_sheets_keep_selections_and_receive_their_own_late_results() {
+    let mut app = App::new().0;
+    app.resource_tabs.memos = ready();
+    let state = &mut app.resource_tabs.memos;
+    state.tabs.mount(&mut state.main, 1);
+    let _ = state.edit(Action::FormulaValue("=1+1".into()));
+    let _ = state.edit(Action::Search("first".into()));
+    let revision = state.main.table.revision;
+    assert!(state.tabs.mount(&mut state.main, 2));
+    let _ = state.edit(Action::Create(true));
+    let _ = state.edit(Action::FormulaValue("=2+2".into()));
+    let _ = update(&mut app, Action::Calculated(revision, Some(CellValues::from([(0, "2".into())]))));
+    let state = &mut app.resource_tabs.memos;
+    assert!(state.main.table.pending);
+    assert!(state.main.query.is_empty());
+    assert_eq!(state.main.selected, 0);
+    assert!(!state.tabs.mount(&mut state.main, 1));
+    assert_eq!(state.main.table.results[&0], "2");
+    assert_eq!(state.main.query, "first");
+    assert_eq!(state.main.selected, 1);
 }
 
 #[test]
@@ -492,22 +599,22 @@ fn selection_bar_requires_selected_text_and_keeps_selection_for_formatting() {
     let anchor = Some(iced::Point::new(120.0, 80.0));
     let _ = state.edit(Action::Create(false));
     let _ = state.edit(paste_body("选区"));
-    let _ = state.edit(Action::SelectionBar(anchor));
-    assert!(state.main.selection_anchor.is_none());
+    let _ = state.edit(Action::Format(Command::SelectionBar(anchor)));
+    assert!(state.main.toolbar.selection_anchor.is_none());
 
     let generation = state.generation;
     let _ = state.edit(Action::Edit(text_editor::Action::SelectAll));
-    let _ = state.edit(Action::SelectionBar(anchor));
+    let _ = state.edit(Action::Format(Command::SelectionBar(anchor)));
     let click = iced::Point::new(180.0, 120.0);
     let _ = state.edit(Action::Format(Command::Menu(Menu::Context(click))));
-    assert_eq!(state.main.selection_anchor, Some(click));
+    assert_eq!(state.main.toolbar.selection_anchor, Some(click));
     assert!(matches!(state.main.toolbar.menu, Menu::SelectionContext));
     let _ = state.edit(Action::Format(Command::Menu(Menu::More)));
-    assert_eq!(state.main.selection_anchor, Some(click));
+    assert_eq!(state.main.toolbar.selection_anchor, Some(click));
     assert_eq!(state.generation, generation);
     let _ = state.edit(Action::Format(Command::Apply(Format::InlineCode)));
     assert_eq!(state.main.editor.text(), "`选区`");
-    assert!(state.main.selection_anchor.is_none());
+    assert!(state.main.toolbar.selection_anchor.is_none());
 }
 
 #[test]
@@ -635,6 +742,27 @@ fn pin_and_fold_are_local_to_the_memo_window_and_keep_the_draft() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn sampled_color_returns_to_the_originating_memo_window() {
+    use crate::app::message::ViewMessage;
+
+    let id = window::Id::unique();
+    let sample = crate::app::components::color_picker::sample_action(|hex| {
+        send(Action::ColorHex(hex))
+    });
+    let Message::SampleScreenColor(action) = windows::route(id, sample) else {
+        panic!("expected screen sampler");
+    };
+    let Message::View(view) = action.apply("#12abef".into()) else {
+        panic!("expected memo event");
+    };
+    assert!(matches!(
+        *view,
+        ViewMessage::ResourceTab(Event::MemoWindow(target, Action::ColorHex(hex)))
+            if target == id && hex == "#12ABEF"
+    ));
+}
+
+#[test]
 fn floating_sheet_keeps_its_own_cell_and_formula_results() {
     let mut app = App::new().0;
     app.resource_tabs.memos = ready();
@@ -700,7 +828,7 @@ fn batch_filters_and_deletes_by_stored_index_even_with_a_draft() {
     let _ = state.edit(Action::Search("match".into()));
     let _ = state.edit(Action::Batch(BatchCommand::Toggle(1)));
     let _ = state.edit(Action::Batch(BatchCommand::Invert));
-    assert_eq!(state.batch.selected.iter().copied().collect::<Vec<_>>(), [2]);
+    assert_eq!(state.main.batch.selected.iter().copied().collect::<Vec<_>>(), [2]);
     let _ = state.edit(Action::Batch(BatchCommand::All));
     let _ = state.edit(Action::Batch(BatchCommand::Delete));
     assert_eq!(state.book.notes.len(), 4);
@@ -730,7 +858,7 @@ fn batch_right_click_preserves_selection_and_places_notes_together() {
     let _ = state.edit(Action::Batch(BatchCommand::All));
     let _ = state.edit(Action::BatchArchive);
     assert!(state.list_indices().is_empty());
-    assert!(!state.batch.active);
+    assert!(!state.main.batch.active);
 }
 
 #[test]
@@ -788,6 +916,8 @@ fn typed_columns_sort_by_value_and_toggle_without_changing_other_cells() {
     let mut state = ready();
     let key = Sheet::MAX_COLUMNS;
     for action in [
+        Action::SelectCell(0),
+        Action::CellValue("数值".into()),
         Action::SetType(0, ColumnType::Number),
         Action::SelectCell(key),
         Action::CellValue("10".into()),

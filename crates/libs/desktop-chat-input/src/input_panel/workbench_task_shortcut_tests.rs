@@ -1,11 +1,8 @@
 use super::*;
 
 #[test]
-fn collab_33_explicit_entry_is_distinct_from_prompt_modes() {
-    assert!(matches!(
-        collaborate(),
-        Message::WorkbenchTaskSchedulerPageChanged(Some(Page::Collaboration))
-    ));
+fn scheduler_opens_each_supported_mode() {
+    assert_eq!(Mode::ALL, [Mode::CLIENT_ACP, Mode::NATIVE_ACP, Mode::Tui]);
     for mode in Mode::ALL {
         assert!(matches!(open_agents(mode), Message::WorkbenchTaskSchedulerPageChanged(
             Some(Page::Agents { mode: selected, .. })) if mode == selected));

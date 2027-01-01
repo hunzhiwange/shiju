@@ -1,10 +1,11 @@
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_session::message::chat::input::popovers::{
-    WorkbenchNativeEvent as Event, WorkbenchTaskAgent, WorkbenchTaskAgentCatalog as Catalog, WorkbenchTaskMode as Mode,
+    MentionModelEvent as Action, MentionTarget, WorkbenchNativeEvent as Event, WorkbenchTaskAgent,
+    WorkbenchTaskAgentCatalog as Catalog, WorkbenchTaskMode as Mode,
     WorkbenchTaskSchedulerPage as Page,
 };
-use desktop_settings_providers::state::{ModelSettingsState, ProviderModelsSummary};
+use desktop_settings_providers::state::{ModelSettingsState, ModelSummary, ProviderModelsSummary};
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, settings_muted_text_style,
     settings_text_input_style,
@@ -14,10 +15,15 @@ use iced::widget::{Id, column, container, scrollable, text, text_input};
 use iced::{Element, Length};
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 
+use super::execution_model_picker::focusable_trigger;
 use super::media_shortcuts::{shortcut_item, submenu_header};
 use super::model_popover::model_matches_query;
 use super::quick_message::Message;
+use super::suggestions::{MentionPage, MentionPicker};
 
+pub const FIRST_MODE_ID: &str = "mention-first-mode";
+pub const FIXED_MODEL_ID: &str = "mention-fixed-model";
+pub const CONFIRM_ID: &str = "mention-confirm";
 pub const SEARCH_ID: &str = "workbench-task-model-search";
 pub const RESULTS_ID: &str = "workbench-task-model-results";
 
@@ -33,13 +39,15 @@ pub(super) fn view(i18n: I18n, scheduler: Scheduler<'_>) -> Element<'_, Message>
             use super::execution_model_picker::{Action, Picker};
             let picker = Picker::for_chat(state, query);
             let (model, level) = picker.native_summary(i18n);
-            let controls = picker.native_controls(i18n, SEARCH_ID, true).map(|action| {
-                match action {
+            let controls =
+                picker.native_controls(i18n, SEARCH_ID, true).map(|action| match action {
                     Action::Native(change) => Message::WorkbenchTaskNative(Event::Change(change)),
                     _ => Message::WorkbenchTaskSchedulerPageChanged(None),
-                }
-            });
-            let ready = agent.native_scope.as_ref().is_some_and(|scope| state.ready(&scope.backend));
+                });
+            let ready = agent
+                .native_scope
+                .as_ref()
+                .is_some_and(|scope| state.can_confirm_draft(&scope.backend));
             column![
                 submenu_header(&agent.label, Some(open_agents(Mode::NATIVE_ACP))),
                 text_input(i18n.__("搜索模型…"), query)
@@ -48,61 +56,163 @@ pub(super) fn view(i18n: I18n, scheduler: Scheduler<'_>) -> Element<'_, Message>
                     .padding(SETTINGS_CONTROL_PADDING)
                     .size(SETTINGS_CONTROL_TEXT_SIZE)
                     .style(settings_text_input_style),
-                container(scrollable(controls).id(Id::new(RESULTS_ID)).direction(Direction::Vertical(
-                    Scrollbar::new().width(4).scroller_width(4).spacing(7),
-                ))).max_height(224),
-                shortcut_item(
-                    i18n.__("确认"),
-                    Some(level.map_or_else(|| model.clone(), |level| format!("{model} · {level}"))),
-                    Icon::Code,
-                    ready.then_some(Message::WorkbenchTaskNative(Event::Confirm)),
+                container(scrollable(controls).id(Id::new(RESULTS_ID)).direction(
+                    Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(7),)
+                ))
+                .max_height(224),
+                confirm(
+                    i18n,
+                    ready.then(|| level
+                        .map_or_else(|| model.clone(), |level| format!("{model} · {level}"))),
+                    Message::WorkbenchTaskNative(Event::Confirm),
                 ),
-            ].spacing(5).width(Length::Fill).into()
+            ]
+            .spacing(5)
+            .width(Length::Fill)
+            .into()
         }
-        Page::Collaboration | Page::Modes => modes(i18n),
+        Page::Modes => modes(i18n),
         Page::Agents { mode, catalog } => agents(i18n, *mode, catalog),
         Page::Managed(agent) => managed(i18n, agent),
-        Page::Models { agent, query } => model_picker(i18n, scheduler.models, agent, query),
+        Page::Models { agent, query } => {
+            let back =
+                Message::WorkbenchTaskSchedulerPageChanged(Some(Page::Managed(agent.clone())));
+            let header = submenu_header(i18n.__("指定模型"), Some(back));
+            model_picker(i18n, scheduler.models, agent, query, header, None)
+        }
     }
+}
+
+fn mode_item<M: Clone + 'static>(i18n: I18n, mode: Mode, action: M) -> Element<'static, M> {
+    let (label, detail, icon) = match mode {
+        Mode::Acp(AcpModelSource::SessionModel) => ("ACP", "客户端模型", Icon::Code),
+        Mode::Acp(AcpModelSource::CliLocal) => ("ACP", "智能体原生模型", Icon::Code),
+        Mode::Tui => ("TUI", "智能体原生模型", Icon::Terminal),
+    };
+    shortcut_item(label, Some(i18n.__(detail).into()), icon, Some(action))
+}
+
+fn confirm<M: Clone + 'static>(
+    i18n: I18n,
+    summary: Option<String>,
+    action: M,
+) -> Element<'static, M> {
+    let enabled = summary.is_some();
+    let item =
+        shortcut_item(i18n.__("确认"), summary, Icon::Check, enabled.then(|| action.clone()));
+    if enabled { focusable_trigger(item, Id::new(CONFIRM_ID), action) } else { item }
+}
+
+/// Keep all @ actions local to the mention until the user confirms.
+pub fn mention_models<'a>(
+    i18n: I18n,
+    picker: &'a MentionPicker,
+    models: &'a ModelSettingsState,
+    current: Option<String>,
+) -> Element<'a, Action> {
+    let map = |message| match message {
+        Message::WorkbenchTaskSchedulerPageChanged(Some(Page::Models { query, .. })) => {
+            Action::Search(query)
+        }
+        Message::WorkbenchTaskModelSelected(model) => Action::Client(model),
+        Message::WorkbenchTaskNative(event) => Action::Native(event),
+        _ => Action::Back,
+    };
+    let body: Element<'_, Action> = match &picker.page {
+        MentionPage::Modes => {
+            let mut rows = column![submenu_header(picker.targets[0].label(), Some(Action::Back))]
+                .spacing(5)
+                .width(Length::Fill);
+            for (index, target) in picker.targets.iter().enumerate() {
+                let action = Action::Mode(index);
+                let item = match target {
+                    MentionTarget::Workbench(c) => mode_item(i18n, c.mode(), action.clone()),
+                    MentionTarget::Project(agent) => shortcut_item(
+                        if agent.runtime == "acp" { "ACP" } else { i18n.__("原生") },
+                        Some(i18n.__("智能体配置").into()),
+                        Icon::Code,
+                        Some(action.clone()),
+                    ),
+                };
+                let id = if index == 0 {
+                    Id::new(FIRST_MODE_ID)
+                } else {
+                    Id::from(format!("mention-mode-{index}"))
+                };
+                rows = rows.push(focusable_trigger(item, id, action));
+            }
+            rows.into()
+        }
+        MentionPage::Fixed { index, selected } => {
+            let target = &picker.targets[*index];
+            let (label, model) = match target {
+                MentionTarget::Project(agent) => (
+                    i18n.__("智能体配置"),
+                    agent.effective_model.clone().unwrap_or_else(|| i18n.__("继承").into()),
+                ),
+                MentionTarget::Workbench(_) => {
+                    (i18n.__("智能体原生模型"), i18n.__("默认模型").into())
+                }
+            };
+            let item = shortcut_item(
+                label,
+                Some(model.clone()),
+                if *selected { Icon::Check } else { Icon::Code },
+                Some(Action::FixedModel),
+            );
+            column![
+                submenu_header(target.label(), Some(Action::Back)),
+                focusable_trigger(item, Id::new(FIXED_MODEL_ID), Action::FixedModel),
+                confirm(i18n, selected.then_some(model), Action::Confirm),
+            ]
+            .spacing(5)
+            .width(Length::Fill)
+            .into()
+        }
+        MentionPage::Models { picker: Page::Models { agent, query }, selected, .. } => {
+            let back = Message::WorkbenchTaskSchedulerPageChanged(None);
+            let mut header = column![submenu_header(&agent.label, Some(back))].spacing(5);
+            if let Some(model) = current {
+                let action = Message::WorkbenchTaskModelSelected(None);
+                let item = shortcut_item(
+                    i18n.__("使用当前模型"),
+                    Some(model.clone()),
+                    if selected.as_ref() == Some(&model) { Icon::Check } else { Icon::Code },
+                    Some(action.clone()),
+                );
+                header =
+                    header.push(focusable_trigger(item, Id::new("mention-current-model"), action));
+            }
+            column![
+                model_picker(i18n, models, agent, query, header.into(), selected.as_deref())
+                    .map(map),
+                confirm(i18n, selected.clone(), Action::Confirm),
+            ]
+            .spacing(5)
+            .width(Length::Fill)
+            .into()
+        }
+        MentionPage::Models { picker: page, .. } => view(i18n, Scheduler { page, models }).map(map),
+    };
+    super::execution_model_picker::picker_scope(
+        container(body).width(360).padding(10).style(super::styles::popover_style).into(),
+    )
 }
 
 #[cfg(test)]
 #[path = "workbench_task_shortcut_tests.rs"]
 mod tests;
 
-fn collaborate() -> Message {
-    Message::WorkbenchTaskSchedulerPageChanged(Some(Page::Collaboration))
-}
-
 fn modes(i18n: I18n) -> Element<'static, Message> {
-    column![
-        submenu_header(
-            i18n.__("工作台任务调度"),
-            Some(Message::WorkbenchTaskSchedulerPageChanged(None)),
-        ),
-        shortcut_item(i18n.__("协作任务"), None, Icon::Code, Some(collaborate())),
-        shortcut_item(
-            "ACP",
-            Some(i18n.__("客户端模型").into()),
-            Icon::Code,
-            Some(open_agents(Mode::CLIENT_ACP)),
-        ),
-        shortcut_item(
-            "ACP",
-            Some(i18n.__("智能体原生模型").into()),
-            Icon::Code,
-            Some(open_agents(Mode::NATIVE_ACP)),
-        ),
-        shortcut_item(
-            "TUI",
-            Some(i18n.__("智能体原生模型").into()),
-            Icon::Terminal,
-            Some(open_agents(Mode::Tui)),
-        ),
-    ]
-    .spacing(5)
-    .width(Length::Fill)
-    .into()
+    let header = submenu_header(
+        i18n.__("工作台任务调度"),
+        Some(Message::WorkbenchTaskSchedulerPageChanged(None)),
+    );
+    column![header]
+        .extend(Mode::ALL.into_iter().map(|mode| mode_item(i18n, mode, open_agents(mode))))
+        .spacing(5)
+        .width(Length::Fill)
+        .into()
 }
 
 fn open_agents(mode: Mode) -> Message {
@@ -179,11 +289,32 @@ fn managed(i18n: I18n, agent: &WorkbenchTaskAgent) -> Element<'_, Message> {
     .into()
 }
 
+pub fn selectable_models(
+    settings: &ModelSettingsState,
+) -> impl Iterator<Item = (&ProviderModelsSummary, &ModelSummary)> {
+    settings
+        .providers
+        .iter()
+        .filter(|provider| {
+            provider.id != "acp"
+                && desktop_settings_providers::provider_state::provider_visible(&provider.id)
+        })
+        .flat_map(|provider| {
+            provider
+                .models
+                .iter()
+                .filter(|model| model.enabled && model.toolcall)
+                .map(move |model| (provider, model))
+        })
+}
+
 fn model_picker<'a>(
     i18n: I18n,
     settings: &'a ModelSettingsState,
     agent: &WorkbenchTaskAgent,
     query: &str,
+    header: Element<'a, Message>,
+    selected: Option<&str>,
 ) -> Element<'a, Message> {
     let selected_agent = agent.clone();
     let search = text_input(i18n.__("搜索模型…"), query)
@@ -199,20 +330,25 @@ fn model_picker<'a>(
         .style(settings_text_input_style);
     let query = query.trim().to_ascii_lowercase();
     let mut rows = Vec::new();
-    for provider in settings.providers.iter().filter(|provider| provider.id != "acp"
-        && desktop_settings_providers::provider_state::provider_visible(&provider.id)) {
-        for model in provider.models.iter().filter(|model| model.enabled && model.toolcall) {
-            let reference = format!("{}/{}", provider.id, model.id);
-            if model_matches_query(&query, &provider.id, &provider.name, &model.id, &model.name)
-                || reference.to_ascii_lowercase().contains(&query)
-            {
-                rows.push(shortcut_item(
-                    &model.name,
-                    Some(format!("{} · {}", provider.name, model.id)),
-                    Icon::Code,
-                    Some(Message::WorkbenchTaskModelSelected(Some(reference))),
-                ));
+    let mut first = None;
+    for (provider, model) in selectable_models(settings) {
+        let reference = format!("{}/{}", provider.id, model.id);
+        if model_matches_query(&query, &provider.id, &provider.name, &model.id, &model.name)
+            || reference.to_ascii_lowercase().contains(&query)
+        {
+            let icon = if selected == Some(reference.as_str()) { Icon::Check } else { Icon::Code };
+            let select = Message::WorkbenchTaskModelSelected(Some(reference));
+            if first.is_none() && !query.is_empty() {
+                first = Some(select.clone());
             }
+            let item = shortcut_item(
+                &model.name,
+                Some(format!("{} · {}", provider.name, model.id)),
+                icon,
+                Some(select.clone()),
+            );
+            let id = Id::from(format!("{RESULTS_ID}:{}/{}", provider.id, model.id));
+            rows.push(focusable_trigger(item, id, select));
         }
     }
     let results: Element<'_, Message> =
@@ -235,17 +371,7 @@ fn model_picker<'a>(
             .max_height(224)
             .into()
         };
-    column![
-        submenu_header(
-            i18n.__("指定模型"),
-            Some(Message::WorkbenchTaskSchedulerPageChanged(Some(Page::Managed(agent.clone())))),
-        ),
-        search,
-        results,
-    ]
-    .spacing(5)
-    .width(Length::Fill)
-    .into()
+    column![header, search.on_submit_maybe(first), results,].spacing(5).width(Length::Fill).into()
 }
 
 pub fn model_reference(model: &str, providers: &[ProviderModelsSummary]) -> Option<String> {
@@ -296,7 +422,7 @@ fn acp_prompt(i18n: I18n, agent: &str, model: Option<&str>, encoded: Option<&str
     let command = format!("shiju workbench start acp '{agent}' --model-source {source} --yes");
     task_prompt(
         i18n,
-        "请使用 shiju-cli-workbench 技能处理本条消息中的任务。先用 shiju workbench list 核对当前项目和工作目录。为每项独立任务使用以下命令启动 ACP 会话。使用各自的会话 ID 和请求 ID 投递，先发送互不依赖的任务，再用 wait 和 read 核对并汇总结果。配置或模型来源不可用时，报告具体问题并停止该任务。缺少任务内容时，请先询问。\n\n```sh\n%s\n```",
+        "先用 shiju workbench list 核对当前项目和工作目录。为每项独立任务使用以下命令启动 ACP 会话。使用各自的会话 ID 和请求 ID 投递，先发送互不依赖的任务，再用 wait 和 read 核对并汇总结果。配置或模型来源不可用时，报告具体问题并停止该任务。缺少任务内容时，请先询问。\n\n```sh\n%s\n```",
         &command,
     )
 }

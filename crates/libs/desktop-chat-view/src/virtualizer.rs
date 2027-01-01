@@ -298,6 +298,10 @@ impl ChatVirtualizer {
     }
 
     pub fn preserve_current_anchor_around(&mut self) -> Option<ChatScrollAnchor> {
+        // A card refresh must not replace the focused turn with a manual reading position.
+        if self.turn_focus_user_index.is_some() {
+            return self.anchor;
+        }
         let anchor = self.current_anchor()?;
         self.preserve_anchor(anchor);
         Some(anchor)
@@ -371,6 +375,12 @@ impl ChatVirtualizer {
 
     pub fn should_follow_tail_after_growth(&self) -> bool {
         matches!(self.scroll_mode, ChatScrollMode::TailSticky)
+    }
+
+    pub fn focused_turn_overflows(&self) -> bool {
+        self.turn_focus_user_index.is_some()
+            && self.viewport_h > 0.0
+            && self.max_scroll_top_px() > self.scroll_top_px + 1.0
     }
 
     pub fn compute_window(&self, overscan_px: f32) -> ChatVirtualWindow {

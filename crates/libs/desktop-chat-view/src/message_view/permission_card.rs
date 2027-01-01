@@ -1,25 +1,74 @@
+use super::styles::fallback_glass_tokens;
 use crate::presentation::{chat_secondary_text_color, is_dark_theme};
+use desktop_ui_controls::glass::{GlassElevation, ResolvedGlassTokens, glass_container_style};
+use iced::gradient;
 use iced::widget::{Space, button, column, container, row, text};
-use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
+use iced::{Alignment, Background, Border, Color, Degrees, Element, Gradient, Length, Theme};
 
-fn pending_permission_badge_style(theme: &Theme) -> iced::widget::container::Style {
+fn mix_color(from: Color, to: Color, factor: f32) -> Color {
+    let t = factor.clamp(0.0, 1.0);
+    Color {
+        r: from.r + (to.r - from.r) * t,
+        g: from.g + (to.g - from.g) * t,
+        b: from.b + (to.b - from.b) * t,
+        a: from.a + (to.a - from.a) * t,
+    }
+}
+
+pub fn pending_permission_badge_style(theme: &Theme) -> container::Style {
     let is_dark = is_dark_theme(theme);
-    iced::widget::container::Style {
+    container::Style {
         background: Some(Background::Color(if is_dark {
-            Color::from_rgba8(79, 62, 21, 0.72)
+            Color::from_rgba8(245, 158, 11, 0.16)
         } else {
-            Color::from_rgba8(255, 245, 213, 1.0)
+            Color::from_rgba8(245, 158, 11, 0.14)
         })),
         border: Border {
             width: 1.0,
             color: if is_dark {
-                Color::from_rgba8(168, 132, 45, 0.72)
+                Color::from_rgba8(245, 158, 11, 0.42)
             } else {
-                Color::from_rgba8(222, 187, 102, 0.92)
+                Color::from_rgba8(217, 157, 42, 0.52)
             },
             radius: 999.0.into(),
         },
         text_color: Some(chat_secondary_text_color(theme)),
+        ..Default::default()
+    }
+}
+
+pub fn permission_card_surface_style(theme: &Theme, is_active: bool) -> container::Style {
+    permission_card_surface_style_with_tokens(theme, is_active, None)
+}
+
+pub fn permission_card_surface_style_with_tokens(
+    theme: &Theme,
+    is_active: bool,
+    tokens: Option<&ResolvedGlassTokens>,
+) -> container::Style {
+    let resolved = tokens.cloned().unwrap_or_else(|| fallback_glass_tokens(theme));
+    if !is_active {
+        return glass_container_style(&resolved, GlassElevation::Card, 14.0);
+    }
+
+    let amber = Color::from_rgb8(245, 158, 11);
+    let top = mix_color(resolved.glass_card_top, amber, if resolved.is_dark { 0.14 } else { 0.10 });
+    let bottom =
+        mix_color(resolved.glass_card_bottom, amber, if resolved.is_dark { 0.10 } else { 0.08 });
+    let border_color = if resolved.is_dark {
+        Color::from_rgba8(234, 179, 8, 0.50)
+    } else {
+        Color::from_rgba8(217, 157, 42, 0.62)
+    };
+    let fill = Background::Gradient(Gradient::Linear(
+        gradient::Linear::new(Degrees(180.0)).add_stop(0.0, top).add_stop(1.0, bottom),
+    ));
+
+    container::Style {
+        text_color: Some(resolved.text_primary),
+        background: Some(fill),
+        border: Border { width: 1.0, color: border_color, radius: 14.0.into() },
+        shadow: resolved.shadow_card,
         ..Default::default()
     }
 }
@@ -78,26 +127,7 @@ pub fn wrap_pending_permission_tool_card<'a, M: Clone + 'static>(
         container(card)
             .padding([6, 8])
             .width(Length::Fill)
-            .style(|theme: &Theme| {
-                let is_dark = is_dark_theme(theme);
-                iced::widget::container::Style {
-                    background: Some(Background::Color(if is_dark {
-                        Color::from_rgba8(61, 49, 19, 0.24)
-                    } else {
-                        Color::from_rgba8(255, 248, 229, 0.92)
-                    })),
-                    border: Border {
-                        width: 1.0,
-                        color: if is_dark {
-                            Color::from_rgba8(168, 132, 45, 0.86)
-                        } else {
-                            Color::from_rgba8(214, 169, 68, 0.96)
-                        },
-                        radius: 14.0.into(),
-                    },
-                    ..Default::default()
-                }
-            })
+            .style(|theme: &Theme| permission_card_surface_style(theme, true))
             .into()
     } else {
         card.into()

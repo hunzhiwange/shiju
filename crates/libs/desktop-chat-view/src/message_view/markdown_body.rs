@@ -15,6 +15,7 @@ pub struct WorkspaceLinks<'a, M> {
     pub visible: Rc<dyn Fn(&LinkTarget) -> Option<LinkTarget> + 'a>,
     pub open: Rc<dyn Fn(Option<usize>, LinkTarget) -> M + 'a>,
     pub thumbnail: Rc<dyn Fn(usize, &LinkTarget) -> Option<Element<'a, M>> + 'a>,
+    pub inline_video: Option<Rc<dyn Fn(usize, &LinkTarget) -> Option<Element<'a, M>> + 'a>>,
 }
 impl<M> Clone for WorkspaceLinks<'_, M> {
     fn clone(&self) -> Self {
@@ -22,6 +23,7 @@ impl<M> Clone for WorkspaceLinks<'_, M> {
             visible: self.visible.clone(),
             open: self.open.clone(),
             thumbnail: self.thumbnail.clone(),
+            inline_video: self.inline_video.clone(),
         }
     }
 }
@@ -112,13 +114,7 @@ fn markdown_block_view<'a, M: SelectionMessage + 'static>(
         block,
         editor,
         body_color,
-        |language, code, editor| {
-            let body = desktop_ui_controls::mermaid::preview(
-                language, code, view.theme.extended_palette().is_dark,
-            )
-            .unwrap_or(editor);
-            (view.code_block)(language, code, body)
-        },
+        |language, code, editor| (view.code_block)(language, code, editor),
     )
 }
 
@@ -161,6 +157,21 @@ pub fn markdown_body_view<'a, M: SelectionMessage + 'static>(
     let links = view.links.clone();
     for (index, section) in markdown_sections(blocks).enumerate() {
         body = body.push(markdown_block_view(view, msg_idx, index, section, &selection, &links));
+    }
+    if let Some(inline_video) = &links.inline_video
+        && let Some(video) = blocks
+            .iter()
+            .flat_map(|block| {
+                let table_spans = match &block.kind {
+                    MarkdownBlockKind::Table(table) => Some(&table.rows),
+                    _ => None,
+                };
+                block.inline.iter().chain(table_spans.into_iter().flatten().flatten().flatten())
+            })
+            .filter_map(|span| span.target.as_ref())
+            .find_map(|target| inline_video(msg_idx, target))
+    {
+        body = body.push(video);
     }
     markdown_selection::area(
         body.into(),

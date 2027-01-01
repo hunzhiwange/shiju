@@ -36,6 +36,7 @@ pub enum Action {
     Think(super::think_block::Message),
     MarkdownEditor(usize, usize, usize, iced::widget::text_editor::Action),
     CopyCode(String),
+    ExportDiagram(desktop_ui_controls::mermaid::Export),
 }
 pub struct ToolViews<'a, M> {
     pub card: Rc<dyn Fn(usize, usize, &str) -> Option<Element<'a, M>> + 'a>,
@@ -53,6 +54,7 @@ pub struct ToolViews<'a, M> {
 pub type ChangePreviewRenderer<M> = fn(&str, &str, bool) -> Option<Element<'static, M>>;
 
 pub struct MessageViewSnapshot<'a, M> {
+    pub user_references: Option<Rc<dyn Fn(usize, super::text::UserReferences) -> Option<Element<'a, M>> + 'a>>,
     pub collaboration: Option<Rc<dyn Fn(usize) -> Option<Element<'a, M>> + 'a>>,
     pub knowledge: Option<(
         desktop_session::session_gateway::changes::ChangeContext,

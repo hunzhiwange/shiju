@@ -3,17 +3,18 @@ use crate::message_view::{
     assistant_body::change_card_turn,
     contracts::{change_record_unavailable, change_total, open_change_card, show_change_card},
     render_snapshot::{Action, MessageViewSnapshot},
+    styles::{fallback_glass_tokens, glass_card_surface_style, glass_elevated_surface_style},
 };
 use desktop_assets::assets::Icon;
-use desktop_chat_tools::card_style::{
-    chat_scroll_direction, is_dark_theme, simplified_code_block_style,
-};
+use desktop_chat_tools::card_style::{chat_scroll_direction, is_dark_theme};
 use desktop_i18n::{I18n, chat::changed_files};
 use desktop_session::session_gateway::changes::{CardAction, Load, SessionChangeCounts};
 use desktop_ui_controls::system_settings_common::{icon_svg, rounded_action_btn_style};
 use iced::{
-    Alignment, Color, Element, Fill, Theme,
-    widget::{button, column, container, rich_text, row, scrollable, span, stack, svg, text},
+    Alignment, Background, Border, Color, Element, Fill, Length, Theme,
+    widget::{
+        Space, button, column, container, rich_text, row, scrollable, span, stack, svg, text,
+    },
 };
 
 use crate::message_view::contracts::COLLAPSED_FILES;
@@ -74,10 +75,17 @@ pub(crate) fn change_card<'a, M: Clone + 'static>(
         let icon =
             icon_svg(Icon::FileDiff, 20.0).style(move |_, _| svg::Style { color: Some(muted) });
         let badge = container(icon).center_x(40).center_y(40).style(move |theme: &Theme| {
-            let tint = if dark { Color::BLACK } else { theme.palette().text };
-            container::Style::default()
-                .background(tint.scale_alpha(if dark { 0.36 } else { 0.06 }))
-                .border(iced::border::rounded(10))
+            let tokens = fallback_glass_tokens(theme);
+            let bg = if tokens.is_dark {
+                Color::WHITE.scale_alpha(0.06)
+            } else {
+                Color::from_rgb8(15, 23, 42).scale_alpha(0.05)
+            };
+            container::Style {
+                background: Some(Background::Color(bg)),
+                border: Border { width: 1.0, color: tokens.hairline, radius: 10.0.into() },
+                ..Default::default()
+            }
         });
         header = header.push(
             row![
@@ -94,10 +102,22 @@ pub(crate) fn change_card<'a, M: Clone + 'static>(
             .align_y(Alignment::Center),
         );
     }
-    let mut card =
-        column![container(header).width(Fill).padding([10, 12]).style(|theme: &Theme| {
-            container::Style::default().background(theme.palette().text.scale_alpha(0.035))
-        })];
+    let header_divider = container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
+        .width(Length::Fill)
+        .height(Length::Fixed(1.0))
+        .style(|theme: &Theme| {
+            let tokens = fallback_glass_tokens(theme);
+            container::Style {
+                background: Some(Background::Color(tokens.hairline)),
+                ..Default::default()
+            }
+        });
+    let mut card = column![
+        container(header).width(Fill).padding([10, 12]).style(|theme: &Theme| {
+            container::Style::default().background(theme.palette().text.scale_alpha(0.03))
+        }),
+        header_divider,
+    ];
     let expanded = changes.expanded(ctx, turn);
     for file in files.iter().take(if expanded { files.len() } else { COLLAPSED_FILES }) {
         let id = &file.file_id;
@@ -178,20 +198,7 @@ pub(crate) fn change_card<'a, M: Clone + 'static>(
                     .width(Fill)
                     .max_height(540)
                     .clip(true)
-                    .style(move |theme: &Theme| {
-                        container::Style::default()
-                            .background(if dark {
-                                Color::from_rgb8(27, 27, 28)
-                            } else {
-                                theme.palette().background
-                            })
-                            .border(iced::border::rounded(12))
-                            .shadow(iced::Shadow {
-                                color: Color::BLACK.scale_alpha(if dark { 0.34 } else { 0.14 }),
-                                offset: iced::Vector::new(0.0, 6.0),
-                                blur_radius: 18.0,
-                            })
-                    })
+                    .style(|theme: &Theme| glass_elevated_surface_style(theme, 12.0))
                     .into()
             }),
         };
@@ -218,5 +225,11 @@ pub(crate) fn change_card<'a, M: Clone + 'static>(
             .padding([6, 12]),
         );
     }
-    Some(container(card).width(Fill).padding(1).style(simplified_code_block_style).into())
+    Some(
+        container(card)
+            .width(Fill)
+            .padding(1)
+            .style(|theme: &Theme| glass_card_surface_style(theme, 12.0))
+            .into(),
+    )
 }

@@ -85,6 +85,7 @@ pub fn overlay<'a>(i18n: desktop_i18n::I18n, form: &'a Form, base: Element<'a, M
     if ready {
         editor = editor.on_action(|a| message(Event::Declaration(a)));
     }
+    let editor = desktop_ui_controls::selectable_text::with_config_editor_menu(i18n, &form.declaration, editor);
     body = body.push(settings_section_content(
         column![
             settings_field_label(i18n.__("条目 ID")),

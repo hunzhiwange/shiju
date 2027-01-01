@@ -103,15 +103,18 @@ pub fn edit_web_bookmark_modal<'a, M: Clone + 'static>(input: Input<'a, M>) -> O
             .align_y(Alignment::Center)
             .spacing(8)
             .wrap(),
-            text_editor(input.edit_web_bookmark_cookie_configs_editor)
-                .on_action(move |action| {
-                    (message)(Event::WebBookmarkEditCookieConfigsChanged(action))
-                })
-                .height(Length::Fixed(120.0))
-                .wrapping(Wrapping::WordOrGlyph)
-                .padding(SETTINGS_CONTROL_PADDING)
-                .size(SETTINGS_CONTROL_TEXT_SIZE)
-                .style(settings_text_editor_style),
+            desktop_ui_controls::selectable_text::with_config_editor_menu(
+                i18n, input.edit_web_bookmark_cookie_configs_editor,
+                text_editor(input.edit_web_bookmark_cookie_configs_editor)
+                    .on_action(move |action| {
+                        (message)(Event::WebBookmarkEditCookieConfigsChanged(action))
+                    })
+                    .height(Length::Fixed(120.0))
+                    .wrapping(Wrapping::WordOrGlyph)
+                    .padding(SETTINGS_CONTROL_PADDING)
+                    .size(SETTINGS_CONTROL_TEXT_SIZE)
+                    .style(settings_text_editor_style),
+            ),
         ]
         .spacing(8)
         .padding([12, 0]),

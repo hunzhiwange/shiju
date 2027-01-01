@@ -71,6 +71,7 @@ pub fn overlay<'a>(i18n: desktop_i18n::I18n, form: &'a Form, base: Element<'a, M
     if ready {
         editor = editor.on_action(|action| message(Event::Declaration(action)));
     }
+    let editor = desktop_ui_controls::selectable_text::with_config_editor_menu(i18n, &form.declaration, editor);
     body = body.push(settings_section_content(column![
         settings_field_label(i18n.__("供应商条目 ID")), input(i18n.__("供应商 ID"), &form.id, Event::Id),
         settings_field_label(i18n.__("名称")), input(i18n.__("显示名称"), &form.name, Event::Name),

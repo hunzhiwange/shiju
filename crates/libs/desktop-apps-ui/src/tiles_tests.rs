@@ -73,8 +73,22 @@ fn render_tiles_grid_arranges_builtin_tiles_across_complete_and_partial_rows() {
     let mut app = test_app();
     app.window_size = (800.0, 700.0);
 
-    let expected = if cfg!(target_arch = "wasm32") { vec![4, 1] } else { vec![4, 4] };
+    let expected = if cfg!(target_arch = "wasm32") { vec![4, 1] } else { vec![4, 4, 2] };
     assert_eq!(grid_row_tile_counts(&app, false), expected);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn git_workbench_views_are_individually_searchable() {
+    use super::{Event, GitWorkbenchTab, tiles};
+    let i18n = desktop_i18n::I18n::new(Default::default());
+    for tab in GitWorkbenchTab::ALL {
+        for query in [tab.title(), tab.id()] {
+            let results = tiles(query, i18n, []);
+            assert_eq!(results.len(), 1);
+            assert!(matches!(results[0].primary.1, Event::OpenGitWorkbench(target) if target == tab));
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

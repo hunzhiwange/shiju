@@ -1,19 +1,19 @@
 use std::rc::Rc;
 
-use iced::widget::{Space, button, canvas, column, container, hover, row, svg, text, text_input};
-use iced::{Background, Border, Color, Element, Font, Length, Point, Theme};
+use iced::widget::{button, column, container, row, text, text_input};
+use iced::{Background, Element, Font, Length, Point, Theme};
 
-use desktop_assets::assets::{self, Icon};
+use desktop_assets::assets::Icon;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_ui_controls::overlays::point_below::PointBelowOverlay;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, icon_svg, primary_action_btn_style,
-    rounded_action_btn_style, settings_close_button, settings_divider, settings_modal_card,
+    rounded_action_btn_style, settings_close_button, settings_modal_card,
     settings_modal_header, settings_modal_overlay_with_backdrop_dismiss, settings_muted_text_style,
     settings_text_input_style,
 };
 use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
-use desktop_ui_controls::{single_line_label::SingleLineLabel, tab_overflow};
+use desktop_ui_controls::tab_overflow;
 use desktop_i18n::I18n;
 use crate::TerminalTab;
 use crate::{ViewInput, message};
@@ -27,79 +27,12 @@ mod content_menu;
 mod pane_grid;
 
 #[cfg(not(target_arch = "wasm32"))]
-#[path = "terminal_pane_drag.rs"]
-mod pane_drag;
-#[cfg(not(target_arch = "wasm32"))]
 #[path = "terminal_split_menu.rs"]
 mod split_menu;
 
-#[cfg(not(target_arch = "wasm32"))]
-fn tab_title_id(id: u64) -> iced::widget::Id {
-    iced::widget::Id::from(format!("terminal-tab-title-{id}"))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn tab_header_id(id: u64) -> iced::widget::Id {
-    iced::widget::Id::from(format!("terminal-tab-header-{id}"))
-}
-
-const TAB_HEADER_HEIGHT: f32 = 34.0;
-pub const TAB_HEIGHT: f32 = 27.0;
+use desktop_ui_controls::tab_panes::{TAB_HEADER_HEIGHT, tab_width as terminal_tab_width};
+pub use desktop_ui_controls::tab_panes::TAB_HEIGHT;
 pub const TAB_TOOLBAR_BUTTON_WIDTH: f32 = 30.0;
-
-struct TabCloseIcon {
-    enabled: bool,
-    active: bool,
-}
-
-impl canvas::Program<Message> for TabCloseIcon {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &iced::Renderer,
-        theme: &Theme,
-        bounds: iced::Rectangle,
-        cursor: iced::mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let palette = theme.palette();
-        let extended = theme.extended_palette();
-        let hovered = self.enabled && cursor.is_over(bounds);
-        let color = if !self.enabled {
-            palette.text.scale_alpha(0.28)
-        } else if hovered {
-            extended.danger.base.color
-        } else if self.active {
-            extended.primary.base.color
-        } else if palette.background.r + palette.background.g + palette.background.b < 1.5 {
-            Color::from_rgb8(238, 238, 238)
-        } else {
-            palette.text
-        };
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
-        let half_span = 3.4;
-        let cross = canvas::Path::new(|path| {
-            path.move_to(Point::new(center.x - half_span, center.y - half_span));
-            path.line_to(Point::new(center.x + half_span, center.y + half_span));
-            path.move_to(Point::new(center.x - half_span, center.y + half_span));
-            path.line_to(Point::new(center.x + half_span, center.y - half_span));
-        });
-        frame.stroke(
-            &cross,
-            canvas::Stroke::default()
-                .with_color(color)
-                .with_width(if hovered { 1.6 } else { 0.7 })
-                .with_line_cap(canvas::LineCap::Round),
-        );
-        vec![frame.into_geometry()]
-    }
-}
-
-fn terminal_tab_width(title: &str) -> f32 {
-    (title.chars().count() as f32 * 8.4 + 62.0).clamp(92.0, 260.0)
-}
 
 fn terminal_tab_is_active(active_id: Option<u64>, tab_id: u64, index: usize) -> bool {
     active_id.map_or(index == 0, |active_id| active_id == tab_id)
@@ -128,14 +61,6 @@ fn terminal_surface_style(theme: &Theme) -> iced::widget::container::Style {
         background: Some(Background::Color(theme.extended_palette().background.base.color)),
         ..Default::default()
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn pane_divider_style(theme: &Theme) -> iced::widget::pane_grid::Style {
-    let mut style = iced::widget::pane_grid::default(theme);
-    style.picked_split.width = crate::panes::PANE_SPACING;
-    style.hovered_split.width = crate::panes::PANE_SPACING;
-    style
 }
 
 #[cfg(any(test, not(target_arch = "wasm32")))]
@@ -332,8 +257,7 @@ pub fn pane_header<'a, M: Clone + 'a, I: Fn() -> Option<Element<'a, Message>> + 
         .show(true)
         .gap(2.0)
         .within_window()
-        .close_on_target_click(true)
-        .capture_keyboard()
+        .context_menu()
         .on_close(on_message(Message::Terminal(TerminalMessage::TabContextClose)));
     match tab_context_menu_pos {
         Some((x, y)) => overlay.global_anchor(Point::new(x, y)),
@@ -351,85 +275,16 @@ fn terminal_tab<'a>(
     can_close_tabs: bool,
     close_label: Option<&'static str>,
 ) -> Element<'a, Message> {
-    let close_btn_size = 18.0;
-    let close_slot_width = 26.0;
-
-    let label = container(
-        row![SingleLineLabel::new(title, 13.0).centered()]
-            .extend(indicator)
-            .spacing(6)
-            .align_y(iced::Alignment::Center),
-    );
-    #[cfg(not(target_arch = "wasm32"))]
-    let label = label.id(tab_title_id(tab_id));
-    let label = label.padding([0, 10]).center(Length::Fill);
-
-    let close_btn = button(
-        canvas::Canvas::new(TabCloseIcon { enabled: can_close_tabs, active })
-            .width(close_btn_size)
-            .height(close_btn_size),
+    desktop_ui_controls::tab_panes::tab(
+        tab_id,
+        title,
+        indicator,
+        tab_width,
+        active,
+        Message::Terminal(TerminalMessage::Select(tab_id)),
+        can_close_tabs.then_some(Message::Terminal(TerminalMessage::Close(tab_id))),
+        close_label,
     )
-    .on_press_maybe(
-        can_close_tabs.then_some(Message::Terminal(message::TerminalMessage::Close(tab_id))),
-    )
-    .height(Length::Fixed(close_btn_size))
-    .width(Length::Fixed(close_btn_size))
-    .padding(0)
-    .style(|_, _| button::Style::default());
-    let close_btn = if let Some(label) = close_label.filter(|_| can_close_tabs) {
-        toolbar_tooltip(close_btn, label)
-    } else {
-        close_btn.into()
-    };
-
-    let close_slot = container(close_btn).center_x(close_slot_width).center_y(Length::Fill);
-    let (slot, hover_close): (Element<'a, Message>, _) = if active {
-        (close_slot.into(), None)
-    } else {
-        (Space::new().width(close_slot_width).into(), Some(close_slot))
-    };
-    let tab_body = button(row![label, slot].height(Length::Fill))
-        .on_press(Message::Terminal(TerminalMessage::Select(tab_id)))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(0)
-        .style(move |theme: &Theme, status| {
-            let palette = theme.extended_palette();
-            button::Style {
-                background: (status == button::Status::Hovered)
-                    .then(|| palette.background.strong.color.scale_alpha(0.14).into()),
-                text_color: if active { palette.primary.base.color } else { theme.palette().text },
-                ..Default::default()
-            }
-        });
-
-    let bottom_indicator = |visible| {
-        container(Space::new().width(Length::Fill).height(3.0)).style(move |theme: &Theme| {
-            let palette = theme.extended_palette();
-            let color =
-                if visible { palette.primary.base.color } else { palette.background.base.color };
-            iced::widget::container::Style { background: Some(color.into()), ..Default::default() }
-        })
-    };
-    let tab_item = column![tab_body, bottom_indicator(active)]
-        .width(tab_width)
-        .height(TAB_HEIGHT);
-    let tab: Element<'a, Message> = if let Some(close) = hover_close {
-        let close = container(close).align_right(Length::Fill).height(Length::Fill);
-        hover(tab_item, column![close, bottom_indicator(true)])
-    } else {
-        tab_item.into()
-    };
-    #[cfg(not(target_arch = "wasm32"))]
-    let tab = container(tab).id(tab_header_id(tab_id)).center_y(TAB_HEADER_HEIGHT).into();
-    tab
-}
-
-fn tab_neighbors(tabs: &[u64], anchor: u64) -> [Option<u64>; 2] {
-    let Some(index) = tabs.iter().position(|&id| id == anchor) else {
-        return [None, None];
-    };
-    [index.checked_sub(1).map(|i| tabs[i]), tabs.get(index + 1).copied()]
 }
 
 pub fn tab_context_menu<'a, M: Clone + 'a>(
@@ -442,68 +297,9 @@ pub fn tab_context_menu<'a, M: Clone + 'a>(
     move_to: Option<&dyn Fn(u64) -> M>,
     close_tabs: impl Fn(TabCloseScope) -> M,
 ) -> Element<'a, M> {
-    let i18n = I18n::new(locale);
-    let menu_item = |icon: Icon, label: &'static str, action: Option<M>, danger| {
-        let enabled = action.is_some();
-        let icon = svg::Svg::new(assets::get_icon(icon))
-            .width(12)
-            .height(12)
-            .style(move |theme: &Theme, _| svg::Style {
-                color: Some(theme.palette().text.scale_alpha(if enabled { 1.0 } else { 0.4 })),
-            });
-        button(row![icon, text(label).size(13)].spacing(6).align_y(iced::Alignment::Center))
-            .on_press_maybe(action)
-            .padding([6, 12])
-            .width(Length::Fill)
-            .style(move |theme: &Theme, status| {
-                let palette = theme.extended_palette();
-                let hover = if danger { palette.danger.base.color } else { palette.background.strong.color };
-                button::Style {
-                    background: (status == button::Status::Hovered)
-                        .then(|| Background::Color(hover.scale_alpha(0.12))),
-                    text_color: theme.palette().text.scale_alpha(if enabled { 1.0 } else { 0.4 }),
-                    border: Border::default().rounded(4),
-                    ..Default::default()
-                }
-            })
-    };
-    let bulk_item = |icon, label: &'static str, scope: TabCloseScope| {
-        let action = (!scope.targets(tab_ids, anchor).is_empty()).then(|| close_tabs(scope));
-        menu_item(icon, i18n.__(label), action, true)
-    };
-    let mut items = column![
-        menu_item(Icon::Pencil, i18n.__("重命名"), Some(rename), false),
-        menu_item(Icon::Copy, i18n.__("复制"), duplicate, false),
-    ];
-    if let Some(move_to) = move_to {
-        let [left, right] = tab_neighbors(tab_ids, anchor);
-        items = items
-            .push(menu_item(Icon::ChevronLeft, i18n.__("左移"), left.map(move_to), false))
-            .push(menu_item(Icon::ChevronRight, i18n.__("右移"), right.map(move_to), false))
-            .push(settings_divider());
-    }
-    let items = items
-        .push(menu_item(Icon::Trash, i18n.__("关闭"), close, true))
-        .push(settings_divider())
-        .push(bulk_item(Icon::ArrowLeft, "关闭左侧", TabCloseScope::Left))
-        .push(bulk_item(Icon::ArrowRight, "关闭右侧", TabCloseScope::Right))
-        .push(settings_divider())
-        .push(bulk_item(Icon::XCircle, "关闭所有", TabCloseScope::All));
-    container(items.spacing(2))
-        .width(Length::Fixed(150.0))
-        .padding(6)
-        .style(|theme: &Theme| {
-            let palette = theme.extended_palette();
-            container::Style {
-                background: Some(Background::Color(palette.background.base.color)),
-                border: Border::default()
-                    .width(1)
-                    .rounded(8)
-                    .color(palette.background.strong.color.scale_alpha(0.6)),
-                ..Default::default()
-            }
-        })
-        .into()
+    desktop_ui_controls::tab_panes::context_menu(
+        locale, rename, duplicate, close, tab_ids, anchor, move_to, close_tabs, None,
+    )
 }
 
 pub fn pane_surface<'a, M: 'a>(out: Element<'a, M>) -> Element<'a, M> {

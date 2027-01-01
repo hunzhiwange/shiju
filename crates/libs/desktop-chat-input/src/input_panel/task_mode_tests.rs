@@ -5,7 +5,7 @@ use vw_api_chat_identity::ReasoningEffortDto;
 #[test]
 fn task_mode_reasoning_effort_option_displays_every_shared_label() {
     let cases = [
-        (None, "默认"),
+        (None, "最低"),
         (Some(ReasoningEffortDto::None), "None"),
         (Some(ReasoningEffortDto::Low), "Low"),
         (Some(ReasoningEffortDto::Medium), "Medium"),

@@ -1,5 +1,13 @@
 use iced::{Color, Theme};
 use super::todo_panel::*;
+
+#[test]
+fn waiting_and_cancelled_steps_have_distinct_labels() {
+    assert_eq!(todo_status_label("blocked"), "已阻塞");
+    assert_eq!(todo_status_label("cancelled"), "已取消");
+    assert_eq!(todo_status_label("pending"), "待执行");
+}
+
 #[test]
 fn todo_id_display_trims_numeric_suffix_and_preserves_non_numeric_values() {
     assert_eq!(todo_id_display(" task_42 "), "42");

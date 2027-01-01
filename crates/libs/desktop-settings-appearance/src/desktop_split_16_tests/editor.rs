@@ -1,5 +1,5 @@
 use crate::system_settings_themes::{self, editor::*, messages::*, state::*};
-use desktop_theme::{ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex};
+use desktop_theme::{ThemeAssets, ThemeChrome, ThemeDefinition, ThemeIcons, ThemePaletteHex};
 use iced::{Element, Theme};
 type Message = ThemesMessage;
 fn keep_element(element: Element<'_, Message>) {
@@ -9,6 +9,7 @@ fn inputs(state: &ThemesSettingsState) -> system_settings_themes::View<'_, Messa
     system_settings_themes::View {
         desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
         app_theme: &Theme::Light,
+        color_scheme: config_ui::AppColorScheme::Light,
         active_custom_theme_id: &None,
         themes_settings: state,
         map: |message| message,
@@ -39,6 +40,7 @@ fn sample_custom_theme() -> ThemeDefinition {
         },
         assets: ThemeAssets::default(),
         chrome: ThemeChrome::default(),
+        icons: ThemeIcons::default(),
     }
 }
 

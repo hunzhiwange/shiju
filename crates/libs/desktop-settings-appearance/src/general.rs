@@ -1,67 +1,56 @@
 use crate::general_fields::{self, GeneralSettingField};
-use desktop_ui_controls::settings_navigation::GeneralSettingsTab;
-use desktop_ui_controls::system_settings_common::*;
-use crate::headings::{HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help};
-use desktop_ui_controls::system_settings_common::{
-    help::settings_click_help,
-    tabs::settings_tab_button_with_active_help,
+use crate::headings::{
+    HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help,
 };
 use desktop_i18n::I18n;
-use desktop_theme::{theme_store_from_home, to_iced_theme};
-use iced::{Element, Theme, Length, Alignment};
-use iced::widget::{button, column, row, slider, text};
-use std::borrow::Cow;
 use desktop_settings_security::SettingsTabDescriptor as TabDescriptor;
+use desktop_ui_controls::settings_navigation::GeneralSettingsTab;
+use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::system_settings_common::{
+    help::settings_click_help, tabs::settings_tab_button_with_active_help,
+};
+use iced::widget::{button, column, row, slider, text};
+use iced::{Alignment, Element, Length, Theme};
+use std::borrow::Cow;
 pub struct View<'a, S> {
- pub desktop_locale: config_ui::DesktopLocale, pub app_theme: &'a Theme,
- pub shell: S, pub shell_options: Vec<S>, pub font_family: &'a str, pub displayed_font_size: f32,
- pub chat_timezone: &'a str,
- pub launch_at_login: bool, pub launch_at_login_busy: bool, pub close_to_tray: bool,
- pub shiju_cloud_saving: bool,
- pub task_completion_notification: bool, pub notification_supported: bool,
- pub general_settings_tab: GeneralSettingsTab,
+    pub desktop_locale: config_ui::DesktopLocale,
+    pub app_theme: &'a Theme,
+    pub shell: S,
+    pub shell_options: Vec<S>,
+    pub font_family: &'a str,
+    pub displayed_font_size: f32,
+    pub chat_timezone: &'a str,
+    pub launch_at_login: bool,
+    pub launch_at_login_busy: bool,
+    pub close_to_tray: bool,
+    pub shiju_cloud_saving: bool,
+    pub task_completion_notification: bool,
+    pub notification_supported: bool,
+    pub visual_quality_mode: config_ui::VisualQualityMode,
+    pub window_backdrop_mode: config_ui::WindowBackdropMode,
+    pub ambient_glow_enabled: bool,
+    pub native_backdrop_supported: bool,
+    pub general_settings_tab: GeneralSettingsTab,
 }
 #[derive(Debug, Clone)]
 pub enum Action<S> {
- AppThemeSelected(Theme), ShellSelected(S), TerminalSystemTheme, FontSelected(String),
- FontSizePreview(f32), FontSizePreviewCommit,
- LocaleSelected(config_ui::DesktopLocale), TimezoneSelected(String),
- ShijuCloudToggled(bool), LaunchAtLoginToggled(bool), CloseToTrayToggled(bool), TaskCompletionNotificationToggled(bool),
- TestTaskCompletionNotification, TabSelected(GeneralSettingsTab),
+    ShellSelected(S),
+    TerminalSystemTheme,
+    FontSelected(String),
+    FontSizePreview(f32),
+    FontSizePreviewCommit,
+    LocaleSelected(config_ui::DesktopLocale),
+    TimezoneSelected(String),
+    ShijuCloudToggled(bool),
+    LaunchAtLoginToggled(bool),
+    CloseToTrayToggled(bool),
+    TaskCompletionNotificationToggled(bool),
+    TestTaskCompletionNotification,
+    VisualQualityModeSelected(config_ui::VisualQualityMode),
+    WindowBackdropModeSelected(config_ui::WindowBackdropMode),
+    AmbientGlowToggled(bool),
+    TabSelected(GeneralSettingsTab),
 }
-pub fn app_theme_options(app_theme: &Theme) -> Vec<Theme> {
-    let mut themes: Vec<Theme> = Theme::ALL.to_vec();
-    let Some(store) = theme_store_from_home() else {
-        return themes;
-    };
-
-    match store.list() {
-        Ok(definitions) => {
-            for definition in definitions {
-                match to_iced_theme(&definition) {
-                    Ok(theme) => themes.push(theme),
-                    Err(err) => tracing::warn!(
-                        target: "vw_desktop",
-                        theme_id = %definition.id,
-                        error = %err,
-                        "skipping invalid local theme in general settings picker"
-                    ),
-                }
-            }
-        }
-        Err(err) => tracing::warn!(
-            target: "vw_desktop",
-            error = %err,
-            "failed to load local themes for general settings picker"
-        ),
-    }
-
-    if !themes.contains(app_theme) {
-        themes.push(app_theme.clone());
-    }
-    themes
-}
-
 const GENERAL_CONTROL_WIDTH: f32 = 280.0;
 
 pub const GENERAL_TABS: &[TabDescriptor<GeneralSettingsTab>] = &[
@@ -71,7 +60,7 @@ pub const GENERAL_TABS: &[TabDescriptor<GeneralSettingsTab>] = &[
     TabDescriptor::new(
         GeneralSettingsTab::Themes,
         "主题",
-        &["themes", "gallery", "palette", "custom", "builtin", "画廊", "配色", "色板"],
+        &["应用主题", "themes", "gallery", "palette", "custom", "builtin", "画廊", "配色", "色板"],
     ),
     TabDescriptor::new(
         GeneralSettingsTab::Companion,
@@ -107,12 +96,19 @@ fn interface_field_row<'a, S, Message: Clone + 'static>(
     description: impl Into<Cow<'a, str>>,
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    general_field_with_help(app, help, field, description, control)
-        .padding([12, 0])
-        .into()
+    general_field_with_help(app, help, field, description, control).padding([12, 0]).into()
 }
 
-pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Message: Clone + 'static>(app: &View<'a, S>, event: fn(Action<S>) -> Message, help: HelpRenderer<Message>, subpage: Element<'a, Message>) -> Element<'a, Message> {
+pub fn view<
+    'a,
+    S: Clone + Copy + PartialEq + std::fmt::Display + 'static,
+    Message: Clone + 'static,
+>(
+    app: &View<'a, S>,
+    event: fn(Action<S>) -> Message,
+    help: HelpRenderer<Message>,
+    subpage: Element<'a, Message>,
+) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let locales = ["简体中文", "繁體中文", "English"];
     let locale_index = match app.desktop_locale {
@@ -126,15 +122,14 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
             "English" => config_ui::DesktopLocale::English,
             _ => config_ui::DesktopLocale::SimplifiedChinese,
         };
-        event(Action::
-            LocaleSelected(locale),
-        )
+        event(Action::LocaleSelected(locale))
     })
     .width(GENERAL_CONTROL_WIDTH);
 
-    let shell_pick =
-        settings_select(app.shell_options.clone(), Some(app.shell), move |v| event(Action::ShellSelected(v)))
-            .width(GENERAL_CONTROL_WIDTH);
+    let shell_pick = settings_select(app.shell_options.clone(), Some(app.shell), move |v| {
+        event(Action::ShellSelected(v))
+    })
+    .width(GENERAL_CONTROL_WIDTH);
 
     let term_theme_pick =
         settings_select([i18n.__("跟随系统")], Some(i18n.__("跟随系统")), move |_| {
@@ -161,26 +156,101 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
     )
     .width(GENERAL_CONTROL_WIDTH);
 
+    let quality_ultra = i18n.__("极致玻璃");
+    let quality_balanced = i18n.__("平衡流畅");
+    let quality_reduced = i18n.__("降低透明度");
+    let selected_quality = match app.visual_quality_mode {
+        config_ui::VisualQualityMode::Ultra => quality_ultra,
+        config_ui::VisualQualityMode::Balanced => quality_balanced,
+        config_ui::VisualQualityMode::ReducedTransparency => quality_reduced,
+    };
+    let visual_quality_pick = settings_select(
+        [quality_ultra, quality_balanced, quality_reduced],
+        Some(selected_quality),
+        move |label| {
+            let mode = if label == quality_ultra {
+                config_ui::VisualQualityMode::Ultra
+            } else if label == quality_reduced {
+                config_ui::VisualQualityMode::ReducedTransparency
+            } else {
+                config_ui::VisualQualityMode::Balanced
+            };
+            event(Action::VisualQualityModeSelected(mode))
+        },
+    )
+    .width(GENERAL_CONTROL_WIDTH);
+
+    let backdrop_follow = i18n.__("跟随主题");
+    let backdrop_native = i18n.__("开启系统毛玻璃");
+    let backdrop_off = i18n.__("关闭");
+    let selected_backdrop = match app.window_backdrop_mode {
+        config_ui::WindowBackdropMode::FollowTheme => backdrop_follow,
+        config_ui::WindowBackdropMode::NativeVibrancy => backdrop_native,
+        config_ui::WindowBackdropMode::Off => backdrop_off,
+    };
+    let window_backdrop_pick = settings_select(
+        [backdrop_follow, backdrop_native, backdrop_off],
+        Some(selected_backdrop),
+        move |label| {
+            let mode = if label == backdrop_native {
+                config_ui::WindowBackdropMode::NativeVibrancy
+            } else if label == backdrop_off {
+                config_ui::WindowBackdropMode::Off
+            } else {
+                config_ui::WindowBackdropMode::FollowTheme
+            };
+            event(Action::WindowBackdropModeSelected(mode))
+        },
+    )
+    .width(GENERAL_CONTROL_WIDTH);
+    let window_backdrop_control: Element<'_, Message> = if app.native_backdrop_supported {
+        window_backdrop_pick.into()
+    } else {
+        column![
+            window_backdrop_pick,
+            text(i18n.__("当前平台不支持系统原生毛玻璃，已自动回退为应用内预模糊玻璃"))
+                .size(12)
+                .style(settings_muted_text_style),
+        ]
+        .spacing(6)
+        .width(GENERAL_CONTROL_WIDTH)
+        .into()
+    };
+
+    let reduced_transparency =
+        app.visual_quality_mode == config_ui::VisualQualityMode::ReducedTransparency;
+    let ambient_glow_toggle = settings_toggle(app.ambient_glow_enabled && !reduced_transparency)
+        .on_toggle_maybe(
+            (!reduced_transparency)
+                .then_some(move |enabled| event(Action::AmbientGlowToggled(enabled))),
+        );
+    let ambient_glow_control: Element<'_, Message> = if reduced_transparency {
+        row![
+            text(i18n.__("降低透明度")).size(12).style(settings_muted_text_style),
+            ambient_glow_toggle,
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .wrap()
+        .into()
+    } else {
+        ambient_glow_toggle.into()
+    };
+
     let launch_toggle = settings_toggle(app.launch_at_login).on_toggle_maybe(
-        (!app.launch_at_login_busy && !cfg!(target_arch = "wasm32")).then_some(move |enabled| {
-            event(Action::
-                LaunchAtLoginToggled(enabled),
-            )
-        }),
+        (!app.launch_at_login_busy && !cfg!(target_arch = "wasm32"))
+            .then_some(move |enabled| event(Action::LaunchAtLoginToggled(enabled))),
     );
     let tray_toggle = settings_toggle(app.close_to_tray).on_toggle_maybe(
-        (!cfg!(target_arch = "wasm32")).then_some(move |enabled| {
-            event(Action::
-                CloseToTrayToggled(enabled),
-            )
-        }),
+        (!cfg!(target_arch = "wasm32"))
+            .then_some(move |enabled| event(Action::CloseToTrayToggled(enabled))),
     );
 
-    let displayed_font_size =
-        app.displayed_font_size;
-    let size_slider = slider(10.0..=18.0, displayed_font_size, move |v| event(Action::FontSizePreview(v)))
-        .on_release(event(Action::FontSizePreviewCommit))
-        .width(Length::Fill);
+    let displayed_font_size = app.displayed_font_size;
+    let size_slider =
+        slider(10.0..=18.0, displayed_font_size, move |v| event(Action::FontSizePreview(v)))
+            .on_release(event(Action::FontSizePreviewCommit))
+            .width(Length::Fill);
 
     let active_tab = app.general_settings_tab;
     let tabs = settings_tab_row(GENERAL_TABS.iter().map(|descriptor| {
@@ -191,7 +261,9 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
             event(Action::TabSelected(descriptor.tab)),
             || {
                 let description = match descriptor.tab {
-                    GeneralSettingsTab::Themes => "浏览内置、预设与自定义主题，应用或管理本地主题包。",
+                    GeneralSettingsTab::Themes => {
+                        "浏览内置、预设与自定义主题，应用或管理本地主题包。"
+                    }
                     _ => "通过标签切换界面、终端、编辑器与主题配置。",
                 };
                 settings_click_help(help(
@@ -209,7 +281,7 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
     let content: Element<'_, Message> = match active_tab {
         GeneralSettingsTab::Interface => column![
             settings_group_heading_with_help(
-        help,
+                help,
                 i18n,
                 app.app_theme,
                 i18n.__("界面"),
@@ -218,14 +290,16 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
             settings_group_card(
                 column![
                     interface_field_row(
-                        app, help,
+                        app,
+                        help,
                         &general_fields::LAUNCH_ON_LOGIN,
                         i18n.__("随系统自动启动识矩，仅对当前设备生效。"),
                         launch_toggle,
                     ),
                     settings_divider(),
                     interface_field_row(
-                        app, help,
+                        app,
+                        help,
                         &general_fields::CLOSE_TO_TRAY,
                         i18n.__(if cfg!(target_os = "macos") {
                             "点击红色关闭按钮后继续运行；从屏幕顶部菜单栏的识矩图标显示窗口或退出。"
@@ -236,35 +310,27 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
                     ),
                     settings_divider(),
                     interface_field_row(
-                        app, help,
+                        app,
+                        help,
                         &general_fields::SHIJU_CLOUD,
                         i18n.__("关闭后隐藏识矩云账户和云服务入口，保留登录状态和数据。"),
-                        settings_toggle(desktop_ui_controls::shiju_cloud_enabled()).on_toggle_maybe(
-                            (!app.shiju_cloud_saving).then_some(move |enabled| event(Action::ShijuCloudToggled(enabled))),
-                        ),
+                        settings_toggle(desktop_ui_controls::shiju_cloud_enabled())
+                            .on_toggle_maybe((!app.shiju_cloud_saving).then_some(move |enabled| {
+                                event(Action::ShijuCloudToggled(enabled))
+                            }),),
                     ),
                     settings_divider(),
                     interface_field_row(
-                        app, help,
+                        app,
+                        help,
                         &general_fields::LANGUAGE,
                         i18n.__("当前桌面端使用的界面语言。"),
                         locale_pick,
                     ),
                     settings_divider(),
                     interface_field_row(
-                        app, help,
-                        &general_fields::APP_THEME,
-                        i18n.__("快速切换内置、预设和自定义主题；完整管理见「主题」标签。"),
-                        settings_select(
-                            app_theme_options(app.app_theme),
-                            Some(app.app_theme.clone()),
-                            move |v| event(Action::AppThemeSelected(v)),
-                        )
-                        .width(GENERAL_CONTROL_WIDTH),
-                    ),
-                    settings_divider(),
-                    interface_field_row(
-                        app, help,
+                        app,
+                        help,
                         &general_fields::TASK_NOTIFICATION,
                         i18n.__(if app.notification_supported {
                             "本轮对话成功完成后发送系统通知，需在系统中允许通知。"
@@ -273,19 +339,17 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
                         }),
                         row![
                             button(text(i18n.__("发送测试通知")).size(13))
-                                .on_press_maybe(app.notification_supported.then_some(
-                                    event(Action::
-                                        TestTaskCompletionNotification,
-                                    ),
-                                ))
+                                .on_press_maybe(
+                                    app.notification_supported
+                                        .then_some(event(Action::TestTaskCompletionNotification,),)
+                                )
                                 .padding([8, 14])
                                 .style(rounded_action_btn_style),
-                            settings_toggle(app.task_completion_notification)
-                                .on_toggle_maybe(app.notification_supported.then_some(
-                                    move |enabled| event(Action::
-                                        TaskCompletionNotificationToggled(enabled),
-                                    ),
-                                )),
+                            settings_toggle(app.task_completion_notification).on_toggle_maybe(
+                                app.notification_supported.then_some(move |enabled| event(
+                                    Action::TaskCompletionNotificationToggled(enabled),
+                                ),)
+                            ),
                         ]
                         .spacing(12)
                         .align_y(Alignment::Center)
@@ -293,10 +357,71 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
                     ),
                     settings_divider(),
                     interface_field_row(
-                        app, help,
+                        app,
+                        help,
                         &general_fields::CHAT_TIMEZONE,
-                        i18n.__("用于模型时间上下文，新会话生效。定时任务在新建或重新保存时使用此设置。"),
+                        i18n.__(
+                            "用于模型时间上下文，新会话生效。定时任务在新建或重新保存时使用此设置。"
+                        ),
                         timezone_pick,
+                    ),
+                ]
+                .spacing(0)
+            ),
+            settings_group_heading_with_help(
+                help,
+                i18n,
+                app.app_theme,
+                i18n.__("视觉质感与性能"),
+                format!(
+                    "{} / {} / {}",
+                    i18n.__("渲染质量"),
+                    i18n.__("窗口原生毛玻璃"),
+                    i18n.__("输入舱微光氛围"),
+                ),
+            ),
+            settings_group_card(
+                column![
+                    interface_field_row(
+                        app,
+                        help,
+                        &general_fields::VISUAL_QUALITY_MODE,
+                        format!(
+                            "{} / {} / {}",
+                            i18n.__("极致玻璃"),
+                            i18n.__("平衡流畅"),
+                            i18n.__("降低透明度"),
+                        ),
+                        visual_quality_pick,
+                    ),
+                    settings_divider(),
+                    interface_field_row(
+                        app,
+                        help,
+                        &general_fields::WINDOW_BACKDROP_MODE,
+                        if app.native_backdrop_supported {
+                            Cow::Owned(format!(
+                                "{} / {} / {}",
+                                i18n.__("跟随主题"),
+                                i18n.__("开启系统毛玻璃"),
+                                i18n.__("关闭"),
+                            ))
+                        } else {
+                            Cow::Borrowed(
+                                i18n.__(
+                                    "当前平台不支持系统原生毛玻璃，已自动回退为应用内预模糊玻璃",
+                                ),
+                            )
+                        },
+                        window_backdrop_control,
+                    ),
+                    settings_divider(),
+                    interface_field_row(
+                        app,
+                        help,
+                        &general_fields::AMBIENT_GLOW,
+                        i18n.__("开启悬浮输入舱星尘微光与受光高光效果；低配设备可关闭以节省 GPU",),
+                        ambient_glow_control,
                     ),
                 ]
                 .spacing(0)
@@ -306,34 +431,41 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
         .into(),
         GeneralSettingsTab::Terminal => column![
             settings_group_heading_with_help(
-        help,
-                i18n, app.app_theme, i18n.__("终端"), i18n.__("默认 Shell、主题与字体。")
+                help,
+                i18n,
+                app.app_theme,
+                i18n.__("终端"),
+                i18n.__("默认 Shell、主题与字体。")
             ),
             settings_group_card(
                 column![
                     general_field_with_help(
-                        app, help,
+                        app,
+                        help,
                         &general_fields::TERMINAL_SHELL,
                         i18n.__("新终端默认使用的 Shell。"),
                         shell_pick
                     ),
                     settings_divider(),
                     general_field_with_help(
-                        app, help,
+                        app,
+                        help,
                         &general_fields::TERMINAL_THEME,
                         i18n.__("当前仅跟随系统主题。"),
                         term_theme_pick
                     ),
                     settings_divider(),
                     general_field_with_help(
-                        app, help,
+                        app,
+                        help,
                         &general_fields::TERMINAL_FONT,
                         i18n.__("选择终端字体家族。"),
                         font_pick,
                     ),
                     settings_divider(),
                     general_field_with_help(
-                        app, help,
+                        app,
+                        help,
                         &general_fields::TERMINAL_FONT_SIZE,
                         i18n.__("在 10pt 到 18pt 之间调整终端字号。"),
                         row![
@@ -355,9 +487,5 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
         GeneralSettingsTab::Themes => subpage,
     };
 
-    column![tabs, content]
-    .spacing(28)
-    .padding([8, 7])
-    .max_width(1040)
-    .into()
+    column![tabs, content].spacing(28).padding([8, 7]).max_width(1040).into()
 }

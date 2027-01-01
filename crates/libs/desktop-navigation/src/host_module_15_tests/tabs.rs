@@ -20,6 +20,7 @@ fn test_app() -> domain::State {
         home_apps_bar_scroll_id: iced::widget::Id::new("home_apps_bar"),
         open_tabs: vec![tab("home", Screen::Home, None)],
         deferred_project_tabs: Default::default(),
+        tab_groups: Vec::new(),
         hovered_tab_id: None,
     }
 }
@@ -306,4 +307,119 @@ fn tab_closed_last_tab_falls_back_to_unselected_home_screen() {
     assert!(app.open_tabs.is_empty());
     assert_eq!(app.active_tab_id, None);
     assert_eq!(app.screen, Screen::Home);
+}
+
+#[test]
+fn tab_group_splits_the_requested_pane_in_all_four_directions() {
+    use iced::widget::pane_grid::{Direction, ResizeEvent};
+
+    for direction in [Direction::Left, Direction::Right, Direction::Up, Direction::Down] {
+        let mut app = test_app();
+        app.open_tabs.extend(["a", "b", "c"].map(|id| tab(id, Screen::Project, None)));
+        assert!(!app.add_subtab("home", "a".into(), Some(direction)));
+        assert!(app.add_subtab("a", "b".into(), Some(Direction::Right)));
+        assert!(app.add_subtab("b", "c".into(), Some(direction)));
+        let _ = update(&mut app, domain::Message::TabSelected("c".into()));
+        let group = app.tab_group("a").unwrap();
+        assert_eq!(group.focused(), "c");
+        let size = iced::Size::new(800.0, 600.0);
+        let regions = group.panes.grid.layout().pane_regions(0.0, 0.0, size);
+        let bounds = |id| {
+            let pane = group.panes.owner(group.key(id).unwrap()).unwrap();
+            regions[&pane]
+        };
+        assert_eq!(bounds("a").width, 400.0);
+        let (old, new) = (bounds("b"), bounds("c"));
+        match direction {
+            Direction::Left => assert_eq!(new.x + new.width, old.x),
+            Direction::Right => assert_eq!(old.x + old.width, new.x),
+            Direction::Up => assert_eq!(new.y + new.height, old.y),
+            Direction::Down => assert_eq!(old.y + old.height, new.y),
+        }
+        let splits = group.panes.grid.layout().split_regions(0.0, 0.0, size);
+        let split = *splits.keys().next().unwrap();
+        let instance = group.panes.instance.clone();
+        let resize = desktop_ui_controls::tab_panes::GridAction::ResizePane(ResizeEvent { split, ratio: 0.3 });
+        let _ = app.update_group(&instance, resize);
+        let resized = app.tab_group("a").unwrap().panes.grid.layout().pane_regions(0.0, 0.0, size);
+        assert_ne!(resized, regions);
+        assert_eq!(app.detach_pane("c").as_deref(), Some("b"));
+        assert_eq!(app.group_selection("a"), "b");
+        assert_eq!(app.detach_pane("a").as_deref(), Some("b"));
+        assert!(app.tab_groups.is_empty());
+        assert_eq!(app.open_tabs[1].id, "b");
+    }
+}
+
+#[test]
+fn moving_and_bulk_closing_use_group_headers_even_when_panes_are_not_adjacent() {
+    let mut app = test_app();
+    app.open_tabs.extend(["a", "b", "a2", "c", "b2"].map(|id| tab(id, Screen::Project, None)));
+    let split = iced::widget::pane_grid::Direction::Down;
+    assert!(app.add_subtab("a", "a2".into(), Some(split)));
+    assert!(app.add_subtab("b", "b2".into(), Some(split)));
+    let _ = update(&mut app, domain::Message::TabSelected("a2".into()));
+    let _ = update(&mut app, domain::Message::MoveTab("a".into(), "c".into()));
+    let _ = update(&mut app, domain::Message::CloseTabs("c".into(), domain::TabCloseScope::Right));
+    assert_eq!(
+        app.open_tabs.iter().map(|tab| tab.id.as_str()).collect::<Vec<_>>(),
+        ["home", "b", "c", "b2"]
+    );
+    assert_eq!(app.active_tab_id.as_deref(), Some("c"));
+    let _ = update(&mut app, domain::Message::TabClosed("c".into()));
+    assert_eq!(app.active_tab_id.as_deref(), Some("b2"));
+    let _ = update(&mut app, domain::Message::TabClosed("b".into()));
+    assert_eq!(app.open_tabs.len(), 1);
+    assert!(app.tab_groups.is_empty());
+}
+
+#[test]
+fn subtabs_swap_merge_split_and_restore_without_changing_the_group_header() {
+    use desktop_ui_controls::tab_panes::GridAction::*;
+    use iced::widget::pane_grid::{Direction, Edge, Region, Target};
+
+    let mut app = test_app();
+    app.open_tabs.extend(["a", "b", "c", "d"].map(|id| tab(id, Screen::Project, None)));
+    assert!(app.add_subtab("a", "b".into(), None));
+    assert!(app.add_subtab("b", "c".into(), Some(Direction::Right)));
+    let _ = update(&mut app, domain::Message::TabSelected("c".into()));
+    let group = app.active_group().unwrap();
+    let instance = group.panes.instance.clone();
+    let [a, b, c] = ["a", "b", "c"].map(|id| group.key(id).unwrap());
+    let left = group.panes.owner(a).unwrap();
+    let right = group.panes.owner(c).unwrap();
+    assert_eq!(group.panes.tabs_containing(a), [a, b]);
+    assert_eq!(group.visible_tabs().collect::<Vec<_>>(), ["b", "c"]);
+
+    let apply = |app: &mut domain::State, action| {
+        let selected = app.update_group(&instance, action).unwrap();
+        let _ = update(app, domain::Message::TabSelected(selected));
+    };
+    apply(&mut app, SwapTabs(a, b));
+    assert_eq!(app.active_group().unwrap().panes.tabs_containing(a), [b, a]);
+    apply(&mut app, SwapTabs(a, c));
+    let group = app.active_group().unwrap();
+    assert_eq!(group.panes.tabs_containing(c), [b, c]);
+    assert_eq!(group.selected(right), Some("a"));
+    assert_eq!(group.header(), "a");
+    let original = format!("{:?}", group.panes.grid.layout());
+    apply(&mut app, TogglePaneMaximized(left));
+    assert_eq!(app.active_group().unwrap().visible_tabs().collect::<Vec<_>>(), ["c"]);
+    assert!(app.update_group(&instance, SwapTabs(a, c)).is_none());
+    apply(&mut app, TogglePaneMaximized(left));
+    assert_eq!(format!("{:?}", app.active_group().unwrap().panes.grid.layout()), original);
+    apply(&mut app, DockTab(right, a, Target::Pane(left, Region::Center)));
+    let group = app.active_group().unwrap();
+    assert_eq!(group.panes.grid.len(), 1);
+    assert_eq!(group.panes.tabs_containing(a), [b, c, a]);
+    assert_eq!(group.focused(), "a");
+    apply(&mut app, DockTab(left, b, Target::Pane(left, Region::Edge(Edge::Bottom))));
+    assert_eq!(app.active_group().unwrap().panes.grid.len(), 2);
+    assert_eq!(app.active_group().unwrap().focused(), "b");
+    assert!(app.update_group(&iced::widget::Id::unique(), SwapTabs(a, b)).is_none());
+    let _ = update(&mut app, domain::Message::TabSelected("d".into()));
+    assert!(app.update_group(&instance, SwapTabs(a, b)).is_none());
+    let _ = update(&mut app, domain::Message::TabClosed("a".into()));
+    assert_eq!(app.open_tabs.len(), 2);
+    assert!(app.tab_groups.is_empty());
 }

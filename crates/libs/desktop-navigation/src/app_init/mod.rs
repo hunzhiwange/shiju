@@ -52,6 +52,7 @@ pub fn workspace_mode(cfg: &serde_json::Value) -> crate::panel::workspace_mode::
         work_current_project_menu: None,
         show_workspace_mode_popover: false,
         code_projects_menu_open: false,
+        code_projects_menu_search: None,
     }
 }
 
@@ -128,6 +129,7 @@ pub fn tabs() -> crate::panel::tabs::State {
         home_apps_bar_scroll_x: 0.0,
         home_apps_bar_scroll_id: iced::widget::Id::new("home_apps_bar"),
         deferred_project_tabs: HashSet::new(),
+        tab_groups: Vec::new(),
         open_tabs: vec![crate::components::top_bar::types::AppTab {
             id: "home".to_string(),
             title: "首页".to_string(),
@@ -147,6 +149,8 @@ pub fn sidebar(cfg: &serde_json::Value) -> crate::panel::work_sidebar::State {
         code_task_collapsed_groups: Default::default(),
         work_space_collapsed_groups: Default::default(),
         custom_sections: Default::default(),
+        session_find: None,
+        snooze_modal: None,
         custom_section_modal: None,
         create_project_modal: None,
         custom_section_menu: None,

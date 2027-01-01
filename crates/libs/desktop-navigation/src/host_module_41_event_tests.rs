@@ -281,3 +281,77 @@ fn file_tree_external_drop_native_event_is_observed_without_hover() {
         .is_some()
     );
 }
+
+#[test]
+fn map_global_event_with_options_gates_pointer_moved_when_idle() {
+    use crate::global_events::{last_cursor_position, map_global_event_with_options};
+
+    let id = window_id();
+    let event = iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+        position: iced::Point::new(42.0, 84.0),
+    });
+
+    assert!(map_global_event_with_options(event.clone(), iced::event::Status::Ignored, id, false).is_none());
+    assert_eq!(last_cursor_position(id), Some(iced::Point::new(42.0, 84.0)));
+    assert!(matches!(
+        map_global_event_with_options(event, iced::event::Status::Ignored, id, true),
+        Some(Message::PointerMoved(42.0, 84.0))
+    ));
+    assert!(matches!(
+        map_global_event_with_options(
+            iced::Event::Window(iced::window::Event::Closed),
+            iced::event::Status::Ignored,
+            id,
+            false,
+        ),
+        Some(Message::WindowClosed(closed_id)) if closed_id == id
+    ));
+    assert_eq!(last_cursor_position(id), None);
+}
+
+#[test]
+fn layout_drag_any_dragging_and_deferred_horizontal_anchor_avoid_initial_jump() {
+    use crate::view_layout::drag::{self, HorizontalPane, Message as DragMessage, State};
+
+    let mut drag_state = State::default();
+    let mut workspace = crate::app_init::work_workspace();
+    assert!(!drag_state.any_dragging());
+
+    let _ = drag::update(
+        &mut drag_state,
+        &mut workspace,
+        false,
+        1200.0,
+        DragMessage::HorizontalPaneDragStarted {
+            pane: HorizontalPane::WorkResources,
+            cursor_x: f32::NAN,
+            width: 280.0,
+            min_width: 160.0,
+            max_width: 400.0,
+        },
+    );
+    assert!(drag_state.any_dragging());
+
+    // First pointer move captures anchor without jumping width.
+    assert!(!drag::update(
+        &mut drag_state,
+        &mut workspace,
+        false,
+        1200.0,
+        DragMessage::PointerMoved(500.0, 10.0),
+    ));
+    assert_eq!(drag_state.work_file_manager_width, None);
+
+    // Subsequent move resizes relative to captured anchor.
+    assert!(drag::update(
+        &mut drag_state,
+        &mut workspace,
+        false,
+        1200.0,
+        DragMessage::PointerMoved(470.0, 10.0),
+    ));
+    assert_eq!(drag_state.work_file_manager_width, Some(310.0));
+
+    let _ = drag::finish(&mut drag_state, &mut workspace);
+    assert!(!drag_state.any_dragging());
+}

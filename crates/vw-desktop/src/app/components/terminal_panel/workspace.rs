@@ -12,9 +12,10 @@ use iced::{Alignment, Border, Element, Length, Theme};
 use super::{group_strip, group_tab};
 use crate::app::cli_workbench::{self, Event, Surface};
 use crate::app::components::sidebar_divider::with_sidebar_divider;
+use crate::app::components::top_bar::xp_bliss::Surfaces;
 use crate::app::components::workbench_sidebar::{
     matches_project, project_avatar_row, project_header, project_query, sidebar_note,
-    sidebar_section, with_project_menu,
+    sidebar_section_with_style, sidebar_surface, with_project_menu,
 };
 use crate::app::message::TerminalMessage;
 use crate::app::project_order::ProjectList;
@@ -29,10 +30,12 @@ pub(super) fn view<'a>(
     local_panes: impl Fn() -> Element<'a, Message>,
 ) -> Element<'a, Message> {
     let choose_project = app.terminal_project_path().is_none();
+    let xp = Surfaces::active(app);
     let terminal = || {
         let mut terminal = column![].width(Length::Fill).height(Length::Fill);
         if !choose_project {
-            terminal = terminal.push(group_bar(app, group, resource_tab)).push(settings_divider());
+            let divider = xp.map_or_else(settings_divider, |skin| skin.divider().into());
+            terminal = terminal.push(group_bar(app, group, resource_tab, xp)).push(divider);
         }
         if let Some(gateway) = cli_workbench::terminal_gateway_view(app, group, resource_tab) {
             return terminal.push(gateway);
@@ -51,13 +54,20 @@ pub(super) fn view<'a>(
         terminal().into()
     } else {
         let grid = pane_grid::PaneGrid::new(&app.terminal_projects_layout, |_, main, _| {
-            pane_grid::Content::new(if *main { terminal().into() } else { projects(app) })
+            pane_grid::Content::new(if *main { terminal().into() } else { projects(app, xp) })
         });
         let grid = with_sidebar_divider(grid, |event| {
-            Message::WorkbenchProjects(workbench_projects::Event::ResizeTerminalSidebar(event))
+            Message::WorkbenchProjects(Box::new(workbench_projects::Event::ResizeTerminalSidebar(event)))
         })
         .min_size(0);
-        container(grid).style(settings_divider_style).into()
+        container(grid)
+            .style(move |theme| {
+                xp.map_or_else(
+                    || settings_divider_style(theme),
+                    |skin| container::background(skin.edge()),
+                )
+            })
+            .into()
     };
     if group == app.terminal.active_group()
         && let Some((_, draft)) = &app.terminal.group_rename
@@ -68,26 +78,26 @@ pub(super) fn view<'a>(
             app.terminal.height < 190.0,
             ("重命名分屏组", draft),
             (
-                Message::Terminal(TerminalMessage::RenameGroupCancel),
-                Message::Terminal(TerminalMessage::RenameGroupSave),
+                Message::Terminal(Box::new(TerminalMessage::RenameGroupCancel)),
+                Message::Terminal(Box::new(TerminalMessage::RenameGroupSave)),
             ),
-            |value| Message::Terminal(TerminalMessage::RenameGroupChanged(value)),
+            |value| Message::Terminal(Box::new(TerminalMessage::RenameGroupChanged(value))),
         );
     }
     content
 }
 
-fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> {
+fn group_bar(app: &App, group: u64, resource_tab: bool, xp: Option<Surfaces>) -> Element<'_, Message> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let (icon, label) = if app.terminal_projects_collapsed {
         (Icon::LayoutSidebarReverse, i18n.__("展开侧边栏"))
     } else {
         (Icon::LayoutSidebar, i18n.__("收起侧边栏"))
     };
-    let open_workbench = Message::WorkbenchProjects(workbench_projects::Event::SwitchSurface(
+    let open_workbench = Message::WorkbenchProjects(Box::new(workbench_projects::Event::SwitchSurface(
         app.navigation_tabs.screen,
         Destination::WorkbenchFromDock,
-    ));
+    )));
     let resource = resource_tab.then(|| app.terminal.group_resource(group)).flatten();
     let group_ids: Vec<_> = app.terminal.group_ids_for_resource(resource).collect();
     let can_close = group_ids.len() > 1;
@@ -98,27 +108,27 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
             group_tab(
                 group_title(app, id).to_owned(),
                 selected,
-                Message::Terminal(TerminalMessage::SelectGroup(id)),
-                can_close.then_some(Message::Terminal(TerminalMessage::CloseGroup(id))),
+                Message::Terminal(Box::new(TerminalMessage::SelectGroup(id))),
+                can_close.then_some(Message::Terminal(Box::new(TerminalMessage::CloseGroup(id)))),
                 i18n.__("关闭分屏组"),
                 Vec::new,
-                move |point| Message::Terminal(TerminalMessage::GroupMenuOpen(id, point)),
+                move |point| Message::Terminal(Box::new(TerminalMessage::GroupMenuOpen(id, point))),
             )
         })
         .collect();
-    let new_group = Message::Terminal(TerminalMessage::NewGroup);
+    let new_group = Message::Terminal(Box::new(TerminalMessage::NewGroup));
     let groups = group_strip(
         &app.terminal.panes.instance,
         &group_ids,
         groups,
         i18n.__("更多分屏组"),
         new_group.clone(),
-        |source, target| Message::Terminal(TerminalMessage::MoveGroup(source, target)),
+        |source, target| Message::Terminal(Box::new(TerminalMessage::MoveGroup(source, target))),
     );
     let controls =
         row![]
             .extend((!resource_tab).then(|| {
-                icon_button(icon, label, Message::Terminal(TerminalMessage::ToggleProjects))
+                icon_button(icon, label, Message::Terminal(Box::new(TerminalMessage::ToggleProjects)))
             }))
             .push(icon_button(Icon::Grid1x2, i18n.__("我的工作台"), open_workbench))
             .push(icon_button(
@@ -135,22 +145,22 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
     )
     .width(Length::Fill)
     .padding([2, 7])
-    .style(surface);
+    .style(move |theme| xp.map_or_else(|| sidebar_surface(theme), Surfaces::toolbar));
     let group_menu = app.terminal.group_menu.filter(|_| group == app.terminal.active_group());
     let (menu, point) = match group_menu {
         Some((id, point)) => (
             tab_context_menu(
                 app.general_settings.desktop_locale,
-                Message::Terminal(TerminalMessage::RenameGroupStart(
+                Message::Terminal(Box::new(TerminalMessage::RenameGroupStart(
                     id,
                     group_title(app, id).to_owned(),
-                )),
-                Some(Message::Terminal(TerminalMessage::DuplicateGroup(id))),
-                can_close.then_some(Message::Terminal(TerminalMessage::CloseGroup(id))),
+                ))),
+                Some(Message::Terminal(Box::new(TerminalMessage::DuplicateGroup(id)))),
+                can_close.then_some(Message::Terminal(Box::new(TerminalMessage::CloseGroup(id)))),
                 &group_ids,
                 id,
-                Some(&|target| Message::Terminal(TerminalMessage::MoveGroup(id, target))),
-                |scope| Message::Terminal(TerminalMessage::CloseGroups(id, scope)),
+                Some(&|target| Message::Terminal(Box::new(TerminalMessage::MoveGroup(id, target)))),
+                |scope| Message::Terminal(Box::new(TerminalMessage::CloseGroups(id, scope))),
             ),
             point,
         ),
@@ -160,9 +170,8 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
         .show(group_menu.is_some())
         .global_anchor(point)
         .gap(2.0)
-        .close_on_target_click(true)
-        .capture_keyboard()
-        .on_close(Message::Terminal(TerminalMessage::GroupMenuClose))
+        .context_menu()
+        .on_close(Message::Terminal(Box::new(TerminalMessage::GroupMenuClose)))
         .into()
 }
 
@@ -180,7 +189,7 @@ fn group_title(app: &App, id: u64) -> &str {
         })
 }
 
-fn projects(app: &App) -> Element<'_, Message> {
+fn projects(app: &App, xp: Option<Surfaces>) -> Element<'_, Message> {
     let current = app.terminal_project_path();
     let list = ProjectList::Terminal;
     let query = project_query(app, list);
@@ -213,20 +222,18 @@ fn projects(app: &App) -> Element<'_, Message> {
             Some(&project.id),
             selected,
             (local_gateway && !selected)
-                .then(|| Message::Terminal(TerminalMessage::SelectProject(path.to_owned()))),
+                .then(|| Message::Terminal(Box::new(TerminalMessage::SelectProject(path.to_owned())))),
             tooltip::Position::Right,
         ));
     }
 
-    let refresh = Message::WorkbenchProjects(workbench_projects::Event::RefreshTerminal);
-    with_project_menu(app, list, sidebar_section(project_header(app, list, Some(refresh)), items))
-}
-
-fn surface(theme: &Theme) -> container::Style {
-    container::Style {
-        background: Some(theme.extended_palette().background.base.color.into()),
-        ..Default::default()
-    }
+    let refresh = Message::WorkbenchProjects(Box::new(workbench_projects::Event::RefreshTerminal));
+    let sidebar = sidebar_section_with_style(
+        project_header(app, list, Some(refresh)),
+        items,
+        move |theme| xp.map_or_else(|| sidebar_surface(theme), Surfaces::sidebar),
+    );
+    with_project_menu(app, list, sidebar)
 }
 
 pub(super) fn icon_button(

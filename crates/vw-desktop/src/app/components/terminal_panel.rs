@@ -33,29 +33,44 @@ const GROUP_TAB_PADDING: f32 = 2.0;
 const GROUP_TAB_HEIGHT: f32 = TAB_HEIGHT + 2.0 * GROUP_TAB_PADDING;
 
 pub fn view(app: &App) -> iced::Element<'_, Message> {
-    surface(app, false)
+    surface(app, None)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn resource_view(app: &App) -> iced::Element<'_, Message> {
-    surface(app, true)
+pub(crate) fn resource_view<'a>(
+    app: &'a App,
+    project: Option<&str>,
+    group: Option<u64>,
+) -> iced::Element<'a, Message> {
+    let Some(group) = group else { return Space::new().into() };
+    let terminal = if app.terminal_project_path() == project {
+        &app.terminal
+    } else if let Some(terminal) = project.and_then(|path| app.terminals_by_project.get(path)) {
+        terminal
+    } else {
+        return Space::new().into();
+    };
+    surface(app, Some((terminal, group)))
 }
 
-fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
+fn surface<'a>(
+    app: &'a App,
+    resource: Option<(&'a crate::app::terminal::TerminalState, u64)>,
+) -> iced::Element<'a, Message> {
     use desktop_terminal::terminal_panel;
 
+    let resource_tab = resource.is_some();
+    let terminal = resource.map_or(&app.terminal, |(terminal, _)| terminal);
     #[cfg(not(target_arch = "wasm32"))]
-    let group = if resource_tab {
-        app.terminal.resource_group()
-    } else {
-        Some(crate::app::terminal::dock_group(app))
-    };
+    let group = resource.map_or_else(|| crate::app::terminal::dock_group(app), |(_, group)| group);
     #[cfg(not(target_arch = "wasm32"))]
-    let Some((group, panes)) = group.and_then(|id| Some((id, app.terminal.group_panes(id)?))) else {
+    let Some(panes) = terminal.group_panes(group) else {
         return iced::widget::Space::new().into();
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let active_group = group == app.terminal.active_group();
+    let current = std::ptr::eq(terminal, &app.terminal);
+    #[cfg(not(target_arch = "wasm32"))]
+    let active_group = current && group == app.terminal.active_group();
     #[cfg(target_arch = "wasm32")]
     let active_group = true;
     #[cfg(not(target_arch = "wasm32"))]
@@ -64,7 +79,7 @@ fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
     let active_id = app.terminal.active_id;
 
     let input = desktop_terminal::ViewInput {
-        tabs: &app.terminal.tabs,
+        tabs: &terminal.tabs,
         active_id,
         is_visible: resource_tab || app.terminal.is_visible,
         height: app.terminal.height,
@@ -84,7 +99,7 @@ fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
         is_fullscreen: !resource_tab && app.terminal.is_fullscreen,
     };
     #[cfg(not(target_arch = "wasm32"))]
-    if input.is_visible {
+    if current && input.is_visible {
         let chat_actions = app.navigation_tabs.screen == crate::app::Screen::Project
             && !app.navigation_panels.show_system_settings;
         let content = workspace::view(app, group, resource_tab, move || {
@@ -96,17 +111,17 @@ fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
                 move |pane| crate::app::cli_workbench::terminal_launch_menu(app, group, pane),
                 move |pane, tab, (header, body)| {
                     let header = file_drop_target(app, header, move |paths| {
-                        Message::Terminal(TerminalMessage::OpenDroppedPaths(
+                        Message::Terminal(Box::new(TerminalMessage::OpenDroppedPaths(
                             panes.instance.clone(),
                             pane,
                             paths,
-                        ))
+                        )))
                     });
                     let body = match tab {
                         Some(id) => file_drop_target(app, body, move |paths| {
-                            Message::Terminal(TerminalMessage::PasteDroppedPaths(
+                            Message::Terminal(Box::new(TerminalMessage::PasteDroppedPaths(
                                 id, paths,
-                            ))
+                            )))
                         }),
                         None => body,
                     };
@@ -115,7 +130,7 @@ fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
             )
         });
         let content = terminal_panel::with_rename_overlay(input, content, map_message);
-        return if app.terminal.is_resource_tab_visible() {
+        return if resource_tab || app.terminal.is_resource_tab_visible() {
             content.map(move |message| Message::TerminalGroup(group, Box::new(message)))
         } else {
             content
@@ -154,9 +169,9 @@ pub(crate) fn terminal_header_drop_target<'a>(
     let instance = panes.instance.clone();
     let pane = panes.focused;
     file_drop_target(app, header, move |paths| {
-        Message::Terminal(TerminalMessage::OpenDroppedPaths(
+        Message::Terminal(Box::new(TerminalMessage::OpenDroppedPaths(
             instance.clone(), pane, paths,
-        ))
+        )))
     })
 }
 
@@ -233,27 +248,21 @@ fn group_tab_view(
     let tab = button(content)
         .padding(0)
         .width(Length::Fill)
-        .style(move |theme, status| button::Style {
-            text_color: group_tab_foreground(theme, selected),
-            border: Border::default().rounded(5),
-            ..icon_btn_style(theme, status)
+        .style(move |theme, status| {
+            let mut style = icon_btn_style(theme, status);
+            style.text_color = group_tab_foreground(theme, selected);
+            style.border = Border::default().rounded(5);
+            if selected {
+                let background = theme.extended_palette().background;
+                style.background = Some(background.weak.color.into());
+                style.border = style.border.width(1).color(background.strong.color);
+            }
+            style
         })
         .on_press(select);
     container(tab)
         .padding(GROUP_TAB_PADDING)
         .width(width)
-        .style(move |theme| {
-            let background = theme.extended_palette().background;
-            container::Style {
-                background: selected.then(|| background.weak.color.into()),
-                border: if selected {
-                    Border::default().rounded(7).width(1).color(background.strong.color)
-                } else {
-                    Border::default()
-                },
-                ..Default::default()
-            }
-        })
         .into()
 }
 
@@ -265,8 +274,8 @@ pub(crate) fn group_tab_foreground(theme: &Theme, selected: bool) -> Color {
 fn map_message(message: desktop_terminal::message::Message) -> Message {
     use desktop_terminal::message::Message as Local;
     match message {
-        Local::Terminal(message) => Message::Terminal(message),
+        Local::Terminal(message) => Message::Terminal(Box::new(message)),
         Local::Batch(messages) => Message::Batch(messages.into_iter().map(map_message).collect()),
-        Local::Hide => Message::View(ViewMessage::ToggleTerminalPanel),
+        Local::Hide => Message::View(Box::new(ViewMessage::ToggleTerminalPanel)),
     }
 }

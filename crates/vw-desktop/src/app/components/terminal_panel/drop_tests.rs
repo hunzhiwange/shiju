@@ -56,14 +56,13 @@ async fn internal_and_native_drops_target_the_header_or_body() {
             let drops: Vec<_> = messages
                 .into_iter()
                 .filter_map(|message| match message {
-                    Message::Terminal(TerminalMessage::OpenDroppedPaths(_, _, paths)) => {
-                        Some((true, paths))
-                    }
-                    Message::Terminal(TerminalMessage::PasteDroppedPaths(id, paths))
-                        if id == tab =>
-                    {
-                        Some((false, paths))
-                    }
+                    Message::Terminal(terminal) => match *terminal {
+                        TerminalMessage::OpenDroppedPaths(_, _, paths) => Some((true, paths)),
+                        TerminalMessage::PasteDroppedPaths(id, paths) if id == tab => {
+                            Some((false, paths))
+                        }
+                        _ => None,
+                    },
                     _ => None,
                 })
                 .collect();

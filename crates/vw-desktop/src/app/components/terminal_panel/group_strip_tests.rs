@@ -19,11 +19,11 @@ async fn group_strip_events(ids: &[u64]) -> impl FnMut(Event, f32) -> Vec<Messag
                 group_tab(
                     "repo".into(),
                     id == selected,
-                    Message::Terminal(TerminalMessage::SelectGroup(id)),
-                    (ids.len() > 1).then_some(Message::Terminal(TerminalMessage::CloseGroup(id))),
+                    Message::Terminal(Box::new(TerminalMessage::SelectGroup(id))),
+                    (ids.len() > 1).then_some(Message::Terminal(Box::new(TerminalMessage::CloseGroup(id)))),
                     "Close",
                     Vec::new,
-                    move |point| Message::Terminal(TerminalMessage::GroupMenuOpen(id, point)),
+                    move |point| Message::Terminal(Box::new(TerminalMessage::GroupMenuOpen(id, point))),
                 )
             })
             .collect();
@@ -32,8 +32,8 @@ async fn group_strip_events(ids: &[u64]) -> impl FnMut(Event, f32) -> Vec<Messag
             ids,
             tabs,
             "More",
-            Message::Terminal(TerminalMessage::NewGroup),
-            |source, target| Message::Terminal(TerminalMessage::MoveGroup(source, target)),
+            Message::Terminal(Box::new(TerminalMessage::NewGroup)),
+            |source, target| Message::Terminal(Box::new(TerminalMessage::MoveGroup(source, target))),
         );
         let mut ui = UserInterface::build(
             strip,
@@ -48,7 +48,8 @@ async fn group_strip_events(ids: &[u64]) -> impl FnMut(Event, f32) -> Vec<Messag
             ui.draw(&mut renderer, &theme, &renderer::Style::default(), cursor);
         }
         cache = ui.into_cache();
-        if let [Message::Terminal(TerminalMessage::SelectGroup(id))] = messages.as_slice()
+        if let [Message::Terminal(terminal)] = messages.as_slice()
+            && let TerminalMessage::SelectGroup(id) = terminal.as_ref()
             && *id != selected
         {
             selected = *id;
@@ -68,11 +69,11 @@ async fn double_click_title_or_blank_creates_one_group_without_reselecting() {
         };
         assert!(matches!(
             click(25.0).as_slice(),
-            [Message::Terminal(TerminalMessage::SelectGroup(8))]
-        ));
-        assert!(matches!(click(25.0).as_slice(), [Message::Terminal(TerminalMessage::NewGroup)]));
+            [Message::Terminal(__inner)]
+         if matches!(__inner.as_ref(), TerminalMessage::SelectGroup(8))));
+        assert!(matches!(click(25.0).as_slice(), [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::NewGroup)));
         assert!(click(320.0).is_empty());
-        assert!(matches!(click(320.0).as_slice(), [Message::Terminal(TerminalMessage::NewGroup)]));
+        assert!(matches!(click(320.0).as_slice(), [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::NewGroup)));
     }
 }
 
@@ -83,8 +84,8 @@ async fn double_click_on_an_inactive_group_title_creates_a_group_without_closing
         assert!(send(Event::Mouse(Mouse::ButtonPressed(Button::Left)), 160.0).is_empty());
         send(Event::Mouse(Mouse::ButtonReleased(Button::Left)), 160.0)
     };
-    assert!(matches!(click().as_slice(), [Message::Terminal(TerminalMessage::SelectGroup(3))]));
-    assert!(matches!(click().as_slice(), [Message::Terminal(TerminalMessage::NewGroup)]));
+    assert!(matches!(click().as_slice(), [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::SelectGroup(3))));
+    assert!(matches!(click().as_slice(), [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::NewGroup)));
 }
 
 #[tokio::test]
@@ -99,8 +100,8 @@ async fn hovered_inactive_group_closes_without_selecting_or_dragging() {
     assert!(send(Event::Mouse(Mouse::ButtonPressed(Button::Left)), 192.0).is_empty());
     assert!(matches!(
         send(Event::Mouse(Mouse::ButtonReleased(Button::Left)), 192.0).as_slice(),
-        [Message::Terminal(TerminalMessage::CloseGroup(3))]
-    ));
+        [Message::Terminal(__inner)]
+     if matches!(__inner.as_ref(), TerminalMessage::CloseGroup(3))));
 }
 
 #[tokio::test]
@@ -114,29 +115,28 @@ async fn drag_moves_one_group_without_selecting_it_and_preserves_normal_clicks()
         assert!(send(motion(to), to).is_empty());
         assert!(matches!(
             send(release(), to).as_slice(),
-            [Message::Terminal(TerminalMessage::MoveGroup(a, b))] if (*a, *b) == (source, target)
-        ));
+            [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::MoveGroup(a, b) if (*a, *b) == (source, target))));
     }
 
     assert!(send(press(), 86.0).is_empty());
     assert!(matches!(
         send(release(), 86.0).as_slice(),
-        [Message::Terminal(TerminalMessage::CloseGroup(8))]
-    ));
+        [Message::Terminal(__inner)]
+     if matches!(__inner.as_ref(), TerminalMessage::CloseGroup(8))));
     assert!(send(press(), 130.0).is_empty());
     assert!(send(motion(132.0), 132.0).is_empty());
     assert!(matches!(
         send(release(), 132.0).as_slice(),
-        [Message::Terminal(TerminalMessage::SelectGroup(3))]
-    ));
+        [Message::Terminal(__inner)]
+     if matches!(__inner.as_ref(), TerminalMessage::SelectGroup(3))));
     assert!(send(press(), 25.0).is_empty());
     assert!(send(motion(230.0), 230.0).is_empty());
     assert!(send(Event::Window(window::Event::Unfocused), 230.0).is_empty());
     assert!(send(release(), 230.0).is_empty());
     assert!(matches!(
         send(Event::Mouse(Mouse::ButtonPressed(Button::Right)), 230.0).as_slice(),
-        [Message::Terminal(TerminalMessage::GroupMenuOpen(5, _))]
-    ));
+        [Message::Terminal(__inner)]
+     if matches!(__inner.as_ref(), TerminalMessage::GroupMenuOpen(5, _))));
 }
 
 #[test]

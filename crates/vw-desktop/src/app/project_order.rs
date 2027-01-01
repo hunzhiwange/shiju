@@ -39,9 +39,19 @@ impl ProjectList {
 
     pub(crate) fn is_visible(self, app: &App) -> bool {
         match self {
-            Self::Page(screen) => screen == app.navigation_tabs.screen
-                && !app.navigation_panels.show_system_settings
-                && !app.terminal.is_fullscreen,
+            Self::Page(screen) => {
+                let visible = match screen {
+                    Screen::TaskBoard => app.task_board_active(),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    Screen::GitWorkbench => super::resource_tabs::apps::active_git(app).is_some(),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    Screen::CliWorkbench => super::resource_tabs::apps::workbench_visible(app),
+                    _ => false,
+                };
+                (visible || screen == app.navigation_tabs.screen)
+                    && !app.navigation_panels.show_system_settings
+                    && !app.terminal.is_fullscreen
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Self::Terminal => super::cli_workbench::terminal_panel_visible(app),
             #[cfg(not(target_arch = "wasm32"))]
@@ -150,7 +160,7 @@ pub(crate) fn ensure_loaded(app: &mut App, endpoint: GatewayEndpoint) -> Task<Me
                 None => Ok(ProjectOrder::default()),
             }
         },
-        move |result| Message::ProjectOrdering(Event::Loaded(request, result)),
+        move |result| Message::ProjectOrdering(Box::new(Event::Loaded(request, result))),
     )
 }
 
@@ -159,7 +169,7 @@ pub(crate) fn subscription(app: &App) -> Subscription<Message> {
         return Subscription::none();
     }
     desktop_workspace::project_order::view::subscription(app.main_window_id)
-        .map(|event| Message::ProjectOrdering(Event::FinishDrag(event)))
+        .map(|event| Message::ProjectOrdering(Box::new(Event::FinishDrag(event))))
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
@@ -375,7 +385,19 @@ fn project_entries(app: &App, list: ProjectList, filtered: bool) -> Vec<(&str, &
         }
         _ => String::new(),
     };
-    desktop_settings_workspace::system_settings_projects::matching_projects(
+    use desktop_settings_workspace::system_settings_projects::matching_projects;
+    #[cfg(not(target_arch = "wasm32"))]
+    if list == ProjectList::WorkspacePicker && !query.is_empty() && !query.contains(['/', '\\']) {
+        // A shared parent such as the user's home directory can match every project.
+        return matching_projects(&workspace.recent_projects, &workspace.recent_projects_edits, "")
+            .filter(|(_, path, name)| {
+                let folder = path.rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or_default();
+                super::components::workbench_sidebar::matches_project(&query, name, folder)
+            })
+            .map(|(_, path, name)| (path, name))
+            .collect();
+    }
+    matching_projects(
         &workspace.recent_projects,
         &workspace.recent_projects_edits,
         &query,

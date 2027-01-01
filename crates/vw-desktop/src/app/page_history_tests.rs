@@ -13,7 +13,7 @@ fn ready_app() -> App {
 }
 
 fn update(app: &mut App, message: ViewMessage) {
-    let _ = app.update(Message::View(message));
+    let _ = app.update(Message::View(Box::new(message)));
 }
 
 #[test]
@@ -71,9 +71,9 @@ fn history_revisits_the_knowledge_catalog_dataset_and_selected_tab() {
         }))
         .unwrap(),
     );
-    let _ = app.update(Message::Knowledge(Event::SelectDataset("dataset".into())));
-    let _ = app.update(Message::Knowledge(Event::SelectTab(KnowledgeDetailTab::Retrieval)));
-    let _ = app.update(Message::Knowledge(Event::ShowDatasetList));
+    let _ = app.update(Message::Knowledge(Box::new(Event::SelectDataset("dataset".into()))));
+    let _ = app.update(Message::Knowledge(Box::new(Event::SelectTab(KnowledgeDetailTab::Retrieval))));
+    let _ = app.update(Message::Knowledge(Box::new(Event::ShowDatasetList)));
 
     update(&mut app, back.clone());
     assert!(!app.knowledge.showing_dataset_list);
@@ -112,11 +112,11 @@ fn history_reopens_model_details_inside_settings() {
             detail: serde_json::Value::Null,
         }],
     });
-    let _ = app.update(Message::Settings(SettingsMessage::ModelDetailOpen(
+    let _ = app.update(Message::Settings(Box::new(SettingsMessage::ModelDetailOpen(
         "provider".into(),
         "model".into(),
-    )));
-    let _ = app.update(Message::Settings(SettingsMessage::ModelDetailClose));
+    ))));
+    let _ = app.update(Message::Settings(Box::new(SettingsMessage::ModelDetailClose)));
 
     update(&mut app, back.clone());
     assert_eq!(app.model_settings.detail_modal.as_ref().unwrap().model_id, "model");
@@ -151,7 +151,7 @@ fn history_shortcut_is_scoped_to_the_main_window_and_blocked_by_about_dialog() {
 }
 
 fn board_update(app: &mut App, message: TaskBoardMessage) {
-    let _ = app.update(Message::TaskBoard(message));
+    let _ = app.update(Message::TaskBoard(Box::new(message)));
 }
 
 fn viewing_task(app: &App) -> Option<&str> {

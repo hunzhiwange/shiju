@@ -126,7 +126,9 @@ impl Batch {
                     }
                 },
             );
-            bar = bar.push(control(i18n, (Icon::X, "取消", send(Command::Cancel)))).push(badge);
+            bar = bar
+                .push(control(i18n, (Icon::X, "取消", send(Command::Cancel))))
+                .push(container(badge).padding(iced::Padding::default().left(5)));
         }
         bar.into()
     }
@@ -189,8 +191,7 @@ pub(super) fn menu(
         .anchor(point)
         .within_window()
         .on_close(close)
-        .close_on_target_click(true)
-        .capture_keyboard()
+        .context_menu()
         .show(true)
         .into()
 }

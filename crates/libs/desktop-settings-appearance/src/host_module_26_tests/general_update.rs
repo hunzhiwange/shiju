@@ -22,3 +22,28 @@ fn timezone_selection_rejects_unknown_value() {
     assert!(select_timezone(&mut zone, "Asia/Shanghai"));
     assert_eq!(zone, "Asia/Shanghai");
 }
+
+#[test]
+fn visual_material_controls_update_state_and_register_fields() {
+    use crate::general_fields;
+    use config_ui::{VisualQualityMode, WindowBackdropMode};
+
+    let mut quality = VisualQualityMode::Balanced;
+    assert!(!select_visual_quality_mode(&mut quality, VisualQualityMode::Balanced));
+    assert!(select_visual_quality_mode(&mut quality, VisualQualityMode::ReducedTransparency));
+    assert_eq!(quality, VisualQualityMode::ReducedTransparency);
+
+    let mut backdrop = WindowBackdropMode::FollowTheme;
+    assert!(!select_window_backdrop_mode(&mut backdrop, WindowBackdropMode::FollowTheme));
+    assert!(select_window_backdrop_mode(&mut backdrop, WindowBackdropMode::Off));
+    assert_eq!(backdrop, WindowBackdropMode::Off);
+
+    let mut glow = true;
+    assert!(!toggle_ambient_glow(&mut glow, true));
+    assert!(toggle_ambient_glow(&mut glow, false));
+    assert!(!glow);
+
+    assert!(general_fields::ALL.contains(&&general_fields::VISUAL_QUALITY_MODE));
+    assert!(general_fields::ALL.contains(&&general_fields::WINDOW_BACKDROP_MODE));
+    assert!(general_fields::ALL.contains(&&general_fields::AMBIENT_GLOW));
+}

@@ -451,10 +451,15 @@ async fn ui_refresh_05_gallery_uses_original_theme_id_and_paging_messages() {
         7
     ];
     let mut scene = Scene::new(gallery::view(&app), 960, 760).await;
-    let apply = scene.bounds(&[3, 0, 0, 2, 0]).center();
-    let prev = scene.bounds(&[4, 0]).center();
-    let next = scene.bounds(&[4, 2]).center();
+    let apply = scene.bounds(&[3, 0]).center();
+    let prev = scene.bounds(&[4, 0, 0]).center();
+    let next = scene.bounds(&[4, 0, 2]).center();
     assert!(scene.click(prev).is_empty());
+    let menu = scene.bounds(&[3, 0, 0, 1, 1]).center();
+    assert!(scene.click(menu).is_empty());
+    assert!(scene.overlay_bounds().is_some());
+    assert!(scene.click(apply).is_empty(), "dismissing the menu must not apply the theme");
+    assert!(scene.overlay_bounds().is_none());
     assert!(matches!(
         scene.click(next).as_slice(),
         [Message::Settings(SettingsMessage::Themes(ThemesMessage::GalleryNextPage))]
@@ -467,7 +472,7 @@ async fn ui_refresh_05_gallery_uses_original_theme_id_and_paging_messages() {
 
     app.active_custom_theme_id = Some("fixture-id".to_owned());
     let mut scene = Scene::new(gallery::view(&app), 960, 760).await;
-    let apply = scene.bounds(&[3, 0, 0, 2, 0]).center();
+    let apply = scene.bounds(&[3, 0]).center();
     assert!(scene.click(apply).is_empty());
 }
 
@@ -713,11 +718,41 @@ async fn settings_help_gap_02_gallery_rules_and_card_status() {
             let mut scene = Scene::new(system_settings_themes::view(&app), width, 880).await;
             scene.assert_hidden(i18n.__(GALLERY_RULE));
             scene.assert_hidden(i18n.__("本地覆盖的内置主题"));
-            for status in
-                [i18n.__("内置"), i18n.__("已修改"), i18n.__("当前应用"), "Fixture tagline"]
-            {
-                scene.text_bounds(status);
+            for hidden in [i18n.__("导出"), i18n.__("编辑"), i18n.__("已修改"), "Fixture tagline"] {
+                scene.assert_hidden(hidden);
             }
+            let follow = scene.text_bounds(i18n.__("跟随系统")).center();
+            assert!(matches!(
+                scene.click(follow).as_slice(),
+                [Message::Settings(SettingsMessage::Themes(ThemesMessage::SelectScheme(
+                    config_ui::AppColorScheme::System
+                )))]
+            ));
+            let builtin = scene.bounds(&[3, 0, 0, 0]);
+            let custom = scene.bounds(&[3, 1, 0, 0]);
+            for (offset, expected) in [
+                (-39.0, config_ui::AppColorScheme::Light),
+                (39.0, config_ui::AppColorScheme::Dark),
+            ] {
+                let point = Point::new(builtin.center_x() + offset, builtin.center_y());
+                assert!(matches!(
+                    scene.click(point).as_slice(),
+                    [Message::Settings(SettingsMessage::Themes(ThemesMessage::SelectVariant {
+                        key, scheme,
+                    }))] if key == "Light" && *scheme == expected
+                ));
+                let point = Point::new(custom.center_x() + offset, custom.center_y());
+                assert!(matches!(
+                    scene.click(point).as_slice(),
+                    [Message::Settings(SettingsMessage::Themes(ThemesMessage::SelectScheme(
+                        scheme
+                    )))] if *scheme == expected
+                ));
+            }
+            let active = scene.text_bounds("Custom fixture").center();
+            assert!(scene.hover(active).is_empty());
+            assert!(scene.overlay_bounds().is_some(), "card metadata on hover");
+            assert!(scene.dispatch(Event::Mouse(mouse::Event::CursorLeft), mouse::Cursor::Unavailable).is_empty());
             let title = scene.text_bounds(i18n.__("主题画廊"));
             scene.assert_theme_help(
                 &theme,
@@ -725,9 +760,14 @@ async fn settings_help_gap_02_gallery_rules_and_card_status() {
                 &[i18n.__(GALLERY_RULE), i18n.__("内置主题的编辑保存为本地覆盖，可恢复默认。")],
                 true,
             );
-            let export = scene.bounds(&[3, 0, 0, 2, 1]).center();
+            let menu = scene.bounds(&[3, 0, 0, 1, 1]).center();
+            assert!(scene.click(menu).is_empty(), "menu must not apply the card");
+            assert!(scene.overlay_bounds().is_some());
+            assert!(scene.key(Named::Home).is_empty());
+            assert!(scene.key(Named::ArrowDown).is_empty());
+            assert!(scene.key(Named::ArrowDown).is_empty());
             assert!(matches!(
-                scene.click(export).as_slice(),
+                scene.key(Named::Enter).as_slice(),
                 [Message::Settings(SettingsMessage::Themes(ThemesMessage::ExportPack(id)))] if id == "Light"
             ));
         }
@@ -765,8 +805,10 @@ async fn settings_help_gap_02_gallery_opens_builtin_and_preset_editors() {
                 app.app_theme = theme.clone();
                 app.themes_settings.entries = vec![entry.clone()];
                 let mut scene = Scene::new(system_settings_themes::view(&app), width, 800).await;
-                let edit = scene.text_bounds(i18n.__("编辑")).center();
-                let messages = scene.click(edit);
+                let menu = scene.bounds(&[3, 0, 0, 1, 1]).center();
+                assert!(scene.click(menu).is_empty());
+                assert!(scene.key(Named::Home).is_empty());
+                let messages = scene.key(Named::Enter);
                 drop(scene);
                 handle_theme_message(&mut app, messages);
                 assert_eq!(app.themes_settings.mode, ThemesSettingsMode::Edit);
@@ -863,7 +905,7 @@ async fn settings_help_gap_02_creation_help_keeps_validation_and_picker() {
 
     let target = ThemeColorPickerTarget::Palette(ThemePaletteField::Background);
     let mut scene = Scene::new(editor::view(&app), 420, 680).await;
-    scene.text_bounds(i18n.__("仅支持 #rrggbb 十六进制颜色。"));
+    scene.text_bounds(i18n.__("支持 #rrggbb 和 #rrggbbaa，留空使用默认色。"));
     let swatch = scene.bounds(&[0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]).center();
     let messages = scene.click(swatch);
     assert!(matches!(messages.as_slice(),

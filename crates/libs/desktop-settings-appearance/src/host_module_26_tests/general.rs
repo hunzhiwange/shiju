@@ -1,9 +1,7 @@
 use super::ui_fixture::{self, general_view as view, *};
 use config_ui::PreviewAutoSaveMode;
-use desktop_ui_controls::settings_navigation::{
-    GeneralSettingsTab,
-};
 use desktop_terminal::shell::Shell;
+use desktop_ui_controls::settings_navigation::GeneralSettingsTab;
 use iced::widget::text;
 use iced::{Element, Length, Theme};
 fn test_app() -> Fixture {
@@ -74,12 +72,9 @@ fn view_builds_supported_general_setting_combinations() {
     app.general_settings_tab = GeneralSettingsTab::Terminal;
     for shell in Shell::all() {
         app.terminal.shell = shell;
-        for (font_family, font_size) in [
-            ("JetBrains Mono", 10.0),
-            ("Fira Code", 13.5),
-            ("Menlo", 16.0),
-            ("Monaco", 18.0),
-        ] {
+        for (font_family, font_size) in
+            [("JetBrains Mono", 10.0), ("Fira Code", 13.5), ("Menlo", 16.0), ("Monaco", 18.0)]
+        {
             app.terminal.font_family = font_family.to_string();
             app.terminal.font_size = font_size;
             keep_element(view(&app));
@@ -89,6 +84,18 @@ fn view_builds_supported_general_setting_combinations() {
     for mode in PreviewAutoSaveMode::ALL {
         app.preview_auto_save_mode = mode;
         keep_element(view(&app));
+    }
+    app.general_settings_tab = GeneralSettingsTab::Interface;
+    for quality in config_ui::VisualQualityMode::ALL {
+        app.visual_quality_mode = quality;
+        for backdrop in config_ui::WindowBackdropMode::ALL {
+            app.window_backdrop_mode = backdrop;
+            for supported in [true, false] {
+                app.native_backdrop_supported = supported;
+                app.ambient_glow_enabled = supported;
+                keep_element(view(&app));
+            }
+        }
     }
 }
 
@@ -259,7 +266,10 @@ mod tab_appearance {
             .collect()
     }
 
-    fn active_tab_help_bounds(element: &mut Element<'_, Message>, renderer: &Renderer) -> Rectangle {
+    fn active_tab_help_bounds(
+        element: &mut Element<'_, Message>,
+        renderer: &Renderer,
+    ) -> Rectangle {
         let mut tree = Tree::new(element.as_widget());
         let limits = layout::Limits::new(Size::ZERO, Size::from((SIZE.width, SIZE.height)));
         let node = element.as_widget_mut().layout(&mut tree, renderer, &limits);
@@ -559,11 +569,8 @@ mod tab_appearance {
         ui.operate(&renderer, &mut labels);
         let i18n = I18n::new(app.desktop_locale);
         for title in [i18n.__("界面"), i18n.__(general_fields::LAUNCH_ON_LOGIN.label)] {
-            let (_, bounds) = labels
-                .0
-                .iter()
-                .rfind(|(label, _)| label == title)
-                .expect("content label");
+            let (_, bounds) =
+                labels.0.iter().rfind(|(label, _)| label == title).expect("content label");
             let point = Point::new(bounds.x + bounds.width + 15.0, bounds.center_y());
             assert!(
                 send(
@@ -578,13 +585,8 @@ mod tab_appearance {
             assert!(hovered != idle, "{title}: hovering the question mark opens help");
 
             assert!(
-                send(
-                    &mut ui,
-                    &mut renderer,
-                    no_cursor,
-                    Event::Mouse(mouse::Event::CursorLeft),
-                )
-                .is_empty()
+                send(&mut ui, &mut renderer, no_cursor, Event::Mouse(mouse::Event::CursorLeft),)
+                    .is_empty()
             );
             let closed = capture(&mut ui, &mut renderer, &app.app_theme, no_cursor);
             assert!(closed == idle, "{title}: the card closes when the pointer leaves");
@@ -640,7 +642,11 @@ mod tab_appearance {
             .is_empty()
         );
         let hovered = capture_at_size(
-            &mut ui, &mut renderer, &app.app_theme, mouse::Cursor::Unavailable, size,
+            &mut ui,
+            &mut renderer,
+            &app.app_theme,
+            mouse::Cursor::Unavailable,
+            size,
         );
         assert_eq!(idle != hovered, opens_on_hover, "{name}: unexpected hover behavior");
         for event in [
@@ -650,7 +656,11 @@ mod tab_appearance {
             assert!(send(&mut ui, &mut renderer, cursor, Event::Mouse(event)).is_empty());
         }
         let opened = capture_at_size(
-            &mut ui, &mut renderer, &app.app_theme, mouse::Cursor::Unavailable, size,
+            &mut ui,
+            &mut renderer,
+            &app.app_theme,
+            mouse::Cursor::Unavailable,
+            size,
         );
         if let Some(directory) = std::env::var_os("SHIJU_HELP_ROLLOUT_03_SCREENSHOTS") {
             let directory = std::path::PathBuf::from(directory);
@@ -815,7 +825,7 @@ mod tab_appearance {
                 "theme-palette-zh-dark",
                 "背景",
                 "面板与页面背景色。",
-                "仅支持 #rrggbb 十六进制颜色。",
+                "支持 #rrggbb 和 #rrggbbaa，留空使用默认色。",
             ),
             (
                 ThemeEditorTab::Assets,

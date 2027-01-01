@@ -185,6 +185,15 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 CronEditorPickerAction::Close => draft.editor_picker = None,
                 CronEditorPickerAction::Search(query) if draft.editor_picker.is_some() => {
                     draft.editor_picker_query = query;
+                    if previous_picker == Some(CronEditorPicker::Model) {
+                        return iced::widget::operation::snap_to(
+                            desktop_chat_input::input_panel::execution_model_picker::control_id(
+                                crate::state::model_picker_id(editing),
+                                "agents",
+                            ),
+                            iced::widget::operation::RelativeOffset::START,
+                        );
+                    }
                 }
                 CronEditorPickerAction::ProjectSelected(path) if project_open => {
                     draft.change_project(path);
@@ -201,8 +210,12 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     if previous_picker == Some(CronEditorPicker::Model) || action == ModelAction::Open =>
                 {
                     let context = CronExecutionCatalog::model_context(
-                        state.execution_catalog.as_ref(), draft.acp_agent.trim(),
+                        state.execution_catalog.as_ref(),
+                        draft.acp_agent.trim(),
                     );
+                    if action == ModelAction::Open {
+                        draft.editor_picker_query.clear();
+                    }
                     let mut picker = draft.model_picker(context);
                     let save_selection = matches!(action,
                         ModelAction::Source(_) | ModelAction::Model { .. }
@@ -226,8 +239,9 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     return task;
                 }
                 CronEditorPickerAction::AgentSelected { id, backend }
-                    if previous_picker.and_then(CronEditorPicker::reference)
-                        == Some(CronEditorReference::Agent) =>
+                    if previous_picker == Some(CronEditorPicker::Model)
+                        || previous_picker.and_then(CronEditorPicker::reference)
+                            == Some(CronEditorReference::Agent) =>
                 {
                     let backend = backend.unwrap_or_default();
                     if draft.agent != id || draft.acp_agent != backend {
@@ -239,7 +253,9 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     }
                     draft.agent = id;
                     draft.acp_agent = backend;
-                    draft.editor_picker = None;
+                    draft.editor_picker_query.clear();
+                    draft.editor_picker =
+                        previous_picker.filter(|picker| *picker == CronEditorPicker::Model);
                 }
                 CronEditorPickerAction::ToggleTool(id)
                     if previous_picker.and_then(CronEditorPicker::reference)

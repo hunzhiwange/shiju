@@ -164,19 +164,28 @@ pub(crate) use fields::pick_field;
 pub use fields::{job_is_agent, edit_form, add_tab, config_tab};
 
 pub fn view<'a, M: Clone + 'static>(app: &ViewData<'a>, host_content: Element<'a, M>, map: fn(Message) -> M) -> Element<'a, M> {
+    view_at(app, app.cron_settings.active_tab, host_content, map)
+}
+
+pub fn view_at<'a, M: Clone + 'static>(
+    app: &ViewData<'a>,
+    active_tab: CronSettingsTab,
+    host_content: Element<'a, M>,
+    map: fn(Message) -> M,
+) -> Element<'a, M> {
     let s = app.cron_settings;
     let i18n = I18n::new(app.desktop_locale);
     let header = iced::widget::responsive(move |size| {
         let main_tabs = settings_tab_row(CRON_TABS[..2].iter().map(|&(tab, label, _)| {
             settings_tab_button(
                 i18n.__(label),
-                tab == s.active_tab,
+                tab == active_tab,
                 Some(Message::Settings(message::SettingsMessage::CronTabSelected(tab))),
             )
             .into()
         }));
         let settings = list::settings_menu(s, i18n);
-        if matches!(s.active_tab, CronSettingsTab::Jobs | CronSettingsTab::Add) {
+        if matches!(active_tab, CronSettingsTab::Jobs | CronSettingsTab::Add) {
             let actions = list::toolbar(s, i18n);
             if size.width >= 820.0 {
                 row![main_tabs, iced::widget::Space::new().width(Length::Fill), settings, actions]
@@ -194,7 +203,7 @@ pub fn view<'a, M: Clone + 'static>(app: &ViewData<'a>, host_content: Element<'a
         }
     }).height(Length::Shrink);
 
-    let tab_content = match s.active_tab {
+    let tab_content = match active_tab {
         CronSettingsTab::Jobs => jobs_tab(app).map(map),
         CronSettingsTab::History => history_tab(app).map(map),
         CronSettingsTab::Config => config_tab(app).map(map),
@@ -214,7 +223,7 @@ pub fn view<'a, M: Clone + 'static>(app: &ViewData<'a>, host_content: Element<'a
     }
     col = col.push(tab_content);
 
-    if matches!(s.active_tab, CronSettingsTab::Jobs | CronSettingsTab::History | CronSettingsTab::Employee) {
+    if matches!(active_tab, CronSettingsTab::Jobs | CronSettingsTab::History | CronSettingsTab::Employee) {
         col = col.height(Length::Fill);
     }
     col.into()
@@ -331,6 +340,9 @@ fn with_runs_modal<'a, M: Clone + 'static>(app: &ViewData<'a>, dialog: Element<'
             .padding(SETTINGS_CONTROL_PADDING)
             .height(Length::Fill)
             .style(settings_text_editor_style);
+        let editor = desktop_ui_controls::selectable_text::with_text_area_menu(
+            tr, &s.runs_modal_editor, editor,
+        );
         settings_modal_card(column![header, editor].spacing(16).height(Length::Fill))
     }
     .style(cron_modal_style)

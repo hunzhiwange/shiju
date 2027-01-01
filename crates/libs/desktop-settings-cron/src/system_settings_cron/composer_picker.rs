@@ -5,10 +5,10 @@ use crate::state::{
     CronExecutionCatalog, CronJobDraft,
 };
 use desktop_chat_input::input_panel::{
+    agent_models::Agents,
     attachment::{reference_trigger, selection_menu},
     composer::{Picker as Popover, Toolbar, focusable_trigger},
     panel::session_tool_tab_picker,
-    surface_styles::BOTTOM_BAR_ICON_SIZE,
 };
 use desktop_chat_tools::{
     state::{SessionToolSelectorTab, localized_tool_name},
@@ -40,19 +40,20 @@ pub(super) fn controls<'a>(
     let i18n = I18n::new(app.desktop_locale);
     let agent_id = draft.agent_id();
     let agent = app.agents.iter().find(|agent| agent.id == agent_id.as_ref());
-    let agent_label = agent.map_or_else(
-        || if agent_id == "main" { i18n.__("智能体").to_owned() } else { agent_id.to_string() },
-        |agent| i18n.__(&agent.label).to_owned(),
-    );
     let backend = agent
         .and_then(|agent| agent.presentation.backend.as_deref())
         .unwrap_or(draft.acp_agent.trim());
     let context =
         CronExecutionCatalog::model_context(app.cron_settings.execution_catalog.as_ref(), backend);
-    let model_control = draft
-        .model_picker(context)
-        .view(context, i18n, crate::state::model_picker_id(editing))
-        .map(move |event| action(editing, Action::Model(event)));
+    let agents = Agents::new(agent_choices(i18n, app, &agent_id, editing))
+        .search(&draft.editor_picker_query, move |query| action(editing, Action::Search(query)));
+    let model_control = draft.model_picker(context).view_with_agents(
+        context,
+        i18n,
+        crate::state::model_picker_id(editing),
+        Some(agents),
+        move |event| action(editing, Action::Model(event)),
+    );
 
     let close = action(editing, Action::Close);
     let menu = |reference| reference_panel(i18n, app, draft, &agent_id, reference, editing);
@@ -110,22 +111,6 @@ pub(super) fn controls<'a>(
     })
     .view(add);
 
-    let agent_open = draft.editor_picker == Some(Picker::Agent);
-    let agent_icon = agent.map(|agent| agent.presentation.icon(&agent_id)).or_else(|| {
-        (!backend.is_empty())
-            .then(|| desktop_ui_controls::icons::acp_agent_icon(backend, BOTTOM_BAR_ICON_SIZE))
-    });
-    let agent_control = session_tool_tab_picker(
-        i18n,
-        SessionToolSelectorTab::Agent,
-        agent_open,
-        agent_label,
-        agent_icon,
-        None,
-        toggle(agent_open, Picker::Agent),
-        Popover::new(agent_open.then(|| menu(Reference::Agent)), close.clone()),
-        Some(Id::from("cron-editor-agent")),
-    );
     let reference_control = |tab, picker, reference, id| {
         let open = draft.editor_picker == Some(picker);
         session_tool_tab_picker(
@@ -152,11 +137,58 @@ pub(super) fn controls<'a>(
         Reference::Skill,
         "cron-editor-skills",
     );
-    Toolbar::desktop(Some(add), [agent_control, tools, skills], [model_control])
+    Toolbar::desktop(Some(add), [tools, skills], [model_control])
 }
 
 fn action(editing: bool, action: Action) -> Message {
     Message::Settings(S::CronEditorPickerChanged { editing, action })
+}
+
+fn agent_choices(
+    i18n: I18n,
+    app: &ViewData<'_>,
+    selected_agent: &str,
+    editing: bool,
+) -> Vec<AgentChoice<Message>> {
+    app.agents
+        .iter()
+        .filter_map(|agent| {
+            if (cfg!(target_arch = "wasm32") || !desktop_ui_controls::shiju_cloud_enabled())
+                && agent.requires_employee_target
+            {
+                return None;
+            }
+            let label = i18n.__(&agent.label).to_owned();
+            let mut presentation = agent.presentation.clone();
+            let on_pick = if agent.requires_employee_target {
+                presentation.subtitle = i18n
+                    .__(if editing {
+                        "可在员工排程中编辑已保存的数字员工任务。"
+                    } else {
+                        "选择共享员工和流程，创建数字员工排程。"
+                    })
+                    .to_owned();
+                (!editing).then_some(Message::Settings(S::CronOpenEmployeeSchedule))
+            } else {
+                (agent.installed != Some(false)).then(|| {
+                    action(
+                        editing,
+                        Action::AgentSelected {
+                            id: agent.id.clone(),
+                            backend: presentation.backend.clone(),
+                        },
+                    )
+                })
+            };
+            Some(AgentChoice {
+                key: agent.id.clone(),
+                label,
+                presentation,
+                selected: agent.id == selected_agent && !agent.requires_employee_target,
+                on_pick,
+            })
+        })
+        .collect()
 }
 
 fn reference_panel<'a>(
@@ -182,43 +214,13 @@ fn reference_panel<'a>(
     let scroll = Some(Id::from(EDITOR_PICKER_SCROLL_ID));
     let list = match reference {
         Reference::Agent => {
-            let choices = app.agents.iter().filter_map(|agent| {
-                if (cfg!(target_arch = "wasm32") || !desktop_ui_controls::shiju_cloud_enabled()) && agent.requires_employee_target {
-                    return None;
-                }
-                let label = i18n.__(&agent.label).to_owned();
-                if !matches_query(&query, &[&agent.id, &label, &agent.presentation.subtitle]) {
-                    return None;
-                }
-                let mut presentation = agent.presentation.clone();
-                let on_pick = if agent.requires_employee_target {
-                    presentation.subtitle = i18n
-                        .__(if editing {
-                            "可在员工排程中编辑已保存的数字员工任务。"
-                        } else {
-                            "选择共享员工和流程，创建数字员工排程。"
-                        })
-                        .to_owned();
-                    (!editing).then_some(Message::Settings(S::CronOpenEmployeeSchedule))
-                } else {
-                    (agent.installed != Some(false)).then(|| {
-                        action(
-                            editing,
-                            Action::AgentSelected {
-                                id: agent.id.clone(),
-                                backend: presentation.backend.clone(),
-                            },
-                        )
-                    })
-                };
-                Some(AgentChoice {
-                    key: agent.id.clone(),
-                    label,
-                    presentation,
-                    selected: agent.id == selected_agent && !agent.requires_employee_target,
-                    on_pick,
-                })
-            });
+            let choices =
+                agent_choices(i18n, app, selected_agent, editing).into_iter().filter(|choice| {
+                    matches_query(
+                        &query,
+                        &[&choice.key, &choice.label, &choice.presentation.subtitle],
+                    )
+                });
             agent_list(i18n, &query, choices, true, scroll, false)
         }
         Reference::Tool => {

@@ -243,9 +243,10 @@ fn app_update_source_gateway_save_failure_reaches_unsaved_toast() {
     let result = super::super::gateway::run_gateway_call(async {
         let mut stream = iced_runtime::task::into_stream(task).unwrap();
         match stream.next().await {
-            Some(iced_runtime::Action::Output(Message::View(
-                ViewMessage::AppUpdateSourceSaved(result),
-            ))) => Ok(result),
+            Some(iced_runtime::Action::Output(Message::View(view))) => match *view {
+                ViewMessage::AppUpdateSourceSaved(result) => Ok(result),
+                _ => Err("missing persistence result".into()),
+            },
             _ => Err("missing persistence result".into()),
         }
     })
@@ -305,11 +306,11 @@ fn send_behavior_change_emits_send_before_preferences_complete() {
     set_gateway_port(1);
     app.session_state.active_session_id = Some("active".into());
     app.current_session_runtime_mut().request_lifecycle.is_requesting = true;
-    let behavior = app.update(Message::View(ViewMessage::SelectChatSendBehavior(ChatSendBehavior::Queue)));
+    let behavior = app.update(Message::View(Box::new(ViewMessage::SelectChatSendBehavior(ChatSendBehavior::Queue))));
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let mut actions = iced_runtime::task::into_stream(behavior).unwrap();
         let send = tokio::time::timeout(std::time::Duration::from_secs(5), actions.next()).await.unwrap();
-        assert!(matches!(send, Some(iced_runtime::Action::Output(Message::Chat(ChatMessage::SendPressed)))));
+        assert!(matches!(send, Some(iced_runtime::Action::Output(Message::Chat(__inner))) if matches!(__inner.as_ref(), ChatMessage::SendPressed)));
     });
 }
 
@@ -353,7 +354,7 @@ fn mini_companion_preferences_round_trip_preserves_other_fields() {
     let cfg = super::load_app_config();
     assert_eq!(cfg["theme"], "dark");
     let mut restored = App::new().0;
-    let _ = restored.update(Message::StartupAppConfigLoaded(Ok(cfg)));
+    let _ = restored.update(Message::StartupAppConfigLoaded(Ok(Box::new(cfg))));
     assert_eq!(restored.pet_state.task_pet_avatar_kind, TaskPetAvatarKind::None);
     assert_eq!(restored.pet_state.task_pet_scale, 1.5);
     assert!(restored.companion_navigation.task_pet_visible);
@@ -370,9 +371,9 @@ fn mini_companion_late_load_keeps_local_edit() {
     app.pet_state.task_pet_avatar_kind = TaskPetAvatarKind::Beauty;
     app.companion_navigation.task_pet_visible = false;
     let _save = app.save_task_pet_preferences();
-    let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({
+    let _ = app.update(Message::StartupAppConfigLoaded(Ok(Box::new(json!({
         "mini_companion": {"avatar":"robot", "scale":2.0, "visible":true}
-    }))));
+    })))));
     assert_eq!(app.pet_state.task_pet_avatar_kind, TaskPetAvatarKind::Beauty);
     assert_eq!(app.pet_state.task_pet_scale, 1.0);
     assert!(!app.companion_navigation.task_pet_visible);
@@ -500,14 +501,14 @@ fn mini_companion_defaults_and_loaded_scale_are_bounded() {
     assert_eq!(app.pet_state.task_pet_avatar_kind, TaskPetAvatarKind::Robot);
     assert_eq!(app.pet_state.task_pet_scale, 1.0);
     assert!(!app.companion_navigation.task_pet_visible);
-    let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({
+    let _ = app.update(Message::StartupAppConfigLoaded(Ok(Box::new(json!({
         "mini_companion":{"avatar":"unknown", "scale":99.0, "visible":false}
-    }))));
+    })))));
     assert_eq!(app.pet_state.task_pet_avatar_kind, TaskPetAvatarKind::Robot);
     assert_eq!(app.pet_state.task_pet_scale, 2.0);
-    let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({
+    let _ = app.update(Message::StartupAppConfigLoaded(Ok(Box::new(json!({
         "mini_companion":{"avatar":"handsome", "scale":-1.0, "visible":false}
-    }))));
+    })))));
     assert_eq!(app.pet_state.task_pet_avatar_kind, TaskPetAvatarKind::Handsome);
     assert_eq!(app.pet_state.task_pet_scale, 0.5);
 }
@@ -540,7 +541,7 @@ fn mini_companion_size_failure_keeps_draft_and_retry_commits_once() {
         .unwrap();
         assert_eq!(messages.len(), 1);
         assert!(
-            matches!(&messages[0], Message::View(ViewMessage::TaskPetSizeSaved(_, result)) if result.is_ok() == success)
+            matches!(&messages[0], Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::TaskPetSizeSaved(_, result) if result.is_ok() == success))
         );
         for message in messages {
             let _ = app.update(message);
@@ -613,11 +614,11 @@ fn legacy_simple_creation_preference_still_allows_title_color() {
     app.task_board.task_board_draft.prompt = "Draft body".into();
     app.task_board.create.project_path = Some("/project".into());
     app.task_board.create.archived = true;
-    let _ = app.update(Message::StartupAppConfigLoaded(Ok(serde_json::json!({
+    let _ = app.update(Message::StartupAppConfigLoaded(Ok(Box::new(serde_json::json!({
         "task_board_create_composer_mode": "simple",
-    }))));
+    })))));
 
-    let creation = |event| Message::TaskBoard(TaskBoardMessage::Creation(event));
+    let creation = |event| Message::TaskBoard(Box::new(TaskBoardMessage::Creation(event)));
     let color = Some([32, 64, 128]);
     let _ = app.update(creation(Event::EditField(Some(Field::TitleColor))));
     assert_eq!(app.task_board.create.editor, Some(Field::TitleColor));

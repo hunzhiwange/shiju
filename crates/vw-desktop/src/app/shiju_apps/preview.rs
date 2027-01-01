@@ -53,6 +53,8 @@ pub(crate) struct Preview {
     visible: bool,
     always_on_top: bool,
     focus: EmbeddedWebviewFocus,
+    #[cfg(target_os = "macos")]
+    browser_group: Vec<u32>,
     download_toast_id: Option<usize>,
 }
 
@@ -99,6 +101,8 @@ impl Preview {
             visible: false,
             always_on_top: true,
             focus: EmbeddedWebviewFocus::default(),
+            #[cfg(target_os = "macos")]
+            browser_group: Vec::new(),
             download_toast_id: None,
         }
     }
@@ -176,7 +180,7 @@ impl Preview {
         loop {
             match events.try_recv() {
                 Ok(ProcessEvent::Ready) => became_ready |= loading_deadline.take().is_some(),
-                Ok(ProcessEvent::Focused(focused)) => self.focus.set_helper_focused(focused),
+                Ok(ProcessEvent::Focused(focused)) => self.focus.set_helper_focused(self.visible && focused),
                 Ok(ProcessEvent::DownloadFinished(success)) => download_finished = Some(success),
                 #[cfg(target_os = "macos")]
                 Ok(ProcessEvent::FocusRequested) => {
@@ -204,16 +208,31 @@ impl Preview {
         stdin.flush()
     }
 
-    fn place(&mut self, bounds: Option<WebviewBounds>, window_focused: bool) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn visible_pid(&self) -> Option<u32> {
+        let PreviewProcess::Running { child, .. } = &self.process else { return None };
+        self.visible.then(|| child.id())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn sync_browser_group(&mut self, pids: &[u32]) -> io::Result<()> {
+        if self.visible && self.browser_group != pids {
+            self.send(&desktop_web_runtime::webview_runtime::browser_group_command(pids))?;
+            self.browser_group = pids.to_vec();
+        }
+        Ok(())
+    }
+
+    fn place(&mut self, bounds: Option<WebviewBounds>, window_focused: bool, foreground: bool) -> io::Result<()> {
         if let Some(bounds) = bounds {
             if self.bounds != Some(bounds) {
                 self.send(&format!("move {} {}", bounds.x, bounds.y))?;
                 self.send(&format!("resize {} {}", bounds.width, bounds.height))?;
                 self.bounds = Some(bounds);
             }
-            if self.always_on_top != window_focused {
-                self.send(if window_focused { "raise" } else { "lower" })?;
-                self.always_on_top = window_focused;
+            if self.always_on_top != foreground {
+                self.send(if foreground { "raise" } else { "lower" })?;
+                self.always_on_top = foreground;
             }
         }
 
@@ -223,6 +242,8 @@ impl Preview {
             self.visible = visible;
             if !visible {
                 self.focus = EmbeddedWebviewFocus::default();
+                #[cfg(target_os = "macos")]
+                self.browser_group.clear();
             }
         }
         #[cfg(target_os = "macos")]
@@ -236,8 +257,18 @@ impl Preview {
     }
 }
 
+fn tab_visible(app: &App) -> bool {
+    crate::app::resource_tabs::visible::main(app, crate::app::message::shiju_apps::SHIJU_APPS_TAB_ID)
+}
+
+pub(crate) fn focused(app: &App) -> bool {
+    app.shiju_app_preview.as_ref().is_some_and(|preview| {
+        preview.visible && preview.focus.helper_focused() && tab_visible(app)
+    })
+}
+
 pub(crate) fn is_fullscreen(app: &App) -> bool {
-    app.navigation_tabs.screen == Screen::ShijuApps
+    tab_visible(app)
         && app.shiju_app_preview.as_ref().is_some_and(|preview| preview.fullscreen)
 }
 
@@ -349,7 +380,7 @@ fn action(icon: Icon, label: &'static str, event: Option<Event>) -> Element<'sta
         .height(TOOLBAR_BUTTON_SIZE)
         .padding(TOOLBAR_BUTTON_PADDING)
         .style(toolbar_button_style)
-        .on_press_maybe(event.map(Message::ShijuAppPreview));
+        .on_press_maybe(event.map(|msg| Message::ShijuAppPreview(Box::new(msg))));
     let tip = container(text(label).size(11).line_height(iced::Pixels(14.0))).padding([2, 6]);
     tooltip(control, tip, tooltip::Position::Top)
         .gap(1)
@@ -387,11 +418,11 @@ impl canvas::Program<Message> for Viewport {
             return None;
         }
         *state = Some(layout);
-        Some(canvas::Action::publish(Message::ShijuAppPreview(Event::ViewportChanged {
+        Some(canvas::Action::publish(Message::ShijuAppPreview(Box::new(Event::ViewportChanged {
             generation: self.generation,
             fullscreen: self.fullscreen,
             bounds,
-        })))
+        }))))
     }
 
     fn draw(
@@ -408,7 +439,7 @@ impl canvas::Program<Message> for Viewport {
 
 fn bounds(app: &App, preview: &Preview, viewport: Rectangle) -> Option<WebviewBounds> {
     if app.main_window_id.is_none()
-        || app.navigation_tabs.screen != Screen::ShijuApps
+        || !tab_visible(app)
         || app.terminal.is_fullscreen
         || !matches!(app.startup_state, crate::app::state::NativeStartupState::Ready)
         || crate::app::webview_runtime::overlay_obscures_webview(app, !preview.fullscreen)
@@ -437,12 +468,14 @@ pub(crate) fn sync(app: &mut App) -> Option<Task<Message>> {
     }
 
     let bounds = preview.viewport.and_then(|viewport| bounds(app, preview, viewport));
-    let preview = app.shiju_app_preview.as_mut()?;
+    let shown = tab_visible(app);
     let window_focused = app.work_browser.window_focused;
-    if app.navigation_tabs.screen != Screen::ShijuApps {
+    let foreground = window_focused || crate::app::message::view::panel::work_browser::group_focused(app);
+    let preview = app.shiju_app_preview.as_mut()?;
+    if !shown {
         preview.viewport = None;
     }
-    let bounds = bounds.filter(|_| preview.focus.can_show(window_focused, preview.visible));
+    let bounds = bounds.filter(|_| preview.focus.can_show(foreground, preview.visible));
     if let Some(bounds) = bounds
         && let Err(error) = preview.start(bounds, app.general_settings.desktop_locale)
     {
@@ -457,7 +490,10 @@ pub(crate) fn sync(app: &mut App) -> Option<Task<Message>> {
         ));
     }
     let bounds = bounds.filter(|_| !preview.is_loading());
-    preview.place(bounds, window_focused).err().map(|_| disconnected(app))
+    if preview.place(bounds, window_focused, foreground).is_err() {
+        return Some(disconnected(app));
+    }
+    None
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
@@ -495,6 +531,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::CheckProcess => {
             let Ok((became_ready, download_finished)) = preview.poll_process() else {
+                app.request_window_redraw();
                 return disconnected(app);
             };
             if became_ready && preview.owns_launch(&app.shiju_apps.launch) {
@@ -507,6 +544,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 {
                     item.presentation.last_used_at = Some(chrono::Utc::now().to_rfc3339());
                 }
+            }
+            if became_ready || download_finished.is_some() {
+                app.request_window_redraw();
             }
             if let Some(success) = download_finished {
                 let message = if success {
@@ -535,7 +575,7 @@ pub(crate) fn is_visible(app: &App) -> bool {
 
 pub(crate) fn open_find(app: &mut App) -> Option<Task<Message>> {
     let preview = app.shiju_app_preview.as_ref()?;
-    if !preview.visible || !app.work_browser.window_focused {
+    if !preview.visible || !app.work_browser.window_focused || app.navigation_tabs.screen != Screen::ShijuApps {
         return None;
     }
     bounds(app, preview, preview.viewport?)?;
@@ -552,7 +592,7 @@ pub(crate) fn open_find(app: &mut App) -> Option<Task<Message>> {
 
 pub(crate) fn hide(app: &mut App) -> Task<Message> {
     if let Some(preview) = app.shiju_app_preview.as_mut()
-        && preview.place(None, false).is_err()
+        && preview.place(None, false, false).is_err()
     {
         return disconnected(app);
     }
@@ -589,7 +629,7 @@ fn prepare_independent(app: &mut App) -> Task<Message> {
             )
             .await
         },
-        move |result| Message::ShijuAppPreview(Event::IndependentPrepared { generation, result }),
+        move |result| Message::ShijuAppPreview(Box::new(Event::IndependentPrepared { generation, result })),
     )
 }
 
@@ -657,7 +697,7 @@ pub(crate) fn close_all(app: &mut App) {
     }
 }
 
-fn disconnected(app: &mut App) -> Task<Message> {
+pub(crate) fn disconnected(app: &mut App) -> Task<Message> {
     close(app);
     app.show_localized_toast(
         crate::app::state::ToastKind::Error,

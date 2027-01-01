@@ -52,6 +52,10 @@ fn work_resource_panel_routes_overview_workspace_files_and_browser() {
     assert!(!overview.is_git_repo);
 
     let _repo = git2::Repository::init(project.path()).expect("init repository");
+    // Only a Git refresh observes external changes. Drawing the overview is read-free.
+    assert!(!work_resources::overview_model(&app).is_git_repo);
+    app.git.git_changed_files_repo_path =
+        crate::app::components::git_panel::git_repo_path_for_app(&app);
     assert!(work_resources::overview_model(&app).is_git_repo);
 }
 

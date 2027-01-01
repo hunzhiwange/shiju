@@ -18,7 +18,7 @@ pub fn build_work_layout(
                 || app.navigation_workspace.work_resource_fullscreen));
     let mode = crate::app::state::WorkspaceMode::Work;
     let floating = super::work_resources::float_over_chat(app, mode, false);
-    let chat = super::chat::chat_area(app, radius, chat_pad);
+    let chat = super::chat::project_chat_area(app, radius, chat_pad);
     let resources = super::work_resources::view(app, mode, false);
     let (chat, resources) = if floating {
         (
@@ -28,7 +28,7 @@ pub fn build_work_layout(
     } else {
         (chat, resources)
     };
-    work::build_work_layout(
+    work::build_work_layout_with_backdrop(
         WorkLayout {
             work_resources_visible: app.navigation_workspace.work_resources_visible && !floating,
             work_chat_fullscreen: app.navigation_workspace.work_chat_fullscreen,
@@ -40,13 +40,16 @@ pub fn build_work_layout(
         super::work_sidebar::view(app),
         chat,
         resources,
-        crate::app::components::chat_panel::tool_dialog_overlay(app).unwrap_or_else(|| {
-            iced::widget::Space::new().width(iced::Length::Fill).height(iced::Length::Fill).into()
-        }),
+        app.main_tabs.active_chat.is_none()
+            .then(|| crate::app::components::chat_panel::tool_dialog_overlay(app))
+            .flatten().unwrap_or_else(|| {
+                iced::widget::Space::new().width(iced::Length::Fill).height(iced::Length::Fill).into()
+            }),
         terminal_visible.then(|| super::bottom::bottom_panel(app)),
-        Message::View(ViewMessage::WorkSplitDragStarted),
-        Message::View(ViewMessage::WorkSidebarDragStarted),
+        Message::View(Box::new(ViewMessage::WorkSplitDragStarted)),
+        Message::View(Box::new(ViewMessage::WorkSidebarDragStarted)),
         radius,
         spacing,
+        crate::app::components::top_bar::is_panoramic_theme(app),
     )
 }

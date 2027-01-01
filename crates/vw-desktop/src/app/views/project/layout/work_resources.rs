@@ -48,9 +48,12 @@ fn code_preview_enabled(app: &App) -> bool {
 }
 
 pub(crate) fn tab_visible(app: &App, tab: WorkResourceMode) -> bool {
+    resource_tabs::active_promoted(app).is_none() && panel_tab_visible(app, tab)
+}
+
+pub(crate) fn panel_tab_visible(app: &App, tab: WorkResourceMode) -> bool {
     let mode = app.navigation_mode.workspace_mode;
-    resource_tabs::active_promoted(app).is_none()
-        && selected_mode(app, mode) == tab
+    selected_mode(app, mode) == tab
         && panel_visible(app, mode)
         && (mode == WorkspaceMode::Work || !app.chat_interaction.chat_panel_half_fullscreen)
 }
@@ -99,7 +102,7 @@ pub(super) fn overview_model(app: &App) -> resources::OverviewModel {
         app.session_state.sessions.iter().map(|s| s.directory.as_str()),
         app.git.git_changed_files.len(),
         app.git.selected_branch.as_deref(),
-        crate::app::components::git_panel::git_repo_path_for_app(app).is_some(),
+        crate::app::components::git_panel::displayed_repo_path(app).is_some(),
         app.general_settings.desktop_locale,
     )
 }
@@ -111,7 +114,7 @@ fn horizontal_pane(mode: WorkspaceMode) -> HorizontalPane {
 }
 
 fn event(resource_event: resources::ResourceEvent, mode: WorkspaceMode) -> Message {
-    Message::View(match resource_event {
+    Message::View(Box::new(match resource_event {
         resources::ResourceEvent::ModeSelected(tab) => {
             ViewMessage::WorkResourceModeSelected(match tab {
                 ResourceBodyKind::Overview => WorkResourceMode::Overview,
@@ -135,7 +138,7 @@ fn event(resource_event: resources::ResourceEvent, mode: WorkspaceMode) -> Messa
         }
         resources::ResourceEvent::FullscreenToggled => ViewMessage::WorkResourceFullscreenToggled,
         resources::ResourceEvent::PanelToggled => ViewMessage::ToggleWorkspacePanel,
-    })
+    }))
 }
 
 fn files_visible(app: &App, mode: WorkspaceMode) -> bool {
@@ -171,12 +174,12 @@ pub(super) fn float_files<'a>(
         keep_open,
         app.layout_drag.dragging_horizontal_pane(pane),
         move |width, min_width, max_width| {
-            Message::View(ViewMessage::HorizontalPaneDragStarted {
+            Message::View(Box::new(ViewMessage::HorizontalPaneDragStarted {
                 pane,
                 width,
                 min_width,
                 max_width,
-            })
+            }))
         },
     )
 }
@@ -200,13 +203,13 @@ fn workspace_files(
     };
     match (show_preview, files_visible(app, mode)) {
         (true, true) if app.layout_drag.workspace_files_floating => {
-            float_files(app, mode, preview_panel::view(app), file_tree::view_file_manager(app))
+            float_files(app, mode, preview_panel::project_view(app), file_tree::view_file_manager(app))
         }
         (true, true) => {
             resources::workspace_files(
                 file_width(app, mode),
                 app.layout_drag.file_tree_left,
-                move || (preview_panel::view(app), file_tree::view_file_manager(app)),
+                move || (preview_panel::project_view(app), file_tree::view_file_manager(app)),
                 event,
             )
         }
@@ -215,7 +218,7 @@ fn workspace_files(
             .height(Length::Fill)
             .padding(6)
             .into(),
-        _ => preview_panel::view(app),
+        _ => preview_panel::project_view(app),
     }
 }
 
@@ -250,7 +253,7 @@ pub(super) fn view(app: &App, mode: WorkspaceMode, file_only: bool) -> Element<'
         _ => None,
     };
     let has_panel_tabs = resource_tabs::has_panel_tabs(app);
-    resources::view(
+    resources::view_with_translucent_backdrop(
         kind,
         fullscreen,
         half_fullscreen,
@@ -271,5 +274,6 @@ pub(super) fn view(app: &App, mode: WorkspaceMode, file_only: bool) -> Element<'
             },
         },
         event,
+        crate::app::components::top_bar::is_panoramic_theme(app),
     )
 }

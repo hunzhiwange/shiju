@@ -241,7 +241,7 @@ async fn work_layout_hidden_resources_leave_chat_as_the_only_right_surface() {
     let mut app = App::new().0;
 
     app.navigation_mode.workspace_mode = WorkspaceMode::Work;
-    let _ = app.update(Message::View(ViewMessage::ToggleWorkspacePanel));
+    let _ = app.update(Message::View(Box::new(ViewMessage::ToggleWorkspacePanel)));
     assert!(!app.navigation_workspace.work_resources_visible);
     let hidden = {
         let mut element = super::build_work_layout(&app, 476.0, 56.0, 0.6, 12.0, 0.0, 0.0);
@@ -274,7 +274,7 @@ async fn work_layout_drag_handles_emit_sidebar_and_chat_split_messages() {
     );
     assert!(
         sidebar_messages.iter().any(|message| {
-            matches!(message, Message::View(ViewMessage::WorkSidebarDragStarted))
+            matches!(message, Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::WorkSidebarDragStarted))
         })
     );
 
@@ -288,7 +288,7 @@ async fn work_layout_drag_handles_emit_sidebar_and_chat_split_messages() {
     assert!(
         split_messages
             .iter()
-            .any(|message| matches!(message, Message::View(ViewMessage::WorkSplitDragStarted)))
+            .any(|message| matches!(message, Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::WorkSplitDragStarted)))
     );
 }
 
@@ -557,6 +557,6 @@ fn terminal_toolbar_frame(
         &mut messages,
     );
     messages.into_iter().find(|message| {
-        matches!(message, Message::Terminal(crate::app::message::TerminalMessage::ToggleFullscreen))
+        matches!(message, Message::Terminal(__inner) if matches!(__inner.as_ref(), crate::app::message::TerminalMessage::ToggleFullscreen))
     })
 }

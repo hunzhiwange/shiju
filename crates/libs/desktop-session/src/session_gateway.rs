@@ -363,17 +363,10 @@ pub async fn gateway_project_change_records_async(endpoint: gateway_endpoint::Ga
     directory: &str,
 ) -> Result<Vec<ProjectChangeRecordDto>, String> {
     let client = vw_gateway_client::GatewayClient::new(endpoint.clone())?;
-    let project = gateway_project::GatewayProjectClient::new(client.transport().clone()).project_resolve(
-            &endpoint.tenant_scope().clone(),
-            &vw_api_project::ResolveProjectRequest {
-                directory: directory.to_string(),
-                create_if_missing: false,
-            },
-        )
-        .await?
-        .project;
-    let scope = active_project_scope(endpoint.clone(), project.id)?;
-    gateway_project::GatewayProjectClient::new(client.transport().clone()).project_change_records(&scope, directory).await.map(|response| response.items)
+    let api = gateway_project::GatewayProjectClient::new(client.transport().clone());
+    let checkout = api.git_resolve_existing(endpoint.tenant_scope(), directory, None).await?;
+    let scope = active_project_scope(endpoint, checkout.project_id)?;
+    api.project_change_records(&scope, directory).await.map(|response| response.items)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

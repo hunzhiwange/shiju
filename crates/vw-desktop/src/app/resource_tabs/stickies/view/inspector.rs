@@ -75,10 +75,10 @@ pub(in crate::app::resource_tabs::stickies) fn floating<'a>(
         Action::Files(note_files::Action::Pick(w.index, cursor)),
         false,
     ));
-    let sheet = content::sheet(state, w.index, w.editor.as_ref(), Some(id), i18n);
+    let sheet = content::sheet(state, &w.toolbar, w.index, w.editor.as_ref(), Some(id), i18n);
     column![
         bar,
-        w.editor.as_ref().map(|_| markdown::format_bar(
+        w.editor.as_ref().map(|_| markdown::fixed_bar(
             &w.toolbar,
             markdown::Target::Sticky(Some(id)),
             i18n
@@ -234,17 +234,23 @@ fn reminders(note: &Note, i18n: I18n) -> View<'static> {
     scroll(body.into())
 }
 
-pub(super) fn inspector<'a>(state: &'a State, index: usize, i18n: I18n, compact: bool) -> View<'a> {
+pub(super) fn inspector<'a>(
+    state: &'a State,
+    pane: &'a Pane,
+    index: usize,
+    i18n: I18n,
+    compact: bool,
+) -> View<'a> {
     let note = &state.board.notes[index];
     let trash = note.folder == Folder::Trash;
     let mut top = row![].align_y(Alignment::Center).spacing(3);
-    if compact || state.panel != Panel::Note {
+    if compact || pane.panel != Panel::Note {
         let back =
-            if state.panel == Panel::Note { Action::Back } else { Action::Panel(Panel::Note) };
+            if pane.panel == Panel::Note { Action::Back } else { Action::Panel(Panel::Note) };
         top = top.push(tool(Icon::ArrowLeft, i18n.__("返回"), back, false));
     }
-    if state.panel != Panel::Note {
-        let (title, controls) = if state.panel == Panel::Paper {
+    if pane.panel != Panel::Note {
+        let (title, controls) = if pane.panel == Panel::Paper {
             ("便签外观", styles(note, i18n))
         } else {
             ("提醒", reminders(note, i18n))
@@ -262,7 +268,7 @@ pub(super) fn inspector<'a>(state: &'a State, index: usize, i18n: I18n, compact:
     }
     if !trash {
         top = top
-            .push(mode(state.preview, Action::Preview, i18n))
+            .push(mode(pane.preview, Action::Preview, i18n))
             .push(tool(Icon::Palette, i18n.__("便签外观"), Action::Panel(Panel::Paper), false))
             .push(pin(note, Action::Pin, i18n));
         #[cfg(not(target_arch = "wasm32"))]
@@ -275,7 +281,7 @@ pub(super) fn inspector<'a>(state: &'a State, index: usize, i18n: I18n, compact:
             ));
         }
     }
-    let cursor = Some(state.editor.cursor());
+    let cursor = Some(pane.editor.cursor());
     #[cfg(not(target_arch = "wasm32"))]
     let desktop = (note.folder == Folder::Board).then(|| {
         let open = state.window_id(index).is_some();
@@ -299,13 +305,13 @@ pub(super) fn inspector<'a>(state: &'a State, index: usize, i18n: I18n, compact:
         }
     }
     top = top.push(Space::new().width(Length::Fill)).push(status(state, i18n));
-    let editor = (!state.preview && !trash).then_some(&state.editor);
-    let sheet = content::sheet(state, index, editor, None, i18n);
+    let editor = (!pane.preview && !trash).then_some(&pane.editor);
+    let sheet = content::sheet(state, &pane.toolbar, index, editor, None, i18n);
     let sheet =
         state.files.wrap(index, &note.attachments, !trash, cursor, sheet, i18n, file_message);
     let mut panel = column![
         top,
-        editor.map(|_| markdown::format_bar(&state.toolbar, markdown::Target::Sticky(None), i18n)),
+        editor.map(|_| markdown::fixed_bar(&pane.toolbar, markdown::Target::Sticky(None), i18n)),
         sheet
     ]
     .spacing(7)
@@ -314,13 +320,10 @@ pub(super) fn inspector<'a>(state: &'a State, index: usize, i18n: I18n, compact:
     .height(Length::Fill);
     let date = row![
         icon(Icon::Clock),
-        text(timestamp(note, false)).size(12).style(settings_muted_text_style),
-        Space::new().width(Length::Fill)
+        text(timestamp(note, false)).size(12).style(settings_muted_text_style)
     ]
     .align_y(Alignment::Center)
     .spacing(6);
-    #[cfg(not(target_arch = "wasm32"))]
-    let date = date.push(tool(Icon::Download, i18n.__("导出 Markdown"), Action::Export, false));
     let created = DateTime::from_timestamp_millis(note.created)
         .map(|d| d.with_timezone(&Local).format("%Y-%m-%d  %H:%M").to_string())
         .unwrap_or_default();
@@ -331,9 +334,14 @@ pub(super) fn inspector<'a>(state: &'a State, index: usize, i18n: I18n, compact:
         i18n.__("修改时间"),
         timestamp(note, false)
     );
-    panel = panel.push(resource_tooltip(date, dates, None));
+    let footer = row![resource_tooltip(date, dates, None), Space::new().width(Length::Fill)]
+        .align_y(Alignment::Center)
+        .spacing(6);
+    #[cfg(not(target_arch = "wasm32"))]
+    let footer = footer.push(tool(Icon::Download, i18n.__("导出 Markdown"), Action::Export, false));
+    panel = panel.push(footer);
     if trash {
-        let (label, event) = if state.confirm_delete {
+        let (label, event) = if pane.confirm_delete {
             panel = panel.push(text(i18n.__("永久删除这张便签？")).size(13));
             ("取消", Action::Delete(false))
         } else {

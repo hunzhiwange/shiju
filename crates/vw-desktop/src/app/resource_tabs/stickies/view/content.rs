@@ -40,13 +40,14 @@ fn badge(icon_kind: Icon, label: String) -> View<'static> {
 
 pub(super) fn card(
     state: &State,
+    pane: &Pane,
     index: usize,
     selected: bool,
     list: bool,
     i18n: I18n,
 ) -> View<'static> {
     let note = &state.board.notes[index];
-    let face = card_face(state, index, selected, list, i18n);
+    let face = card_face(state, pane, index, selected, list, i18n);
     let mut area = mouse_area(face)
         .on_press(send(Action::Select(index)))
         .interaction(mouse::Interaction::Pointer);
@@ -54,16 +55,17 @@ pub(super) fn card(
         area = area.on_double_click(send(Action::Float(index)));
     }
     let card = container(area).width(Length::Fill).height(if list { 84 } else { 170 });
-    with_card_menu(card.into(), state, index, i18n)
+    with_card_menu(card.into(), state, pane, index, i18n)
 }
 
 pub(super) fn with_card_menu(
     card: View<'static>,
     state: &State,
+    pane: &Pane,
     index: usize,
     i18n: I18n,
 ) -> View<'static> {
-    let card = if state.batch.active {
+    let card = if pane.batch.active {
         let hit = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
             .on_press(batch(BatchCommand::Toggle(index)))
             .interaction(mouse::Interaction::Pointer);
@@ -73,25 +75,25 @@ pub(super) fn with_card_menu(
     };
     note_batch::menu(
         card,
-        state.card_menu.filter(|(target, _)| *target == index).map(|(_, point)| point),
+        pane.card_menu.filter(|(target, _)| *target == index).map(|(_, point)| point),
         move |point| send(Action::CardMenu(Some((index, point)))),
         send(Action::CardMenu(None)),
         i18n,
         batch,
-        || actions(state, (!state.batch.active).then_some(index)),
+        || actions(state, pane, (!pane.batch.active).then_some(index)),
     )
 }
 
 pub(super) fn card_face(
     state: &State,
+    pane: &Pane,
     index: usize,
     selected: bool,
     list: bool,
     i18n: I18n,
 ) -> View<'static> {
     let note = &state.board.notes[index];
-    let selected =
-        if state.batch.active { state.batch.selected.contains(&index) } else { selected };
+    let selected = if pane.batch.active { pane.batch.selected.contains(&index) } else { selected };
     let (preview, (done, total)) = rendered(state, index, if list { 2 } else { 5 }, i18n);
     let pin = note.pinned.then(|| {
         icon(Icon::PinAngleFill)
@@ -103,7 +105,7 @@ pub(super) fn card_face(
         .and_then(DateTime::from_timestamp_millis)
         .map(|time| badge(Icon::Clock, time.with_timezone(&Local).format("%H:%M").to_string()));
     let time = text(timestamp(note, true)).size(11).color(INK.scale_alpha(0.74));
-    let check = state.batch.active.then(|| {
+    let check = pane.batch.active.then(|| {
         icon(if selected { Icon::CheckSquare } else { Icon::Square })
             .style(|_, _| svg::Style { color: Some(INK) })
     });
@@ -142,6 +144,7 @@ pub(super) fn card_face(
 
 pub(super) fn sheet<'a>(
     state: &'a State,
+    toolbar: &'a markdown::Toolbar,
     index: usize,
     editor: Option<&'a text_editor::Content>,
     window: Option<window::Id>,
@@ -152,7 +155,7 @@ pub(super) fn sheet<'a>(
         return responsive(move |size| {
             let side = size.width.min(size.height).max(1.0);
             let inset = side * 0.16 + 4.0;
-            let page = note_content(state, index, editor, window, i18n);
+            let page = note_content(state, toolbar, index, editor, window, i18n);
             container(
                 container(paper::surface(&state.board.notes[index], false, page, [inset, inset]))
                     .width(side)
@@ -163,7 +166,7 @@ pub(super) fn sheet<'a>(
         })
         .into();
     }
-    let content = note_content(state, index, editor, window, i18n);
+    let content = note_content(state, toolbar, index, editor, window, i18n);
     let page = paper::sheet(&state.board.notes[index], false, content);
     if shape == Shape::Bookmark {
         return container(container(page).max_height(175)).center(Length::Fill).into();
@@ -173,6 +176,7 @@ pub(super) fn sheet<'a>(
 
 fn note_content<'a>(
     state: &State,
+    toolbar: &'a markdown::Toolbar,
     index: usize,
     editor: Option<&'a text_editor::Content>,
     window: Option<window::Id>,
@@ -197,9 +201,15 @@ fn note_content<'a>(
                 style.placeholder = ink.scale_alpha(0.64);
                 style
             });
-        let toolbar =
-            window.and_then(|id| state.windows.get(&id)).map_or(&state.toolbar, |w| &w.toolbar);
-        markdown::Target::Sticky(window).with_context_menu(field, toolbar, i18n, editor, index)
+        let target = markdown::Target::Sticky(window);
+        let field = target.with_context_menu(field, toolbar, i18n, editor, index);
+        crate::app::components::markdown_editor::selection_bar(
+            field,
+            toolbar.selection_anchor,
+            false,
+            || markdown::format_bar(toolbar, target, i18n),
+            move |point| send(Action::Format(window, markdown::Command::SelectionBar(point))),
+        )
     } else {
         let (body, _) = rendered(state, index, usize::MAX, i18n);
         let preview = scroll(body);

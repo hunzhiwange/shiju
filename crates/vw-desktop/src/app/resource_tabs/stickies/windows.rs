@@ -41,9 +41,15 @@ pub(crate) fn floating_view(app: &App, id: window::Id) -> Element<'_, Message> {
     let content: Element<'_, Message> =
         iced::widget::responsive(move |size| view::floating(state, id, window, i18n, size)).into();
     content.map(move |event| match event {
-        Message::View(ViewMessage::ResourceTab(Event::Sticky(Action::Files(
-            note_files::Action::Open(index, file, preview, _),
-        )))) => file_message(note_files::Action::Open(index, file, preview, Some(id))),
+        Message::View(view) => match *view {
+            ViewMessage::ResourceTab(Event::Sticky(Action::Files(note_files::Action::Open(
+                index,
+                file,
+                preview,
+                _,
+            )))) => file_message(note_files::Action::Open(index, file, preview, Some(id))),
+            view => Message::View(Box::new(view)),
+        },
         other => other,
     })
 }
@@ -103,7 +109,7 @@ impl State {
 
     pub(super) fn window_fold(&mut self, id: window::Id, size: Option<Size>) -> Task<Message> {
         let Some(w) = self.windows.get_mut(&id) else { return Task::none() };
-        w.toolbar.menu = markdown::Menu::Closed;
+        w.toolbar.close();
         super::super::note_window::fold(id, &mut w.expanded_size, size, MIN_SIZE)
     }
 
@@ -119,8 +125,13 @@ impl State {
     pub(super) fn sync_editors(&mut self, index: usize, from: Option<window::Id>) {
         self.documents[index].take();
         let text = &self.board.notes[index].text;
-        if from.is_some() && self.selected == Some(index) {
-            self.toolbar.replace(&mut self.editor, text);
+        for pane in self.tabs.parked.values_mut() {
+            if pane.selected == Some(index) && pane.editor.text() != *text {
+                pane.toolbar.replace(&mut pane.editor, text);
+            }
+        }
+        if from.is_some() && self.main.selected == Some(index) {
+            self.main.toolbar.replace(&mut self.main.editor, text);
         }
         for (&id, w) in &mut self.windows {
             if Some(id) != from && w.index == index {
@@ -176,7 +187,7 @@ impl State {
 
     pub(super) fn window_preview(&mut self, id: window::Id) -> Task<Message> {
         if let Some(w) = self.windows.get_mut(&id) {
-            w.toolbar.menu = markdown::Menu::Closed;
+            w.toolbar.close();
             w.editor = w
                 .editor
                 .is_none()
@@ -188,7 +199,7 @@ impl State {
         Task::none()
     }
 
-    pub(super) fn fire_reminders(&mut self) -> Task<Message> {
+    pub(super) fn fire_reminders(&mut self) -> (Task<Message>, bool) {
         let now = chrono::Utc::now().timestamp_millis();
         let mut tasks = Vec::new();
         for index in 0..self.board.notes.len() {
@@ -198,9 +209,10 @@ impl State {
                 tasks.push(self.open_window(index));
             }
         }
-        if !tasks.is_empty() {
+        let fired = !tasks.is_empty();
+        if fired {
             tasks.push(self.changed());
         }
-        Task::batch(tasks)
+        (Task::batch(tasks), fired)
     }
 }

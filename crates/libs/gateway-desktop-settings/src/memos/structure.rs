@@ -44,6 +44,17 @@ impl Sheet {
         let col = |c| edit.column_after(c, columns);
         remap(&mut self.column_widths, col);
         remap(&mut self.column_types, col);
+        for rules in std::iter::once(&mut self.filter_rules)
+            .chain(self.filter_presets.iter_mut().map(|preset| &mut preset.rules))
+        {
+            rules.retain_mut(|rule| {
+                if let Some(old) = rule.column {
+                    let Some(new) = col(old) else { return false };
+                    rule.column = Some(new);
+                }
+                true
+            });
+        }
         let stride = Self::MAX_COLUMNS;
         remap(&mut self.cells, |k| Some(k / stride * stride + col(k % stride)?));
     }

@@ -1,6 +1,6 @@
 use crate::{GatewayDesktopSettingsClient, NoteChanges};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Notebook {
@@ -213,6 +213,50 @@ impl ColumnType {
     }
 }
 
+#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FilterCondition {
+    #[default]
+    Contains,
+    NotContains,
+    Equals,
+    NotEquals,
+    Empty,
+    NotEmpty,
+}
+
+impl FilterCondition {
+    pub fn needs_query(self) -> bool {
+        !matches!(self, Self::Empty | Self::NotEmpty)
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SheetFilter {
+    pub condition: FilterCondition,
+    pub query: String,
+    pub values: BTreeSet<String>,
+}
+
+impl SheetFilter {
+    pub fn empty(&self) -> bool {
+        self.condition.needs_query() && self.query.trim().is_empty() && self.values.is_empty()
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FilterRule {
+    pub column: Option<u16>,
+    pub filter: SheetFilter,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FilterPreset {
+    pub name: String,
+    pub rules: Vec<FilterRule>,
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Sheet {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -224,6 +268,10 @@ pub struct Sheet {
     pub column_widths: BTreeMap<u16, u16>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub row_heights: BTreeMap<u16, u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filter_rules: Vec<FilterRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filter_presets: Vec<FilterPreset>,
 }
 
 impl Sheet {
@@ -240,11 +288,18 @@ impl Sheet {
     }
 
     pub fn valid(&self) -> bool {
+        let valid_rule = |rule: &FilterRule| {
+            rule.column.is_none_or(|col| col < self.columns) && !rule.filter.empty()
+        };
         self.column_types.iter().all(|(col, kind)| *col < self.columns && kind.valid())
             && (1..=Self::MAX_ROWS).contains(&self.rows)
             && (1..=Self::MAX_COLUMNS).contains(&self.columns)
             && self.column_widths.iter().all(|(c, w)| *c < self.columns && Self::WIDTHS.contains(w))
             && self.row_heights.iter().all(|(r, h)| *r < self.rows && Self::HEIGHTS.contains(h))
+            && self.filter_rules.iter().all(valid_rule)
+            && self.filter_presets.iter().all(|preset| {
+                !preset.name.trim().is_empty() && preset.rules.iter().all(valid_rule)
+            })
             && self.cells.keys().all(|key| {
                 key / Self::MAX_COLUMNS < self.rows && key % Self::MAX_COLUMNS < self.columns
             })

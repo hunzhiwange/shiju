@@ -219,6 +219,8 @@ fn blank(sheet: bool) -> Note {
             column_types: Default::default(),
             column_widths: Default::default(),
             row_heights: Default::default(),
+            filter_rules: Vec::new(),
+            filter_presets: Vec::new(),
         })
     } else {
         Body::Text(String::new())

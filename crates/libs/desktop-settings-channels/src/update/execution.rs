@@ -65,7 +65,8 @@ pub fn load(app: &mut ChannelsSettingsState, services: &Services, instance: Stri
                         project.into(),
                     )
                     .map_err(|e| e.to_string())?;
-                    Some(gateway_project::GatewayProjectClient::new(client.transport().clone()).project_get(&scope).await?.project.directory)
+                    Some(gateway_project::GatewayProjectClient::new(client.transport().clone())
+                        .project_metadata(&scope).await?.directory)
                 }
                 None => (!fallback.is_empty()).then_some(fallback),
             };

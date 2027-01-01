@@ -62,9 +62,8 @@ pub(super) fn ordered(
         if rows.next().is_some() {
             return Err(Error::Ambiguous);
         }
-        if k == parent || config_agent::can_delegate_from_agent(k) {
-            return Err(Error::Denied);
-        }
+        // A delegated step runs in a separate child session, even when it uses
+        // the parent's agent profile. The catalog determines eligibility.
         if let Some(err) = row.unavailable_reason {
             return Err(err);
         }

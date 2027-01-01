@@ -48,7 +48,6 @@ pub fn merged_agent_catalog(
         entry.builtin = true;
         entry.runtime = AgentRuntime::Acp { backend: backend.into() };
         entry.mode = "primary".into();
-        entry.allow_as_subagent = false;
         catalog.insert(key, entry);
     }
     catalog

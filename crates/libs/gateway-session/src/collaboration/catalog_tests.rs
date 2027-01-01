@@ -14,6 +14,18 @@ fn worker() -> AgentDefinitionConfig {
 }
 
 #[test]
+fn primary_profiles_are_candidates_by_default_and_respect_explicit_opt_out() {
+    let mut config = config_aggregate::Config::default();
+    for key in ["main", "shiju-butler", "shiju-native", "acp-antigravity"] {
+        let mut role = candidates(&config).remove(key).expect(key);
+        assert!(role.enabled && role.allow_as_subagent && role.max_depth > 0);
+        role.allow_as_subagent = false;
+        config.agents.insert(key.into(), role);
+        assert!(!candidates(&config).contains_key(key));
+    }
+}
+
+#[test]
 fn collab_08_same_label_keys_and_public_fields() {
     let mut config = config_aggregate::Config::default();
     config.agents.insert("east".into(), worker());

@@ -602,6 +602,19 @@ impl<H: AgentHost> AgentTool<H> {
             .filter(|value| !value.is_empty())
             .map(|value| vec![json!({"role": "user", "content": value})])
             .unwrap_or_default();
+        let parent = current_tool_use_context::<H::Context>();
+        let mut allowed_tools = if agent_config.allowed_tools.is_empty()
+            && config_agent::builtin_agent_spec(agent)
+                .is_some_and(|spec| spec.allow_as_subagent && spec.allowed_tools.is_empty())
+        {
+            parent.as_ref().map(|ctx| ctx.delegable_tool_ids()).unwrap_or_default()
+        } else {
+            agent_config.allowed_tools.clone()
+        };
+        // A primary profile retains its parent capabilities only in a parent session.
+        if config_agent::can_delegate_from_agent(agent) {
+            allowed_tools.retain(|id| id != "AgentTool");
+        }
         let mut input = ChildAgentRunInput {
             parent_session_id: parent_session_id.to_string(),
             directory: self.workspace_dir.to_string_lossy().to_string(),
@@ -609,9 +622,9 @@ impl<H: AgentHost> AgentTool<H> {
             model: Self::model_for_child_request(agent_config),
             prompt: prompt.to_string(),
             context,
-            allowed_tools: agent_config.allowed_tools.clone(),
+            allowed_tools,
             default_allowed_skills: agent_config.allowed_skills.clone(),
-            trusted_user_selected_skills: current_tool_use_context::<H::Context>()
+            trusted_user_selected_skills: parent
                 .map(|context| context.trusted_user_selected_skills().iter().cloned().collect())
                 .unwrap_or_default(),
         };

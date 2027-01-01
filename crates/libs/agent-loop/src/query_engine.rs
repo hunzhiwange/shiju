@@ -9,7 +9,7 @@ use anyhow::Result;
 use runtime_time::zones::NamedTimeZone as Tz;
 use std::any::Any;
 use std::sync::{Arc, Mutex};
-use config_agent::merged_agent_configs;
+use agent_config::catalog::merged_agent_catalog;
 
 use agent_loop::core::tool_loop::track_confirmed_tool_history;
 
@@ -436,7 +436,7 @@ fn build_tool_descriptions(config: &Config) -> Vec<(&'static str, &'static str)>
             .push(("WebSearch", "Search the web for current information and relevant sources."));
     }
 
-    let has_agent_tool = merged_agent_configs(&config.agents)
+    let has_agent_tool = merged_agent_catalog(&config.agents)
         .values()
         .any(|agent| agent.enabled && agent.allow_as_subagent);
     if has_agent_tool {

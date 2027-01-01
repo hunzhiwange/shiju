@@ -71,10 +71,7 @@ impl Workflow {
             let (agent, model) = if let Some(agent) = &node.agent {
                 let mut rows = catalog.iter().filter(|a| a.key == *agent);
                 let row = rows.next().ok_or(Error::Denied)?;
-                if rows.next().is_some()
-                    || agent == parent
-                    || config_agent::can_delegate_from_agent(agent)
-                {
+                if rows.next().is_some() {
                     return Err(Error::Denied);
                 }
                 if let Some(error) = row.unavailable_reason {

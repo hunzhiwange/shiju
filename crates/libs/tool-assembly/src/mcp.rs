@@ -25,6 +25,8 @@ impl<Fut: Future> JoinAllOrdered<Fut> {
     }
 }
 
+impl<Fut: Future> Unpin for JoinAllOrdered<Fut> {}
+
 impl<Fut: Future> Future for JoinAllOrdered<Fut> {
     type Output = Vec<Fut::Output>;
 

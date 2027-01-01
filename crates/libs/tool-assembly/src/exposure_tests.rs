@@ -110,13 +110,14 @@ fn focused_roles_prioritize_their_own_tools_in_a_shared_catalog() {
         "tool_search",
         "computer_control",
     ];
-    for key in ["reviewer", "explore"] {
-        assert_eq!(first(role(key), &ids), ["file_read", "glob", "grep", "tool_search"]);
+    let general = first(role("main"), &ids);
+    for key in ["reviewer", "explore", "coder"] {
+        assert_eq!(first(role(key), &ids), general, "{key}");
     }
-    assert_eq!(
-        first(role("researcher"), &ids),
-        ["WebFetch", "WebSearch", "file_read", "glob", "grep", "pdf_read", "tool_search"]
-    );
+    let mut research = general;
+    research.extend(["WebFetch", "WebSearch", "pdf_read"].map(String::from));
+    research.sort();
+    assert_eq!(first(role("researcher"), &ids), research);
     for key in ["office-ppt", "office-excel", "office-pdf", "mermaid-diagrams"] {
         let mut expected = vec!["bash", "bash_cancel", "bash_wait", "file_read", "glob"];
         if key == "office-pdf" {
@@ -137,21 +138,6 @@ fn focused_roles_prioritize_their_own_tools_in_a_shared_catalog() {
             "glob",
             "grep",
             "skill",
-            "tool_search"
-        ]
-    );
-    assert_eq!(
-        first(role("coder"), &ids),
-        [
-            "apply_patch",
-            "bash",
-            "bash_cancel",
-            "bash_wait",
-            "file_edit",
-            "file_read",
-            "file_write",
-            "glob",
-            "grep",
             "tool_search"
         ]
     );
@@ -205,15 +191,33 @@ fn note_tools_are_deferred_by_default_and_exposed_when_selected_or_searched() {
     assert_eq!(visible(), ["file_read", "memo_create", "sticky_create", "tool_search"]);
 
     let query = "保存总结\n\n<session_control_selection>\n工具：memo_create\n</session_control_selection>";
-    assert!(session_selected_tool(query, "memo_create"));
-    assert!(!session_selected_tool(query, "sticky_create"));
     let selected = TurnToolExposure {
-        memo: session_selected_tool(query, "memo_create"),
-        sticky: session_selected_tool(query, "sticky_create"),
+        selected_tools: session_selected_tools(query),
         ..role("main")
     };
     assert_eq!(
         first(selected, &["tool_search", "file_read", "memo_create", "sticky_create"]),
         ["file_read", "memo_create", "tool_search"]
     );
+}
+
+#[test]
+fn manual_selection_loads_deferred_tools_without_overriding_hidden_or_denied_tools() {
+    let query = "<session_control_selection>\n工具：pdf_read, mcp__docs__get，Config, batch\n</session_control_selection>";
+    let turn = TurnToolExposure {
+        selected_tools: session_selected_tools(query),
+        batch_denied: true,
+        ..role("main")
+    };
+    let mut mcp = spec("mcp__docs__get");
+    mcp.source = ToolSource::Mcp;
+    mcp.exposure = ToolExposure::DeferredModelOnly;
+    let mut hidden = spec("Config");
+    hidden.exposure = ToolExposure::Hidden;
+    let specs = turn.apply(vec![spec("pdf_read"), mcp, hidden, spec("batch"), spec("screenshot")]);
+    assert_eq!(specs.len(), 4);
+    assert_eq!(specs[0].exposure, ToolExposure::Direct);
+    assert_eq!(specs[1].exposure, ToolExposure::DirectModelOnly);
+    assert_eq!(specs[2].exposure, ToolExposure::Hidden);
+    assert_eq!(specs[3].exposure, ToolExposure::Deferred);
 }

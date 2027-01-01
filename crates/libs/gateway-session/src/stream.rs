@@ -1185,24 +1185,10 @@ pub fn resolve_delegate_policy(
     };
 
     if config_agent::can_delegate_from_agent(&agent_name) {
-        let allowed_tools = if agent_name == config_agent::SHIJU_BUTLER_AGENT_KEY
-            && !config.allowed_tools.is_empty()
-        {
-            let configured = normalize_tool_ids(config.allowed_tools).unwrap_or_default();
-            let can_inherit_mcp = matches!(config.runtime, config_agent_profile::AgentRuntime::Native)
-                && configured.iter().all(|tool| !tool.starts_with("mcp__"));
-            Some(match explicit_allowed_tools {
-                Some(mut requested) => {
-                    requested.retain(|tool| {
-                        configured.contains(tool) || (can_inherit_mcp && tool == INHERIT_MCP_TOOLS)
-                    });
-                    requested
-                }
-                None => default_tools(configured),
-            })
-        } else {
-            explicit_allowed_tools
-        };
+        let allowed_tools = explicit_allowed_tools.or_else(|| {
+            (agent_name == config_agent::SHIJU_BUTLER_AGENT_KEY && !config.allowed_tools.is_empty())
+                .then(|| default_tools(normalize_tool_ids(config.allowed_tools).unwrap_or_default()))
+        });
         return Ok(DelegateRequestOverrides {
             agent: Some(agent_name),
             model,

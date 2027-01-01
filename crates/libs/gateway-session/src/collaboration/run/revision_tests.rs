@@ -3,8 +3,12 @@ use session_engine::collaboration::plan::{self, Action::*, Requirements};
 use vw_api_session::CollaborationModelSource;
 
 fn setup(limit: Option<usize>) -> (Workflow, Machine) {
+    setup_with_role(limit, "worker")
+}
+
+fn setup_with_role(limit: Option<usize>, profile: &str) -> (Workflow, Machine) {
     let catalog = vec![CollaborationAgent {
-        key: "worker".into(),
+        key: profile.into(),
         display_name: "Worker".into(),
         runtime: "native".into(),
         effective_model: Some("p/m".into()),
@@ -13,7 +17,7 @@ fn setup(limit: Option<usize>) -> (Workflow, Machine) {
     }];
     let req = Requirements {
         catalog: catalog.clone(),
-        roles: vec![Review, Implement, Verify].into_iter().map(|a| (a, "worker".into())).collect(),
+        roles: vec![Review, Implement, Verify].into_iter().map(|a| (a, profile.into())).collect(),
         evidence: vec![],
         source: "proposal".into(),
         version: 1,
@@ -34,7 +38,7 @@ fn setup(limit: Option<usize>) -> (Workflow, Machine) {
             id: id.into(),
             action,
             occurrence,
-            agent: occurrence.map(|_| "worker".into()),
+            agent: occurrence.map(|_| profile.into()),
             dependencies: if nodes.is_empty() { vec![] } else { vec![input.clone()] },
             input,
             return_to: matches!(action, Review | Recheck).then(|| "v".into()),
@@ -51,6 +55,17 @@ fn setup(limit: Option<usize>) -> (Workflow, Machine) {
         limit,
     )
     .unwrap()
+}
+
+#[test]
+fn planning_can_bind_a_primary_profile_without_replacing_the_parent() {
+    for profile in ["main", "shiju-butler"] {
+        let (workflow, machine) = setup_with_role(Some(2), profile);
+        let step = workflow.next(&machine).unwrap();
+        assert_eq!(step.phase, Phase::Review);
+        assert_eq!(step.agent_key, profile);
+        assert_eq!(workflow.bindings.last().unwrap().1, "main");
+    }
 }
 
 fn launch(w: &Workflow, m: &mut Machine, id: &str, v: u64) -> Attempt {

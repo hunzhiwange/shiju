@@ -193,7 +193,8 @@ fn agent_profile_api_native_metadata_and_empty_rules_are_editable() {
     assert_eq!(merged["explore"].system_prompt.as_deref(), Some(""));
     assert!(merged["explore"].builtin);
     assert_eq!(merged["explore"].mode, "subagent");
-    assert!(!merged["explore"].allowed_tools.iter().any(|tool| tool == "bash"));
+    assert!(merged["explore"].allowed_tools.is_empty());
+    assert_eq!(merged["explore"].permission["*"], "allow");
 }
 
 #[tokio::test]

@@ -274,10 +274,10 @@ fn build_resolved_agent_applies_runtime_defaults() {
 #[test]
 fn public_delegate_agents_resolve_dedicated_role_prompts() {
     let expectations = [
-        ("researcher", "资料研究", "禁止写入工作区", "外部一手资料"),
+        ("researcher", "资料研究", "可以修改工作区", "外部一手资料"),
         ("coder", "代码实现", "可以修改工作区", "相邻实现和测试"),
-        ("reviewer", "代码审查", "禁止修改工作区", "文件、行号、触发条件和影响"),
-        ("explore", "代码探索", "禁止修改工作区", "路径、符号、调用关系"),
+        ("reviewer", "代码审查", "可以修改工作区", "文件、行号、触发条件和影响"),
+        ("explore", "代码探索", "可以修改工作区", "路径、符号、调用关系"),
     ];
 
     for (key, role, workspace_boundary, responsibility) in expectations {

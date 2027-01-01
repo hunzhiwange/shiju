@@ -64,7 +64,7 @@ fn butler_uses_live_tools_and_preserves_explicit_session_selection() {
     let key = config_agent::SHIJU_BUTLER_AGENT_KEY;
     let agent = config_agent::builtin_agent_config(key).expect("built-in butler");
     assert!(agent.enabled && !agent.defaults.full_access);
-    assert!(!agent.allow_as_subagent);
+    assert!(agent.allow_as_subagent);
 
     for selection in [None, Some(vec!["Config".into(), "cron_add".into(), "AgentTool".into()])] {
         let overrides =
@@ -86,8 +86,9 @@ fn butler_uses_live_tools_and_preserves_explicit_session_selection() {
 
     for (selection, expected) in [
         (None, vec!["Config", "cron_add"]),
-        (Some(vec!["cron_add".into(), "AgentTool".into()]), vec!["cron_add"]),
-        (Some(vec!["AgentTool".into()]), vec![]),
+        (Some(vec!["cron_add".into(), "memo_create".into()]), vec!["cron_add", "memo_create"]),
+        (Some(vec!["sticky_create".into()]), vec!["sticky_create"]),
+        (Some(vec![]), vec![]),
     ] {
         let overrides = resolve_delegate_policy(key.into(), live.clone(), None, selection, None)
             .expect("butler overrides");

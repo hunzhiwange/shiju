@@ -189,9 +189,12 @@ fn builtin_agent_configs_apply_role_specific_permissions() {
 
     let explore = super::builtin_agent_config("explore").expect("explore preset");
     assert_eq!(explore.mode, "subagent");
-    assert_eq!(explore.permission["*"], "deny");
-    assert_eq!(explore.permission["file_read"], "allow");
-    assert!(!explore.allowed_tools.iter().any(|tool| tool == "bash"));
+    assert_eq!(explore.permission["*"], "allow");
+    assert!(explore.allowed_tools.is_empty());
+    let mut custom = explore;
+    custom.allowed_tools = vec!["file_read".into(), "file_edit".into()];
+    let merged = super::merged_agent_configs(&HashMap::from([("explore".into(), custom)]));
+    assert_eq!(merged["explore"].allowed_tools, ["file_read", "file_edit"]);
 
     for key in ["build", "plan", "compaction", "title", "summary"] {
         assert!(super::builtin_agent_config(key).is_none(), "{key} must not be public");
@@ -201,18 +204,18 @@ fn builtin_agent_configs_apply_role_specific_permissions() {
 }
 
 #[test]
-fn readonly_agents_can_explore_files_without_shell_access() {
-    for key in ["explore", "reviewer", "researcher"] {
-        let agent = super::builtin_agent_config(key).unwrap();
-        assert_eq!(agent.permission["*"], "deny");
-        for id in ["file_read", "glob", "grep"] {
-            assert!(agent.allowed_tools.iter().any(|tool| tool == id), "{key}: {id}");
-            assert_eq!(agent.permission[id], "allow", "{key}: {id}");
-        }
-        for id in ["ls", "bash", "shell", "git_operations", "enter_worktree", "exit_worktree"] {
-            assert!(!agent.allowed_tools.iter().any(|tool| tool == id), "{key}: {id}");
-            assert!(agent.permission.get(id).is_none(), "{key}: {id}");
-        }
+fn workers_inherit_by_default_and_preserve_explicit_tool_and_permission_limits() {
+    for key in ["coder", "reviewer", "researcher", "explore"] {
+        let mut agent = super::builtin_agent_config(key).unwrap();
+        assert!(agent.allowed_tools.is_empty());
+        assert_eq!(agent.permission["*"], "allow");
+        assert!(!agent.defaults.full_access);
+        agent.allowed_tools = vec!["file_edit".into(), "mcp__docs__search".into()];
+        agent.permission = serde_json::json!({"*":"deny", "file_edit":"ask"});
+        let merged = super::merged_agent_configs(&HashMap::from([(key.to_string(), agent)]));
+        assert_eq!(merged[key].allowed_tools, ["file_edit", "mcp__docs__search"]);
+        assert_eq!(merged[key].permission["*"], "deny");
+        assert_eq!(merged[key].permission["file_edit"], "ask");
     }
 }
 
@@ -378,8 +381,8 @@ fn builtin_agent_catalog_uses_chinese_metadata_and_safe_delegate_roles() {
         assert!(config.label.as_deref().is_some_and(|label| !label.is_ascii()));
         assert!(config.description.as_deref().is_some_and(|description| !description.is_ascii()));
         let is_delegate_role = expected_delegate_roles.contains(key);
-        assert_eq!(config.allow_as_subagent, is_delegate_role);
-        assert_eq!(config.max_depth, u32::from(is_delegate_role));
+        assert!(config.allow_as_subagent);
+        assert_eq!(config.max_depth, 1);
         assert_eq!(config.max_iterations, 50_000);
         assert_eq!(
             config.enabled,
@@ -388,19 +391,13 @@ fn builtin_agent_catalog_uses_chinese_metadata_and_safe_delegate_roles() {
         if is_delegate_role {
             assert!(!config.allowed_tools.iter().any(|tool| tool == "AgentTool"));
         }
-        if *key == super::SHIJU_BUTLER_AGENT_KEY {
-            assert!(config.allowed_tools.is_empty(), "Butler uses the live tool catalog");
+        if is_delegate_role || *key == super::SHIJU_BUTLER_AGENT_KEY {
+            assert!(config.allowed_tools.is_empty(), "{key} uses the live tool catalog");
         } else {
             assert!(config.allowed_tools.iter().any(|tool| tool == "computer_control"), "{key}");
         }
     }
 
-    for key in ["researcher", "reviewer", "explore"] {
-        let config = super::builtin_agent_config(key).expect("readonly delegate config");
-        assert_eq!(config.max_iterations, 50_000);
-    }
-    let coder = super::builtin_agent_config("coder").expect("coder config");
-    assert_eq!(coder.max_iterations, 50_000);
     let planner = super::builtin_agent_config("task-plan-master").expect("task planner config");
     assert!(planner.builtin);
     assert_eq!(planner.mode, "primary");
@@ -496,8 +493,8 @@ fn configured_builtin_override_cannot_broaden_role_safety_boundary() {
     assert!(main.builtin);
     assert_eq!(main.runtime, super::AgentRuntime::Native);
     assert_eq!(main.max_parallel_subagents, 1);
-    assert!(!main.allow_as_subagent);
-    assert_eq!(main.max_depth, 0);
+    assert!(main.allow_as_subagent);
+    assert_eq!(main.max_depth, 1);
     assert!(!main.hidden);
     assert_eq!(main.permission["*"], "deny");
     assert_eq!(main.permission["move_workflow_step"], "allow");
@@ -509,10 +506,10 @@ fn configured_builtin_override_cannot_broaden_role_safety_boundary() {
     let reviewer = merged.get("reviewer").expect("reviewer config");
     assert!(reviewer.allow_as_subagent);
     assert_eq!(reviewer.max_depth, 1);
-    assert_eq!(reviewer.permission["*"], "deny");
+    assert_eq!(reviewer.permission["*"], "allow");
     assert!(reviewer.permission.get("move_workflow_step").is_none());
     assert_eq!(reviewer.max_iterations, 888);
-    assert_eq!(reviewer.allowed_tools, vec!["file_read"]);
+    assert_eq!(reviewer.allowed_tools, ["shell", "file_read"]);
     assert_eq!(reviewer.provider, "openrouter");
     assert_eq!(reviewer.model, "review-model");
 }
@@ -539,7 +536,7 @@ fn merged_builtin_subagent_opt_out_preserves_other_roles() {
     assert!(!merged["researcher"].allow_as_subagent);
     assert!(merged["researcher"].enabled);
     assert!(!merged["coder"].enabled);
-    assert!(!merged["main"].allow_as_subagent);
+    assert!(merged["main"].allow_as_subagent);
     assert!(merged["reviewer"].allow_as_subagent);
     assert!(merged["reviewer"].enabled);
 }
@@ -574,7 +571,7 @@ fn main_tool_defaults_include_optional_capabilities_and_preserve_cancellations()
 #[test]
 fn builtin_discovery_selection_respects_saved_omissions_and_role_permissions() {
     for spec in super::BUILTIN_AGENT_SPECS {
-        if spec.kind == super::BuiltinAgentKind::Butler {
+        if spec.allowed_tools.is_empty() {
             continue;
         }
         let mut agent = super::builtin_agent_config(spec.key).unwrap();

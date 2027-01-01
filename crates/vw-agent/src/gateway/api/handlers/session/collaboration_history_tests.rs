@@ -93,6 +93,37 @@ async fn collab_17_http_scope_version_archive_and_exact_stop() {
     missing.run.request_id = "missing-request".into();
     store.register_collaboration(&project, principal, "missing", false, "owner", &missing).unwrap();
     let streams = global_stream_store();
+    let pending_id = uuid::Uuid::new_v4().to_string();
+    let pending = streams
+        .open_collaboration(
+            &CollaborationScope::new(project.clone(), principal).unwrap(),
+            &pending_id,
+            &CollaborationRequest {
+                parent_session_id: None,
+                body: Value::Null,
+                permissions: Value::Null,
+                model: Value::Null,
+            },
+            None,
+        )
+        .unwrap();
+    let response = router::<()>()
+        .layer(Extension(tenant.clone()))
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/chat/collaboration/stream/{pending_id}/stop"))
+                .header("x-directory", dir.as_str())
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"parent_session_id":null}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(pending.subscription.pending_cancellation(), Some(true));
+    drop(pending);
+
     let producer = streams
         .open_collaboration(
             &CollaborationScope::new(project.clone(), principal).unwrap(),

@@ -676,8 +676,21 @@ pub(super) async fn collaboration_stream(
     if let Some(producer) = opened.producer {
         let session = opened.session;
         body.session_id = Some(session.clone().into());
-        let ((authenticated, (provider, _)), verified) =
-            Host::authenticated_tool_context(&tenant, Some(&session), &headers, local).await;
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        producer.install_cancellation(move || stop.cancel());
+        let ((authenticated, (provider, _)), verified) = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                producer.publish(
+                    json!({"type":"chat.error","session_id":session,"error":RunError::Cancelled})
+                        .to_string(),
+                    true,
+                );
+                return Ok(opened.response);
+            }
+            context = Host::authenticated_tool_context(&tenant, Some(&session), &headers, local) => context,
+        };
         if verified != principal
             || authenticated.as_ref().is_some_and(|ctx| {
                 ctx.session() != session
@@ -693,9 +706,6 @@ pub(super) async fn collaboration_stream(
             worktree: project.worktree.clone(),
             project,
         };
-        let cancel = CancellationToken::new();
-        let stop = cancel.clone();
-        producer.install_cancellation(move || stop.cancel());
         let producer = Arc::new(producer);
         // The producer owns the turn independently of the HTTP response lifetime.
         tokio::spawn(async move {
@@ -719,6 +729,11 @@ pub(super) async fn collaboration_stream(
             tokio::pin!(work);
             let result = tokio::select! {
                 result = &mut work => result,
+                _ = cancel.cancelled() => {
+                    // Allow cooperative cleanup, but do not leave the SSE open on a stuck step.
+                    tokio::time::timeout(std::time::Duration::from_secs(10), &mut work).await
+                        .unwrap_or_else(|_| Ok(Err(fail(RunError::Cancelled))))
+                }
                 _ = tokio::time::sleep(std::time::Duration::from_secs(1800)) => {
                     cancel.cancel();
                     tokio::time::timeout(std::time::Duration::from_secs(10), &mut work).await
@@ -756,8 +771,11 @@ async fn produce_collaboration(
     producer: Arc<ResumableProducer>,
     cancel: CancellationToken,
 ) -> Result<(), ApiError> {
-    let (parent, policy) =
-        collaboration_io::Parent::prepare::<Host>(&request, dir, &mut body).await?;
+    let (parent, policy) = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err(fail(RunError::Cancelled)),
+        prepared = collaboration_io::Parent::prepare::<Host>(&request, dir, &mut body) => prepared?,
+    };
     let session = &parent.history.id;
     let (provider, model) =
         parent.model.split_once('/').ok_or_else(|| fail(RunError::MissingModel))?;

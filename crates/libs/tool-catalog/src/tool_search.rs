@@ -42,8 +42,15 @@ impl ToolDiscoverySession {
         self.catalog.contains(id) && (id != TOOL_SEARCH_ID || self.search_enabled)
     }
 
-    pub fn is_deferred_builtin(&self, id: &str) -> bool {
-        self.search_enabled && self.catalog.is_deferred_builtin(id)
+    pub fn delegation_candidates(&self) -> Vec<String> {
+        self.catalog.delegation_candidates()
+    }
+
+    pub fn deferred_source(&self, id: &str) -> Option<vw_api_tools::ToolSource> {
+        if !self.search_enabled {
+            return None;
+        }
+        self.catalog.deferred_source(id)
     }
 
     pub fn search_tool(&self) -> ToolSearchTool {

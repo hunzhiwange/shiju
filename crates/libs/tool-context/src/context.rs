@@ -526,12 +526,20 @@ impl<H: ContextHost> ToolUseContext<H> {
             && self.tool_exposure_snapshot.as_ref().is_none_or(|ids| ids.contains(id))
     }
 
+    pub fn delegable_tool_ids(&self) -> Vec<String> {
+        let Some(discovery) = &self.tool_discovery else { return Vec::new() };
+        H::discovery_delegation_candidates(discovery)
+            .into_iter()
+            .filter(|id| self.tool_is_delegable(id))
+            .collect()
+    }
+
     pub fn tool_is_delegable(&self, id: &str) -> bool {
         self.tool_is_authorized(id)
             && (self.tool_exposure_snapshot.as_ref().is_none_or(|ids| ids.contains(id))
                 || (self.tool_is_exposed("tool_search")
                     && self.tool_discovery.as_ref().is_some_and(|discovery| {
-                        H::discovery_deferred_builtin(discovery, id)
+                        H::discovery_deferred_delegable(discovery, id)
                     })))
     }
 

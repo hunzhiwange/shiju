@@ -41,7 +41,10 @@ pub trait ContextHost: Clone + HostValue + 'static {
     fn permission_action(policy: &Self::EffectiveDefaults, permission: &str, aliases: &[String], pattern: &str) -> permission_types::Action;
     fn catalog_authorizes(catalog: &Self::ToolCatalogSnapshot, id: &str) -> bool;
     fn discovery_authorizes(discovery: &Self::ToolDiscoverySession, id: &str) -> bool;
-    fn discovery_deferred_builtin(_discovery: &Self::ToolDiscoverySession, _id: &str) -> bool {
+    fn discovery_delegation_candidates(_discovery: &Self::ToolDiscoverySession) -> Vec<String> {
+        Vec::new()
+    }
+    fn discovery_deferred_delegable(_discovery: &Self::ToolDiscoverySession, _id: &str) -> bool {
         false
     }
     fn catalog_registry(catalog: &Self::ToolCatalogSnapshot) -> Vec<Box<dyn Tool>>;

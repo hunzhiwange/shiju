@@ -137,10 +137,20 @@ impl ToolDiscoveryCatalog {
         self.snapshot.specs.contains_key(id)
     }
 
-    pub(crate) fn is_deferred_builtin(&self, id: &str) -> bool {
-        self.snapshot.specs.get(id).is_some_and(|spec| {
-            spec.source == vw_api_tools::ToolSource::Builtin && spec.exposure.is_deferred()
-        })
+    pub(crate) fn delegation_candidates(&self) -> Vec<String> {
+        self.snapshot.specs.values()
+            .filter(|spec| {
+                spec.source != vw_api_tools::ToolSource::Client
+                    && (spec.exposure.is_direct() || spec.exposure.is_deferred())
+                    && spec.id != "AgentTool"
+            })
+            .map(|spec| spec.id.clone())
+            .collect()
+    }
+
+    pub(crate) fn deferred_source(&self, id: &str) -> Option<vw_api_tools::ToolSource> {
+        let spec = self.snapshot.specs.get(id)?;
+        spec.exposure.is_deferred().then_some(spec.source)
     }
 
     pub fn deferred_builtin_names(&self) -> Vec<&str> {

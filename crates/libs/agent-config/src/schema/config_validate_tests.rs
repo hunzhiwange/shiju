@@ -464,7 +464,7 @@ fn builtin_document_agent_toggle_preserves_default_skills() {
             assert_eq!(agent.enabled, enabled);
             assert!(agent.builtin);
             assert_eq!(agent.mode, "primary");
-            assert!(!agent.allow_as_subagent);
+            assert!(agent.allow_as_subagent);
             assert!(agent.allowed_skills.iter().map(String::as_str).eq(skills.iter().copied()));
             assert_eq!(
                 agent.defaults.skills,

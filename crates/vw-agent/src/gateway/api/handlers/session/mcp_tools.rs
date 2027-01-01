@@ -88,18 +88,12 @@ async fn discover(
         .await;
         connections.shutdown();
 
-        let exact_mcp_tools = agent
-            .allowed_tools
-            .iter()
-            .filter(|id| config_tools::is_mcp_dynamic_tool_id(id))
-            .collect::<std::collections::HashSet<_>>();
         let mut items = tools
             .into_iter()
             .map(|tool| tool.spec())
             .filter(|spec| {
                 spec.source == ToolSource::Mcp
                     && (spec.exposure.is_direct() || spec.exposure.is_deferred())
-                    && (exact_mcp_tools.is_empty() || exact_mcp_tools.contains(&spec.id))
             })
             .map(|spec| SessionMcpTool {
                 id: spec.id,

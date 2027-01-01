@@ -243,31 +243,8 @@ pub struct BuiltinAgentSpec {
     pub max_iterations: usize,
 }
 
-const READONLY_CODE_TOOLS: &[&str] =
-    &["file_read", "glob", "grep", "computer_control", "tool_search"];
-const RESEARCHER_TOOLS: &[&str] = &[
-    "file_read",
-    "glob",
-    "grep",
-    "web_fetch",
-    "web_search_tool",
-    "pdf_read",
-    "computer_control",
-    "tool_search",
-];
-const CODER_TOOLS: &[&str] = &[
-    "file_read",
-    "file_write",
-    "file_edit",
-    "apply_patch",
-    "bash",
-    "bash_wait",
-    "bash_cancel",
-    "glob",
-    "grep",
-    "computer_control",
-    "tool_search",
-];
+// Workers inherit the parent's delegable tools; this layer adds no role-specific denies.
+const WORKER_PERMISSION: &str = r#"{"*":"allow"}"#;
 const MAIN_TOOLS: &[&str] = config_tools::DEFAULT_ENABLED_TOOL_IDS;
 const DOCUMENT_TOOLS: &[&str] = &[
     "file_read",
@@ -295,33 +272,6 @@ const TASK_PLAN_TOOLS: &[&str] = &[
     "tool_search",
 ];
 
-const READONLY_PERMISSION: &str = r#"{
-    "*": "deny",
-    "file_read": "allow",
-    "glob": "allow",
-    "grep": "allow"
-}"#;
-const RESEARCHER_PERMISSION: &str = r#"{
-    "*": "deny",
-    "file_read": "allow",
-    "glob": "allow",
-    "grep": "allow",
-    "web_fetch": "allow",
-    "web_search_tool": "allow",
-    "pdf_read": "allow"
-}"#;
-const CODER_PERMISSION: &str = r#"{
-    "*": "deny",
-    "file_read": "allow",
-    "file_write": "allow",
-    "file_edit": "allow",
-    "apply_patch": "allow",
-    "bash": "allow",
-    "bash_wait": "allow",
-    "bash_cancel": "allow",
-    "glob": "allow",
-    "grep": "allow"
-}"#;
 const MAIN_PERMISSION: &str = r#"{
     "*": "deny",
     "AgentTool": "allow",
@@ -371,9 +321,9 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         default_enabled: true,
         mode: "primary",
         hidden: false,
-        allow_as_subagent: false,
+        allow_as_subagent: true,
         max_parallel_subagents: DEFAULT_MAX_PARALLEL_SUBAGENTS,
-        max_depth: 0,
+        max_depth: 1,
         allowed_tools: MAIN_TOOLS,
         permission: MAIN_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
@@ -388,9 +338,9 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         default_enabled: true,
         mode: "primary",
         hidden: false,
-        allow_as_subagent: false,
+        allow_as_subagent: true,
         max_parallel_subagents: DEFAULT_MAX_PARALLEL_SUBAGENTS,
-        max_depth: 0,
+        max_depth: 1,
         allowed_tools: &[],
         permission: r#"{"*":"allow"}"#,
         max_iterations: DEFAULT_MAX_ITERATIONS,
@@ -408,8 +358,8 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         allow_as_subagent: true,
         max_parallel_subagents: 1,
         max_depth: 1,
-        allowed_tools: RESEARCHER_TOOLS,
-        permission: RESEARCHER_PERMISSION,
+        allowed_tools: &[],
+        permission: WORKER_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -425,14 +375,14 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         allow_as_subagent: true,
         max_parallel_subagents: 1,
         max_depth: 1,
-        allowed_tools: CODER_TOOLS,
-        permission: CODER_PERMISSION,
+        allowed_tools: &[],
+        permission: WORKER_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
         key: "reviewer",
         label: "代码审查",
-        description: "只读审查代码、测试与风险，给出有证据的缺陷报告。",
+        description: "审查代码、测试与风险，给出有证据的缺陷报告。",
         kind: BuiltinAgentKind::Worker,
         system_prompt: None,
         default_skills: &[],
@@ -442,14 +392,14 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         allow_as_subagent: true,
         max_parallel_subagents: 1,
         max_depth: 1,
-        allowed_tools: READONLY_CODE_TOOLS,
-        permission: READONLY_PERMISSION,
+        allowed_tools: &[],
+        permission: WORKER_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
         key: "explore",
         label: "代码探索",
-        description: "只读搜索本地代码、符号与调用关系，返回可操作的定位结果。",
+        description: "搜索本地代码、符号与调用关系，按任务要求执行操作。",
         kind: BuiltinAgentKind::Worker,
         system_prompt: None,
         default_skills: &[],
@@ -459,8 +409,8 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         allow_as_subagent: true,
         max_parallel_subagents: 1,
         max_depth: 1,
-        allowed_tools: READONLY_CODE_TOOLS,
-        permission: READONLY_PERMISSION,
+        allowed_tools: &[],
+        permission: WORKER_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -473,9 +423,9 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         default_enabled: false,
         mode: "primary",
         hidden: false,
-        allow_as_subagent: false,
+        allow_as_subagent: true,
         max_parallel_subagents: 1,
-        max_depth: 0,
+        max_depth: 1,
         allowed_tools: DOCUMENT_TOOLS,
         permission: DOCUMENT_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
@@ -490,9 +440,9 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         default_enabled: false,
         mode: "primary",
         hidden: false,
-        allow_as_subagent: false,
+        allow_as_subagent: true,
         max_parallel_subagents: 1,
-        max_depth: 0,
+        max_depth: 1,
         allowed_tools: DOCUMENT_TOOLS,
         permission: DOCUMENT_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
@@ -507,9 +457,9 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         default_enabled: false,
         mode: "primary",
         hidden: false,
-        allow_as_subagent: false,
+        allow_as_subagent: true,
         max_parallel_subagents: 1,
-        max_depth: 0,
+        max_depth: 1,
         allowed_tools: DOCUMENT_TOOLS,
         permission: DOCUMENT_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
@@ -524,9 +474,9 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         default_enabled: false,
         mode: "primary",
         hidden: false,
-        allow_as_subagent: false,
+        allow_as_subagent: true,
         max_parallel_subagents: 1,
-        max_depth: 0,
+        max_depth: 1,
         allowed_tools: DOCUMENT_TOOLS,
         permission: DOCUMENT_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
@@ -541,9 +491,9 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         default_enabled: true,
         mode: "primary",
         hidden: false,
-        allow_as_subagent: false,
+        allow_as_subagent: true,
         max_parallel_subagents: 1,
-        max_depth: 0,
+        max_depth: 1,
         allowed_tools: TASK_PLAN_TOOLS,
         permission: TASK_PLAN_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
@@ -558,9 +508,9 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         default_enabled: true,
         mode: "primary",
         hidden: false,
-        allow_as_subagent: false,
+        allow_as_subagent: true,
         max_parallel_subagents: 1,
-        max_depth: 0,
+        max_depth: 1,
         allowed_tools: MAIN_TOOLS,
         permission: MAIN_PERMISSION,
         max_iterations: DEFAULT_MAX_ITERATIONS,
@@ -645,12 +595,18 @@ pub fn merged_agent_configs(
             builtin.defaults = value.defaults.clone();
             builtin.enabled = value.enabled;
             builtin.allow_as_subagent &= value.allow_as_subagent;
-            if spec.allow_as_subagent && !value.allowed_tools.is_empty() {
-                let bash_selected = value.allowed_tools.iter().any(|tool| tool == "bash");
-                builtin.allowed_tools.retain(|tool| {
-                    value.allowed_tools.contains(tool)
-                        || (bash_selected && matches!(tool.as_str(), "bash_wait" | "bash_cancel"))
-                });
+            if spec.kind == BuiltinAgentKind::Worker {
+                builtin.allowed_tools.clone_from(&value.allowed_tools);
+                if !value.permission.is_null() {
+                    builtin.permission.clone_from(&value.permission);
+                }
+                if value.allowed_tools.iter().any(|tool| tool == "bash") {
+                    for id in ["bash_wait", "bash_cancel"] {
+                        if !value.allowed_tools.iter().any(|tool| tool == id) {
+                            builtin.allowed_tools.push(id.into());
+                        }
+                    }
+                }
             }
             if spec.kind == BuiltinAgentKind::Specialist && !value.allowed_tools.is_empty() {
                 builtin.allowed_tools.retain(|id| {

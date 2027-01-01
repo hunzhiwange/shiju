@@ -80,6 +80,16 @@ impl History {
         Ok(self.session(id)?.filter(Info::is_user_navigable))
     }
 
+    pub fn stop_pending(&self, request_id: &str, parent: Option<&str>) -> Result<bool, ApiError> {
+        if let Some(id) = parent {
+            let info = self.parent(id)?.ok_or_else(denied)?;
+            if info.time.archived.is_some() || info.is_visible_task() {
+                return Err(denied());
+            }
+        }
+        Ok(global_stream_store().cancel_pending_collaboration(&self.streams, request_id, parent))
+    }
+
     fn pending(&self, run: &CollaborationRun) -> Option<bool> {
         if !active(run.status) {
             return None;

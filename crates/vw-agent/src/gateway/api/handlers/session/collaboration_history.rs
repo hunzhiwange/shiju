@@ -12,6 +12,7 @@ use vw_api_transport::{ProjectScope, TenantScope};
 pub(super) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new()
         .route("/chat/collaboration/runs", get(project_runs))
+        .route("/chat/collaboration/stream/{request_id}/stop", post(stop_pending))
         .route("/session/{session_id}/collaborations", get(session_runs))
         .route("/session/{session_id}/collaborations/{run_id}", get(detail))
         .route("/session/{session_id}/collaborations/{run_id}/stop", post(stop))
@@ -111,6 +112,26 @@ async fn detail(
 ) -> Result<Json<CollaborationDetail>, ApiError> {
     authorized(tenant, headers, query, Some(parent), move |h, parent, _| {
         h.detail(&parent.ok_or_else(denied)?, &id, None)
+    })
+    .await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PendingStop {
+    parent_session_id: Option<String>,
+}
+
+async fn stop_pending(
+    Extension(tenant): Extension<TenantScope>,
+    Path(request_id): Path<String>,
+    headers: HeaderMap,
+    Query(query): Query<HistoryQuery>,
+    Json(body): Json<PendingStop>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    authorized(tenant, headers, query, body.parent_session_id, move |history, parent, _| {
+        let cancelled = history.stop_pending(&request_id, parent.as_deref())?;
+        Ok(serde_json::json!({ "cancelled": cancelled }))
     })
     .await
 }

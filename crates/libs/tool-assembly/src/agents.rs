@@ -1,4 +1,4 @@
-use config_agent::{DEFAULT_MAX_PARALLEL_SUBAGENTS, DelegateAgentConfig, MAX_PARALLEL_SUBAGENTS, merged_agent_configs};
+use config_agent::{DEFAULT_MAX_PARALLEL_SUBAGENTS, DelegateAgentConfig, MAX_PARALLEL_SUBAGENTS};
 use std::collections::HashMap;
 
 pub fn agent_tool_parallel_limit(
@@ -15,7 +15,7 @@ pub fn agent_tool_parallel_limit(
 pub fn enabled_delegate_agents(
     agents: &HashMap<String, DelegateAgentConfig>,
 ) -> HashMap<String, DelegateAgentConfig> {
-    merged_agent_configs(agents)
+    agent_config::catalog::merged_agent_catalog(agents)
         .into_iter()
         .filter(|(_, config)| config.enabled && config.allow_as_subagent)
         .collect()

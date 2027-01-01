@@ -216,19 +216,36 @@ fn child_inherits_only_configured_authorized_tools_without_loading_them_for_pare
     client.exposure = vw_api_tools::ToolExposure::Deferred;
     let mut hidden = ToolSpec::new("hidden", "Hidden", json!({}));
     hidden.exposure = vw_api_tools::ToolExposure::Hidden;
+    let query = "mcp__rustcodegraph__rustcodegraph_query";
+    let sync = "mcp__rustcodegraph__rustcodegraph_sync";
+    let graph = |id: &str| {
+        let mut spec = ToolSpec::new(id, "Graph", json!({}));
+        spec.source = vw_api_tools::ToolSource::Mcp;
+        spec.exposure = vw_api_tools::ToolExposure::Deferred;
+        spec
+    };
     let search = ToolSpec::new("tool_search", "Search", json!({}));
     let parent = ToolUseContext::new("parent", None)
         .with_tool_discovery(Arc::new(ToolDiscoverySession::new(vec![
-            search, edit, client, hidden,
+            search, edit, client, hidden, graph(query), graph(sync),
         ])))
         .with_tool_exposure_snapshot(["tool_search".into()]);
     assert!(!parent.tool_is_exposed("file_edit"));
     assert!(parent.tool_is_delegable("file_edit"));
-    for id in ["file_write", "client", "hidden"] {
+    assert!(!parent.tool_is_exposed(query));
+    assert!(parent.tool_is_delegable(query));
+    assert!(!parent.clone().with_tool_exposure_snapshot(Vec::new()).tool_is_delegable(query));
+    let inherited = parent.delegable_tool_ids();
+    for id in ["file_edit", "tool_search", query, sync] {
+        assert!(inherited.iter().any(|tool| tool == id));
+    }
+    for id in ["file_write", "client", "hidden", "mcp__rustcodegraph__rustcodegraph_node"] {
+        assert!(!inherited.iter().any(|tool| tool == id));
         assert!(!parent.tool_is_delegable(id));
     }
     let child = parent.clone().for_child("child".into(), vec!["file_edit".into()]);
     assert!(!child.tool_is_delegable("tool_search"));
+    assert!(!child.tool_is_delegable(query));
     assert!(!parent.with_tool_exposure_snapshot(Vec::new()).tool_is_delegable("file_edit"));
 }
 

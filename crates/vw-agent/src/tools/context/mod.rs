@@ -60,8 +60,15 @@ impl ContextHost for AgentContextHost {
     fn discovery_authorizes(discovery: &Self::ToolDiscoverySession, id: &str) -> bool {
         discovery.authorizes(id)
     }
-    fn discovery_deferred_builtin(discovery: &Self::ToolDiscoverySession, id: &str) -> bool {
-        discovery.is_deferred_builtin(id)
+    fn discovery_delegation_candidates(discovery: &Self::ToolDiscoverySession) -> Vec<String> {
+        discovery.delegation_candidates()
+    }
+
+    fn discovery_deferred_delegable(discovery: &Self::ToolDiscoverySession, id: &str) -> bool {
+        matches!(
+            discovery.deferred_source(id),
+            Some(vw_api_tools::ToolSource::Builtin | vw_api_tools::ToolSource::Mcp)
+        )
     }
     fn catalog_registry(catalog: &Self::ToolCatalogSnapshot) -> Vec<Box<dyn Tool>> {
         super::toolset::boxed_registry_from_arcs(catalog.tools().to_vec())

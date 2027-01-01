@@ -214,6 +214,24 @@ impl GatewaySessionClient {
         .await
     }
 
+    pub async fn stop_pending_collaboration(
+        &self,
+        request_id: &str,
+        directory: Option<&str>,
+        parent: Option<&str>,
+    ) -> Result<bool, String> {
+        let path = format!(
+            "/v1/chat/collaboration/stream/{}/stop",
+            encode_session_path_segment(required_stream_request_id(request_id)?)
+        );
+        let response: StreamStopResponse = self.transport.post_json(
+            &path,
+            &directory_query(directory),
+            &serde_json::json!({ "parent_session_id": parent }),
+        ).await?;
+        Ok(response.cancelled)
+    }
+
     pub async fn chat_stream_stop(&self, request_id: &str) -> Result<bool, String> {
         let path = format!(
             "/v1/chat/stream/{}/stop",

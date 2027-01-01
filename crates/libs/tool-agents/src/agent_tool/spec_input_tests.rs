@@ -171,7 +171,8 @@ fn default_agent_tool_schema_uses_chinese_role_catalog() {
 
     let description =
         schema["properties"]["agent"]["description"].as_str().expect("agent description");
-    for expected in ["代码实现", "代码探索", "资料研究", "代码审查", "只读审查代码、测试与风险"]
+    assert!(!description.contains("只读审查"));
+    for expected in ["代码实现", "代码探索", "资料研究", "代码审查", "审查代码、测试与风险"]
     {
         assert!(description.contains(expected), "schema should contain {expected}: {description}");
     }

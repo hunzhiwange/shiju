@@ -110,8 +110,7 @@ pub fn static_prompt_specs(specs: Vec<ToolSpec>) -> Vec<ToolSpec> {
 pub struct TurnToolExposure {
     agent: Option<&'static BuiltinAgentSpec>,
     media: bool,
-    memo: bool,
-    sticky: bool,
+    selected_tools: std::collections::BTreeSet<String>,
     scheduled: bool,
     task_reply: bool,
     delegated: bool,
@@ -139,8 +138,7 @@ impl TurnToolExposure {
         Self {
             agent: context.agent_name().and_then(config_agent::builtin_agent_spec),
             media: context.media_model_selection().is_some(),
-            memo: session_selected_tool(query, config_tools::MEMO_CREATE_TOOL_ID),
-            sticky: session_selected_tool(query, config_tools::STICKY_CREATE_TOOL_ID),
+            selected_tools: session_selected_tools(query),
             scheduled,
             task_reply: context.is_task_reply(),
             delegated: context.is_delegated(),
@@ -200,7 +198,9 @@ impl TurnToolExposure {
         if (permitted("rg --files") || permitted("find . -type f"))
             && (permitted("rg -n pattern .") || permitted("grep -rn pattern ."))
         {
-            for spec in specs.iter_mut().filter(|spec| coding_file_tool(spec)) {
+            for spec in specs.iter_mut().filter(|spec| {
+                coding_file_tool(spec) && !self.selected_tools.contains(&spec.id)
+            }) {
                 spec.exposure = ToolExposure::Deferred;
             }
         }
@@ -215,7 +215,7 @@ impl TurnToolExposure {
         match agent.kind {
             BuiltinAgentKind::Main => false,
             BuiltinAgentKind::Butler => !matches!(id, "file_read" | "skill" | "AskUserQuestion"),
-            _ if agent.key == SHIJU_NATIVE_AGENT_KEY => false,
+            _ if agent.key == SHIJU_NATIVE_AGENT_KEY || agent.allowed_tools.is_empty() => false,
             _ => {
                 !agent.allowed_tools.contains(&id)
                     && !spec
@@ -232,11 +232,13 @@ impl TurnToolExposure {
         specs
             .into_iter()
             .filter_map(|spec| {
-                if spec.source != ToolSource::Builtin {
+                let mut spec = registered_spec(spec);
+                let selected = self.selected_tools.contains(&spec.id);
+                if spec.source == ToolSource::Client {
                     return Some(spec);
                 }
-                let mut spec = registered_spec(spec);
                 let direct = match spec.id.as_str() {
+                    _ if spec.source == ToolSource::Mcp => false,
                     TOOL_SEARCH_ID if self.search_denied => return None,
                     "batch" if self.batch_denied || self.delegated => return None,
                     "move_workflow_step" if self.task_reply || !self.can_move => return None,
@@ -246,17 +248,19 @@ impl TurnToolExposure {
                     id if scheduling_tool(id) => butler || self.scheduled,
                     id if research_tool(id) => key == Some("researcher"),
                     "pdf_read" => self.pdf || matches!(key, Some("researcher" | "office-pdf")),
-                    config_tools::MEMO_CREATE_TOOL_ID => self.memo,
-                    config_tools::STICKY_CREATE_TOOL_ID => self.sticky,
                     ids::MEDIA_SUBMIT_TOOL_ID | ids::MEDIA_STATUS_TOOL_ID => {
                         self.media || self.image
                     }
                     "image_asset_read" => self.image,
                     _ => false,
                 };
-                if direct && spec.exposure == ToolExposure::Deferred {
-                    spec.exposure = ToolExposure::Direct;
-                } else if !direct
+                if direct || selected {
+                    spec.exposure = match spec.exposure {
+                        ToolExposure::Deferred => ToolExposure::Direct,
+                        ToolExposure::DeferredModelOnly => ToolExposure::DirectModelOnly,
+                        other => other,
+                    };
+                } else if spec.source == ToolSource::Builtin
                     && spec.exposure == ToolExposure::Direct
                     && self.defer_for_agent(&spec)
                 {
@@ -268,22 +272,24 @@ impl TurnToolExposure {
     }
 }
 
-fn session_selected_tool(query: &str, target: &str) -> bool {
-    let Some((_, tail)) = query.split_once("<session_control_selection>") else {
-        return false;
+// Selection changes visibility only. The request catalog and permission checks still apply.
+fn session_selected_tools(query: &str) -> std::collections::BTreeSet<String> {
+    let Some((_, tail)) = query.rsplit_once("<session_control_selection>") else {
+        return Default::default();
     };
     let Some((block, _)) = tail.split_once("</session_control_selection>") else {
-        return false;
+        return Default::default();
     };
-    block.lines().any(|line| {
-        let trimmed = line.trim();
-        let Some(items) =
-            trimmed.strip_prefix("工具：").or_else(|| trimmed.strip_prefix("工具:"))
-        else {
-            return false;
-        };
-        items.split([',', '，']).map(str::trim).any(|id| id == target)
-    })
+    block.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            line.strip_prefix("工具：").or_else(|| line.strip_prefix("工具:"))
+        })
+        .flat_map(|items| items.split([',', '，']))
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn markers<'a>(query: &'a str, prefix: &'static str) -> impl Iterator<Item = &'a str> {

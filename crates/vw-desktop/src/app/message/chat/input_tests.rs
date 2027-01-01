@@ -184,8 +184,8 @@ async fn quick_message_selection_dispatches_fill_send_and_session_actions() {
     assert_eq!(app.current_session_runtime().input_editor.text(), "继续推进");
     assert!(matches!(
         collect_task_messages(send_task).await.as_slice(),
-        [Message::Chat(ChatMessage::SendPressed)]
-    ));
+        [Message::Chat(__inner)]
+     if matches!(__inner.as_ref(), ChatMessage::SendPressed)));
 
     let fill_task = super::update(&mut app, ChatMessage::QuickMessageSelected(1));
     assert_eq!(app.current_session_runtime().input_editor.text(), "继续推进\n仔细检查");
@@ -218,16 +218,14 @@ async fn quick_message_selection_dispatches_fill_send_and_session_actions() {
     assert_eq!(app.session_state.input_popovers.quick_message_group, None);
     assert!(matches!(
         collect_task_messages(create_task).await.as_slice(),
-        [Message::Project(message::ProjectMessage::ProjectCreateSession(path))]
-            if path == "/workspace/project"
-    ));
+        [Message::Project(__inner)]
+            if matches!(__inner.as_ref(), message::ProjectMessage::ProjectCreateSession(path) if path == "/workspace/project")));
 
     let summarize_task = super::update(&mut app, ChatMessage::QuickMessageSelected(3));
     assert!(matches!(
         collect_task_messages(summarize_task).await.as_slice(),
-        [Message::Chat(ChatMessage::CompactSessionRequested { session_id, project_path })]
-            if session_id == "session-1" && project_path == "/workspace/session-worktree"
-    ));
+        [Message::Chat(__inner)]
+            if matches!(__inner.as_ref(), ChatMessage::CompactSessionRequested { session_id, project_path } if session_id == "session-1" && project_path == "/workspace/session-worktree")));
 
     app.navigation_tabs.project_path = None;
     let missing_project_task = super::update(&mut app, ChatMessage::QuickMessageSelected(2));
@@ -269,49 +267,45 @@ async fn quick_message_git_actions_reuse_panel_workflows_and_validate_empty_stat
         collect_task_messages(super::update(&mut app, ChatMessage::QuickMessageSelected(0))).await;
     assert!(matches!(
         refresh.as_slice(),
-        [Message::Project(message::ProjectMessage::FileManagerRefreshChanges)]
-    ));
+        [Message::Project(__inner)]
+     if matches!(__inner.as_ref(), message::ProjectMessage::FileManagerRefreshChanges)));
 
     app.git.git_changed_files = vec!["src/lib.rs".to_string(), "src/main.rs".to_string()];
     let select_all =
         collect_task_messages(super::update(&mut app, ChatMessage::QuickMessageSelected(1))).await;
     assert!(matches!(
         select_all.as_slice(),
-        [Message::Git(message::GitMessage::SelectAllVisibleFileLines(files))]
-            if files == &app.git.git_changed_files
-    ));
+        [Message::Git(__inner)]
+            if matches!(__inner.as_ref(), message::GitMessage::SelectAllVisibleFileLines(files) if files == &app.git.git_changed_files)));
 
     let invert =
         collect_task_messages(super::update(&mut app, ChatMessage::QuickMessageSelected(2))).await;
     assert!(matches!(
         invert.as_slice(),
-        [Message::Git(message::GitMessage::InvertVisibleFileLines(files))]
-            if files == &app.git.git_changed_files
-    ));
+        [Message::Git(__inner)]
+            if matches!(__inner.as_ref(), message::GitMessage::InvertVisibleFileLines(files) if files == &app.git.git_changed_files)));
 
     let commit =
         collect_task_messages(super::update(&mut app, ChatMessage::QuickMessageSelected(5))).await;
     assert!(matches!(
         commit.as_slice(),
-        [Message::Chat(ChatMessage::GenerateGitCommitMessage {
+        [Message::Chat(__inner)] if matches!(__inner.as_ref(), ChatMessage::GenerateGitCommitMessage {
             project_path,
             action: crate::app::state::QuickMessageGitCommitAction::CommitSelected,
-        })] if project_path == "/workspace/project"
-    ));
+        } if project_path == "/workspace/project")));
 
     let stage_all =
         collect_task_messages(super::update(&mut app, ChatMessage::QuickMessageSelected(3))).await;
-    assert!(matches!(stage_all.as_slice(), [Message::Git(message::GitMessage::StageAll)]));
+    assert!(matches!(stage_all.as_slice(), [Message::Git(__inner)] if matches!(__inner.as_ref(), message::GitMessage::StageAll)));
 
     let stage_and_commit =
         collect_task_messages(super::update(&mut app, ChatMessage::QuickMessageSelected(4))).await;
     assert!(matches!(
         stage_and_commit.as_slice(),
-        [Message::Chat(ChatMessage::GenerateGitCommitMessage {
+        [Message::Chat(__inner)] if matches!(__inner.as_ref(), ChatMessage::GenerateGitCommitMessage {
             project_path,
             action: crate::app::state::QuickMessageGitCommitAction::StageAllAndCommit,
-        })] if project_path == "/workspace/project"
-    ));
+        } if project_path == "/workspace/project")));
 
     app.git.git_changed_files.clear();
     let empty_selection =
@@ -398,12 +392,12 @@ async fn shiju_skill_selection_validates_catalog_and_toggles_multiple_items() {
     assert_eq!(messages.len(), 2);
     assert!(messages.iter().any(|message| matches!(
         message,
-        Message::SkillHub(message::SkillHubMessage::EnsureInstalledSkillsLoaded)
-    )));
+        Message::SkillHub(__inner)
+     if matches!(__inner.as_ref(), message::SkillHubMessage::EnsureInstalledSkillsLoaded))));
     assert!(messages.iter().any(|message| matches!(
         message,
-        Message::Account(message::AccountMessage::PrepareNativeShijuSkill)
-    )));
+        Message::Account(__inner)
+     if matches!(__inner.as_ref(), message::AccountMessage::PrepareNativeShijuSkill))));
 
     let _ = super::update(&mut app, ChatMessage::SelectShijuSkill(999));
     assert!(app.current_session_runtime().tool_selector.selected_shiju_skills().is_empty());
@@ -780,6 +774,26 @@ fn matching_scroll_callback_preserves_turn_focus() {
 }
 
 #[test]
+fn first_turn_follows_rendered_overflow_before_height_estimates_catch_up() {
+    let (mut app, _) = crate::app::App::new();
+    app.chat_view.chat = vec![
+        chat_entry(ChatRole::User, "question"),
+        chat_entry(ChatRole::Assistant, "answer"),
+    ];
+    app.chat_view.chat_virtualizer = ChatVirtualizer::from_estimated_heights(&[100.0, 120.0]);
+    assert!(super::focus_chat_on_turn(&mut app, 0));
+
+    let _ = super::input::update(
+        &mut app,
+        ChatMessage::ScrollChanged { offset_y: 0.0, absolute_offset_y: 0.0, viewport_h: 300.0 },
+    );
+
+    assert!(app.chat_view.chat_auto_scroll);
+    assert_eq!(app.chat_view.chat_virtualizer.turn_focus_user_index(), None);
+    assert_eq!(app.chat_view.chat_virtualizer.scroll_mode(), ChatScrollMode::TailSticky);
+}
+
+#[test]
 fn stale_tail_relative_callback_preserves_turn_focus_after_stream_growth() {
     let (mut app, _) = crate::app::App::new();
     app.chat_view.chat = vec![
@@ -817,8 +831,16 @@ fn manual_scroll_and_explicit_navigation_release_turn_focus() {
     app.chat_view.chat_auto_scroll = false;
 
     let manual_absolute_y = app.chat_view.chat_virtualizer.max_scroll_top_px() * 0.5;
-    let _ = super::input::apply_chat_scroll_changed(&mut app, 0.5, manual_absolute_y, 300.0);
+    let _ = super::input::update(
+        &mut app,
+        ChatMessage::ScrollChanged {
+            offset_y: 0.5,
+            absolute_offset_y: manual_absolute_y,
+            viewport_h: 300.0,
+        },
+    );
 
+    assert!(!app.chat_view.chat_auto_scroll);
     assert_eq!(app.chat_view.chat_virtualizer.turn_focus_user_index(), None);
 
     app.chat_view.chat_virtualizer.focus_turn_on_user(1);
@@ -958,9 +980,9 @@ fn typing_during_request_does_not_clone_runtime_or_prepare_transcript_chunks() {
         let event = ChatMessage::InputEditorAction(text_editor::Action::Edit(
             text_editor::Edit::Insert(character),
         ));
-        app.prepare_session_ui_projection(&Message::Chat(event.clone()));
+        app.prepare_session_ui_projection(&Message::Chat(Box::new(event.clone())));
         let _ = super::update(&mut app, event);
-        app.prepare_session_ui_projection(&Message::Chat(ChatMessage::SubmitTick));
+        app.prepare_session_ui_projection(&Message::Chat(Box::new(ChatMessage::SubmitTick)));
         let _ = super::update(&mut app, ChatMessage::SubmitTick);
     }
     assert_eq!(app.current_session_runtime_ref().unwrap().input_editor.text(), input);

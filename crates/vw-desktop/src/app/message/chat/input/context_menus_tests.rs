@@ -267,3 +267,49 @@ fn message_context_menu_add_to_memos_and_stickies_closes_menu() {
     let _task = handle_add_context_menu_text_to_memos(&mut app);
     assert!(app.session_state.chat_context_menu.text.is_empty());
 }
+
+#[test]
+fn clipboard_round_trip_selects_only_available_context_and_keeps_files_atomic() {
+    use crate::app::state::{SkillsCatalogItem, SkillsCatalogKind};
+    use desktop_chat_input::input_panel::input_menu::marked_selection;
+    let mut app = test_app();
+    app.agents_settings.entries.clear();
+    app.agents_settings.available_tools = vec!["read".into()];
+    app.agents_settings.registered_tools = None;
+    app.skills_settings.catalog = vec![SkillsCatalogItem {
+        id: "bundled:shiju-cli-workbench".into(),
+        title: "shiju-cli-workbench".into(),
+        description: String::new(),
+        kind: SkillsCatalogKind::Personal,
+        resource_count: 0,
+        installed: true,
+        enabled: true,
+        source: "test".into(),
+        source_path: None,
+    }];
+    let text =
+        "[[skill:bundled:shiju-cli-workbench]]看[[tool:read]] [[tool:unknown]] @\"目录/a b.rs:3\"";
+    handle_clipboard_paste_resolved(&mut app, ClipboardPastePayload::Text(text.to_owned()));
+    assert!(!app.input_suggestions.show_file_search);
+    handle_select_all_input(&mut app);
+    let runtime = app.current_session_runtime();
+    assert_eq!(runtime.input_editor.text(), "看 [[tool:unknown]] @\"目录/a b.rs:3\"");
+    assert_eq!(marked_selection(&runtime.input_editor, &runtime.tool_selector), text);
+    assert!(runtime.collaboration.mentions().is_empty());
+    handle_cut_input_selection(&mut app);
+    let runtime = app.current_session_runtime();
+    assert!(runtime.input_editor.text().is_empty());
+    assert!(!runtime.tool_selector.has_manual_context_selection());
+}
+
+#[test]
+fn standalone_tag_can_be_selected_and_cut_without_source_text() {
+    use desktop_chat_input::input_panel::input_menu::marked_selection;
+    let mut app = test_app();
+    app.current_session_runtime_mut().tool_selector.select_manual_skill("review");
+    handle_select_all_input(&mut app);
+    let runtime = app.current_session_runtime();
+    assert_eq!(marked_selection(&runtime.input_editor, &runtime.tool_selector), "[[skill:review]]");
+    handle_cut_input_selection(&mut app);
+    assert!(!app.current_session_runtime().tool_selector.has_manual_context_selection());
+}

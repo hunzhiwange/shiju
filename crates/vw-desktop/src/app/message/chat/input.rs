@@ -2,6 +2,7 @@ mod clipboard;
 mod context_menus;
 pub(crate) mod file_menu;
 mod editor_actions;
+pub(super) mod orchestration;
 pub(crate) mod file_search;
 mod shared;
 mod slash_palette;
@@ -111,6 +112,16 @@ pub(super) fn append_media_prompt(
     shared::focus_input_editor(app)
 }
 
+// The gateway qualifies bundled IDs when a local skill has the same name.
+fn bundled_skill_id(app: &App, id: &str) -> String {
+    let bundled_id = format!("bundled:{id}");
+    if app.skills_settings.catalog.iter().any(|skill| skill.id == bundled_id) {
+        bundled_id
+    } else {
+        id.to_owned()
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn select_bundled_skill(
     app: &mut App,
@@ -118,15 +129,14 @@ fn select_bundled_skill(
     prompt: String,
     replace_prompt: Option<&str>,
 ) -> Task<Message> {
-    // The gateway qualifies bundled IDs when a local skill has the same name.
-    let bundled_id = format!("bundled:{id}");
-    let skill_id = if app.skills_settings.catalog.iter().any(|skill| skill.id == bundled_id) {
-        bundled_id.as_str()
-    } else {
-        id
-    };
+    let skill_id = bundled_skill_id(app, id);
+    let editor = app.current_session_runtime_ref()
+        .map_or(&app.session_state.input_editor, |runtime| &runtime.input_editor);
+    let caret = desktop_session::session::agent::cursor_byte(&editor.text(), editor.cursor().position);
     let focus = append_media_prompt(app, prompt, None, replace_prompt);
-    app.current_session_runtime_mut().tool_selector.select_manual_skill(skill_id);
+    let runtime = app.current_session_runtime_mut();
+    runtime.tool_selector.select_manual_skill(&skill_id);
+    runtime.tool_selector.sync_context_positions(&runtime.input_editor.text(), caret);
     focus
 }
 
@@ -137,10 +147,16 @@ fn git_quick_action_path(app: &App) -> Option<String> {
 }
 
 pub(crate) fn employee_commands_available(app: &App) -> bool {
-    app.current_session_runtime_ref().is_some_and(|runtime| {
+    employee_commands_for(app.current_session_runtime_ref(), app.session_state.active_session_id.as_deref())
+}
+
+pub(crate) fn employee_commands_for(
+    runtime: Option<&crate::app::state::SessionRuntimeState>, session: Option<&str>,
+) -> bool {
+    runtime.is_some_and(|runtime| {
         runtime.is_employee_chat()
             && (runtime.employee_target.is_some()
-                || (app.session_state.active_session_id.is_some() && runtime.draft.is_none()))
+                || (session.is_some() && runtime.draft.is_none()))
     })
 }
 
@@ -250,67 +266,34 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             select_bundled_skill(app, "git-commit", prompt.to_owned(), replace)
         }
         #[cfg(not(target_arch = "wasm32"))]
-        ChatMessage::SelectComputerControl => {
+        ChatMessage::SelectComputerControl
+        | ChatMessage::SelectMemoCreate
+        | ChatMessage::SelectStickyCreate => {
             app.session_state.input_popovers.set_media_shortcuts(false);
             let runtime = app.current_session_runtime();
             if runtime.acp_agent.is_some() || runtime.is_employee_chat() {
                 return Task::none();
             }
-            app.computer_control_settings
-                .reset_for_endpoint(&crate::app::gateway_client_endpoint());
-            if app
-                .computer_control_settings
-                .status
-                .as_ref()
-                .is_some_and(|status| !status.native_apps.enabled)
-            {
-                return Task::done(Message::View(message::ViewMessage::OpenSystemSettingsTab(
-                    desktop_settings_shell::SystemTab::ComputerControl,
-                )));
-            }
-
-            let tool_id = config_tools::COMPUTER_CONTROL_TOOL_ID;
-            if app
-                .session_allowed_tools_for_request(&runtime)
-                .is_some_and(|tools| !tools.iter().any(|id| id == tool_id))
-            {
-                return app.show_localized_toast(
-                    crate::app::state::ToastKind::Warning,
-                    "当前会话未启用电脑操控",
-                    vec![],
-                );
-            }
-            let selector = &mut app.current_session_runtime_mut().tool_selector;
-            if !selector.is_manual_tool_selected(tool_id) {
-                selector.toggle_manual_tool(tool_id);
-            }
-            shared::focus_input_editor(app)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        ChatMessage::SelectMemoCreate | ChatMessage::SelectStickyCreate => {
-            app.session_state.input_popovers.set_media_shortcuts(false);
-            let runtime = app.current_session_runtime();
-            if runtime.acp_agent.is_some() || runtime.is_employee_chat() {
-                return Task::none();
-            }
-            let (tool_id, disabled_notice) = if matches!(message, ChatMessage::SelectMemoCreate) {
-                (config_tools::MEMO_CREATE_TOOL_ID, "当前会话未启用新建备忘录")
-            } else {
-                (config_tools::STICKY_CREATE_TOOL_ID, "当前会话未启用新建便签")
+            let tool_id = match message {
+                ChatMessage::SelectMemoCreate => config_tools::MEMO_CREATE_TOOL_ID,
+                ChatMessage::SelectStickyCreate => config_tools::STICKY_CREATE_TOOL_ID,
+                _ => {
+                    app.computer_control_settings
+                        .reset_for_endpoint(&crate::app::gateway_client_endpoint());
+                    if app.computer_control_settings.status.as_ref()
+                        .is_some_and(|status| !status.native_apps.enabled)
+                    {
+                        return Task::done(Message::View(Box::new(message::ViewMessage::OpenSystemSettingsTab(
+                            desktop_settings_shell::SystemTab::ComputerControl,
+                        ))));
+                    }
+                    config_tools::COMPUTER_CONTROL_TOOL_ID
+                }
             };
-            if app
-                .session_allowed_tools_for_request(&runtime)
-                .is_some_and(|tools| !tools.iter().any(|id| id == tool_id))
-            {
-                return app.show_localized_toast(
-                    crate::app::state::ToastKind::Warning,
-                    disabled_notice,
-                    vec![],
-                );
-            }
             let selector = &mut app.current_session_runtime_mut().tool_selector;
             if !selector.is_manual_tool_selected(tool_id) {
                 selector.toggle_manual_tool(tool_id);
+                app.current_session_runtime_mut().sync_context_positions();
             }
             shared::focus_input_editor(app)
         }
@@ -382,7 +365,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             let select = update(app, ChatMessage::SelectShijuSkill(skill_id));
             Task::batch([
                 select,
-                Task::done(Message::Account(message::AccountMessage::PrepareNativeShijuSkill)),
+                Task::done(Message::Account(Box::new(message::AccountMessage::PrepareNativeShijuSkill))),
             ])
         }
         ChatMessage::QuickMessageSelected(index) => {
@@ -407,18 +390,18 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     }
                     quick_actions::apply_draft(&mut app.current_session_runtime_mut().input_editor, &text, send);
                     shared::sync_global_input_editor_if_needed(app);
-                    if send { Task::done(Message::Chat(ChatMessage::SendPressed)) } else { Task::none() }
+                    if send { Task::done(Message::Chat(Box::new(ChatMessage::SendPressed))) } else { Task::none() }
                 },
                 Effect::Warning(source) => app.show_localized_toast(crate::app::state::ToastKind::Warning, source, vec![]),
-                Effect::CreateSession(path) => Task::done(Message::Project(message::ProjectMessage::ProjectCreateSession(path))),
-                Effect::Compact { session, project } => Task::done(Message::Chat(ChatMessage::CompactSessionRequested { session_id: session, project_path: project })),
-                Effect::RefreshGit => Task::done(Message::Project(message::ProjectMessage::FileManagerRefreshChanges)),
-                Effect::SelectGit => Task::done(Message::Git(message::GitMessage::SelectAllVisibleFileLines(app.git.git_changed_files.clone()))),
-                Effect::InvertGit => Task::done(Message::Git(message::GitMessage::InvertVisibleFileLines(app.git.git_changed_files.clone()))),
-                Effect::StageGit => Task::done(Message::Git(message::GitMessage::StageAll)),
-                Effect::CommitGit { project, stage_all } => Task::done(Message::Chat(ChatMessage::GenerateGitCommitMessage {
+                Effect::CreateSession(path) => Task::done(Message::Project(Box::new(message::ProjectMessage::ProjectCreateSession(path)))),
+                Effect::Compact { session, project } => Task::done(Message::Chat(Box::new(ChatMessage::CompactSessionRequested { session_id: session, project_path: project }))),
+                Effect::RefreshGit => Task::done(Message::Project(Box::new(message::ProjectMessage::FileManagerRefreshChanges))),
+                Effect::SelectGit => Task::done(Message::Git(Box::new(message::GitMessage::SelectAllVisibleFileLines(app.git.git_changed_files.clone())))),
+                Effect::InvertGit => Task::done(Message::Git(Box::new(message::GitMessage::InvertVisibleFileLines(app.git.git_changed_files.clone())))),
+                Effect::StageGit => Task::done(Message::Git(Box::new(message::GitMessage::StageAll))),
+                Effect::CommitGit { project, stage_all } => Task::done(Message::Chat(Box::new(ChatMessage::GenerateGitCommitMessage {
                     project_path: project, action: if stage_all { crate::app::state::QuickMessageGitCommitAction::StageAllAndCommit } else { crate::app::state::QuickMessageGitCommitAction::CommitSelected },
-                })),
+                }))),
             }
         }
         ChatMessage::RecommendedPromptMenuChanged(open) => {
@@ -490,10 +473,10 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 return Task::none();
             }
             Task::batch([
-                Task::done(Message::SkillHub(
+                Task::done(Message::SkillHub(Box::new(
                     message::SkillHubMessage::EnsureInstalledSkillsLoaded,
-                )),
-                Task::done(Message::Account(message::AccountMessage::PrepareNativeShijuSkill)),
+                ))),
+                Task::done(Message::Account(Box::new(message::AccountMessage::PrepareNativeShijuSkill))),
             ])
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -514,7 +497,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 return Task::none();
             };
 
-            app.current_session_runtime_mut().tool_selector.toggle_shiju_skill(selection);
+            let runtime = app.current_session_runtime_mut();
+            runtime.tool_selector.toggle_shiju_skill(selection);
+            runtime.sync_context_positions();
             Task::none()
         }
         #[cfg(target_arch = "wasm32")]
@@ -543,10 +528,10 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     desktop_session::session_gateway::gateway_task_plan_run_stop_async(crate::app::config::gateway_client_endpoint(), &task_id).await
                 },
                 move |result| {
-                    Message::Chat(ChatMessage::StopPlanRunFinished {
+                    Message::Chat(Box::new(ChatMessage::StopPlanRunFinished {
                         task_id: result_task_id,
                         result,
-                    })
+                    }))
                 },
             )
         }
@@ -601,26 +586,15 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         }
         ChatMessage::ScrollChanged { offset_y: rel_y, absolute_offset_y, viewport_h } => {
             let outcome = apply_chat_scroll_changed(app, rel_y, absolute_offset_y, viewport_h);
-            let history_task = if rel_y <= 0.08 {
-                app.session_state.active_session_id.clone().and_then(
-                    |session_id| {
-                        let directory = app.known_session_directory(&session_id)
-                            .filter(|path| !path.trim().is_empty())
-                            .or_else(|| app.navigation_tabs.project_path.clone())?;
-                        let request = app.session_state.paged_chat_timeline.as_mut().and_then(|timeline| {
-                            let cursor = timeline.before_cursor()?.to_owned();
-                            timeline.begin_prepend(&cursor).then(|| (timeline.generation(), cursor))
-                        });
-                        request.map(|(generation, cursor)| {
-                            crate::app::message::project::helpers::load_session_history_page_task(
-                                directory,
-                                session_id,
-                                generation,
-                                cursor,
-                            )
-                        })
-                    },
-                )
+            // Iced can report overflow before the height estimate catches up, especially
+            // on the first turn. A manual scroll already cleared the turn focus above.
+            let scroll_task = if viewport_h > 0.0
+                && rel_y < 1.0
+                && app.chat_view.chat_virtualizer.turn_focus_user_index().is_some()
+            {
+                Some(super::scroll_chat_to_bottom_task(app))
+            } else if rel_y <= 0.08 {
+                crate::app::session_actions::find::history_task(app)
             } else {
                 None
             };
@@ -642,7 +616,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 .then(|| super::measure_visible_chat_messages_task(app));
 
             let tasks =
-                [history_task, chunk_task, measure_task].into_iter().flatten().collect::<Vec<_>>();
+                [scroll_task, chunk_task, measure_task].into_iter().flatten().collect::<Vec<_>>();
             if tasks.is_empty() { Task::none() } else { Task::batch(tasks) }
         }
         ChatMessage::VisibleMessageMeasurements(measurements) => {
@@ -868,7 +842,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             if desktop_session::message::chat::input::interactions::toggle_todo_panel(
                 &mut app.todo_state.chat_todo_expanded, &mut app.todo_state.chat_todo_anim,
             ) {
-                message::after(Duration::from_millis(16), Message::Chat(ChatMessage::TodoAnimTick))
+                message::after(Duration::from_millis(16), Message::Chat(Box::new(ChatMessage::TodoAnimTick)))
             } else {
                 Task::none()
             }
@@ -883,7 +857,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             if desktop_session::message::chat::input::interactions::tick_todo_panel(
                 app.todo_state.chat_todo_expanded, &mut app.todo_state.chat_todo_anim,
             ) {
-                message::after(Duration::from_millis(16), Message::Chat(ChatMessage::TodoAnimTick))
+                message::after(Duration::from_millis(16), Message::Chat(Box::new(ChatMessage::TodoAnimTick)))
             } else {
                 Task::none()
             }
@@ -1009,7 +983,7 @@ fn finish_chat_layout_toggle(app: &mut App) -> Task<Message> {
     app.fullscreen_layout_settling = true;
     let settled = message::after(
         Duration::from_millis(180),
-        Message::View(message::ViewMessage::FullscreenLayoutSettled),
+        Message::View(Box::new(message::ViewMessage::FullscreenLayoutSettled)),
     );
     if app.chat_view.chat.is_empty() {
         return settled;

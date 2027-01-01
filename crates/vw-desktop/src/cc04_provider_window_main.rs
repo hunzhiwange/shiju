@@ -49,7 +49,7 @@ fn main() {
             (state, task)
         },
         |state: &mut App, event: Message| match event {
-            Message::Settings(value) => app::message::settings::update(state, value),
+            Message::Settings(value) => app::message::settings::update(state, *value),
             _ => Task::none(),
         },
         view,

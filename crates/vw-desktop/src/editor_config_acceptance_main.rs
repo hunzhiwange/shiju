@@ -48,10 +48,10 @@ impl Acceptance {
                 }
             }
             Action::Ui(Message::Editor(message)) => {
-                return editor::update(&mut self.app, message).map(Action::Ui);
+                return editor::update(&mut self.app, *message).map(Action::Ui);
             }
             Action::Ui(Message::Preview(message)) => {
-                return app::message::preview::update(&mut self.app, message).map(Action::Ui);
+                return app::message::preview::update(&mut self.app, *message).map(Action::Ui);
             }
             Action::Ui(_) => {}
         }

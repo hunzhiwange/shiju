@@ -570,50 +570,6 @@ fn execute_prompt_with_continue_retry_on_timeout_in_mode(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-struct GatewayGitContext {
-    project_id: vw_api_transport::ProjectId,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn normalize_gateway_path(value: &str) -> String {
-    value.replace('\\', "/").trim_end_matches('/').to_string()
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn resolve_gateway_git_context(endpoint: fn() -> vw_gateway_client::GatewayEndpoint,
-    project_path: &str,
-    git_directory: &str,
-) -> Result<GatewayGitContext, String> {
-    let client = vw_gateway_client::GatewayClient::new(endpoint())?;
-    let project = super::block_on_gateway(gateway_project::GatewayProjectClient::new(client.transport().clone()).project_resolve(
-        &endpoint().tenant_scope().clone(),
-        &vw_api_project::ResolveProjectRequest {
-            directory: project_path.to_string(),
-            create_if_missing: true,
-        },
-    ))?
-    .project;
-
-    let target_directory = normalize_gateway_path(git_directory);
-    if target_directory == normalize_gateway_path(&project.directory) {
-        return Ok(GatewayGitContext { project_id: project.id });
-    }
-
-    let project_scope = vw_api_transport::ProjectScope::new(endpoint().tenant_scope().clone(), project.id.clone()).map_err(|error| error.to_string())?;
-    let worktree_id = super::block_on_gateway(gateway_project::GatewayProjectClient::new(client.transport().clone()).project_worktrees(&project_scope))?
-        .items
-        .into_iter()
-        .find(|worktree| normalize_gateway_path(&worktree.directory) == target_directory)
-        .map(|worktree| worktree.id);
-
-    let Some(_) = worktree_id else {
-        return Err(format!("网关未登记任务 worktree，拒绝绕过网关执行 git: {}", git_directory));
-    };
-
-    Ok(GatewayGitContext { project_id: project.id })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 fn is_retryable_gateway_error(error: &str) -> bool {
     let normalized = error.to_ascii_lowercase();
     if is_gateway_merge_conflict_error(&normalized) {
@@ -795,31 +751,25 @@ fn lock_merge_target_via_gateway(endpoint: fn() -> vw_gateway_client::GatewayEnd
     sender: Option<&Sender<TaskLogStream>>,
 ) -> Result<GatewayMergeTargetLockGuard, String> {
     let client = vw_gateway_client::GatewayClient::new(endpoint())?;
-    let (project, response) = super::block_on_gateway({
+    let (project_id, response) = super::block_on_gateway({
         let client = client.clone();
         let project_path = project_path.to_string();
         let task_id = task.id.clone();
         let target_branch = target_branch.to_string();
         async move {
-            let project = gateway_project::GatewayProjectClient::new(client.transport().clone()).project_resolve(
-                    &endpoint().tenant_scope().clone(),
-                    &vw_api_project::ResolveProjectRequest {
-                        directory: project_path,
-                        create_if_missing: false,
-                    },
-                )
-                .await?
-                .project;
+            let checkout = gateway_project::GatewayProjectClient::new(client.transport().clone())
+                .git_resolve_existing(client.endpoint().tenant_scope(), &project_path, None)
+                .await?;
             let response = gateway_task_pool::GatewayTaskPoolClient::new(client.transport().clone())
                 .task_pool_worktree_merge_lock(
                     &vw_api_task::TaskPoolWorktreeMergeLockRequest {
-                        project_id: project.id.clone(),
+                        project_id: checkout.project_id.clone(),
                         task_id: vw_api_transport::TaskId(task_id),
                         target_branch,
                     },
                 )
                 .await?;
-            Ok::<_, String>((project, response))
+            Ok::<_, String>((checkout.project_id, response))
         }
     })?;
     if !response.locked {
@@ -833,7 +783,7 @@ fn lock_merge_target_via_gateway(endpoint: fn() -> vw_gateway_client::GatewayEnd
     );
     Ok(GatewayMergeTargetLockGuard {
         client,
-        project_id: project.id,
+        project_id,
         task_id: task.id.clone(),
         target_branch: target_branch.to_string(),
         sender: sender.cloned(),
@@ -850,7 +800,7 @@ fn execute_task_merge_blocking(endpoint: fn() -> vw_gateway_client::GatewayEndpo
     let task_id = task.id.clone();
     let source_branch = task.merge_source_branch.clone().unwrap_or_default();
     let target_branch = task.merge_target_branch.clone().unwrap_or_default();
-    let _merge_lock_guard =
+    let merge_lock =
         match lock_merge_target_via_gateway(endpoint, &project_path, &task, &target_branch, sender_ref) {
             Ok(guard) => guard,
             Err(error) => return (task_id, Err(error)),
@@ -876,21 +826,13 @@ fn execute_task_merge_blocking(endpoint: fn() -> vw_gateway_client::GatewayEndpo
         );
         Ok(format!("合并跳过: source={} target={}", source_branch, target_branch))
     } else {
-        let client = match vw_gateway_client::GatewayClient::new(endpoint()) {
-            Ok(client) => client,
-            Err(error) => return (task_id, Err(error)),
-        };
-        let context = match resolve_gateway_git_context(endpoint, &project_path, &project_path) {
-            Ok(context) => context,
-            Err(error) => return (task_id, Err(error)),
-        };
         let request = vw_api_git::GitMergeRequest {
-            project_id: context.project_id,
+            project_id: merge_lock.project_id.clone(),
             source_branch: source_branch.clone(),
             target_branch: target_branch.clone(),
         };
         let response = execute_gateway_git_merge_with_retry(
-            &client,
+            &merge_lock.client,
             &request,
             &source_branch,
             &target_branch,

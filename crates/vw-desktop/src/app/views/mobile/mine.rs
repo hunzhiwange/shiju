@@ -60,9 +60,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let gateways = iced::widget::button(text(i18n.__("管理客户端网关")))
         .padding([10, 12])
         .style(crate::app::components::system_settings_common::rounded_action_btn_style)
-        .on_press(Message::Settings(crate::app::message::SettingsMessage::GatewayClient(
+        .on_press(Message::Settings(Box::new(crate::app::message::SettingsMessage::GatewayClient(
             desktop_settings_network::messages::GatewayClientMessage::OpenManager,
-        )));
+        ))));
     let content = if desktop_ui_controls::shiju_cloud_enabled() { column![identity, actions] } else { column![] };
     scrollable(
         container(content.push(gateways).spacing(16).width(Length::Fill))

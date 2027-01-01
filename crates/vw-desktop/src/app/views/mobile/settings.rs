@@ -31,7 +31,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     }
     let search =
         settings_text_input(i18n.__("搜索设置"), &app.general_settings.system_settings_query)
-            .on_input(|value| Message::Settings(SettingsMessage::SystemTabQueryChanged(value)))
+            .on_input(|value| Message::Settings(Box::new(SettingsMessage::SystemTabQueryChanged(value))))
             .width(Length::Fill);
     let mut categories = column![].spacing(8).width(Length::Fill);
     let mut found = false;

@@ -111,7 +111,7 @@ async fn mobile_layout_navigation_icons_draw_and_route_actions() {
             assert_eq!(messages.len(), 1);
             assert_eq!(
                 format!("{:?}", messages[0]),
-                format!("{:?}", Message::View(action.clone()))
+                format!("{:?}", Message::View(Box::new(action.clone())))
             );
         }
     }
@@ -182,16 +182,16 @@ async fn mobile_bottom_navigation_draws_equal_tabs_and_opens_projects() {
                 } else {
                     assert!(matches!(
                         messages.as_slice(),
-                        [Message::View(ViewMessage::MobileDrawerToggled)]
-                    ));
+                        [Message::View(__inner)]
+                     if matches!(__inner.as_ref(), ViewMessage::MobileDrawerToggled)));
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 assert!(matches!(
                     click_tab(2).as_slice(),
-                    [Message::WorkbenchProjects(crate::app::workbench_projects::Event::SwitchSurface(
+                    [Message::WorkbenchProjects(__inner)]
+                 if matches!(__inner.as_ref(), crate::app::workbench_projects::Event::SwitchSurface(
                         _, crate::app::project_switcher::Destination::ProjectTerminal
-                    ))]
-                ));
+                    ))));
             }
         }
     }

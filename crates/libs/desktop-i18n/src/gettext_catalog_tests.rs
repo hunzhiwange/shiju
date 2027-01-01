@@ -157,3 +157,141 @@ fn desktop_gettext_catalog_covers_native_cli_registration_keys() {
         assert_eq!(i18n_tw.__(key), tw_val);
     }
 }
+
+#[test]
+fn desktop_gettext_catalog_covers_visual_material_and_icon_keys() {
+    const KEYS: [&str; 60] = [
+        "视觉质感与性能",
+        "渲染质量",
+        "极致玻璃",
+        "平衡流畅",
+        "降低透明度",
+        "窗口原生毛玻璃",
+        "跟随主题",
+        "开启系统毛玻璃",
+        "关闭",
+        "当前平台不支持系统原生毛玻璃，已自动回退为应用内预模糊玻璃",
+        "输入舱微光氛围",
+        "开启悬浮输入舱星尘微光与受光高光效果；低配设备可关闭以节省 GPU",
+        "玻璃与光影",
+        "图标定制",
+        "壁纸与融合贴图",
+        "玻璃材质风格",
+        "纯色实底",
+        "经典磨砂",
+        "液态玻璃",
+        "黑曜石玻璃",
+        "模糊半径",
+        "顶边高光强度",
+        "发丝分割线透明度",
+        "微光氛围",
+        "无微光",
+        "克制微晕",
+        "冰霜星尘",
+        "极光呼吸",
+        "窗口背景穿透",
+        "系统毛玻璃",
+        "云母 Mica",
+        "亚克力 Acrylic",
+        "界面密度",
+        "极简留白",
+        "均衡",
+        "紧凑",
+        "侧边栏透明度",
+        "顶栏透明度",
+        "弹窗透明度",
+        "侧边栏渐隐高度",
+        "侧边栏融合底图",
+        "输入舱冰霜纹理",
+        "图标风格族",
+        "线条粗细",
+        "细线",
+        "常规",
+        "加粗",
+        "图标着色模式",
+        "单色克制",
+        "主题强调色",
+        "玻璃自适应",
+        "搜索内置图标",
+        "上传自定义 SVG",
+        "恢复默认图标",
+        "自定义图标槽位",
+        "已覆盖",
+        "使用主题默认",
+        "无效的 SVG 图标文件",
+        "黑曜石玻璃 Obsidian Glass",
+        "凝脂瓷白 Porcelain Glass",
+    ];
+    let en: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(include_str!("locales/en.json")).unwrap();
+    let tw: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(include_str!("locales/zh-TW.json")).unwrap();
+    let i18n_en = I18n::new(DesktopLocale::English);
+    let i18n_tw = I18n::new(DesktopLocale::TraditionalChinese);
+    for key in KEYS {
+        let en_val = en
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_else(|| panic!("missing en.json key: {key}"));
+        let tw_val = tw
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_else(|| panic!("missing zh-TW.json key: {key}"));
+        assert!(!en_val.trim().is_empty(), "empty en.json translation: {key}");
+        assert!(!tw_val.trim().is_empty(), "empty zh-TW.json translation: {key}");
+        assert_eq!(i18n_en.__(key), en_val);
+        assert_eq!(i18n_tw.__(key), tw_val);
+    }
+}
+
+#[test]
+fn desktop_gettext_catalog_covers_classic_and_game_skin_keys() {
+    const KEYS: [&str; 22] = [
+        "Windows XP 经典版",
+        "Windows XP 经典怀旧灰",
+        "穿越火线",
+        "穿越火线 运输激战",
+        "QQ飞车",
+        "QQ飞车 十一城漂移",
+        "极品飞车",
+        "极品飞车 热力追踪 · 白昼",
+        "极品飞车 热力追踪 · 雨夜",
+        "战地之王",
+        "战地之王 钢铁防线",
+        "王者荣耀 王者峡谷",
+        "王者荣耀 暗夜主宰",
+        "dota1 远古遗迹",
+        "dota1 冰封王座",
+        "Dota 2 辉夜地图",
+        "Dota 2 夜魇圣战",
+        "劲舞团",
+        "劲舞团 天台斗舞",
+        "劲舞团 午夜对决",
+        "QQ炫舞",
+        "QQ炫舞 浪漫舞台",
+        "反恐精英 CS",
+        "反恐精英 炙热沙城",
+        "千千静听",
+        "千千静听 经典频谱",
+    ];
+    let en: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(include_str!("locales/en.json")).unwrap();
+    let tw: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(include_str!("locales/zh-TW.json")).unwrap();
+    let i18n_en = I18n::new(DesktopLocale::English);
+    let i18n_tw = I18n::new(DesktopLocale::TraditionalChinese);
+    for key in KEYS {
+        let en_val = en
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_else(|| panic!("missing en.json key: {key}"));
+        let tw_val = tw
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_else(|| panic!("missing zh-TW.json key: {key}"));
+        assert!(!en_val.trim().is_empty(), "empty en.json translation: {key}");
+        assert!(!tw_val.trim().is_empty(), "empty zh-TW.json translation: {key}");
+        assert_eq!(i18n_en.__(key), en_val);
+        assert_eq!(i18n_tw.__(key), tw_val);
+    }
+}

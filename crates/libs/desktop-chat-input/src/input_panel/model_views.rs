@@ -1,62 +1,71 @@
 use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
-use std::collections::BTreeSet;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::svg;
 use iced::widget::{
-    Id, Space, button, column, container, mouse_area, row, scrollable, stack, text, text_input,
+    Id, Space, button, column, container, mouse_area, row, scrollable, text, text_input, tooltip,
 };
-use iced::{Alignment, Element, Length, Padding, Theme};
+use iced::{Alignment, Element, Length, Theme};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 
-use desktop_assets::assets::Icon;
+use super::agent_models::AgentBadge;
 use super::composer_icons::ComposerIcon;
-use super::surface_styles::{BOTTOM_BAR_ICON_BUTTON_SIZE, BOTTOM_BAR_ICON_SIZE, composer_selector_button_style};
-use super::icons::{
-    icon_svg, provider_logo_handle, themed_svg_handle,
+use super::icons::{icon_svg, provider_logo_handle, themed_svg_handle};
+use super::model_popover::*;
+use super::session_lock_tooltip;
+use super::styles::{selectable_list_button_style, selector_label_font, square_icon_button_style};
+use super::surface_styles::{
+    BOTTOM_BAR_ICON_BUTTON_SIZE, BOTTOM_BAR_ICON_SIZE, composer_selector_button_style,
 };
-use super::styles::{
-    popover_style,
-    selectable_list_button_style, selector_chevron_color, selector_label_font,
-    square_icon_button_style,
-};
+use desktop_assets::assets::Icon;
+use desktop_i18n::I18n;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, SettingsSelectLabel, settings_divider,
     settings_muted_text_style, settings_text_input_style,
 };
 use desktop_ui_controls::tooltip::{ModelCapabilities, model_tooltip};
-use desktop_i18n::I18n;
-use super::session_lock_tooltip;
-use super::model_popover::*;
-
 
 #[derive(Debug, Clone)]
 pub enum Action {
-    ToggleModelPopover, ModelQueryChanged(String), ToggleInputModelProvider(String),
-    ModelSelected(String), OpenSystemSettingsModelDetail(String, String),
-    ManageModels, ConnectProvider,
+    ToggleModelPopover,
+    ModelQueryChanged(String),
+    ToggleInputModelProvider(String),
+    ModelSelected(String),
+    OpenSystemSettingsModelDetail(String, String),
+    ManageModels,
+    ConnectProvider,
 }
 pub struct ModelPopoverInput<'a> {
     pub settings: &'a desktop_settings_providers::state::ModelSettingsState,
-    pub i18n: I18n, pub cli_local: bool, pub started: bool,
-    pub can_select: bool, pub is_acp: bool,
+    pub i18n: I18n,
+    pub cli_local: bool,
+    pub started: bool,
+    pub can_select: bool,
+    pub is_acp: bool,
 }
 pub fn model_toggle_button<Message: Clone + 'static>(
-    i18n: I18n, providers: &[desktop_settings_providers::state::ProviderModelsSummary],
-    cli_local: bool, model: &str, expanded: bool,
+    i18n: I18n,
+    providers: &[desktop_settings_providers::state::ProviderModelsSummary],
+    cli_local: bool,
+    model: &str,
+    expanded: bool,
     reasoning_label: Option<&str>,
     emit: fn(Action) -> Message,
 ) -> Element<'static, Message> {
     let (model_icon_svg, toggle_label) = model_toggle_content(i18n, providers, cli_local, model);
     composer_model_button(
+        None,
         model_icon_svg.into(),
         toggle_label,
         reasoning_label,
+        false,
         expanded,
         emit(Action::ToggleModelPopover),
     )
 }
 
-fn model_toggle_content(
+pub fn model_toggle_content(
     i18n: I18n,
     providers: &[ProviderModelsSummary],
     cli_local: bool,
@@ -80,52 +89,37 @@ fn model_toggle_content(
     (model_icon_svg, toggle_label)
 }
 
-pub fn compact_model_button<Message: Clone + 'static>(
-    i18n: I18n,
-    providers: &[ProviderModelsSummary],
-    cli_local: bool,
-    model: &str,
-    expanded: bool,
-    reasoning_label: Option<&str>,
-    emit: fn(Action) -> Message,
-) -> Element<'static, Message> {
-    let (icon, mut label) = model_toggle_content(i18n, providers, cli_local, model);
-    if let Some(level) = reasoning_label {
-        label.push_str(" · ");
-        label.push_str(level);
-    }
-    super::panel::composer_icon_toggle(icon, label, expanded, Some(emit(Action::ToggleModelPopover)))
-}
-
 /// Both chat layouts use the same confirmed names as the form trigger.
 pub fn native_model_button<M: Clone + 'static>(
     picker: &super::execution_model_picker::Picker,
-    i18n: I18n, compact: bool, expanded: bool, toggle: M,
+    agent: Option<AgentBadge<M>>,
+    i18n: I18n,
+    compact: bool,
+    expanded: bool,
+    toggle: M,
 ) -> Element<'static, M> {
-    let (mut label, detail) = picker.native_summary(i18n);
-    let icon = ComposerIcon::Agent.svg(BOTTOM_BAR_ICON_SIZE);
-    if compact {
-        if let Some(detail) = detail {
-            label.push_str(" · ");
-            label.push_str(&detail);
-        }
-        super::panel::composer_icon_toggle(icon, label, expanded, Some(toggle))
-    } else {
-        composer_model_button(icon.into(), label, detail.as_deref(), expanded, toggle)
-    }
+    let (label, detail) = picker.native_button_summary(i18n, expanded);
+    let (icon, agent_label) = match agent {
+        Some(agent) => (agent.icon, Some(agent.label)),
+        None => (ComposerIcon::Agent.svg(BOTTOM_BAR_ICON_SIZE).into(), None),
+    };
+    composer_model_button(agent_label, icon, label, detail.as_deref(), compact, expanded, toggle)
 }
 
 pub fn composer_model_button<Message: Clone + 'static>(
+    agent_label: Option<String>,
     icon: Element<'static, Message>,
     label: String,
     reasoning_label: Option<&str>,
+    compact: bool,
     expanded: bool,
     on_press: Message,
 ) -> Element<'static, Message> {
-    model_control(icon, label, reasoning_label, expanded, Some(on_press))
+    model_control(agent_label, icon, label, reasoning_label, compact, expanded, Some(on_press))
 }
 
 pub fn fixed_model<Message: Clone + 'static>(
+    agent: Option<AgentBadge<Message>>,
     i18n: I18n,
     providers: &[ProviderModelsSummary],
     cli_local: bool,
@@ -143,70 +137,58 @@ pub fn fixed_model<Message: Clone + 'static>(
     } else {
         (ComposerIcon::Agent.svg(BOTTOM_BAR_ICON_SIZE), i18n.__("客户端模型").to_owned())
     };
-    model_control(icon.into(), label, reasoning_label, false, None)
+    let mut icon = icon.into();
+    let agent_label = agent.map(|agent| {
+        if cli_local || model.is_none() {
+            icon = agent.icon;
+        }
+        agent.label
+    });
+    model_control(agent_label, icon, label, reasoning_label, false, false, None)
 }
 
 fn model_control<Message: Clone + 'static>(
+    agent_label: Option<String>,
     icon: Element<'static, Message>,
     label: String,
     reasoning_label: Option<&str>,
+    compact: bool,
     expanded: bool,
     on_press: Option<Message>,
 ) -> Element<'static, Message> {
     const MODEL_LABEL_MAX_WIDTH: f32 = 148.0;
     const LEVEL_LABEL_MAX_WIDTH: f32 = 64.0;
-    const CHEVRON_SIZE: f32 = 11.0;
-    const GAP: f32 = 6.0;
-    let model_name = container(
-        SingleLineLabel::new(label, 12.0)
-            .font(selector_label_font())
-            .shrink(),
-    )
-    .max_width(MODEL_LABEL_MAX_WIDTH)
-    .padding(Padding::ZERO.top(2.0));
-    let (label_content, label_max_width): (Element<'static, Message>, f32) =
-        if let Some(level) = reasoning_label {
-            let level = container(SingleLineLabel::new(level.to_owned(), 11.0).shrink())
-                .max_width(LEVEL_LABEL_MAX_WIDTH)
-                .style(|theme: &Theme| container::Style {
-                    text_color: Some(theme.palette().text.scale_alpha(0.62)),
-                    ..Default::default()
-                });
-            (
-                row![model_name, level]
-                    .spacing(GAP)
-                    .align_y(Alignment::Center)
-                    .into(),
-                MODEL_LABEL_MAX_WIDTH + GAP + LEVEL_LABEL_MAX_WIDTH,
-            )
-        } else {
-            (model_name.into(), MODEL_LABEL_MAX_WIDTH)
-        };
-    let label: Element<'_, Message> = if on_press.is_some() {
-        let chevron = icon_svg(
-            if expanded { Icon::ChevronUp } else { Icon::ChevronDown },
-            CHEVRON_SIZE,
-        )
-        .style(move |theme: &Theme, _| svg::Style {
-            color: Some(selector_chevron_color(theme, expanded)),
-        });
-        let trailing_width = CHEVRON_SIZE + GAP;
-        stack![
-            container(label_content)
-                .max_width(label_max_width + trailing_width)
-                .padding(Padding { right: trailing_width, ..Padding::ZERO }),
-            container(chevron).align_right(Length::Fill).center_y(Length::Fill),
-        ]
-        .into()
+    let hint = [agent_label.as_deref(), Some(label.as_str()), reasoning_label]
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let content = if compact {
+        container(icon).center(BOTTOM_BAR_ICON_BUTTON_SIZE)
     } else {
-        label_content
+        let name =
+            container(SingleLineLabel::new(label, 12.0).font(selector_label_font()).shrink())
+                .max_width(MODEL_LABEL_MAX_WIDTH);
+        let mut line = row![icon, name].spacing(5).align_y(Alignment::Center);
+        if let Some(level) = reasoning_label {
+            line = line.push(
+                container(SingleLineLabel::new(level.to_owned(), 11.0).shrink())
+                    .max_width(LEVEL_LABEL_MAX_WIDTH)
+                    .style(|theme: &Theme| container::Style {
+                        text_color: Some(theme.palette().text.scale_alpha(0.62)),
+                        ..Default::default()
+                    }),
+            );
+        }
+        container(line).center_y(BOTTOM_BAR_ICON_BUTTON_SIZE)
     };
-
-    button(container(row![icon, label].spacing(GAP).align_y(Alignment::Center))
-        .center_y(BOTTOM_BAR_ICON_BUTTON_SIZE))
+    let toggle = button(content)
         .style(move |theme: &Theme, status| composer_selector_button_style(theme, status, expanded))
-        .padding([0, 10])
-        .on_press_maybe(on_press)
+        .padding([0, if compact { 0 } else { 8 }])
+        .on_press_maybe(on_press);
+    tooltip(toggle, super::panel::dark_tooltip_content(hint), tooltip::Position::Bottom)
+        .gap(6.0)
         .into()
 }
 
@@ -239,11 +221,7 @@ fn model_option<'a, M: Clone + 'a>(
         .height(height)
         .width(Length::Fill)
         .style(move |theme: &Theme, status: iced::widget::button::Status| {
-            let mut style = selectable_list_button_style(theme, status, selected);
-            if !enabled && !selected {
-                style.text_color = theme.palette().text.scale_alpha(0.55);
-            }
-            style
+            model_option_button_style(theme, status, selected, enabled)
         })
         .on_press_maybe(on_pick)
 }
@@ -283,6 +261,32 @@ pub fn model_popover_content<'a, Message: Clone + 'static>(
     reasoning: Option<Element<'a, Message>>,
     emit: fn(Action) -> Message,
 ) -> Element<'a, Message> {
+    model_popover_content_with_glass(input, model, source, reasoning, None, emit)
+}
+
+pub fn model_popover_content_with_glass<'a, Message: Clone + 'static>(
+    input: ModelPopoverInput<'a>,
+    model: &str,
+    source: Element<'a, Message>,
+    reasoning: Option<Element<'a, Message>>,
+    glass: Option<&desktop_ui_controls::glass::ResolvedGlassTokens>,
+    emit: fn(Action) -> Message,
+) -> Element<'a, Message> {
+    let style = glass.map(model_popover_glass_style);
+    container(model_column(input, model, source, reasoning, emit))
+        .width(320)
+        .height(500)
+        .style(move |theme| style.unwrap_or_else(|| model_popover_style(theme)))
+        .into()
+}
+
+pub fn model_column<'a, Message: Clone + 'static>(
+    input: ModelPopoverInput<'a>,
+    model: &str,
+    source: Element<'a, Message>,
+    reasoning: Option<Element<'a, Message>>,
+    emit: fn(Action) -> Message,
+) -> Element<'a, Message> {
     let i18n = input.i18n;
     let catalog = (!input.cli_local).then(|| CatalogBrowser {
         providers: &input.settings.providers,
@@ -295,7 +299,7 @@ pub fn model_popover_content<'a, Message: Clone + 'static>(
         started: input.started,
         search_id: model_search_id(),
         scroll_id: Id::new("input_panel_model_popover_scroll"),
-        focus_prefix: None,
+        focus_prefix: Some("chat"),
     });
     model_picker_panel(
         i18n,
@@ -346,20 +350,24 @@ pub(super) fn model_picker_panel<'a, M: Clone + 'a>(
         .style(|theme, status| square_icon_button_style(theme, status, true))
         .on_press(emit(CatalogAction::Settings(action)))
     };
-    let footer = (catalog.is_some() || footer_leading.is_some()).then(|| {
-        let settings = row![
-            footer_button(Icon::Plus, "供应商", ModelSettingsAction::ConnectProvider, 3),
-            footer_button(Icon::Sliders, "模型", ModelSettingsAction::ManageModels, 6),
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center)
-        .wrap()
-        .align_x(Alignment::End);
-        row(footer_leading)
-            .push(container(settings).align_right(Length::Fill))
-            .spacing(2)
-            .into()
-    });
+    let footer: Option<Element<'a, M>> =
+        (catalog.is_some() || footer_leading.is_some()).then(|| {
+            if native.is_some() {
+                return row(footer_leading).into();
+            }
+            let settings = row![
+                footer_button(Icon::Plus, "供应商", ModelSettingsAction::ConnectProvider, 3),
+                footer_button(Icon::Sliders, "模型", ModelSettingsAction::ManageModels, 6),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .wrap()
+            .align_x(Alignment::End);
+            row(footer_leading)
+                .push(container(settings).align_right(Length::Fill))
+                .spacing(2)
+                .into()
+        });
     let mut content = column![].spacing(10);
     let (query, search_id, scroll_id) = if let Some(catalog) = &catalog {
         (catalog.query, catalog.search_id.clone(), catalog.scroll_id.clone())
@@ -367,12 +375,13 @@ pub(super) fn model_picker_panel<'a, M: Clone + 'a>(
         use super::execution_model_picker::control_id;
         (query, control_id(id, "search"), control_id(id, "scroll"))
     } else {
-        content = content.extend(reasoning).extend(controls.map(|controls| model_scroll(controls).into()));
+        content = content
+            .extend(reasoning)
+            .extend(controls.map(|controls| model_scroll(controls).into()));
         return container(content.extend(footer))
-            .style(popover_style)
             .padding(10)
-            .width(320)
-            .max_height(420)
+            .width(Length::Fill)
+            .height(Length::Fill)
             .into();
     };
     if let Some(reasoning) = reasoning {
@@ -390,23 +399,53 @@ pub(super) fn model_picker_panel<'a, M: Clone + 'a>(
     let mut body = column![].spacing(10);
     if let Some(catalog) = &catalog {
         body = body.push(catalog_rows(i18n, catalog, eligible, &emit));
-        if controls.is_some() { body = body.push(settings_divider()); }
+        if controls.is_some() {
+            body = body.push(settings_divider());
+        }
     }
     if let Some(controls) = controls {
         body = body.push(controls);
     }
     let body = model_scroll(body.into()).height(Length::Fill).id(scroll_id);
     container(content.push(search).push(body).extend(footer))
-        .style(popover_style)
         .padding(10)
-        .width(320)
-        .height(500)
+        .width(Length::Fill)
+        .height(Length::Fill)
         .into()
 }
 
 fn model_scroll<'a, M: 'a>(content: Element<'a, M>) -> iced::widget::Scrollable<'a, M> {
-    scrollable(container(content).padding([0, 7]))
-        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
+    scrollable(container(content).padding([0.0, MODEL_POPOVER_GUTTER_PX])).direction(
+        Direction::Vertical(
+            Scrollbar::new()
+                .width(MODEL_POPOVER_SCROLLBAR_WIDTH)
+                .scroller_width(MODEL_POPOVER_SCROLLBAR_WIDTH),
+        ),
+    )
+}
+
+const LARGE_PROVIDER_INITIAL_LIMIT: usize = 50;
+const LARGE_PROVIDER_PAGE_STEP: usize = 50;
+
+thread_local! {
+    static LARGE_PROVIDER_LIMITS: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::new());
+}
+
+fn large_provider_visible_limit(provider_id: &str) -> usize {
+    LARGE_PROVIDER_LIMITS.with(|limits| {
+        limits.borrow().get(provider_id).copied().unwrap_or(LARGE_PROVIDER_INITIAL_LIMIT)
+    })
+}
+
+fn expand_large_provider(provider_id: &str, next_limit: usize) {
+    LARGE_PROVIDER_LIMITS.with(|limits| {
+        limits.borrow_mut().insert(provider_id.to_owned(), next_limit);
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn reset_large_provider_limits() {
+    LARGE_PROVIDER_LIMITS.with(|limits| limits.borrow_mut().clear());
 }
 
 fn catalog_rows<'a, M: Clone + 'a>(
@@ -445,6 +484,39 @@ fn catalog_rows<'a, M: Clone + 'a>(
             }
             continue;
         }
+        let collapsed = query.is_empty() && catalog.collapsed.contains(&provider.id);
+        if collapsed {
+            let has_eligible =
+                provider.models.iter().any(|model| model.enabled && eligible(provider, model));
+            if !has_eligible {
+                continue;
+            }
+            any_models = true;
+            let header = row![
+                icon_svg(Icon::ChevronRight, 14.0),
+                themed_svg_handle(provider_logo_handle(&provider.id), 16.0),
+                text(provider.name.clone())
+                    .size(14)
+                    .width(Length::Fill)
+                    .wrapping(text::Wrapping::WordOrGlyph),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            let toggle = Some(emit(CatalogAction::ToggleProvider(provider.id.clone())));
+            let header = button(header)
+                .padding([4, 8])
+                .width(Length::Fill)
+                .style(|theme, status| selectable_list_button_style(theme, status, false))
+                .on_press_maybe(toggle.clone());
+            rows = rows.push(catalog_target(
+                catalog,
+                format!("provider:{}", provider.id),
+                header.into(),
+                toggle,
+            ));
+            continue;
+        }
+
         let mut models = provider
             .models
             .iter()
@@ -467,11 +539,14 @@ fn catalog_rows<'a, M: Clone + 'a>(
         if models.is_empty() {
             continue;
         }
-        models.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        if !models.is_sorted_by(|a, b| {
+            a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)) != std::cmp::Ordering::Greater
+        }) {
+            models.sort_unstable_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        }
         any_models = true;
-        let collapsed = query.is_empty() && catalog.collapsed.contains(&provider.id);
         let header = row![
-            icon_svg(if collapsed { Icon::ChevronRight } else { Icon::ChevronDown }, 14.0),
+            icon_svg(Icon::ChevronDown, 14.0),
             themed_svg_handle(provider_logo_handle(&provider.id), 16.0),
             text(provider.name.clone())
                 .size(14)
@@ -493,11 +568,27 @@ fn catalog_rows<'a, M: Clone + 'a>(
             header.into(),
             toggle,
         ));
-        if collapsed {
-            continue;
-        }
 
-        for model in models {
+        let visible_limit = if query.is_empty() && models.len() > LARGE_PROVIDER_INITIAL_LIMIT {
+            large_provider_visible_limit(&provider.id)
+        } else {
+            models.len()
+        };
+        let truncated = query.is_empty() && models.len() > visible_limit;
+        let selected_beyond_limit = truncated
+            .then(|| {
+                catalog.selected.and_then(|current| {
+                    models[visible_limit..]
+                        .iter()
+                        .copied()
+                        .find(|model| model_is_selected(current, &provider.id, &model.id))
+                })
+            })
+            .flatten();
+        let visible_models =
+            models.iter().take(visible_limit).copied().chain(selected_beyond_limit);
+
+        for model in visible_models {
             let selected = catalog
                 .selected
                 .is_some_and(|current| model_is_selected(current, &provider.id, &model.id));
@@ -538,11 +629,42 @@ fn catalog_rows<'a, M: Clone + 'a>(
                 },
             ));
         }
+
+        if truncated {
+            let remaining = models
+                .len()
+                .saturating_sub(visible_limit + usize::from(selected_beyond_limit.is_some()));
+            if remaining > 0 {
+                let provider_id = provider.id.clone();
+                let next_limit = visible_limit.saturating_add(LARGE_PROVIDER_PAGE_STEP);
+                let refresh_msg = emit(CatalogAction::Search(String::new()));
+                let show_more = button(
+                    row![
+                        text(format!("{} (+{remaining})", i18n.__("查看更多")))
+                            .size(12)
+                            .style(settings_muted_text_style),
+                        icon_svg(Icon::ChevronDown, 12.0),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                )
+                .padding([5, 8])
+                .width(Length::Fill)
+                .style(|theme, status| selectable_list_button_style(theme, status, false))
+                .on_press_with(move || {
+                    expand_large_provider(&provider_id, next_limit);
+                    refresh_msg.clone()
+                });
+                rows = rows.push(show_more);
+            }
+        }
     }
 
     if !any_models {
         let feedback = if catalog.loading && catalog.providers.is_empty() {
             i18n.__("加载中…")
+        } else if !query.is_empty() && catalog.unavailable.is_none() {
+            i18n.__("没有匹配的模型")
         } else {
             catalog
                 .unavailable
@@ -571,9 +693,13 @@ fn catalog_target<'a, M: Clone + 'a>(
 
 pub fn can_edit_native(runtime: &super::acp_options::OptionsState<'_>) -> bool {
     use vw_api_acp_model::acp_model_source::AcpModelSource;
-    runtime.acp_agent.is_some() && runtime.acp_model_source == AcpModelSource::CliLocal
+    runtime.acp_agent.is_some()
+        && runtime.acp_model_source == AcpModelSource::CliLocal
         && runtime.acp_options.model_source_capabilities.contains(
-            &vw_api_acp_model::acp_model_source::AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal })
+            &vw_api_acp_model::acp_model_source::AcpModelSourceCapability::Supported {
+                source: AcpModelSource::CliLocal,
+            },
+        )
         && super::acp_options::options_editable(runtime)
 }
 
@@ -582,10 +708,22 @@ pub fn can_select_model(runtime: &super::acp_options::OptionsState<'_>, started:
     if runtime.acp_model_source == AcpModelSource::CliLocal && runtime.acp_agent.is_some() {
         return can_edit_native(runtime);
     }
-    !started && super::acp_options::options_editable(runtime)
-        && (runtime.acp_agent.is_none() || runtime.acp_options.model_source_capabilities.iter().any(|c| matches!(c, AcpModelSourceCapability::Supported { source: AcpModelSource::SessionModel })))
+    !started
+        && super::acp_options::options_editable(runtime)
+        && (runtime.acp_agent.is_none()
+            || runtime.acp_options.model_source_capabilities.iter().any(|c| {
+                matches!(
+                    c,
+                    AcpModelSourceCapability::Supported { source: AcpModelSource::SessionModel }
+                )
+            }))
 }
 
-pub fn with_model_popover<'a, Message: Clone + 'a>(toggle: Element<'a, Message>, content: Element<'a, Message>, expanded: bool, close: Message) -> Element<'a, Message> {
+pub fn with_model_popover<'a, Message: Clone + 'a>(
+    toggle: Element<'a, Message>,
+    content: Element<'a, Message>,
+    expanded: bool,
+    close: Message,
+) -> Element<'a, Message> {
     super::composer::Picker::new(expanded.then_some(content), close).align_right().view(toggle)
 }

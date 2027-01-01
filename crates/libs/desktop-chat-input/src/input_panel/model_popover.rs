@@ -1,4 +1,31 @@
 use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
+use desktop_ui_controls::glass::ResolvedGlassTokens;
+use iced::Theme;
+use iced::widget::{button, container};
+
+pub const MODEL_POPOVER_SCROLLBAR_WIDTH: f32 = 4.0;
+pub const MODEL_POPOVER_GUTTER_PX: f32 = 7.0;
+
+pub fn model_popover_style(theme: &Theme) -> container::Style {
+    super::styles::popover_style(theme)
+}
+
+pub fn model_popover_glass_style(tokens: &ResolvedGlassTokens) -> container::Style {
+    super::styles::popover_glass_style(tokens)
+}
+
+pub fn model_option_button_style(
+    theme: &Theme,
+    status: button::Status,
+    selected: bool,
+    enabled: bool,
+) -> button::Style {
+    let mut style = super::styles::selectable_list_button_style(theme, status, selected);
+    if !enabled && !selected {
+        style.text_color = theme.palette().text.scale_alpha(0.55);
+    }
+    style
+}
 
 pub(crate) fn model_matches_query(
     query: &str,
@@ -17,9 +44,8 @@ pub(crate) fn model_matches_query(
 }
 
 pub(super) fn model_media_labels(model: &ModelSummary) -> impl Iterator<Item = &'static str> {
-    let declared = |pointer| {
-        model.detail.pointer(pointer).and_then(serde_json::Value::as_bool) == Some(true)
-    };
+    let declared =
+        |pointer| model.detail.pointer(pointer).and_then(serde_json::Value::as_bool) == Some(true);
     [
         ("图片输入", model.attachment || declared("/capabilities/input/image")),
         ("图片输出", declared("/capabilities/output/image")),
@@ -47,10 +73,7 @@ pub(crate) fn truncated_model_name(name: &str) -> String {
     }
 }
 
-pub fn model_toggle_label(
-    providers: &[ProviderModelsSummary],
-    model: &str,
-) -> String {
+pub fn model_toggle_label(providers: &[ProviderModelsSummary], model: &str) -> String {
     let parsed = model.split_once('/');
     let display = match parsed {
         Some((provider_id, model_id)) => providers

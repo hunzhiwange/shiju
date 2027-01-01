@@ -43,3 +43,27 @@ pub fn update(
         }
     }
 }
+
+pub fn marked_selection(
+    editor: &text_editor::Content,
+    selector: &desktop_chat_tools::state::SessionToolSelectorState,
+) -> String {
+    use desktop_chat_tools::state::ManualContextItem;
+    use desktop_session::session::agent::cursor_byte;
+    let body = editor.text();
+    let cursor = editor.cursor();
+    let active = cursor_byte(&body, cursor.position);
+    let anchor = cursor_byte(&body, cursor.selection.unwrap_or(cursor.position));
+    let range = active.min(anchor)..active.max(anchor);
+    let Some(text) = body.get(range.clone()) else { return String::new() };
+    ManualContextItem::marked_text(
+        text,
+        selector.context_entries().iter().filter_map(|(item, at)| {
+            if *at < range.start || *at > range.end {
+                return None;
+            }
+            (selector.selected_tags().contains(item) || (range.start < *at && *at < range.end))
+                .then(|| (item, *at - range.start))
+        }),
+    )
+}

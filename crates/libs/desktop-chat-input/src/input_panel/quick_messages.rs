@@ -999,7 +999,7 @@ pub fn workspace_results_id() -> iced::widget::Id {
     iced::widget::Id::new("composer-workspace-results")
 }
 
-fn workspace_menu_view<'a, M: Clone + 'a>(
+pub fn workspace_menu_view<'a, M: Clone + 'a>(
     app: &WorkspacePicker<'a, M>,
     search_changed: impl Fn(String) -> M + 'a,
     select: impl Fn(String) -> M,
@@ -1056,7 +1056,7 @@ fn workspace_menu_view<'a, M: Clone + 'a>(
         let selected = app.selected == Some(path);
         let mut content = if let Some(style) = project_style {
             let mut project = row![
-                style.avatar(&label, path, 23.0),
+                style.avatar(&label, path, 20.0),
                 SingleLineLabel::new(label.clone(), 13.0),
             ];
             if style.is_pinned(path) {

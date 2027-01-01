@@ -8,6 +8,6 @@ pub(crate) fn with_account_details<'a>(
         &app.account,
         app.general_settings.desktop_locale,
         root,
-        Message::Account,
+        |msg| Message::Account(Box::new(msg)),
     )
 }

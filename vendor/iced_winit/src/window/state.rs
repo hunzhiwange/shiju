@@ -135,6 +135,27 @@ where
         self.style.text_color
     }
 
+    pub fn preedit_background_color(&self) -> Color {
+        let base = theme::Base::base(self.theme());
+
+        resolve_preedit_background(
+            self.style.background_color,
+            base.background_color,
+            self.preedit_text_color(),
+            self.theme_mode,
+        )
+    }
+
+    pub fn preedit_text_color(&self) -> Color {
+        let base = theme::Base::base(self.theme());
+
+        resolve_preedit_text(
+            self.style.text_color,
+            base.text_color,
+            self.theme_mode,
+        )
+    }
+
     pub fn update(
         &mut self,
         program: &program::Instance<P>,
@@ -259,3 +280,77 @@ where
         }
     }
 }
+
+pub(super) fn resolve_preedit_background(
+    style_background: Color,
+    theme_background: Color,
+    text_color: Color,
+    mode: theme::Mode,
+) -> Color {
+    let fallback = if theme_background.a > f32::EPSILON {
+        match mode {
+            theme::Mode::Dark => theme::Palette::DARK.background,
+            theme::Mode::Light => theme::Palette::LIGHT.background,
+            theme::Mode::None => fallback_surface_for_text(text_color),
+        }
+    } else {
+        fallback_surface_for_text(text_color)
+    };
+    let theme_opaque = composite_opaque(theme_background, fallback);
+
+    composite_opaque(style_background, theme_opaque)
+}
+
+pub(super) fn resolve_preedit_text(
+    style_text: Color,
+    theme_text: Color,
+    mode: theme::Mode,
+) -> Color {
+    let fallback = if mode == theme::Mode::Dark {
+        theme::Palette::DARK.text
+    } else {
+        theme::Palette::LIGHT.text
+    };
+    let theme_opaque = composite_opaque(theme_text, fallback);
+
+    composite_opaque(style_text, theme_opaque)
+}
+
+fn fallback_surface_for_text(text_color: Color) -> Color {
+    if color_luminance(text_color) > 0.5 {
+        theme::Palette::DARK.background
+    } else {
+        theme::Palette::LIGHT.background
+    }
+}
+
+fn color_luminance(color: Color) -> f32 {
+    0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
+}
+
+fn composite_opaque(color: Color, fallback: Color) -> Color {
+    let alpha = color.a.clamp(0.0, 1.0);
+
+    if alpha <= f32::EPSILON {
+        Color {
+            a: 1.0,
+            ..fallback
+        }
+    } else if alpha >= 1.0 - f32::EPSILON {
+        Color {
+            a: 1.0,
+            ..color
+        }
+    } else {
+        Color {
+            r: color.r * alpha + fallback.r * (1.0 - alpha),
+            g: color.g * alpha + fallback.g * (1.0 - alpha),
+            b: color.b * alpha + fallback.b * (1.0 - alpha),
+            a: 1.0,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod state_tests;

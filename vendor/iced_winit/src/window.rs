@@ -12,6 +12,7 @@ use crate::core::renderer;
 use crate::core::text;
 use crate::core::theme;
 use crate::core::time::Instant;
+use crate::core::window::Level;
 use crate::core::{
     Color, InputMethod, Padding, Point, Rectangle, Size, Text, Vector,
 };
@@ -82,7 +83,7 @@ where
                 surface_version,
                 renderer,
                 mouse_interaction: mouse::Interaction::None,
-                redraw_at: None,
+                redraw: RedrawSchedule::default(),
                 #[cfg(not(target_arch = "wasm32"))]
                 text_edit_repeat: Default::default(),
                 preedit: None,
@@ -98,11 +99,11 @@ where
     }
 
     pub fn is_idle(&self) -> bool {
-        self.entries.values().all(|window| window.redraw_at.is_none())
+        self.entries.values().all(|window| window.redraw.at.is_none())
     }
 
     pub fn redraw_at(&self) -> Option<Instant> {
-        self.entries.values().filter_map(|window| window.redraw_at).min()
+        self.entries.values().filter_map(|window| window.redraw.at).min()
     }
 
     pub fn first(&self) -> Option<&Window<P, C>> {
@@ -155,6 +156,71 @@ where
     }
 }
 
+#[derive(Default)]
+pub(super) struct RedrawSchedule {
+    pub(super) at: Option<Instant>,
+    pub(super) focused: bool,
+    pub(super) occluded: bool,
+    pub(super) level: Level,
+    pub(super) needs_status_sync: bool,
+}
+
+impl RedrawSchedule {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn set_occluded(&mut self, occluded: bool) {
+        self.occluded = occluded;
+        self.at = None;
+    }
+
+    pub(super) fn mark_interface_rebuilt(&mut self) {
+        self.needs_status_sync = true;
+    }
+
+    pub(super) fn mark_status_synced(&mut self) {
+        self.needs_status_sync = false;
+    }
+
+    #[cfg(any(test, not(feature = "unconditional-rendering")))]
+    pub(super) fn interaction_redraw(
+        &self,
+        request: RedrawRequest,
+    ) -> RedrawRequest {
+        if self.needs_status_sync {
+            RedrawRequest::NextFrame
+        } else {
+            request
+        }
+    }
+
+    pub(super) fn animates(&self) -> bool {
+        cfg!(target_arch = "wasm32")
+            || self.focused
+            || self.level != Level::Normal
+    }
+
+    fn request(&mut self, request: RedrawRequest) -> bool {
+        if self.occluded {
+            return false;
+        }
+
+        match request {
+            RedrawRequest::NextFrame => {
+                self.at = None;
+                true
+            }
+            RedrawRequest::At(at) if self.animates() => {
+                self.at = Some(self.at.map_or(at, |pending| pending.min(at)));
+                false
+            }
+            RedrawRequest::At(_) | RedrawRequest::Wait => false,
+        }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "window/redraw_tests.rs"]
+mod redraw_tests;
+
 pub struct Window<P, C>
 where
     P: Program,
@@ -170,7 +236,7 @@ where
     pub surface: C::Surface,
     pub surface_version: u64,
     pub renderer: P::Renderer,
-    pub redraw_at: Option<Instant>,
+    pub(super) redraw: RedrawSchedule,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) text_edit_repeat: crate::text_edit_repeat::TextEditRepeat,
     preedit: Option<Preedit<P::Renderer>>,
@@ -204,15 +270,19 @@ where
             self.text_edit_repeat.next_repeat().map_or(redraw_request, |due| {
                 redraw_request.min(RedrawRequest::At(due))
             });
-        match redraw_request {
-            RedrawRequest::NextFrame => {
-                self.raw.request_redraw();
-                self.redraw_at = None;
-            }
-            RedrawRequest::At(at) => {
-                self.redraw_at = Some(at);
-            }
-            RedrawRequest::Wait => {}
+        if self.redraw.request(redraw_request) {
+            self.raw.request_redraw();
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_occluded(&mut self, occluded: bool) {
+        if self.redraw.occluded == occluded {
+            return;
+        }
+        self.redraw.set_occluded(occluded);
+        if !occluded {
+            self.raw.request_redraw();
         }
     }
 
@@ -238,7 +308,7 @@ where
                         overlay.update(
                             cursor,
                             &preedit,
-                            self.state.background_color(),
+                            self.state.preedit_background_color(),
                             &self.renderer,
                         );
 
@@ -271,8 +341,8 @@ where
         if let Some(preedit) = &self.preedit {
             preedit.draw(
                 &mut self.renderer,
-                self.state.text_color(),
-                self.state.background_color(),
+                self.state.preedit_text_color(),
+                self.state.preedit_background_color(),
                 &Rectangle::new(
                     Point::ORIGIN,
                     self.state.viewport().logical_size(),

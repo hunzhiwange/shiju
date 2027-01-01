@@ -28,6 +28,7 @@ pub use winit;
 
 pub mod clipboard;
 pub mod conversion;
+pub mod redraw;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod text_edit_repeat;
 
@@ -285,21 +286,10 @@ where
                     task::Poll::Pending => match self.receiver.try_recv() {
                         Ok(control) => match control {
                             Control::ChangeFlow(flow) => {
-                                use winit::event_loop::ControlFlow;
-
-                                match (event_loop.control_flow(), flow) {
-                                    (
-                                        ControlFlow::WaitUntil(current),
-                                        ControlFlow::WaitUntil(new),
-                                    ) if current < new => {}
-                                    (
-                                        ControlFlow::WaitUntil(target),
-                                        ControlFlow::Wait,
-                                    ) if target > Instant::now() => {}
-                                    _ => {
-                                        event_loop.set_control_flow(flow);
-                                    }
-                                }
+                                // The window manager already picked the earliest
+                                // pending deadline. Keeping an expired WaitUntil
+                                // here spins the loop when another timer remains.
+                                event_loop.set_control_flow(flow);
                             }
                             Control::CreateWindow {
                                 id,
@@ -313,6 +303,7 @@ where
                                     settings.exit_on_close_request;
 
                                 let visible = settings.visible;
+                                let level = settings.level;
 
                                 #[cfg(target_arch = "wasm32")]
                                 let target =
@@ -410,6 +401,7 @@ where
                                         window: Arc::new(window),
                                         exit_on_close_request,
                                         make_visible: visible,
+                                        level,
                                         on_open,
                                     },
                                 );
@@ -471,6 +463,7 @@ enum Event<Message: 'static> {
         window: Arc<winit::window::Window>,
         exit_on_close_request: bool,
         make_visible: bool,
+        level: core::window::Level,
         on_open: oneshot::Sender<window::Id>,
     },
     EventLoopAwakened(winit::event::Event<Message>),
@@ -588,6 +581,7 @@ async fn run_instance<P>(
                 window,
                 exit_on_close_request,
                 make_visible,
+                level,
                 on_open,
             } => {
                 if compositor.is_none() {
@@ -694,23 +688,23 @@ async fn run_instance<P>(
                     }
                 });
 
-                let logical_size = window.state.logical_size();
-
                 let _ = user_interfaces.insert(
                     id,
                     build_user_interface(
                         &program,
                         user_interface::Cache::default(),
-                        &mut window.renderer,
-                        logical_size,
+                        window,
                         id,
                     ),
                 );
-                let _ = ui_caches.insert(id, user_interface::Cache::default());
 
                 if make_visible {
                     window.raw.set_visible(true);
                 }
+                window.redraw.level = level;
+                window.redraw.focused = window.raw.has_focus();
+                window.redraw.occluded =
+                    !make_visible && !cfg!(target_arch = "wasm32");
 
                 events.push((
                     id,
@@ -742,11 +736,11 @@ async fn run_instance<P>(
                         let now = Instant::now();
 
                         for (_id, window) in window_manager.iter_mut() {
-                            if let Some(redraw_at) = window.redraw_at
+                            if let Some(redraw_at) = window.redraw.at
                                 && redraw_at <= now
                             {
                                 window.raw.request_redraw();
-                                window.redraw_at = None;
+                                window.redraw.at = None;
                             }
                         }
 
@@ -798,11 +792,20 @@ async fn run_instance<P>(
                         let physical_size = window.state.physical_size();
                         let mut logical_size = window.state.logical_size();
 
-                        if physical_size.width == 0 || physical_size.height == 0
+                        if window.redraw.occluded
+                            || physical_size.width == 0
+                            || physical_size.height == 0
                         {
                             continue;
                         }
 
+                        restore_interface(
+                            &program,
+                            id,
+                            window,
+                            &mut user_interfaces,
+                            &mut ui_caches,
+                        );
                         // Window was resized between redraws
                         if window.surface_version
                             != window.state.surface_version()
@@ -829,6 +832,8 @@ async fn run_instance<P>(
                         }
 
                         let now = Instant::now();
+                        window.redraw.at =
+                            window.redraw.at.filter(|at| *at > now);
                         let redraw_event = core::Event::Window(
                             window::Event::RedrawRequested(now),
                         );
@@ -906,7 +911,7 @@ async fn run_instance<P>(
                                         })
                                         .collect();
 
-                                let actions = update(
+                                let (actions, redraws) = update(
                                     &mut program,
                                     &mut runtime,
                                     &mut messages,
@@ -948,11 +953,18 @@ async fn run_instance<P>(
                                     window_manager.iter_mut()
                                 {
                                     // We are already redrawing this window
-                                    if window_id == id {
+                                    if window_id == id
+                                        || redraws.preserves(
+                                            window_id,
+                                            window.redraw.focused,
+                                        )
+                                    {
                                         continue;
                                     }
 
-                                    window.raw.request_redraw();
+                                    window.request_redraw(
+                                        window::RedrawRequest::NextFrame,
+                                    );
                                 }
 
                                 let Some(next_compositor) = compositor.as_mut()
@@ -1002,6 +1014,7 @@ async fn run_instance<P>(
                             cursor,
                         );
                         draw_span.finish();
+                        window.redraw.mark_status_synced();
 
                         if let user_interface::State::Updated {
                             redraw_request,
@@ -1010,7 +1023,11 @@ async fn run_instance<P>(
                             ..
                         } = state
                         {
-                            window.request_redraw(redraw_request);
+                            // A widget can schedule its next frame from this
+                            // frame. Background content updates arrive separately.
+                            if window.redraw.animates() {
+                                window.request_redraw(redraw_request);
+                            }
                             window.request_input_method(input_method);
                             window.update_mouse(mouse_interaction);
                         }
@@ -1119,6 +1136,17 @@ async fn run_instance<P>(
                         }
 
                         match window_event {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            winit::event::WindowEvent::Occluded(occluded) => {
+                                window.set_occluded(occluded);
+                            }
+                            #[cfg(not(target_arch = "wasm32"))]
+                            winit::event::WindowEvent::Focused(focused) => {
+                                window.redraw.focused = focused;
+                                window.request_redraw(
+                                    window::RedrawRequest::NextFrame,
+                                );
+                            }
                             winit::event::WindowEvent::Resized(_) => {
                                 window.raw.request_redraw();
                             }
@@ -1207,12 +1235,18 @@ async fn run_instance<P>(
                                 }
                             });
 
-                            // Pending messages rebuild and redraw all windows below.
-                            // An empty update would hit-test the old view first.
+                            // An empty update would hit-test the old view.
                             if window_events.is_empty() {
                                 continue;
                             }
 
+                            restore_interface(
+                                &program,
+                                id,
+                                window,
+                                &mut user_interfaces,
+                                &mut ui_caches,
+                            );
                             let interact_span = debug::interact(id);
                             let cursor = window.state.cursor();
                             let update_interface = || {
@@ -1253,10 +1287,17 @@ async fn run_instance<P>(
                                     #[cfg(not(
                                         feature = "unconditional-rendering"
                                     ))]
-                                    window.request_redraw(_redraw_request);
+                                    window.request_redraw(
+                                        window
+                                            .redraw
+                                            .interaction_redraw(_redraw_request),
+                                    );
                                 }
                                 user_interface::State::Outdated => {
                                     uis_stale = true;
+                                    window.request_redraw(
+                                        window::RedrawRequest::NextFrame,
+                                    );
                                 }
                             }
 
@@ -1287,17 +1328,31 @@ async fn run_instance<P>(
                         }
 
                         if !messages.is_empty() || uis_stale {
-                            let cached_interfaces: FxHashMap<_, _> =
+                            let mut cached_interfaces: FxHashMap<_, _> =
                                 ManuallyDrop::into_inner(user_interfaces)
                                     .into_iter()
                                     .map(|(id, ui)| (id, ui.into_cache()))
                                     .collect();
 
-                            let actions = update(
+                            let (actions, redraws) = update(
                                 &mut program,
                                 &mut runtime,
                                 &mut messages,
                             );
+
+                            // Elements borrow the program and cannot span an
+                            // update. Keep just the widget tree until input,
+                            // a widget operation, or an actual paint needs it.
+                            for (id, window) in window_manager.iter_mut() {
+                                if (window.redraw.occluded
+                                    || redraws
+                                        .preserves(id, window.redraw.focused))
+                                    && let Some(cache) =
+                                        cached_interfaces.remove(&id)
+                                {
+                                    let _ = ui_caches.insert(id, cache);
+                                }
+                            }
 
                             user_interfaces =
                                 ManuallyDrop::new(build_user_interfaces(
@@ -1324,8 +1379,14 @@ async fn run_instance<P>(
                                 );
                             }
 
-                            for (_id, window) in window_manager.iter_mut() {
-                                window.raw.request_redraw();
+                            for (id, window) in window_manager.iter_mut() {
+                                if redraws.preserves(id, window.redraw.focused)
+                                {
+                                    continue;
+                                }
+                                window.request_redraw(
+                                    window::RedrawRequest::NextFrame,
+                                );
                             }
                         }
 
@@ -1350,24 +1411,50 @@ async fn run_instance<P>(
     let _ = ManuallyDrop::into_inner(user_interfaces);
 }
 
+fn restore_interface<'a, P: Program, C>(
+    program: &'a program::Instance<P>,
+    id: window::Id,
+    window: &mut window::Window<P, C>,
+    interfaces: &mut FxHashMap<
+        window::Id,
+        UserInterface<'a, P::Message, P::Theme, P::Renderer>,
+    >,
+    caches: &mut FxHashMap<window::Id, user_interface::Cache>,
+) where
+    C: Compositor<Renderer = P::Renderer>,
+    P::Theme: theme::Base,
+{
+    if let Some(cache) = caches.remove(&id) {
+        let _ = interfaces.insert(
+            id,
+            build_user_interface(program, cache, window, id),
+        );
+    }
+}
+
 /// Builds a window's [`UserInterface`] for the [`Program`].
-fn build_user_interface<'a, P: Program>(
+fn build_user_interface<'a, P: Program, C>(
     program: &'a program::Instance<P>,
     cache: user_interface::Cache,
-    renderer: &mut P::Renderer,
-    size: Size,
+    window: &mut window::Window<P, C>,
     id: window::Id,
 ) -> UserInterface<'a, P::Message, P::Theme, P::Renderer>
 where
+    C: Compositor<Renderer = P::Renderer>,
     P::Theme: theme::Base,
 {
     let view_span = debug::view(id);
     let view = program.view(id);
     view_span.finish();
 
+    let size = window.logical_size();
+
     let layout_span = debug::layout(id);
-    let user_interface = UserInterface::build(view, size, cache, renderer);
+    let user_interface =
+        UserInterface::build(view, size, cache, &mut window.renderer);
     layout_span.finish();
+
+    window.redraw.mark_interface_rebuilt();
 
     user_interface
 }
@@ -1376,16 +1463,17 @@ fn update<P: Program, E: Executor>(
     program: &mut program::Instance<P>,
     runtime: &mut Runtime<E, Proxy<P::Message>, Action<P::Message>>,
     messages: &mut Vec<P::Message>,
-) -> Vec<Action<P::Message>>
+) -> (Vec<Action<P::Message>>, redraw::Batch)
 where
     P::Theme: theme::Base,
 {
     use futures::futures;
 
     let mut actions = Vec::new();
+    let mut redraws = redraw::Batch::default();
 
     for message in messages.drain(..) {
-        let task = runtime.enter(|| program.update(message));
+        let task = runtime.enter(|| redraws.update(|| program.update(message)));
 
         if let Some(mut stream) = runtime::task::into_stream(task) {
             let waker = futures::task::noop_waker_ref();
@@ -1414,7 +1502,7 @@ where
 
     runtime.track(recipes);
 
-    actions
+    (actions, redraws)
 }
 
 fn run_action<'a, P, C>(
@@ -1643,6 +1731,8 @@ fn run_action<'a, P, C>(
             window::Action::SetMode(id, mode) => {
                 if let Some(window) = window_manager.get_mut(id) {
                     window.raw.set_visible(conversion::visible(mode));
+                    #[cfg(not(target_arch = "wasm32"))]
+                    window.set_occluded(!conversion::visible(mode));
                     window.raw.set_fullscreen(conversion::fullscreen(
                         window.raw.current_monitor(),
                         mode,
@@ -1689,6 +1779,7 @@ fn run_action<'a, P, C>(
             }
             window::Action::SetLevel(id, level) => {
                 if let Some(window) = window_manager.get_mut(id) {
+                    window.redraw.level = level;
                     window
                         .raw
                         .set_window_level(conversion::window_level(level));
@@ -1761,7 +1852,7 @@ fn run_action<'a, P, C>(
             }
             window::Action::RedrawAll => {
                 for (_id, window) in window_manager.iter_mut() {
-                    window.raw.request_redraw();
+                    window.request_redraw(crate::window::RedrawRequest::NextFrame);
                 }
             }
             window::Action::RelayoutAll => {
@@ -1776,7 +1867,7 @@ fn run_action<'a, P, C>(
                         );
                     }
 
-                    window.raw.request_redraw();
+                    window.request_redraw(crate::window::RedrawRequest::NextFrame);
                 }
             }
         },
@@ -1821,6 +1912,13 @@ fn run_action<'a, P, C>(
             }
         },
         Action::Widget(operation) => {
+            if !ui_caches.is_empty() {
+                for (id, window) in window_manager.iter_mut() {
+                    restore_interface(
+                        program, id, window, interfaces, ui_caches,
+                    );
+                }
+            }
             let mut current_operation = Some(operation);
 
             while let Some(mut operation) = current_operation.take() {
@@ -1867,22 +1965,17 @@ fn run_action<'a, P, C>(
         }
         Action::Reload => {
             for (id, window) in window_manager.iter_mut() {
-                let Some(ui) = interfaces.remove(&id) else {
+                let Some(cache) = interfaces
+                    .remove(&id)
+                    .map(|ui| ui.into_cache())
+                    .or_else(|| ui_caches.remove(&id))
+                else {
                     continue;
                 };
 
-                let cache = ui.into_cache();
-                let size = window.logical_size();
-
                 let _ = interfaces.insert(
                     id,
-                    build_user_interface(
-                        program,
-                        cache,
-                        &mut window.renderer,
-                        size,
-                        id,
-                    ),
+                    build_user_interface(program, cache, window, id),
                 );
 
                 window.raw.request_redraw();
@@ -1921,16 +2014,7 @@ where
         .filter_map(|(id, cache)| {
             let window = window_manager.get_mut(id)?;
 
-            Some((
-                id,
-                build_user_interface(
-                    program,
-                    cache,
-                    &mut window.renderer,
-                    window.state.logical_size(),
-                    id,
-                ),
-            ))
+            Some((id, build_user_interface(program, cache, window, id)))
         })
         .collect()
 }

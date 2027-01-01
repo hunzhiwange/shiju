@@ -453,3 +453,23 @@ fn manual_status_placement_keeps_live_unread_state() {
     assert!(section.has_unread);
     assert_eq!(section.items, [("moved", TaskStatusGroup::Unread)]);
 }
+
+#[test]
+fn deferred_groups_temporarily_override_manual_session_placement() {
+    let partition = partition_unified_task_groups_sorted_with_order(
+        [("later", TaskStatusGroup::Snoozed), ("done", TaskStatusGroup::Settled)],
+        10,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &[],
+        false,
+        |_| Some(TaskStatusGroup::Completed.section_key()),
+        |item| item.0,
+        |_| false,
+        |item| item.1,
+        |left, right| left.0.cmp(right.0),
+    );
+    assert_eq!(partition.sections.len(), 2);
+    assert_eq!(partition.sections[0].key, TaskGroupKey::Status(TaskStatusGroup::Snoozed));
+    assert_eq!(partition.sections[1].key, TaskGroupKey::Status(TaskStatusGroup::Settled));
+}

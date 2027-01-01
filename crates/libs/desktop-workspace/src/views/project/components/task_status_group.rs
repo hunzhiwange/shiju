@@ -2,15 +2,16 @@ use std::collections::{BTreeSet, HashMap};
 
 use desktop_assets::assets::{self, Icon};
 use desktop_i18n::I18n;
+use desktop_ui_controls::glass::{GlassElevation, ResolvedGlassTokens, glass_container_style};
 use desktop_ui_controls::overlays::{BelowOverlay, SideOverlay};
 use desktop_ui_controls::right_click_area::RightClickArea;
-use desktop_ui_controls::system_settings_common::settings_panel_style;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Space, button, column, container, hover, row, stack, svg, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 use serde::{Deserialize, Serialize};
 
-use super::super::row_styles::{is_dark_theme, session_row_highlight_color, tooltip_bubble};
+use super::super::layout::styles::default_glass_tokens;
+use super::super::row_styles::tooltip_bubble;
 use super::custom_sections::{
     CustomSection, CustomSectionSortMode, SPACE_GROUP_PINNED_KEY, STATUS_GROUP_COMPLETED_KEY,
     STATUS_GROUP_NEEDS_CONFIRMATION_KEY, STATUS_GROUP_PENDING_KEY, STATUS_GROUP_RUNNING_KEY,
@@ -41,16 +42,20 @@ pub enum TaskStatusGroup {
     Pending,
     Unread,
     Completed,
+    Snoozed,
+    Settled,
 }
 
 impl TaskStatusGroup {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Pinned,
         Self::NeedsConfirmation,
         Self::Running,
         Self::Pending,
         Self::Unread,
         Self::Completed,
+        Self::Snoozed,
+        Self::Settled,
     ];
 
     pub const fn index(self) -> usize {
@@ -61,6 +66,8 @@ impl TaskStatusGroup {
             Self::Pending => 3,
             Self::Unread => 4,
             Self::Completed => 5,
+            Self::Snoozed => 6,
+            Self::Settled => 7,
         }
     }
 
@@ -72,6 +79,8 @@ impl TaskStatusGroup {
             Self::Pending => "pending",
             Self::Unread => "unread",
             Self::Completed => "completed",
+            Self::Snoozed => "snoozed",
+            Self::Settled => "settled",
         }
     }
 
@@ -83,6 +92,8 @@ impl TaskStatusGroup {
             "pending" => Some(Self::Pending),
             "unread" => Some(Self::Unread),
             "completed" => Some(Self::Completed),
+            "snoozed" => Some(Self::Snoozed),
+            "settled" => Some(Self::Settled),
             _ => None,
         }
     }
@@ -94,7 +105,9 @@ impl TaskStatusGroup {
             Self::Running => "正在执行",
             Self::Pending => "待处理",
             Self::Unread => "待读取",
-            Self::Completed => "已完成",
+            Self::Completed => "空闲",
+            Self::Snoozed => "稍后处理",
+            Self::Settled => "已办结",
         }
     }
 
@@ -106,6 +119,8 @@ impl TaskStatusGroup {
             Self::Pending => STATUS_GROUP_PENDING_KEY,
             Self::Unread => STATUS_GROUP_UNREAD_KEY,
             Self::Completed => STATUS_GROUP_COMPLETED_KEY,
+            Self::Snoozed => "__status_snoozed__",
+            Self::Settled => "__status_settled__",
         }
     }
 
@@ -117,6 +132,8 @@ impl TaskStatusGroup {
             STATUS_GROUP_PENDING_KEY => Some(Self::Pending),
             STATUS_GROUP_UNREAD_KEY => Some(Self::Unread),
             STATUS_GROUP_COMPLETED_KEY => Some(Self::Completed),
+            "__status_snoozed__" => Some(Self::Snoozed),
+            "__status_settled__" => Some(Self::Settled),
             _ => None,
         }
     }
@@ -468,6 +485,12 @@ pub fn partition_unified_task_groups_sorted_with_status_orders<'s, 'o, T>(
     let mut custom_buckets: Vec<Vec<T>> = (0..custom_sections.len()).map(|_| Vec::new()).collect();
 
     for item in items {
+        let status = classify_status(&item);
+        // Temporarily override placement without dropping pins or custom section membership.
+        if matches!(status, TaskStatusGroup::Snoozed | TaskStatusGroup::Settled) {
+            status_buckets[status.index()].push(item);
+            continue;
+        }
         if let Some(target_id) = custom_section_id(&item) {
             // A manual placement changes the bucket, not the session's live status.
             if let Some(group) = TaskStatusGroup::from_section_key(target_id) {
@@ -479,7 +502,6 @@ pub fn partition_unified_task_groups_sorted_with_status_orders<'s, 'o, T>(
                 continue;
             }
         }
-        let status = classify_status(&item);
         status_buckets[status.index()].push(item);
     }
 
@@ -526,6 +548,8 @@ pub fn partition_unified_task_groups_sorted_with_status_orders<'s, 'o, T>(
         TaskStatusGroup::Pending,
         TaskStatusGroup::Unread,
         TaskStatusGroup::Completed,
+        TaskStatusGroup::Snoozed,
+        TaskStatusGroup::Settled,
     ] {
         push_status_bucket(
             group,
@@ -584,63 +608,46 @@ fn finalize_buckets<T>(
     TaskStatusPartition { sections, hidden_count }
 }
 
+pub fn task_status_group_header_style_with_tokens(
+    tokens: &ResolvedGlassTokens,
+    status: button::Status,
+) -> button::Style {
+    let (background, text_color) = match status {
+        button::Status::Pressed => (tokens.sidebar_active_pill, tokens.text_primary),
+        button::Status::Hovered => (tokens.sidebar_hover_pill, tokens.text_secondary),
+        _ => (Color::TRANSPARENT, tokens.text_subtle),
+    };
+    button::Style {
+        background: Some(Background::Color(background)),
+        text_color,
+        border: Border { color: Color::TRANSPARENT, width: 0.0, radius: 6.0.into() },
+        ..Default::default()
+    }
+}
+
 pub(crate) fn task_status_group_header_style(
     theme: &Theme,
     status: button::Status,
 ) -> button::Style {
-    let dark = is_dark_theme(theme);
-    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let background = match status {
-        button::Status::Pressed => {
-            theme.extended_palette().background.strong.color.scale_alpha(0.42)
-        }
-        button::Status::Hovered => {
-            session_row_highlight_color(theme).scale_alpha(if dark { 0.72 } else { 0.58 })
-        }
-        _ => Color::TRANSPARENT,
-    };
-    let alpha = if hovered {
-        if dark { 0.88 } else { 0.84 }
-    } else if dark {
-        0.56
-    } else {
-        0.58
-    };
-    button::Style {
-        background: Some(Background::Color(background)),
-        text_color: theme.palette().text.scale_alpha(alpha),
-        border: Border { radius: 6.0.into(), ..Default::default() },
-        ..Default::default()
-    }
+    task_status_group_header_style_with_tokens(&default_glass_tokens(theme), status)
 }
 
 pub(crate) fn header_action_button_style(
     active: bool,
 ) -> impl Fn(&Theme, button::Status) -> button::Style + Copy {
     move |theme, status| {
-        let dark = is_dark_theme(theme);
+        let tokens = default_glass_tokens(theme);
         let hovered = active || matches!(status, button::Status::Hovered | button::Status::Pressed);
         let background = match status {
-            button::Status::Pressed => {
-                theme.extended_palette().background.strong.color.scale_alpha(0.56)
-            }
-            button::Status::Hovered => theme
-                .extended_palette()
-                .background
-                .strong
-                .color
-                .scale_alpha(if dark { 0.44 } else { 0.28 }),
-            _ if active => theme.extended_palette().background.strong.color.scale_alpha(if dark {
-                0.44
-            } else {
-                0.28
-            }),
+            button::Status::Pressed => tokens.sidebar_active_pill,
+            button::Status::Hovered => tokens.sidebar_hover_pill,
+            _ if active => tokens.sidebar_active_pill,
             _ => Color::TRANSPARENT,
         };
-        let alpha = if hovered { 0.92 } else { 0.68 };
+        let text_color = if hovered { tokens.text_primary } else { tokens.text_muted };
         button::Style {
             background: Some(Background::Color(background)),
-            text_color: theme.palette().text.scale_alpha(alpha),
+            text_color,
             border: Border { radius: HEADER_ACTION_RADIUS.into(), ..Default::default() },
             ..Default::default()
         }
@@ -658,8 +665,9 @@ fn header_action_icon_button<M: Clone + 'static>(
                 .width(Length::Fixed(HEADER_ACTION_ICON_SIZE))
                 .height(Length::Fixed(HEADER_ACTION_ICON_SIZE))
                 .style(move |theme: &Theme, _| {
-                    let alpha = if active { 0.92 } else { 0.72 };
-                    svg::Style { color: Some(theme.palette().text.scale_alpha(alpha)) }
+                    let tokens = default_glass_tokens(theme);
+                    let color = if active { tokens.text_primary } else { tokens.text_muted };
+                    svg::Style { color: Some(color) }
                 }),
         )
         .center(HEADER_ACTION_BTN_SIZE),
@@ -689,9 +697,8 @@ fn header_chevron_icon<M: 'static>(collapsed: bool) -> Element<'static, M> {
     svg(assets::get_icon(chevron))
         .width(Length::Fixed(CHEVRON_SIZE))
         .height(Length::Fixed(CHEVRON_SIZE))
-        .style(|theme: &Theme, _| {
-            let alpha = if is_dark_theme(theme) { 0.56 } else { 0.58 };
-            svg::Style { color: Some(theme.palette().text.scale_alpha(alpha)) }
+        .style(|theme: &Theme, _| svg::Style {
+            color: Some(default_glass_tokens(theme).text_subtle),
         })
         .into()
 }
@@ -703,7 +710,7 @@ pub fn section_group_header<M: Clone + 'static>(
 ) -> Element<'static, M> {
     let icon = header_chevron_icon(collapsed);
 
-    button(row![text(label).size(12), icon].spacing(4).align_y(Alignment::Center))
+    button(row![text(label).size(11), icon].spacing(4).align_y(Alignment::Center))
         .padding([HEADER_VERTICAL_PADDING, HEADER_HORIZONTAL_PADDING])
         .width(Length::Shrink)
         .on_press(on_toggle)
@@ -732,7 +739,7 @@ pub fn pinned_section_group_header_with_sort<M: Clone + 'static>(
         2.0 * HEADER_ACTION_BTN_SIZE + HEADER_ACTION_GAP + HEADER_ACTION_RIGHT_INSET;
     let base = button(
         row![
-            text(i18n.__("置顶")).size(12),
+            text(i18n.__("置顶")).size(11),
             icon,
             Space::new().width(Length::Fill),
             Space::new().width(reserved_right),
@@ -803,7 +810,7 @@ pub fn pinned_section_group_header<M: Clone + 'static>(
     let icon = header_chevron_icon(collapsed);
     let base = button(
         row![
-            text(i18n.__("置顶")).size(12),
+            text(i18n.__("置顶")).size(11),
             icon,
             Space::new().width(Length::Fill),
             Space::new().width(HEADER_ACTION_BTN_SIZE + HEADER_ACTION_RIGHT_INSET),
@@ -878,34 +885,24 @@ fn custom_section_menu_item_style(
     enabled: bool,
 ) -> impl Fn(&Theme, button::Status) -> button::Style + Copy {
     move |theme, status| {
-        let palette = theme.extended_palette();
-        let dark = is_dark_theme(theme);
+        let tokens = default_glass_tokens(theme);
         let bg = if !enabled {
             Color::TRANSPARENT
         } else {
             match status {
-                button::Status::Hovered => {
-                    if dark {
-                        palette.background.weak.color.scale_alpha(0.78)
-                    } else {
-                        Color::WHITE.scale_alpha(0.94)
-                    }
-                }
-                button::Status::Pressed => {
-                    palette.background.strong.color.scale_alpha(if dark { 0.84 } else { 0.30 })
-                }
+                button::Status::Hovered => tokens.sidebar_hover_pill,
+                button::Status::Pressed => tokens.sidebar_active_pill,
                 _ => Color::TRANSPARENT,
             }
         };
-        let text_color =
-            if enabled { theme.palette().text } else { theme.palette().text.scale_alpha(0.38) };
+        let text_color = if enabled { tokens.text_primary } else { tokens.text_subtle };
         button::Style {
             background: Some(Background::Color(bg)),
             text_color,
             border: Border {
-                radius: 10.0.into(),
-                width: if enabled && matches!(status, button::Status::Hovered) { 1.0 } else { 0.0 },
-                color: palette.background.strong.color.scale_alpha(0.42),
+                radius: tokens.radius_md.clamp(8.0, 10.0).into(),
+                width: 0.0,
+                color: Color::TRANSPARENT,
             },
             ..Default::default()
         }
@@ -913,9 +910,7 @@ fn custom_section_menu_item_style(
 }
 
 fn custom_section_menu_panel_style(theme: &Theme) -> container::Style {
-    let mut style = settings_panel_style(theme);
-    style.border.radius = 16.0.into();
-    style
+    glass_container_style(&default_glass_tokens(theme), GlassElevation::Elevated, 16.0)
 }
 
 fn menu_icon_handle<M: 'static>(handle: svg::Handle, enabled: bool) -> Element<'static, M> {
@@ -1009,9 +1004,7 @@ fn build_custom_section_menu<M: Clone + 'static>(
             .width(Length::Fill)
             .height(Length::Fixed(1.0))
             .style(|theme: &Theme| container::Style {
-                background: Some(
-                    theme.extended_palette().background.strong.color.scale_alpha(0.65).into(),
-                ),
+                background: Some(default_glass_tokens(theme).hairline.into()),
                 ..Default::default()
             })
             .into()
@@ -1114,7 +1107,7 @@ pub fn custom_section_group_header<M: Clone + 'static>(
     };
     let base = button(
         row![
-            text(spec.name.clone()).size(12),
+            text(spec.name.clone()).size(11),
             icon,
             Space::new().width(Length::Fill),
             Space::new().width(reserved_right),
@@ -1151,8 +1144,7 @@ pub fn custom_section_group_header<M: Clone + 'static>(
             .on_close(spec.on_close_menu.clone())
             .into();
 
-    let mut action_row =
-        row![dots_with_menu].spacing(HEADER_ACTION_GAP).align_y(Alignment::Center);
+    let mut action_row = row![dots_with_menu].spacing(HEADER_ACTION_GAP).align_y(Alignment::Center);
     if let Some(on_new_chat) = spec.on_new_chat.clone() {
         let new_chat_tooltip = i18n
             .format("在 %s 中创建新聊天", &[spec.name.as_str().into()])

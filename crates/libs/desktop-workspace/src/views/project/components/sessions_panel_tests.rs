@@ -210,6 +210,9 @@ fn menu_builders_return_elements() {
                     directory: "/tmp/project".into(),
                     pinned,
                     unread,
+                    follow_up: Default::default(),
+                    presets: Default::default(),
+                    compact: None,
                     projects: vec![
                         SessionMenuProjectTarget {
                             path: "/tmp/project".into(),
@@ -253,7 +256,7 @@ fn header_builds_clickable_and_static_variants() {
 }
 
 #[tokio::test]
-async fn long_project_header_renders_one_line_per_label_and_shows_right_tooltips() {
+async fn long_project_header_shows_title_above_and_path_on_the_right() {
     use iced::advanced::{
         Layout, Renderer as _, Shell, clipboard, layout, mouse, renderer, text::LineHeight,
         widget::Tree,
@@ -275,7 +278,7 @@ async fn long_project_header_renders_one_line_per_label_and_shows_right_tooltips
     );
     let mut tree = Tree::new(header.as_widget());
     let node = header.as_widget_mut().layout(&mut tree, &renderer, &limits);
-    let layout = Layout::new(&node);
+    let layout = Layout::with_offset(Vector::new(0.0, 64.0), &node);
     let mut header_rows = layout.children();
     let title = header_rows.next().unwrap().children().next().unwrap().bounds();
     let path = header_rows.next().unwrap().bounds();
@@ -312,7 +315,12 @@ async fn long_project_header_renders_one_line_per_label_and_shows_right_tooltips
             cursor,
         );
         let pixels = renderer.screenshot(Size::new(640, 240), 1.0, theme.palette().background);
-        let tooltip_pixel = (point.y as usize * 640 + 220) * 4;
+        let sample = if label == title {
+            (point.x as usize, title.y as usize - 14)
+        } else {
+            (220, point.y as usize)
+        };
+        let tooltip_pixel = (sample.1 * 640 + sample.0) * 4;
         assert_ne!(&pixels[tooltip_pixel..tooltip_pixel + 4], &pixels[..4]);
     }
 }

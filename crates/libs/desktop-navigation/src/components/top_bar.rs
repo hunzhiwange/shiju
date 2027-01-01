@@ -8,9 +8,9 @@ pub mod types;
 
 pub mod widgets;
 
+use desktop_ui_controls::glass::{GlassElevation, ResolvedGlassTokens, glass_container_style};
 use iced::widget::{container, row};
 use iced::{Element, Length, Padding, Theme};
-use widgets::color_with_alpha;
 
 pub const TOP_BAR_HEIGHT: f32 = 28.0;
 
@@ -35,6 +35,29 @@ pub fn toolbar<'a, M: 'a>(
     height: f32,
     caption_insets: Padding,
 ) -> Element<'a, M> {
+    toolbar_with_glass(sections, height, caption_insets, None)
+}
+
+pub fn toolbar_with_glass<'a, M: 'a>(
+    sections: Sections<'a, M>,
+    height: f32,
+    caption_insets: Padding,
+    tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'a, M> {
+    if let Some(tokens) = tokens {
+        let style = top_bar_glass_style(tokens);
+        toolbar_with_container_style(sections, height, caption_insets, move |_| style)
+    } else {
+        toolbar_with_container_style(sections, height, caption_insets, top_bar_style)
+    }
+}
+
+pub fn toolbar_with_container_style<'a, M: 'a>(
+    sections: Sections<'a, M>,
+    height: f32,
+    caption_insets: Padding,
+    style: impl Fn(&Theme) -> container::Style + 'a,
+) -> Element<'a, M> {
     let left = row![
         sections.traffic_light_spacer,
         sections.workspace_mode,
@@ -58,27 +81,23 @@ pub fn toolbar<'a, M: 'a>(
     .spacing(2)
     .padding(Padding::ZERO.right(caption_insets.right))
     .align_y(iced::Alignment::Center);
-    container(row![left, sections.page_history, right].spacing(2).align_y(iced::Alignment::Center))
-        .padding(Padding::ZERO.horizontal(6.0).top(caption_insets.top))
-        .height(Length::Fixed(height))
-        .style(top_bar_style)
-        .into()
+    container(
+        row![left, sections.page_history, right].spacing(2).align_y(iced::Alignment::Center),
+    )
+    .padding(Padding::ZERO.horizontal(6.0).top(caption_insets.top))
+    .height(Length::Fixed(height))
+    .style(style)
+    .into()
+}
+
+pub fn top_bar_glass_style(tokens: &ResolvedGlassTokens) -> container::Style {
+    let mut style = glass_container_style(tokens, GlassElevation::Chrome, 0.0);
+    style.border = iced::Border::default();
+    style
 }
 
 pub fn top_bar_style(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
-    container::Style {
-        background: Some(iced::Background::Color(color_with_alpha(
-            palette.background.weak.color,
-            0.88,
-        ))),
-        border: iced::Border {
-            width: 1.0,
-            color: palette.background.strong.color.scale_alpha(0.60),
-            radius: 0.0.into(),
-        },
-        ..Default::default()
-    }
+    top_bar_glass_style(&widgets::default_glass_tokens(theme))
 }
 
 #[cfg(test)]

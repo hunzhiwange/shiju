@@ -105,3 +105,24 @@ fn nova_mount_carries_resolved_tool_allowlist() {
     assert_eq!(meta["shiju.nova.mcpAllowlist"], serde_json::json!(["mcp__graph__query"]));
     assert_eq!(meta["compass.owner-approval.v1"], true);
 }
+
+#[test]
+fn claude_session_modes_are_scoped_and_preserve_explicit_false() {
+    let flags = crate::ClaudeSessionSettings { fast_mode: Some(false), ultracode: Some(true) };
+    let client = super::AcpClient::new("claude", Default::default());
+    assert!(client.mounted_session_meta().is_none());
+    let client = client.with_claude_settings(flags);
+    assert_eq!(
+        client.mounted_session_meta().unwrap()["claudeCode"]["options"],
+        serde_json::json!({"settings":{"fastMode":false, "ultracode":true}})
+    );
+    assert!(client.with_claude_settings(Default::default()).mounted_session_meta().is_none());
+    assert!(super::AcpClient::new("codex", Default::default())
+        .with_claude_settings(flags).mounted_session_meta().is_none());
+    let mut cfg = crate::types::AcpAgentConfig::default();
+    cfg.env.insert("VW_ACP_LAUNCH_REFERENCE".into(), "vw-session-model:opaque".into());
+    cfg.env.insert("VW_ACP_CLAUDE_SETTINGS".into(), "/managed/settings.json".into());
+    let managed = super::AcpClient::new("claude", cfg).with_claude_settings(flags);
+    assert_eq!(managed.mounted_session_meta().unwrap()["claudeCode"]["options"]["settings"],
+        "/managed/settings.json");
+}

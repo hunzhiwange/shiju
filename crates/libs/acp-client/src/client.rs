@@ -245,6 +245,7 @@ pub struct AcpClient {
     auth_credentials: HashMap<String, String>,
     auth_policy: AuthPolicy,
     session_options: Option<AcpSessionOptions>,
+    claude_settings: crate::ClaudeSessionSettings,
     skill_mounts: Option<crate::SessionMountSelection>,
     skill_mount_lease: Option<Arc<dyn SkillMountLease>>,
     #[cfg(all(

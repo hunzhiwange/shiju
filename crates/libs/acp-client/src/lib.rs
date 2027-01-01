@@ -23,6 +23,13 @@ pub use client::HarnLinuxSession;
 pub use client::OmpWindowsSession;
 pub use client::{MimoWindowsSession, StakpakWindowsSession, AcpClient, AuggieSandbox, ConnectionDiagnostic, DroidSandbox, HermesSandbox, KilocodeSandbox, OpenClawSandbox, OpenCodeSandbox, SkillMountLease, VtcodeLinuxSandbox};
 
+/// Local Claude SDK flags only. Omitted values inherit the user's settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClaudeSessionSettings {
+    pub fast_mode: Option<bool>,
+    pub ultracode: Option<bool>,
+}
+
 pub const CONNECTION_RELAY_ENV: &str = "VW_ACP_CONNECTION_RELAY";
 
 pub const WORKFLOW_MCP_SERVER_NAME: &str = "shiju-workflow";

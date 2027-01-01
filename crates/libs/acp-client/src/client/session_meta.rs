@@ -58,8 +58,27 @@ pub(super) fn build_launch_session_meta(
 }
 
 impl AcpClient {
+    pub fn with_claude_settings(mut self, settings: crate::ClaudeSessionSettings) -> Self {
+        if self.agent_name == "claude" && !self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
+            self.claude_settings = settings;
+        }
+        self
+    }
+
     pub(super) fn mounted_session_meta(&self) -> Option<acp::Meta> {
         let mut meta = build_launch_session_meta(self.session_options.as_ref(), &self.config);
+        if self.claude_settings != Default::default() {
+            let mut settings = Map::new();
+            if let Some(fast) = self.claude_settings.fast_mode {
+                settings.insert("fastMode".into(), json!(fast));
+            }
+            if let Some(ultracode) = self.claude_settings.ultracode {
+                settings.insert("ultracode".into(), json!(ultracode));
+            }
+            let extension = meta.get_or_insert_with(Map::new)
+                .entry("claudeCode").or_insert_with(|| json!({"options": {}}));
+            extension["options"]["settings"] = Value::Object(settings);
+        }
         if self.agent_name == "nova" {
             let values = meta.get_or_insert_with(Map::new);
             values.insert("compass.owner-approval.v1".into(), json!(true));

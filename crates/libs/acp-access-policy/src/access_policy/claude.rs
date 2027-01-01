@@ -197,6 +197,19 @@ fn adapter_package(command: &str) -> Option<PathBuf> {
     (entry == package.join("dist/index.js")).then(|| package.to_path_buf())
 }
 
+/// Capability hint only. This does not establish runtime trust or access.
+pub fn sdk_supports_ultracode(command: &Path) -> bool {
+    let Some(package) = command.to_str().and_then(adapter_package) else { return false };
+    let Some(sdk) = node_dependency(&package.join("dist"), "@anthropic-ai/claude-agent-sdk") else {
+        return false;
+    };
+    let types = sdk.join("sdk.d.ts");
+    types.metadata().is_ok_and(|m| m.is_file() && m.len() <= 4 * 1024 * 1024)
+        && std::fs::read_to_string(types).is_ok_and(|s| {
+            s.lines().any(|line| line.trim().starts_with("ultracode?: boolean"))
+        })
+}
+
 fn node_dependency(from: &Path, package: &str) -> Option<PathBuf> {
     from.ancestors().map(|dir| dir.join("node_modules").join(package)).find(|dir| dir.exists())
 }

@@ -670,6 +670,7 @@ impl AcpClient {
         let mut request = acp::LoadSessionRequest::new(session_id.clone(), self.protocol_workspace(cwd))
             .mcp_servers(mcp_servers);
         if (managed_claude_settings(&self.config).is_some()
+            || self.claude_settings != Default::default()
             || self.skill_mounts.is_some()
             || matches!(self.agent_name.as_str(), "kiro" | "nova"))
             && let Some(meta) = self.mounted_session_meta()
@@ -744,7 +745,9 @@ impl AcpClient {
         let mcp_servers = self.session_mcp_servers()?;
         let mut request = acp::ResumeSessionRequest::new(session_id.clone(), self.protocol_workspace(cwd))
             .mcp_servers(mcp_servers);
-        if (managed_claude_settings(&self.config).is_some() || self.skill_mounts.is_some())
+        if (managed_claude_settings(&self.config).is_some()
+            || self.claude_settings != Default::default()
+            || self.skill_mounts.is_some())
             && let Some(meta) = self.mounted_session_meta()
         {
             request = request.meta(meta);

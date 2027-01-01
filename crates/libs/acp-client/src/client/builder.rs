@@ -102,6 +102,7 @@ impl AcpClient {
             auth_credentials: HashMap::new(),
             auth_policy: AuthPolicy::Skip,
             session_options: None,
+            claude_settings: Default::default(),
             skill_mounts: None,
             skill_mount_lease: None,
             #[cfg(all(

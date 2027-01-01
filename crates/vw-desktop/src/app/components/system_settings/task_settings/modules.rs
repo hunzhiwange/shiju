@@ -127,7 +127,7 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
                 let catalog_generation =
                     if changed { next_agent_scheduler_status_generation() } else { request_id };
-                if app.navigation_tabs.project_path.as_deref() == Some(project_path.as_str())
+                if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(project_path.as_str())
                     && catalog_generation >= app.task_board.task_modules_generation
                 {
                     app.task_board.task_modules.clone_from(&state.modules);
@@ -324,18 +324,18 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         },
         move |result| {
-            Message::TaskModuleSettings(Event::Loaded {
+            Message::TaskModuleSettings(Box::new(Event::Loaded {
                 project_path: result_project_path.clone(),
                 request_id,
                 changed,
                 result,
-            })
+            }))
         },
     )
 }
 
 fn message(event: Event) -> Message {
-    Message::TaskModuleSettings(event)
+    Message::TaskModuleSettings(Box::new(event))
 }
 
 pub(super) fn view(app: &App) -> Element<'_, Message> {
@@ -459,7 +459,7 @@ pub(in crate::app) fn overlay<'a>(
     let title = if draft.original.is_some() { "编辑模块" } else { "新建模块" };
     let enabled = state.pending.is_none();
     let mut owners = state.owners.clone();
-    if app.navigation_tabs.project_path.as_deref() == state.project_path.as_deref() {
+    if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == state.project_path.as_deref() {
         owners.extend(app.task_board.work_viewer_id.iter().cloned());
         owners.extend(
             app.task_board
@@ -482,11 +482,12 @@ pub(in crate::app) fn overlay<'a>(
             let input = settings_text_editor(&draft.description)
                 .height(80)
                 .placeholder(i18n.__("说明何时使用这个模块"));
-            if enabled {
+            let input = if enabled {
                 input.on_action(|action| message(Event::DescriptionChanged(action)))
             } else {
                 input
-            }
+            };
+            desktop_ui_controls::selectable_text::with_text_area_menu(i18n, &draft.description, input)
         }),
         settings_divider(),
         settings_responsive_row(i18n.__("负责人"), "", move || {

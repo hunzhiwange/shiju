@@ -75,7 +75,7 @@ impl Editor {
 }
 
 fn message(event: Event) -> Message {
-    Message::TaskQuickActions(domain::Event::Settings(event))
+    Message::TaskQuickActions(Box::new(domain::Event::Settings(event)))
 }
 
 pub(crate) fn load(app: &mut App) -> Task<Message> {
@@ -243,10 +243,10 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     .spacing(8);
     let current = state.origin.as_ref().is_some_and(|origin| origin.visible_in(app, path));
     let chat_settings = Message::Batch(vec![
-        Message::View(ViewMessage::OpenSystemSettingsTab(SystemTab::Agents)),
-        Message::Settings(SettingsMessage::AgentConfigTab(AgentConfigTabMessage::Selected(
+        Message::View(Box::new(ViewMessage::OpenSystemSettingsTab(SystemTab::Agents))),
+        Message::Settings(Box::new(SettingsMessage::AgentConfigTab(AgentConfigTabMessage::Selected(
             AgentConfigTab::QuickMessages,
-        ))),
+        )))),
     ]);
     let heading = row![
         container(title).width(Length::Fill),
@@ -385,11 +385,12 @@ fn editor_modal<'a>(
                 let input = settings_text_editor(&editor.prompt)
                     .height(162)
                     .placeholder(i18n.__("填写任务详情中要预览的提示词"));
-                if enabled {
+                let input = if enabled {
                     input.on_action(|action| message(Event::Prompt(action)))
                 } else {
                     input
-                }
+                };
+                desktop_ui_controls::selectable_text::with_text_area_menu(i18n, &editor.prompt, input)
             }
         ),
     ]

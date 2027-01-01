@@ -153,7 +153,7 @@ pub(super) fn color_control<'a>(
     open: bool,
     open_message: Option<Message>,
     close: Message,
-    change: impl Fn(String) -> Message + Clone + 'a,
+    change: impl Fn(String) -> Message + Clone + Send + Sync + 'static,
 ) -> Element<'a, Message> {
     let color = palette_color(value).unwrap_or_else(|| Color::from_rgb8(77, 124, 254));
     let mut face = row![color_dot(color, 16.0)].spacing(8).align_y(Alignment::Center);
@@ -178,7 +178,7 @@ pub(super) fn color_control<'a>(
 pub(in crate::app) fn color_picker_panel<'a>(
     i18n: I18n,
     value: &'a str,
-    change: impl Fn(String) -> Message + Clone + 'a,
+    change: impl Fn(String) -> Message + Clone + Send + Sync + 'static,
     footer: Option<Element<'a, Message>>,
 ) -> iced::widget::Container<'a, Message> {
     color_picker_panel_with_selection(
@@ -193,8 +193,8 @@ pub(in crate::app) fn color_picker_panel<'a>(
 pub(in crate::app) fn color_picker_panel_on_select<'a>(
     i18n: I18n,
     value: &'a str,
-    change: impl Fn(String) -> Message + Clone + 'a,
-    select: impl Fn(Color) -> Option<Message> + Clone + 'a,
+    change: impl Fn(String) -> Message + Clone + Send + Sync + 'static,
+    select: impl Fn(Color) -> Option<Message> + Clone + Send + Sync + 'static,
     footer: Option<Element<'a, Message>>,
 ) -> iced::widget::Container<'a, Message> {
     color_picker_panel_with_selection(i18n, value, change, Some(select), footer)
@@ -203,8 +203,8 @@ pub(in crate::app) fn color_picker_panel_on_select<'a>(
 fn color_picker_panel_with_selection<'a>(
     i18n: I18n,
     value: &'a str,
-    change: impl Fn(String) -> Message + Clone + 'a,
-    select: Option<impl Fn(Color) -> Option<Message> + Clone + 'a>,
+    change: impl Fn(String) -> Message + Clone + Send + Sync + 'static,
+    select: Option<impl Fn(Color) -> Option<Message> + Clone + Send + Sync + 'static>,
     footer: Option<Element<'a, Message>>,
 ) -> iced::widget::Container<'a, Message> {
     let current = palette_color(value);
@@ -227,12 +227,20 @@ fn color_picker_panel_with_selection<'a>(
         _ => Message::None,
     });
     let submit = current.and_then(|color| select.as_ref().and_then(|select| select(color)));
+    let choose = {
+        let change = change.clone();
+        move |hex: String, color: Color| match &select {
+            Some(select) => select(color),
+            None => Some(change(hex)),
+        }
+    };
+    let sample = crate::app::components::color_picker::sample_action({
+        let choose = choose.clone();
+        move |hex| palette_color(&hex).and_then(|color| choose(hex, color)).unwrap_or(Message::None)
+    });
     let swatches = row(PRESET_COLORS.into_iter().filter_map(|preset| {
         let color = palette_color(preset)?;
-        let message = match &select {
-            Some(select) => select(color),
-            None => Some(change(preset.to_owned())),
-        };
+        let message = choose(preset.to_owned(), color);
         Some(
             button(color_dot(color, 18.0))
                 .style(rounded_action_btn_style)
@@ -246,7 +254,16 @@ fn color_picker_panel_with_selection<'a>(
     container(
         column![
             picker,
-            settings_text_input("#RRGGBB", value).on_input(change).on_submit_maybe(submit),
+            color_picker::color_input_row(
+                color,
+                settings_text_input("#RRGGBB", value)
+                    .width(Length::Fill)
+                    .on_input(change)
+                    .on_submit_maybe(submit)
+                    .into(),
+                false,
+                sample,
+            ),
             cell(i18n.__("预设颜色")),
             swatches,
         ]

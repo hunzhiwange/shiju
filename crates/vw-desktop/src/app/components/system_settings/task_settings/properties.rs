@@ -146,7 +146,7 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
                 let generation =
                     if changed { next_agent_scheduler_status_generation() } else { request_id };
-                if app.navigation_tabs.project_path.as_deref() == Some(project_path.as_str())
+                if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(project_path.as_str())
                     && generation >= app.task_board.task_properties_generation
                 {
                     app.task_board.task_properties.clone_from(&state.properties);
@@ -376,12 +376,12 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         },
         move |result| {
-            Message::TaskPropertySettings(Event::Loaded {
+            Message::TaskPropertySettings(Box::new(Event::Loaded {
                 project_path: result_project.clone(),
                 request_id,
                 changed,
                 result,
-            })
+            }))
         },
     )
 }
@@ -440,7 +440,7 @@ pub(in crate::app) fn property_icon(icon: PropertyIcon) -> Icon {
 }
 
 fn message(event: Event) -> Message {
-    Message::TaskPropertySettings(event)
+    Message::TaskPropertySettings(Box::new(event))
 }
 
 pub(super) fn view(app: &App) -> Element<'_, Message> {
@@ -694,11 +694,12 @@ pub(in crate::app) fn overlay<'a>(
             let input = settings_text_editor(&draft.description)
                 .height(80)
                 .placeholder(i18n.__("说明这个属性的用途"));
-            if enabled {
+            let input = if enabled {
                 input.on_action(|action| message(Event::DescriptionChanged(action)))
             } else {
                 input
-            }
+            };
+            desktop_ui_controls::selectable_text::with_text_area_menu(i18n, &draft.description, input)
         }),
     ]
     .spacing(8);

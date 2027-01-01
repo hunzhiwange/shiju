@@ -110,7 +110,7 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
                 let catalog_generation =
                     if changed { next_agent_scheduler_status_generation() } else { request_id };
-                if app.navigation_tabs.project_path.as_deref() == Some(project_path.as_str())
+                if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(project_path.as_str())
                     && catalog_generation >= app.task_board.task_labels_generation
                 {
                     app.task_board.task_labels.clone_from(&state.labels);
@@ -279,18 +279,18 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         },
         move |result| {
-            Message::TaskLabelSettings(Event::Loaded {
+            Message::TaskLabelSettings(Box::new(Event::Loaded {
                 project_path: result_project_path.clone(),
                 request_id,
                 changed,
                 result,
-            })
+            }))
         },
     )
 }
 
 fn message(event: Event) -> Message {
-    Message::TaskLabelSettings(event)
+    Message::TaskLabelSettings(Box::new(event))
 }
 
 pub(super) fn view(app: &App) -> Element<'_, Message> {
@@ -408,11 +408,12 @@ pub(in crate::app) fn overlay<'a>(
             let input = settings_text_editor(&draft.description)
                 .height(80)
                 .placeholder(i18n.__("说明何时使用这个标签"));
-            if enabled {
+            let input = if enabled {
                 input.on_action(|action| message(Event::DescriptionChanged(action)))
             } else {
                 input
-            }
+            };
+            desktop_ui_controls::selectable_text::with_text_area_menu(i18n, &draft.description, input)
         }),
         settings_divider(),
         settings_responsive_row(i18n.__("颜色"), "", move || {

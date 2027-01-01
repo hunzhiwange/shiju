@@ -232,6 +232,7 @@ pub struct State {
     pub task_board_settings_modal_open: bool,
     pub task_board_settings_modal_tab: TaskBoardSettingsModalTab,
     pub task_board_is_import_mode: bool,
+    pub import: crate::import::ImportState,
     pub task_board_import_editor: text_editor::Content,
     pub task_board_column_has_vertical_scrollbar:
         HashMap<desktop_task_model::models::TaskStatus, bool>,
@@ -352,6 +353,7 @@ impl State {
             task_board_settings_modal_tab: TaskBoardSettingsModalTab::default(),
 
             task_board_is_import_mode: false,
+            import: Default::default(),
             task_board_import_editor: iced::widget::text_editor::Content::new(),
             task_board_column_has_vertical_scrollbar: std::collections::HashMap::new(),
 

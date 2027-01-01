@@ -22,9 +22,10 @@ impl Operation for TabHit {
             && let Some(id) = id
             && bounds.contains(self.cursor)
         {
-            self.hit = self.widgets.iter().find_map(|(widget, tab)| {
-                (widget == id).then_some((*tab, bounds))
-            });
+            self.hit = self
+                .widgets
+                .iter()
+                .find_map(|(widget, tab)| (widget == id).then_some((*tab, bounds)));
         }
     }
 

@@ -12,6 +12,7 @@ mermaid-svg = "0.8.0"
 iced = { version = "0.14", features = ["image", "svg", "advanced", "canvas"] }
 serde = { version = "1", features = ["derive"] }
 desktop-assets = { path = "../desktop-assets" }
+desktop-theme = { path = "../desktop-theme" }
 
 desktop-i18n = { path = "../desktop-i18n" }
 config-ui = { path = "../config-ui" }
@@ -24,5 +25,5 @@ iced_winit = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-image = "0.25.9"
+image = { workspace = true }
 iced_runtime = "0.14"

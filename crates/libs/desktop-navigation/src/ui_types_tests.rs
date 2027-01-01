@@ -36,6 +36,8 @@ fn screen_variants_exclude_removed_apps() {
             super::Screen::Cron => "Cron",
             super::Screen::TaskBoard => "TaskBoard",
             super::Screen::ShijuApps => "ShijuApps",
+            super::Screen::WebviewBookmarks => "WebviewBookmarks",
+            super::Screen::WebviewPasswords => "WebviewPasswords",
             super::Screen::WebviewDownloads => "WebviewDownloads",
             super::Screen::ShijuSkills => "ShijuSkills",
             super::Screen::ExpertHub => "ExpertHub",
@@ -60,6 +62,8 @@ fn screen_variants_exclude_removed_apps() {
         super::Screen::Projects,
         super::Screen::ShijuApps,
         super::Screen::WebviewDownloads,
+        super::Screen::WebviewPasswords,
+        super::Screen::WebviewBookmarks,
         super::Screen::ShijuSkills,
         super::Screen::ExpertHub,
     ];

@@ -11,12 +11,14 @@ pub struct State {
     pub work_current_project_menu: Option<String>,
     pub show_workspace_mode_popover: bool,
     pub code_projects_menu_open: bool,
+    pub code_projects_menu_search: Option<String>,
 }
 fn select_workspace_mode(app: &mut State, mode: WorkspaceMode) {
     app.workspace_mode = mode;
     app.work_current_project_menu = None;
     app.show_workspace_mode_popover = false;
     app.code_projects_menu_open = false;
+    app.code_projects_menu_search = None;
 }
 
 pub fn update(app: &mut State, panels: &mut super::settings::State, message: Message) -> Option<WorkspaceMode> {

@@ -67,6 +67,10 @@ pub enum Screen {
     #[cfg(not(target_arch = "wasm32"))]
     WebviewDownloads,
     #[cfg(not(target_arch = "wasm32"))]
+    WebviewPasswords,
+    #[cfg(not(target_arch = "wasm32"))]
+    WebviewBookmarks,
+    #[cfg(not(target_arch = "wasm32"))]
     ShijuSkills,
     #[cfg(not(target_arch = "wasm32"))]
     ExpertHub,

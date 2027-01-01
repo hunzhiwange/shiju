@@ -1,10 +1,9 @@
+use crate::provider_state::{CustomProviderDraft, CustomProviderProtocol, ModelCapabilityDefaults};
+use auth_file_store as shared_auth;
 use desktop_i18n::settings_models::messages::Feedback;
 use model_types as model_provider;
-use crate::provider_state::{CustomProviderDraft, CustomProviderProtocol, ModelCapabilityDefaults};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashSet};
-use auth_file_store as shared_auth;
-
 
 pub fn auth_filepath() -> std::path::PathBuf {
     let base = directories::BaseDirs::new();
@@ -36,10 +35,9 @@ pub fn merge_discovered_model_drafts(
         if model_id.is_empty() {
             continue;
         }
-        merged.entry(model_id.clone()).or_insert(crate::provider_state::CustomProviderModelDraft {
-            model_id,
-            ..model
-        });
+        merged
+            .entry(model_id.clone())
+            .or_insert(crate::provider_state::CustomProviderModelDraft { model_id, ..model });
     }
 
     for model_id in discovered {
@@ -109,13 +107,23 @@ pub(crate) fn merge_custom_provider_draft(
     let mut settings_models = settings.models.values().cloned().collect::<Vec<_>>();
     settings_models = model_provider::sort(settings_models);
 
+    let raw_models = raw.get("models").and_then(Value::as_object);
     let mut models = Vec::with_capacity(settings_models.len() + by_id.len());
     for settings_model in settings_models {
         let from_catalog = catalog_model_ids.contains(&settings_model.id);
+        let raw_has_limit = raw_models
+            .and_then(|models| models.get(&settings_model.id))
+            .and_then(Value::as_object)
+            .and_then(|model| model.get("limit"))
+            .and_then(Value::as_object)
+            .is_some_and(|limit| !limit.is_empty());
         let mut model = by_id
             .remove(&settings_model.id)
             .unwrap_or_else(|| model_draft_from_settings_model(&settings_model, from_catalog));
         overlay_settings_model_onto_draft(&mut model, &settings_model, from_catalog);
+        if !raw_has_limit {
+            model.default_limits = Some(model_limit_defaults(&settings_model.limit));
+        }
         models.push(model);
     }
     for (_, mut leftover) in by_id {
@@ -132,9 +140,10 @@ pub(crate) fn merge_custom_provider_draft(
         && let Some(api) = settings.models.values().find_map(|model| {
             let url = model.api.url.trim();
             (!url.is_empty()).then(|| url.to_string())
-        }) {
-            draft.base_url = api;
-        }
+        })
+    {
+        draft.base_url = api;
+    }
     Ok(draft)
 }
 
@@ -183,22 +192,78 @@ pub(crate) fn draft_from_settings_provider(
     }
 }
 
-fn model_draft_from_settings_model(
-    model: &model_provider::Model,
-    from_catalog: bool,
-) -> crate::provider_state::CustomProviderModelDraft {
-    crate::provider_state::CustomProviderModelDraft {
-        model_id: model.id.clone(),
-        display_name: model.name.clone(),
-        family: model.family.clone().unwrap_or_default(),
-        context_limit: if model.limit.context > 0 { model.limit.context.to_string() } else { Default::default() },
-        input_limit: model
-            .limit
+fn model_limit_defaults(limit: &model_provider::ModelLimit) -> crate::state::ModelLimitDefaults {
+    crate::state::ModelLimitDefaults {
+        context_limit: if limit.context > 0 { limit.context.to_string() } else { String::new() },
+        input_limit: limit
             .input
             .filter(|value| *value > 0)
             .map(|value| value.to_string())
             .unwrap_or_default(),
-        output_limit: if model.limit.output > 0 { model.limit.output.to_string() } else { Default::default() },
+        output_limit: if limit.output > 0 { limit.output.to_string() } else { String::new() },
+    }
+}
+
+pub(crate) fn catalog_model_limit_defaults(
+    model: &provider_model_cache::Model,
+) -> crate::state::ModelLimitDefaults {
+    const DEFAULT_CONTEXT: u64 = 200_000;
+    const DEFAULT_INPUT: u64 = 200_000;
+    const DEFAULT_OUTPUT: u64 = 4_096;
+    const LEGACY_INPUT: u64 = 28_672;
+
+    let non_chat_modality = model.modalities.as_ref().is_some_and(|modalities| {
+        !(modalities.input.iter().any(|item| item == "text")
+            && modalities.output.iter().any(|item| item == "text"))
+    });
+    let (context, input, output) = if non_chat_modality {
+        (model.limit.context, model.limit.input, model.limit.output)
+    } else {
+        let known_context = (model.limit.context > 0).then_some(model.limit.context);
+        let context = known_context.unwrap_or(DEFAULT_CONTEXT);
+        let output = if model.limit.output > 0 { model.limit.output } else { DEFAULT_OUTPUT };
+        let input = model
+            .limit
+            .input
+            .filter(|value| *value > 0)
+            .map(|value| {
+                if value == LEGACY_INPUT && context >= DEFAULT_CONTEXT {
+                    DEFAULT_INPUT
+                } else {
+                    value
+                }
+            })
+            .unwrap_or_else(|| {
+                known_context.map_or(DEFAULT_INPUT, |ctx| {
+                    let available = ctx.saturating_sub(output);
+                    DEFAULT_INPUT.min(if available > 0 { available } else { ctx })
+                })
+            });
+        (context, Some(input), output)
+    };
+    crate::state::ModelLimitDefaults {
+        context_limit: if context > 0 { context.to_string() } else { String::new() },
+        input_limit: input
+            .filter(|value| *value > 0)
+            .map(|value| value.to_string())
+            .unwrap_or_default(),
+        output_limit: if output > 0 { output.to_string() } else { String::new() },
+    }
+}
+
+fn model_draft_from_settings_model(
+    model: &model_provider::Model,
+    from_catalog: bool,
+) -> crate::provider_state::CustomProviderModelDraft {
+    let defaults = model_limit_defaults(&model.limit);
+    crate::provider_state::CustomProviderModelDraft {
+        model_id: model.id.clone(),
+        display_name: model.name.clone(),
+        family: model.family.clone().unwrap_or_default(),
+        context_limit: defaults.context_limit.clone(),
+        input_limit: defaults.input_limit.clone(),
+        output_limit: defaults.output_limit.clone(),
+        default_limits: Some(defaults),
         inherited_capabilities: Some(model_capability_defaults(model)),
         enabled: model.status == "active",
         from_catalog,
@@ -236,10 +301,12 @@ fn overlay_settings_model_onto_draft(
     if inherited_input_was_persisted {
         draft.input_limit.clear();
     }
-    if draft.input_limit.trim().is_empty() && !context_was_explicit
-        && let Some(input) = settings_model.limit.input.filter(|value| *value > 0) {
-            draft.input_limit = input.to_string();
-        }
+    if draft.input_limit.trim().is_empty()
+        && !context_was_explicit
+        && let Some(input) = settings_model.limit.input.filter(|value| *value > 0)
+    {
+        draft.input_limit = input.to_string();
+    }
     if draft.output_limit.trim().is_empty() && settings_model.limit.output > 0 {
         draft.output_limit = settings_model.limit.output.to_string();
     }
@@ -320,13 +387,18 @@ pub(crate) fn custom_provider_draft_from_value(
 
     let base_url = obj.get("api").and_then(Value::as_str).unwrap_or_default();
     let adapter = obj.get("adapter").and_then(Value::as_str).unwrap_or_default();
-    let api_protocols = obj.get("api_protocols").and_then(|value| value.get("enabled"))
+    let api_protocols = obj
+        .get("api_protocols")
+        .and_then(|value| value.get("enabled"))
         .and_then(|value| serde_json::from_value(value.clone()).ok())
         .or_else(|| {
             obj.get("protocols").and_then(Value::as_array).map(|endpoints| {
-                endpoints.iter().filter_map(|endpoint| {
-                    serde_json::from_value(endpoint.get("protocol")?.clone()).ok()
-                }).collect()
+                endpoints
+                    .iter()
+                    .filter_map(|endpoint| {
+                        serde_json::from_value(endpoint.get("protocol")?.clone()).ok()
+                    })
+                    .collect()
             })
         })
         .unwrap_or_else(|| vec![inferred_protocol(base_url, adapter)]);
@@ -392,6 +464,7 @@ fn custom_model_draft_from_value(
             .and_then(Value::as_u64)
             .map(|value| value.to_string())
             .unwrap_or_default(),
+        default_limits: None,
         reasoning: model.get("reasoning").and_then(Value::as_bool),
         reasoning_efforts: extract_reasoning_efforts_from_value(model.get("reasoning_options")),
         tool_call: model.get("tool_call").and_then(Value::as_bool),
@@ -422,7 +495,9 @@ fn extract_modalities(modalities: Option<&Map<String, Value>>, side: &str) -> Op
         .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
 }
 
-fn extract_shared_headers(obj: &Map<String, Value>) -> Vec<crate::provider_state::ProviderHeaderDraft> {
+fn extract_shared_headers(
+    obj: &Map<String, Value>,
+) -> Vec<crate::provider_state::ProviderHeaderDraft> {
     let Some(models) = obj.get("models").and_then(Value::as_object) else {
         return vec![crate::provider_state::ProviderHeaderDraft::default()];
     };
@@ -564,15 +639,36 @@ pub(crate) fn custom_provider_patch_from_draft(
         } else {
             model_cfg.insert("modalities".to_string(), Value::Object(modalities));
         }
-        let mut limit =
-            model_cfg.get("limit").and_then(Value::as_object).cloned().unwrap_or_default();
-        update_limit_field(&mut limit, "context", &m.context_limit, false)?;
-        update_limit_field(&mut limit, "input", &m.input_limit, false)?;
-        update_limit_field(&mut limit, "output", &m.output_limit, true)?;
-        if limit.is_empty() {
-            model_cfg.remove("limit");
+        let existing_limit = existing_model
+            .and_then(Value::as_object)
+            .and_then(|model| model.get("limit"))
+            .and_then(Value::as_object);
+        let matches_default_limits = m.default_limits.as_ref().is_some_and(|defaults| {
+            m.context_limit.trim() == defaults.context_limit
+                && m.input_limit.trim() == defaults.input_limit
+                && m.output_limit.trim() == defaults.output_limit
+        });
+        if matches_default_limits && !m.limits_edited {
+            if existing_limit.is_some() {
+                model_cfg.insert("limit".to_string(), Value::Null);
+            } else {
+                model_cfg.remove("limit");
+            }
         } else {
-            model_cfg.insert("limit".to_string(), Value::Object(limit));
+            let mut limit = serde_json::Map::new();
+            update_limit_field(&mut limit, existing_limit, "context", &m.context_limit, false)?;
+            update_limit_field(&mut limit, existing_limit, "input", &m.input_limit, false)?;
+            update_limit_field(&mut limit, existing_limit, "output", &m.output_limit, true)?;
+            let has_non_null_limit = limit.values().any(|value| !value.is_null());
+            if !has_non_null_limit {
+                if existing_limit.is_some() {
+                    model_cfg.insert("limit".to_string(), Value::Null);
+                } else {
+                    model_cfg.remove("limit");
+                }
+            } else {
+                model_cfg.insert("limit".to_string(), Value::Object(limit));
+            }
         }
         if !shared_headers.is_empty() {
             model_cfg
@@ -604,16 +700,22 @@ pub(crate) fn custom_provider_patch_from_draft(
     }
     provider_cfg.insert("api".to_string(), serde_json::Value::String(base_url));
     if draft.api_protocols_edited {
-        let enabled: Vec<_> = draft.api_protocols.iter().copied()
+        let enabled: Vec<_> = draft
+            .api_protocols
+            .iter()
+            .copied()
             .filter(|protocol| *protocol != CustomProviderProtocol::Gemini)
             .collect();
         if enabled.is_empty() {
             return Err("请选择至少一种 API 协议".to_owned());
         }
-        provider_cfg.insert("api_protocols".into(), serde_json::json!({
-            "enabled": enabled,
-            "declared_on": chrono::Utc::now().date_naive().to_string(),
-        }));
+        provider_cfg.insert(
+            "api_protocols".into(),
+            serde_json::json!({
+                "enabled": enabled,
+                "declared_on": chrono::Utc::now().date_naive().to_string(),
+            }),
+        );
     }
     provider_cfg.insert("models".to_string(), serde_json::Value::Object(models_obj));
 
@@ -641,12 +743,13 @@ pub(crate) fn validate_model_drafts(
         parse_limit_field(model_id, "输入", &model.input_limit, false)?;
         let output = parse_limit_field(model_id, "输出", &model.output_limit, true)?;
         if let (Some(context), Some(output)) = (context, output)
-            && output > context {
-                return Err(Feedback::owned(
-                    "模型 %s 的输出限制不能超过上下文限制",
-                    vec![model_id.to_string()],
-                ));
-            }
+            && output > context
+        {
+            return Err(Feedback::owned(
+                "模型 %s 的输出限制不能超过上下文限制",
+                vec![model_id.to_string()],
+            ));
+        }
     }
     Ok(())
 }
@@ -677,6 +780,7 @@ fn parse_limit_field(
 
 fn update_limit_field(
     limit: &mut Map<String, Value>,
+    existing_limit: Option<&Map<String, Value>>,
     key: &str,
     value: &str,
     allow_zero: bool,
@@ -685,6 +789,8 @@ fn update_limit_field(
         parse_limit_field("当前模型", key, value, allow_zero).map_err(|e| e.to_string())?;
     if let Some(value) = parsed {
         limit.insert(key.to_string(), Value::Number(value.into()));
+    } else if existing_limit.is_some_and(|existing| existing.contains_key(key)) {
+        limit.insert(key.to_string(), Value::Null);
     } else {
         limit.remove(key);
     }

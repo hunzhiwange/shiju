@@ -78,7 +78,9 @@ fn discovered_models_ignore_blank_and_duplicate_ids() {
 fn custom_provider_draft_rejects_non_object_configs() {
     for raw in [json!(null), json!(false), json!(42), json!("provider"), json!([])] {
         assert_eq!(
-            custom_provider_draft_from_value("invalid", &raw).unwrap_err().display(config_ui::DesktopLocale::SimplifiedChinese),
+            custom_provider_draft_from_value("invalid", &raw)
+                .unwrap_err()
+                .display(config_ui::DesktopLocale::SimplifiedChinese),
             "提供商 invalid 的配置格式无效"
         );
     }
@@ -841,7 +843,7 @@ fn custom_provider_patch_removes_empty_overrides_so_resolver_can_use_defaults() 
 
     let (_, patch) = custom_provider_patch_from_draft(&draft, Some(&existing)).unwrap();
     let model = &patch["providers"]["custom"]["models"]["model"];
-    assert!(model.get("limit").is_none());
+    assert_eq!(model.get("limit"), Some(&Value::Null));
     assert_eq!(model["reasoning"], true);
     assert_eq!(model["family"], "old");
 }

@@ -1,20 +1,19 @@
-use crate::view_style::ViewStyle;
 use super::custom_model_modal::{
     custom_modal_card_style, custom_segment_style, responsive_field_with_help, stacked_field_row,
 };
+use crate::provider_state::{CustomProviderModelFilter, CustomProviderProtocol, CustomProviderTab};
+use crate::view_message as message;
+use crate::view_message::Message;
+use crate::view_style::ViewStyle;
 use desktop_assets::assets::Icon;
-use desktop_ui_controls::system_settings_common::{
-    icon_btn, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
-    settings_control_with_hint, settings_divider, settings_error_banner,
-    settings_group_card, settings_modal_header, settings_modal_layout,
-    settings_muted_text_style, settings_tab_button, settings_tab_row, settings_text_input,
-    settings_toggle, settings_value_badge,
-};
 use desktop_i18n::settings_models::connection_text::text as connection_text;
 use desktop_i18n::settings_models::messages::render as owned_text;
-use crate::provider_state::{CustomProviderModelFilter, CustomProviderProtocol, CustomProviderTab};
-use crate::view_message::{Message};
-use crate::view_message as message;
+use desktop_ui_controls::system_settings_common::{
+    icon_btn, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
+    settings_control_with_hint, settings_divider, settings_error_banner, settings_group_card,
+    settings_modal_header, settings_modal_layout, settings_muted_text_style, settings_tab_button,
+    settings_tab_row, settings_text_input, settings_toggle, settings_value_badge,
+};
 use iced::widget::text::Wrapping;
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Element, Length};
@@ -55,7 +54,10 @@ fn model_matches_filter(enabled: bool, filter: CustomProviderModelFilter) -> boo
     }
 }
 
-pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: ViewStyle<'a>) -> Option<(Message, Element<'a, Message>)> {
+pub fn modal<'a>(
+    s: &'a crate::provider_state::ProviderSettingsState,
+    style: ViewStyle<'a>,
+) -> Option<(Message, Element<'a, Message>)> {
     if s.custom_provider_modal_open {
         let is_editing = s.custom_editing_provider_id.is_some();
         let close_message = Message::Settings(message::SettingsMessage::CustomProviderClose);
@@ -76,10 +78,7 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
             close_btn,
         );
 
-        let field_label = |label, description| {
-            style.field_label(label, description)
-                .wrap()
-        };
+        let field_label = |label, description| style.field_label(label, description).wrap();
 
         let provider_id_label = connection_text(locale, "提供商 ID");
         let provider_id_row = if is_editing {
@@ -151,61 +150,68 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
         let api_protocols_row = responsive_field_with_help(
             style,
             connection_text(locale, "API 协议"),
-            connection_text(locale, "选择服务实际支持的协议。Claude Code 使用 Anthropic Messages，Codex 使用 OpenAI Responses。"),
+            connection_text(
+                locale,
+                "选择服务实际支持的协议。Claude Code 使用 Anthropic Messages，Codex 使用 OpenAI Responses。",
+            ),
             || {
-                column([
-                    (CustomProviderProtocol::Chat, "OpenAI Chat Completions"),
-                    (CustomProviderProtocol::Messages, "Anthropic Messages"),
-                    (CustomProviderProtocol::Responses, "OpenAI Responses"),
-                ].map(|(protocol, label)| {
-                    settings_toggle(s.custom.api_protocols.contains(&protocol))
-                        .label(label)
-                        .on_toggle(move |enabled| Message::Settings(
-                            message::SettingsMessage::CustomProviderProtocolToggled(protocol, enabled),
-                        ))
-                        .into()
-                }))
+                column(
+                    [
+                        (CustomProviderProtocol::Chat, "OpenAI Chat Completions"),
+                        (CustomProviderProtocol::Messages, "Anthropic Messages"),
+                        (CustomProviderProtocol::Responses, "OpenAI Responses"),
+                    ]
+                    .map(|(protocol, label)| {
+                        settings_toggle(s.custom.api_protocols.contains(&protocol))
+                            .label(label)
+                            .on_toggle(move |enabled| {
+                                Message::Settings(
+                                    message::SettingsMessage::CustomProviderProtocolToggled(
+                                        protocol, enabled,
+                                    ),
+                                )
+                            })
+                            .into()
+                    }),
+                )
                 .spacing(8)
                 .width(Length::Fill)
             },
         );
 
-        let api_key_row = if crate::provider_state::is_shiju_official_provider_id(&s.custom.provider_id)
-        {
-            responsive_field_with_help(
-                style,
-                connection_text(style.locale, "账户自动授权"),
-                connection_text(
-                    style.locale,
-                    "登录识矩账户后自动配置模型，无需填写模型密钥。",
-                ),
-                move || {
-                    text(connection_text(style.locale, "密钥由账户管理，不显示明文"))
-                        .style(settings_muted_text_style)
-                },
-            )
-        } else {
-            responsive_field_with_help(
-                style,
-                "API Key",
-                connection_text(locale, "可选默认密钥，网关按 API 协议发送对应的认证请求头。"),
-                move || {
-                    column![
-                        settings_text_input("sk-...", &s.custom.api_key)
-                            .secure(true)
-                            .on_input(|value| Message::Settings(
-                                message::SettingsMessage::CustomProviderApiKeyChanged(value)
-                            ))
-                            .width(Length::Fill),
-                        text(connection_text(locale, "可选"))
-                            .size(12)
-                            .style(settings_muted_text_style),
-                    ]
-                    .spacing(6)
-                    .width(Length::Fill)
-                },
-            )
-        };
+        let api_key_row =
+            if crate::provider_state::is_shiju_official_provider_id(&s.custom.provider_id) {
+                responsive_field_with_help(
+                    style,
+                    connection_text(style.locale, "账户自动授权"),
+                    connection_text(style.locale, "登录识矩账户后自动配置模型，无需填写模型密钥。"),
+                    move || {
+                        text(connection_text(style.locale, "密钥由账户管理，不显示明文"))
+                            .style(settings_muted_text_style)
+                    },
+                )
+            } else {
+                responsive_field_with_help(
+                    style,
+                    "API Key",
+                    connection_text(locale, "可选默认密钥，网关按 API 协议发送对应的认证请求头。"),
+                    move || {
+                        column![
+                            settings_text_input("sk-...", &s.custom.api_key)
+                                .secure(true)
+                                .on_input(|value| Message::Settings(
+                                    message::SettingsMessage::CustomProviderApiKeyChanged(value)
+                                ))
+                                .width(Length::Fill),
+                            text(connection_text(locale, "可选"))
+                                .size(12)
+                                .style(settings_muted_text_style),
+                        ]
+                        .spacing(6)
+                        .width(Length::Fill)
+                    },
+                )
+            };
 
         let mut headers_controls = column![
             row![
@@ -337,17 +343,18 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
                 model_actions,
             ),
             settings_divider(),
-            super::custom_model_modal::shrink_context_row(
+            super::custom_model_modal::batch_shrink_context_row(
                 style,
                 &s.models_context_target,
                 if s.custom_models_discovering || s.models_context_target.is_empty() {
                     0
                 } else {
-                    s.custom.models.iter()
+                    s.custom
+                        .models
+                        .iter()
                         .filter(|m| m.reduced_limits(&s.models_context_target).is_some())
                         .count()
                 },
-                true,
             ),
             settings_divider(),
             stacked_field_row(
@@ -383,7 +390,11 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
             let subtitle = if m.context_limit.is_empty() {
                 subtitle.to_string()
             } else {
-                format!("{subtitle} · {} {}", connection_text(locale, "上下文限制（token）"), m.context_limit)
+                format!(
+                    "{subtitle} · {} {}",
+                    connection_text(locale, "上下文限制（token）"),
+                    m.context_limit
+                )
             };
             let title_alpha = if m.enabled { 1.0 } else { 0.65 };
             let subtitle_alpha = if m.enabled { 0.65 } else { 0.5 };
@@ -450,9 +461,7 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
             models_panel = models_panel.push(
                 container(
                     text(match s.custom_models_filter {
-                        CustomProviderModelFilter::All => {
-                            connection_text(style.locale, "暂无模型")
-                        }
+                        CustomProviderModelFilter::All => connection_text(style.locale, "暂无模型"),
                         CustomProviderModelFilter::Enabled => {
                             connection_text(style.locale, "当前没有已启用的模型")
                         }
@@ -469,10 +478,10 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
         }
 
         let basic_tab = column![
-            style.group_heading(connection_text(style.locale, "基础信息"), connection_text(
-                    style.locale,
-                    "设置提供商名称、基础 URL 和 API 协议。"
-                )),
+            style.group_heading(
+                connection_text(style.locale, "基础信息"),
+                connection_text(style.locale, "设置提供商名称、基础 URL 和 API 协议。")
+            ),
             settings_group_card(
                 column![
                     provider_id_row,
@@ -488,18 +497,24 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
         ]
         .spacing(16);
         let authentication_tab = column![
-            style.group_heading(connection_text(style.locale, "认证与请求头"), connection_text(
+            style.group_heading(
+                connection_text(style.locale, "认证与请求头"),
+                connection_text(
                     style.locale,
                     "设置默认 API Key，并为需要额外 header 的网关场景补充请求头。"
-                )),
+                )
+            ),
             settings_group_card(column![api_key_row, settings_divider(), headers_row].spacing(0)),
         ]
         .spacing(16);
         let models_tab = column![
-            style.group_heading(connection_text(style.locale, "模型"), connection_text(
+            style.group_heading(
+                connection_text(style.locale, "模型"),
+                connection_text(
                     style.locale,
                     "维护该 provider 的模型列表，后续聊天与生成界面会复用这里的配置。"
-                )),
+                )
+            ),
             settings_group_card(models_panel),
         ]
         .spacing(16);
@@ -564,7 +579,14 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
 }
 
 #[cfg(test)]
-pub(super) fn view_overlays<'a>(app: &'a crate::provider_view_test_support::Fixture, base: Element<'a, Message>) -> Element<'a, Message> {
-    let Some((close, card)) = modal(&app.provider_settings, crate::provider_view_test_support::style(app)) else { return base };
+pub(super) fn view_overlays<'a>(
+    app: &'a crate::provider_view_test_support::Fixture,
+    base: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let Some((close, card)) =
+        modal(&app.provider_settings, crate::provider_view_test_support::style(app))
+    else {
+        return base;
+    };
     desktop_ui_controls::system_settings_common::settings_modal_overlay(Some(base), close, card)
 }

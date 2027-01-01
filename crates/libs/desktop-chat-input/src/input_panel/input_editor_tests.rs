@@ -106,9 +106,14 @@ fn build_input_editor_ignores_context_menu_anchor_when_closed() {
 }
 
 #[test]
-fn input_context_menu_contains_four_actions() {
-    let menu =
-        input_context_menu(desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese));
+fn input_context_menu_includes_note_actions() {
+    let content = Content::with_text("draft");
+    let menu = input_context_menu(
+        desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
+        &content,
+    );
+    let tree = iced::advanced::widget::Tree::new(&menu);
+    assert_eq!(tree.children.len(), 6);
 
     assert_eq!(menu.as_widget().size().width, Length::Shrink);
 }
@@ -334,6 +339,7 @@ fn tagged_draft(prefix: &str, label: &str, suffix: &str) -> session_ui_types::Co
         }]))
         .unwrap(),
         selection: end..end,
+        workbench: Default::default(),
         unresolved: vec![],
     })
     .unwrap()
@@ -415,7 +421,7 @@ async fn collab_14_wrapped_hit_regions_follow_iced_layout_and_resize() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn collab_14_click_selects_identity_and_ime_commit_bypasses_candidates() {
+async fn collab_14_click_places_caret_and_ime_commit_bypasses_candidates() {
     use super::input_editor::{AgentEdit, AgentEditorEvent, build_input_editor_with_agents};
     use iced::advanced::{clipboard, input_method, renderer::Headless};
     use iced::{Event, Font, Pixels, Point, Size, mouse};
@@ -455,18 +461,15 @@ async fn collab_14_click_selects_identity_and_ime_commit_bypasses_candidates() {
         &mut messages,
     );
     drop(ui);
-    let [AgentEditorEvent::Edit(select @ AgentEdit::Select(range)), AgentEditorEvent::Edit(commit)] =
+    let [AgentEditorEvent::Edit(place @ AgentEdit::InlineCursor { .. }), AgentEditorEvent::Edit(commit)] =
         messages.as_slice()
     else {
         panic!("unexpected editor events {messages:?}");
     };
-    assert_eq!(range, &(0..6));
-    select.clone().apply(&mut draft, &mut content).unwrap();
-    assert_eq!(
-        super::input_editor::agent_tags::selected_identity(&draft, &content).as_deref(),
-        Some("@Astra · reviewer")
-    );
+    place.clone().apply(&mut draft, &mut content).unwrap();
+    assert_eq!(draft.selection_chars(), 6..6);
+    assert!(content.selection().is_none());
     commit.clone().apply(&mut draft, &mut content).unwrap();
-    assert_eq!(content.text(), "审 后文");
-    assert!(draft.mentions().is_empty());
+    assert_eq!(content.text(), "@Astra审 后文");
+    assert_eq!(draft.mentions()[0].key, "reviewer");
 }

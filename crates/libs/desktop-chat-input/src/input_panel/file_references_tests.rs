@@ -184,9 +184,8 @@ fn file_reference_styles_cover_hovered_and_idle_states() {
     let hovered = file_reference_style(&theme, true);
     let idle = file_reference_style(&theme, false);
 
-    assert!(hovered.background.is_some());
-    assert!(idle.background.is_some());
-    assert_ne!(hovered.background, idle.background);
+    assert!(hovered.background.is_none());
+    assert!(idle.background.is_none());
     assert_eq!(hovered.border.width, 0.0);
 }
 
@@ -205,15 +204,8 @@ fn file_reference_styles_keep_theme_text_and_dark_tooltip_contracts() {
     let idle = file_reference_style(&theme, false);
     let hovered = file_reference_style(&theme, true);
 
-    assert_eq!(idle.text_color, Some(theme.palette().text));
-    assert_eq!(hovered.text_color, Some(theme.palette().text));
-    let Some(Background::Color(idle_background)) = idle.background else {
-        panic!("idle style should use a color background");
-    };
-    let Some(Background::Color(hovered_background)) = hovered.background else {
-        panic!("hovered style should use a color background");
-    };
-    assert_ne!(idle_background, hovered_background);
+    assert_eq!(idle.text_color, Some(theme.palette().primary));
+    assert_eq!(hovered.text_color, Some(theme.palette().primary));
 
     let tooltip = tooltip_dark_style(&theme);
     assert_eq!(tooltip.text_color, Some(Color::WHITE));
@@ -307,6 +299,7 @@ fn collab_14_file_cards_skip_bound_and_unresolved_occurrences_only() {
         }]))
         .unwrap(),
         selection: 0..0,
+        workbench: Default::default(),
         unresolved: vec![18..25],
     })
     .unwrap();

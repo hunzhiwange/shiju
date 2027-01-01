@@ -11,12 +11,15 @@ use desktop_editor::components::input_mention_highlighter::{
 
 use super::slice_message::Message;
 use desktop_ui_controls::overlays::PointBelowOverlay;
+use desktop_ui_controls::text_editor_context_menu::{editor_note_text, note_items};
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::text_editor_key_repeat::{
     repeatable_text_editor, repeatable_text_editor_binding,
 };
 
 pub mod agent_tags;
+mod inline_tags;
+pub use inline_tags::{ContextTag, ReferenceLink, sent_references};
 pub use agent_tags::{AgentEdit, AgentEditorEvent};
 use session_ui_types::CollaborationDraft;
 
@@ -104,20 +107,50 @@ impl<'a> ComposerEditor<'a> {
         })
     }
 
-    /// Keeps the decoration inside the scrolling document and the identity outside it.
+    /// Keep decorations in the same scrolling document as the text.
     pub fn view_with_agents(
         self,
-        editor: Element<'a, Message>,
+        id: iced::widget::Id,
+        placeholder: &'static str,
+        appearance: &super::composer::ComposerAppearance<'_>,
         draft: &'a CollaborationDraft,
+        agent_icon: impl Fn(&str) -> desktop_assets::assets::Icon,
     ) -> Element<'a, AgentEditorEvent> {
-        let identity = agent_tags::selected_identity(draft, self.content);
-        let editor = agent_tags::decorate(editor, draft, self.content);
-        let editor = self.view(editor);
-        if let Some(identity) = identity {
-            column![editor, container(text(identity).size(13)).padding([2, 16])].into()
-        } else {
-            // Keep the tree stable when the selection changes.
-            column![editor].into()
+        let chrome = appearance.chrome.clone();
+        let inline = inline_tags::InlineView::new(
+            self.content,
+            draft,
+            inline_tags::FileTags::Off,
+            agent_icon,
+            Vec::new(),
+            Rc::new(move |theme, _| {
+                super::surface_styles::chat_editor_style(theme, false, Some(&chrome))
+            }),
+        );
+        let editor = self
+            .plain_field(appearance, false)
+            .id(id)
+            .placeholder(placeholder)
+            .on_action(Message::InputEditorAction)
+            .highlight_with::<MentionHighlighter>(
+                MentionHighlightSettings::default(),
+                mention_format,
+            );
+        self.view_with_tags(editor.into(), inline)
+    }
+
+    fn view_with_tags(
+        self,
+        editor: Element<'a, Message>,
+        inline: Option<inline_tags::InlineView<'a>>,
+    ) -> Element<'a, AgentEditorEvent> {
+        let display = inline.as_ref().map(|inline| Rc::clone(&inline.content));
+        let editor = agent_tags::decorate(editor, inline);
+        match display {
+            Some(content) => {
+                viewport::composer_viewport(content, editor, self.page_lines, self.fill_height)
+            }
+            None => self.view(editor),
         }
     }
 
@@ -299,11 +332,39 @@ pub fn build_input_editor_with_agents<'a>(
     style: impl Fn(&Theme, text_editor::Status) -> text_editor::Style + 'a,
     draft: &'a CollaborationDraft,
 ) -> Element<'a, AgentEditorEvent> {
-    let (field, editor) = input_field(&app, input_editor, style);
+    build_input_editor_with_context(
+        app,
+        input_editor,
+        style,
+        draft,
+        Vec::new(),
+        desktop_ui_controls::agent_icons::native_default,
+    )
+}
+
+pub fn build_input_editor_with_context<'a>(
+    app: EditorState,
+    input_editor: &'a text_editor::Content,
+    style: impl Fn(&Theme, text_editor::Status) -> text_editor::Style + 'a,
+    draft: &'a CollaborationDraft,
+    context: Vec<ContextTag>,
+    agent_icon: impl Fn(&str) -> desktop_assets::assets::Icon,
+) -> Element<'a, AgentEditorEvent> {
+    let style = Rc::new(style);
+    let inline = inline_tags::InlineView::new(
+        input_editor,
+        draft,
+        inline_tags::FileTags::Chat { searching: app.show_file_search, i18n: app.i18n },
+        agent_icon,
+        context,
+        style.clone(),
+    );
+    let (field, editor) =
+        input_field(&app, input_editor, move |theme, status| style(theme, status));
     with_context_menu(
         app,
         input_editor,
-        field.view_with_agents(editor, draft),
+        field.view_with_tags(editor, inline),
         AgentEditorEvent::Chat,
     )
 }
@@ -319,16 +380,24 @@ fn input_field<'a>(
         .id(app.input_editor_id.clone())
         .placeholder(app.i18n.__(app.placeholder))
         .on_action(Message::InputEditorAction)
-        .key_binding(field.key_binding(move |kp| binding_from_key_press(&key_state, kp)))
+        .key_binding(field.key_binding(move |kp| {
+            use text_editor::Binding;
+            Some(match binding_from_key_press(&key_state, kp)? {
+                Binding::Copy => Binding::Custom(Message::CopyInputSelection),
+                Binding::Cut => Binding::Custom(Message::CutInputSelection),
+                Binding::Paste => Binding::Custom(Message::PasteIntoInput),
+                binding => binding,
+            })
+        }))
         .style(style)
-        .highlight_with::<MentionHighlighter>(MentionHighlightSettings, mention_format);
+        .highlight_with::<MentionHighlighter>(MentionHighlightSettings::default(), mention_format);
 
     (field, editor.into())
 }
 
 fn with_context_menu<'a, M: Clone + 'a>(
     app: EditorState,
-    _input_editor: &'a text_editor::Content,
+    input_editor: &'a text_editor::Content,
     editor: Element<'a, M>,
     map: fn(Message) -> M,
 ) -> Element<'a, M> {
@@ -336,14 +405,17 @@ fn with_context_menu<'a, M: Clone + 'a>(
         editor,
         Box::new(move |point| map(Message::OpenInputContextMenu { x: point.x, y: point.y })),
     )
+    .preserve_on_right_click()
     .into();
 
     let input = if let Some((x, y)) = app.context_menu_position {
         if app.context_menu_open {
-            PointBelowOverlay::new(input, input_context_menu(app.i18n).map(map))
+            PointBelowOverlay::new(input, input_context_menu(app.i18n, input_editor).map(map))
                 .show(true)
                 .anchor(iced::Point::new(x, y))
                 .gap(0.0)
+                .within_window()
+                .context_menu()
                 .on_close(map(Message::CloseInputContextMenu))
                 .into()
         } else {
@@ -356,7 +428,10 @@ fn with_context_menu<'a, M: Clone + 'a>(
     container(input).width(Length::Fill).into()
 }
 
-pub fn input_context_menu<'a>(i18n: desktop_i18n::I18n) -> Element<'a, Message> {
+pub fn input_context_menu<'a>(
+    i18n: desktop_i18n::I18n,
+    input_editor: &'a text_editor::Content,
+) -> Element<'a, Message> {
     let menu_item = |label: &'static str, message: Message| {
         button(
             container(text(label).size(12))
@@ -377,8 +452,11 @@ pub fn input_context_menu<'a>(i18n: desktop_i18n::I18n) -> Element<'a, Message> 
             menu_item(i18n.__("粘贴"), Message::PasteIntoInput),
             menu_item(i18n.__("全选"), Message::SelectAllInput),
         ]
+        .extend(note_items(i18n, Message::CloseInputContextMenu, move || {
+            editor_note_text(input_editor)
+        }))
         .spacing(0)
-        .width(Length::Fixed(134.0)),
+        .width(Length::Fixed(156.0)),
     )
     .padding([3, 3])
     .style(input_context_menu_style)

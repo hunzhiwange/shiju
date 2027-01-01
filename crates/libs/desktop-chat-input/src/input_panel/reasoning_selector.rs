@@ -13,6 +13,7 @@ use desktop_ui_controls::system_settings_common::settings_muted_text_style;
 
 #[path = "reasoning_slider.rs"]
 mod reasoning_slider;
+pub(super) use reasoning_slider::ReasoningSlider;
 
 const SLIDER_HEIGHT: f32 = 28.0;
 const HANDLE_RADIUS: f32 = 13.0;
@@ -78,7 +79,7 @@ pub(crate) struct ReasoningEffortItem {
 
 pub fn reasoning_effort_label(value: Option<ReasoningEffortDto>) -> &'static str {
     match value {
-        None => "默认",
+        None => "最低",
         Some(ReasoningEffortDto::None) => "None",
         Some(ReasoningEffortDto::Minimal) => "Minimal",
         Some(ReasoningEffortDto::Low) => "Low",
@@ -94,9 +95,9 @@ pub fn localized_reasoning_effort_label(
     value: Option<ReasoningEffortDto>,
 ) -> &'static str {
     let source = match value {
-        None => "默认",
+        None => "最低",
         Some(ReasoningEffortDto::None) => "无推理",
-        Some(ReasoningEffortDto::Minimal) => "最低",
+        Some(ReasoningEffortDto::Minimal) => "极低",
         Some(ReasoningEffortDto::Low) => "低",
         Some(ReasoningEffortDto::Medium) => "中",
         Some(ReasoningEffortDto::High) => "高",
@@ -104,6 +105,15 @@ pub fn localized_reasoning_effort_label(
         Some(ReasoningEffortDto::Max) => "最大",
     };
     i18n.__(source)
+}
+
+pub fn selected_effort_label(
+    i18n: I18n,
+    options: &[Option<ReasoningEffortDto>],
+    current: Option<ReasoningEffortDto>,
+) -> &'static str {
+    let lowest = options.iter().flatten().next();
+    localized_reasoning_effort_label(i18n, current.filter(|value| Some(value) != lowest))
 }
 
 pub fn reasoning_effort_options(agent: &str) -> &'static [Option<ReasoningEffortDto>] {
@@ -118,7 +128,10 @@ pub(crate) fn reasoning_effort_items(
     options: &[Option<ReasoningEffortDto>],
     current: Option<ReasoningEffortDto>,
 ) -> Vec<ReasoningEffortItem> {
-    options
+    // None clears a saved override; it isn't an extra slider position.
+    let levels = options.strip_prefix(&[None]).unwrap_or(options);
+    let current = current.or_else(|| levels.first().copied().flatten());
+    levels
         .iter()
         .copied()
         .map(|value| ReasoningEffortItem { value, selected: value == current })
@@ -138,14 +151,25 @@ pub fn reasoning_effort_control(
 ) -> Element<'static, Message> {
     let items = reasoning_effort_items(options, current);
     let selected = items.iter().position(|item| item.selected).unwrap_or(0);
-    let control = reasoning_slider::ReasoningSlider {
+    let control = ReasoningSlider::model(
         selected,
-        options: options.to_vec(),
-        identity: format!("{session_id:?}:{model}:{options:?}"),
-    };
-    let mut effort_label =
-        text(localized_reasoning_effort_label(i18n, current)).size(13).font(selector_label_font());
-    if control.is_highest_selected() {
+        items.iter().map(|item| item.value).collect(),
+        format!("{session_id:?}:{model}:{options:?}"),
+    );
+    let label = selected_effort_label(i18n, options, current);
+    effort_card(i18n, label.into(), control, reasoning_effort_message(None))
+}
+
+pub(super) fn effort_card<M: Clone + 'static>(
+    i18n: I18n,
+    label: String,
+    control: ReasoningSlider<M>,
+    reset_message: M,
+) -> Element<'static, M> {
+    let selected = control.selected;
+    let can_reset = control.enabled && selected > 0;
+    let mut effort_label = text(label).size(13).font(selector_label_font());
+    if selected > 0 && control.is_highest_selected() {
         effort_label = effort_label.style(|theme: &Theme| iced::widget::text::Style {
             color: Some(if theme.extended_palette().is_dark {
                 Color::from_rgb8(196, 150, 255)
@@ -157,9 +181,9 @@ pub fn reasoning_effort_control(
     let reset = Tooltip::new(
         button(container(icon_svg(Icon::ArrowCounterClockwise, 14.0)).center(24.0))
             .padding(0)
-            .style(move |theme, status| square_icon_button_style(theme, status, current.is_some()))
-            .on_press_maybe(current.map(|_| reasoning_effort_message(None))),
-        dark_tooltip_content(i18n.__("恢复默认")),
+            .style(move |theme, status| square_icon_button_style(theme, status, can_reset))
+            .on_press_maybe(can_reset.then_some(reset_message)),
+        dark_tooltip_content(i18n.__("重置为最低档")),
         TooltipPosition::Top,
     );
     let heading = row![
@@ -171,11 +195,11 @@ pub fn reasoning_effort_control(
     .spacing(8)
     .align_y(Alignment::Center);
 
-    container(column![heading, control].spacing(6))
-        .padding([8, 10])
-        .width(Length::Fill)
-        .style(reasoning_control_surface)
-        .into()
+    let mut content = column![heading].spacing(6);
+    if control.options.len() > 1 {
+        content = content.push(control);
+    }
+    container(content).padding([8, 10]).width(Length::Fill).style(reasoning_control_surface).into()
 }
 
 pub(super) fn reasoning_control_surface(theme: &Theme) -> container::Style {

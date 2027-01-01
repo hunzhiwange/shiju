@@ -10,7 +10,7 @@ fn highest_effort_is_independent_of_provider_order() {
         (vec![None, Some(Low)], Some(1)),
         (vec![None, Some(ReasoningEffortDto::None)], None),
     ] {
-        let mut slider = ReasoningSlider { selected: 0, options, identity: "model".into() };
+        let mut slider = ReasoningSlider::model(0, options, "model".into());
         for selected in 0..slider.options.len() {
             slider.selected = selected;
             assert_eq!(slider.is_highest_selected(), Some(selected) == highest);
@@ -28,11 +28,11 @@ async fn highest_effort_track_keeps_animating_with_a_stationary_thumb() {
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
             .expect("headless renderer");
-    let mut slider = ReasoningSlider {
-        selected: 2,
-        options: vec![None, Some(ReasoningEffortDto::Low), Some(ReasoningEffortDto::High)],
-        identity: "model".into(),
-    };
+    let mut slider = ReasoningSlider::model(
+        2,
+        vec![None, Some(ReasoningEffortDto::Low), Some(ReasoningEffortDto::High)],
+        "model".into(),
+    );
     let mut tree = tree::Tree::new(&slider as &dyn Widget<Message, Theme, iced::Renderer>);
     let size = Size::new(320, 32);
     let viewport = Rectangle::with_size(Size::new(size.width as f32, size.height as f32));
@@ -96,11 +96,11 @@ async fn slider_renders_a_gradient_and_contrasting_ticks_in_both_themes() {
     use iced::advanced::renderer::Headless;
     use iced::{Font, Pixels};
 
-    let mut slider = ReasoningSlider {
-        selected: 4,
-        options: super::super::reasoning_effort_options("codex").to_vec(),
-        identity: "model".into(),
-    };
+    let mut slider = ReasoningSlider::model(
+        4,
+        super::super::reasoning_effort_options("codex").to_vec(),
+        "model".into(),
+    );
     let size = Size::new(256, 32);
     let viewport = Rectangle::with_size(Size::new(size.width as f32, size.height as f32));
     for theme in [Theme::Light, Theme::Dark] {
@@ -174,7 +174,7 @@ async fn drag_is_continuous_commits_once_and_survives_view_rebuild() {
             .await
             .expect("headless renderer");
     let options = vec![None, Some(ReasoningEffortDto::Low), Some(ReasoningEffortDto::High)];
-    let mut slider = ReasoningSlider { selected: 0, options, identity: "model".into() };
+    let mut slider = ReasoningSlider::model(0, options, "model".into());
     let mut tree = tree::Tree::new(&slider as &dyn Widget<Message, Theme, iced::Renderer>);
     let node = slider.layout(
         &mut tree,
@@ -250,11 +250,11 @@ async fn animated_thumb_renders_distinct_frames_in_both_themes() {
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
             .expect("headless renderer");
-    let mut slider = ReasoningSlider {
-        selected: 0,
-        options: vec![None, Some(ReasoningEffortDto::Low), Some(ReasoningEffortDto::High)],
-        identity: "model".into(),
-    };
+    let mut slider = ReasoningSlider::model(
+        0,
+        vec![None, Some(ReasoningEffortDto::Low), Some(ReasoningEffortDto::High)],
+        "model".into(),
+    );
     for theme in [Theme::Light, Theme::Dark] {
         let mut tree = tree::Tree::new(&slider as &dyn Widget<Message, Theme, iced::Renderer>);
         let node = slider.layout(
@@ -304,11 +304,11 @@ async fn left_endpoint_hides_primary_fill_under_thumb_in_both_themes() {
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
             .expect("headless renderer");
-    let mut slider = ReasoningSlider {
-        selected: 0,
-        options: vec![None, Some(ReasoningEffortDto::Low), Some(ReasoningEffortDto::High)],
-        identity: "model".into(),
-    };
+    let mut slider = ReasoningSlider::model(
+        0,
+        vec![None, Some(ReasoningEffortDto::Low), Some(ReasoningEffortDto::High)],
+        "model".into(),
+    );
     for theme in [Theme::Light, Theme::Dark] {
         let mut tree = tree::Tree::new(&slider as &dyn Widget<Message, Theme, iced::Renderer>);
         let node = slider.layout(

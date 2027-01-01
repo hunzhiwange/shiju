@@ -81,21 +81,38 @@ impl State {
     }
 }
 
-pub(super) struct ReasoningSlider {
-    pub(super) selected: usize,
-    pub(super) options: Vec<Option<ReasoningEffortDto>>,
-    pub(super) identity: String,
+pub(crate) struct ReasoningSlider<M> {
+    pub(crate) selected: usize,
+    pub(crate) options: Vec<M>,
+    pub(crate) highest: Option<usize>,
+    pub(crate) identity: String,
+    pub(crate) enabled: bool,
 }
 
-impl ReasoningSlider {
-    pub(super) fn is_highest_selected(&self) -> bool {
+impl ReasoningSlider<Message> {
+    pub(super) fn model(
+        selected: usize,
+        options: Vec<Option<ReasoningEffortDto>>,
+        identity: String,
+    ) -> Self {
         use ReasoningEffortDto::{High, Low, Max, Medium, Minimal, Xhigh};
 
-        let selected = self.options.get(self.selected).copied().flatten();
-        [Max, Xhigh, High, Medium, Low, Minimal]
+        let highest = [Max, Xhigh, High, Medium, Low, Minimal]
             .into_iter()
-            .find(|effort| self.options.contains(&Some(*effort)))
-            .is_some_and(|highest| selected == Some(highest))
+            .find_map(|effort| options.iter().position(|value| *value == Some(effort)));
+        Self {
+            selected,
+            options: options.into_iter().map(reasoning_effort_message).collect(),
+            highest,
+            identity,
+            enabled: true,
+        }
+    }
+}
+
+impl<M> ReasoningSlider<M> {
+    pub(super) fn is_highest_selected(&self) -> bool {
+        self.highest == Some(self.selected)
     }
 
     fn maximum(&self) -> f32 {
@@ -109,7 +126,7 @@ impl ReasoningSlider {
     }
 }
 
-impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
+impl<M: Clone> Widget<M, Theme, iced::Renderer> for ReasoningSlider<M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -146,7 +163,7 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
         cursor: mouse::Cursor,
         _renderer: &iced::Renderer,
         _clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Message>,
+        shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
@@ -165,6 +182,9 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
             if state.snap.is_some() {
                 shell.request_redraw();
             }
+            return;
+        }
+        if !self.enabled {
             return;
         }
         if matches!(event, Event::Window(iced::window::Event::Unfocused)) && state.dragging {
@@ -200,7 +220,7 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
                     (state.committed as f32 + direction).clamp(0.0, self.maximum()) as usize;
                 state.committed = target;
                 state.snap = Some(Snap { from: state.position, to: target as f32, started: now });
-                shell.publish(reasoning_effort_message(self.options[target]));
+                shell.publish(self.options[target].clone());
                 shell.capture_event();
                 shell.request_redraw();
                 return;
@@ -266,7 +286,7 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
                     state.position = self.locate(point.x - state.grab_offset, bounds);
                 }
                 let target = state.release(Instant::now());
-                shell.publish(reasoning_effort_message(self.options[target]));
+                shell.publish(self.options[target].clone());
                 shell.capture_event();
                 shell.request_redraw();
             }
@@ -347,7 +367,9 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
         _viewport: &Rectangle,
         _renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        if tree.state.downcast_ref::<State>().dragging {
+        if !self.enabled {
+            mouse::Interaction::None
+        } else if tree.state.downcast_ref::<State>().dragging {
             mouse::Interaction::Grabbing
         } else if cursor.is_over(layout.bounds()) {
             mouse::Interaction::Grab
@@ -423,8 +445,8 @@ fn draw_highest_effort_track(renderer: &mut iced::Renderer, bounds: Rectangle, e
     }
 }
 
-impl From<ReasoningSlider> for Element<'_, Message> {
-    fn from(slider: ReasoningSlider) -> Self {
+impl<'a, M: Clone + 'a> From<ReasoningSlider<M>> for Element<'a, M> {
+    fn from(slider: ReasoningSlider<M>) -> Self {
         Self::new(slider)
     }
 }

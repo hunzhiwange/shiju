@@ -7,6 +7,7 @@ struct ProjectsFixture {
     recent_projects: Vec<String>,
     recent_projects_edits: Vec<String>,
     code_projects_menu_open: bool,
+    code_projects_menu_search: Option<String>,
 }
 fn projects_list(app: &ProjectsFixture, collapsed: bool) -> Element<'static, Message> {
     projects_list::projects_list(
@@ -19,6 +20,7 @@ fn projects_list(app: &ProjectsFixture, collapsed: bool) -> Element<'static, Mes
             project_path: &None,
             hovered_recent_project: &None,
             code_projects_menu_open: app.code_projects_menu_open,
+            code_projects_menu_search: app.code_projects_menu_search.as_deref(),
             desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
             project_attention: vec![],
         },
@@ -53,7 +55,11 @@ fn code_projects_rail_renders_titles_and_opens_the_four_column_grid() {
     .unwrap();
     let size = Size::new(640.0, 600.0);
     let rail = |app: &ProjectsFixture| {
-        row![container(projects_list(app, false)).width(56), Space::new().width(Length::Fill)]
+        row![
+            container(projects_list(app, false))
+                .width(Length::Fixed(projects_list::CODE_LEFT_RAIL_WIDTH)),
+            Space::new().width(Length::Fill)
+        ]
     };
     let update = |ui: &mut UserInterface<'_, Message, Theme, Renderer>,
                   renderer: &mut Renderer,
@@ -81,10 +87,10 @@ fn code_projects_rail_renders_titles_and_opens_the_four_column_grid() {
                 if *value == open
         )
     };
-    let trigger = Point::new(28.0, 327.0);
-    let gap = Point::new(54.0, 327.0);
-    let last_project = Point::new(331.0, 450.0);
-    let outside = Point::new(560.0, 327.0);
+    let trigger = Point::new(24.0, 244.0);
+    let gap = Point::new(45.0, 244.0);
+    let last_project = Point::new(322.0, 374.0);
+    let outside = Point::new(560.0, 244.0);
 
     let seventh_name = app.recent_projects_edits.pop().unwrap();
     let mut six_projects = UserInterface::build(rail(&app), size, Cache::new(), &mut renderer);
@@ -101,7 +107,7 @@ fn code_projects_rail_renders_titles_and_opens_the_four_column_grid() {
         app.code_projects_menu_open = false;
         let mut ui = UserInterface::build(rail(&app), size, Cache::new(), &mut renderer);
         let style = Style { text_color: theme.palette().text };
-        let first_project = Point::new(28.0, 26.0);
+        let first_project = Point::new(24.0, 22.0);
         assert!(
             update(&mut ui, &mut renderer, first_project, &move_to(first_project))
                 .iter()
@@ -110,7 +116,7 @@ fn code_projects_rail_renders_titles_and_opens_the_four_column_grid() {
         ui.draw(&mut renderer, &theme, &style, mouse::Cursor::Available(first_project));
         let pixels = renderer.screenshot(Size::new(640, 600), 1.0, theme.palette().background);
         let background = &pixels[..4];
-        let tooltip_pixel = (26 * 640 + 100) * 4;
+        let tooltip_pixel = (22 * 640 + 100) * 4;
         assert_ne!(&pixels[tooltip_pixel..tooltip_pixel + 4], background);
         assert!(
             update(&mut ui, &mut renderer, trigger, &move_to(trigger))
@@ -130,7 +136,7 @@ fn code_projects_rail_renders_titles_and_opens_the_four_column_grid() {
         }
         ui.draw(&mut renderer, &theme, &style, mouse::Cursor::Available(last_project));
         let pixels = renderer.screenshot(Size::new(640, 600), 1.0, theme.palette().background);
-        let grid_pixel = (365 * 640 + 440) * 4;
+        let grid_pixel = (300 * 640 + 440) * 4;
         assert_ne!(&pixels[grid_pixel..grid_pixel + 4], &pixels[..4]);
         assert!(update(&mut ui, &mut renderer, last_project, &click).iter().any(|message| {
             matches!(

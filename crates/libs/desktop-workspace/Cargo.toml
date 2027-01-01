@@ -48,7 +48,7 @@ serde_json = "1"
 
 tokio = { version = "1", features = ["time", "rt"] }
 
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
 session-text = { path = "../session-text" }
 
 [dev-dependencies]
@@ -59,4 +59,4 @@ tempfile = "3"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = { version = "0.17", features = ["file-handle-inner"] }
-image = "0.25.9"
+image = { workspace = true }

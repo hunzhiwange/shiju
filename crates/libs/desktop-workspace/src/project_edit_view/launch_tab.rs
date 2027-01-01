@@ -36,13 +36,16 @@ pub(super) fn launch_tab<'a>(app: &View<'a>) -> Element<'a, Message> {
             i18n.__("在创建工作区后执行，可填写多行命令。"),
         )
         .wrap(),
-        repeatable_text_editor(&app.project_editor.project_edit_start_script_editor)
-            .placeholder(i18n.__("例如：\nbun install\nbun dev"))
-            .on_action(start_script_editor_action)
-            .height(Length::Fixed(96.0))
-            .padding(SETTINGS_CONTROL_PADDING)
-            .size(SETTINGS_CONTROL_TEXT_SIZE)
-            .style(settings_text_editor_style)
+        desktop_ui_controls::selectable_text::with_text_area_menu(
+            i18n, &app.project_editor.project_edit_start_script_editor,
+            repeatable_text_editor(&app.project_editor.project_edit_start_script_editor)
+                .placeholder(i18n.__("例如：\nbun install\nbun dev"))
+                .on_action(start_script_editor_action)
+                .height(Length::Fixed(96.0))
+                .padding(SETTINGS_CONTROL_PADDING)
+                .size(SETTINGS_CONTROL_TEXT_SIZE)
+                .style(settings_text_editor_style),
+        )
     ]
     .spacing(6);
 

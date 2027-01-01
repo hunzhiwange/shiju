@@ -1,0 +1,41 @@
+{
+  "id": "shiju-monochrome",
+  "name": "Monochrome",
+  "tagline": "零干扰纯色黑白极简，高对比度发丝边界。",
+  "palette": {
+    "background": "#fcfcfc",
+    "text": "#101010",
+    "primary": "#191919",
+    "success": "#414141",
+    "warning": "#595959",
+    "danger": "#262626"
+  },
+  "assets": {},
+  "appearance": {
+    "panel_bg": "#ffffff",
+    "panel_border": "#e2e2e2",
+    "input_bg": "#ffffff",
+    "input_border": "#dcdcdc",
+    "input_text": "#101010",
+    "button_bg": "#191919",
+    "button_text": "#ffffff",
+    "radius_px": 10,
+    "panel_alpha": 204,
+    "sidebar_alpha": 196,
+    "topbar_alpha": 186,
+    "modal_alpha": 232,
+    "glass_style": "liquid",
+    "blur_radius_px": 24,
+    "specular_intensity": 78,
+    "hairline_alpha": 12,
+    "ambient_glow": "subtle",
+    "window_backdrop": "liquid_glass",
+    "sidebar_fade_px": 36,
+    "chrome_density": "minimal"
+  },
+  "icons": {
+    "family": "feather",
+    "stroke_style": "thin",
+    "tint_mode": "monochrome"
+  }
+}

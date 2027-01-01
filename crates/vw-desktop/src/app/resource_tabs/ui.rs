@@ -1,22 +1,19 @@
 use super::{Event, Kind, Menu, file_path, find, message, panel_tabs, title};
 use crate::app::components::system_settings_common::{
-    SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, rounded_action_btn_style,
-    settings_text_input_style,
+    SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, icon_btn, rounded_action_btn_style,
+    settings_modal_card_style, settings_text_input_style,
 };
 use crate::app::{App, Message};
 use desktop_assets::assets::{self, Icon};
-use desktop_editor::components::preview_panel::styles::{file_icon_for, file_tab_icon_svg};
-use desktop_editor::components::preview_panel::tabs::move_actions;
+use desktop_editor::components::preview_panel::styles::file_icon_for;
 use desktop_editor::components::preview_panel::view::header_tabs::draggable_tab;
-use desktop_navigation::components::top_bar::widgets::{
-    menu_container, menu_item_btn_with_action, menu_separator,
-};
-use desktop_navigation::panel::tabs::TabCloseScope;
-use desktop_ui_controls::overlays::PointBelowOverlay;
+use desktop_navigation::components::tab_bar::TabIcon;
+use desktop_navigation::components::top_bar::widgets::{menu_container, menu_item_btn_with_action};
+use desktop_ui_controls::overlays::{BelowOverlay, PointBelowOverlay};
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::icons::icon_btn_style;
-use desktop_ui_controls::tab_overflow;
+use desktop_ui_controls::{tab_overflow, tab_panes};
 use desktop_workspace::views::project::layout::work_resources::{
     NEW_TAB_SHORTCUT, NEW_TAB_SIZE, new_tab_button, resource_tooltip,
 };
@@ -27,6 +24,9 @@ use iced::widget::{
 use iced::{Alignment, Border, Element, Length, Padding, Point, Task, Theme};
 use std::rc::Rc;
 use unicode_width::UnicodeWidthStr;
+
+mod panes;
+pub(crate) use panes::{group_view, single_tab_view};
 
 const TAB_MAX_WIDTH: f32 = 116.0;
 const TAB_HEIGHT: f32 = NEW_TAB_SIZE;
@@ -109,16 +109,19 @@ pub(super) fn quiet_button_style(theme: &Theme, status: button::Status) -> butto
     style
 }
 
-pub(crate) fn tab_icon(app: &App, id: u64) -> Icon {
-    match find(app, id).map(|tab| &tab.kind) {
+pub(crate) fn tab_icon(app: &App, id: u64) -> TabIcon {
+    let kind = match find(app, id).map(|tab| &tab.kind) {
         Some(Kind::Browser(_) | Kind::DeferredBrowser(_)) => Icon::Globe,
         Some(Kind::Terminal(_)) => Icon::Terminal,
+        Some(Kind::App(page)) => page.label().1,
+        Some(Kind::Chat(_)) => Icon::ChatTextFill,
         Some(Kind::Usage) => Icon::BarChartFill,
         Some(Kind::Memos) => Icon::PencilSquare,
         Some(Kind::Stickies) => Icon::Sticky,
-        Some(Kind::File(path)) => file_icon_for(path),
+        Some(Kind::File(path)) => return TabIcon::File(file_icon_for(path)),
         _ => Icon::Plus,
-    }
+    };
+    TabIcon::Themed(kind)
 }
 
 fn tab_tooltip(
@@ -127,7 +130,7 @@ fn tab_tooltip(
     label: impl text::IntoFragment<'static>,
     shortcut: Option<&'static str>,
 ) -> Element<'static, Message> {
-    if app.resource_tabs.menu.is_some() {
+    if app.resource_tabs.menu.is_some() || app.main_tabs.pane_menu.is_some() {
         control.into()
     } else {
         resource_tooltip(control, label, shortcut)
@@ -136,11 +139,8 @@ fn tab_tooltip(
 
 fn tab(app: &App, id: u64, title: &str, width: f32, selected: bool) -> Element<'static, Message> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
-    let (tab_icon, tooltip) = if let Some(path) = file_path(app, id) {
-        (file_tab_icon_svg(file_icon_for(path)).width(TAB_ICON_SIZE).height(TAB_ICON_SIZE), path)
-    } else {
-        (icon(tab_icon(app, id), TAB_ICON_SIZE), title)
-    };
+    let tab_icon = tab_icon(app, id).svg(TAB_ICON_SIZE);
+    let tooltip = file_path(app, id).unwrap_or(title);
     let label = row![tab_icon, SingleLineLabel::new(title.to_owned(), 12.0)]
         .spacing(TAB_LABEL_GAP)
         .align_y(Alignment::Center);
@@ -182,9 +182,20 @@ fn tab(app: &App, id: u64, title: &str, width: f32, selected: bool) -> Element<'
         .into()
 }
 
+fn duplicate_action(app: &App, id: &str) -> Option<Message> {
+    super::can_duplicate(app, id).then(|| message(Event::Duplicate(id.to_owned())))
+}
+
 pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, f32) {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
-    let tabs: Vec<_> = panel_tabs(app).map(|tab| (tab.id, title(app, tab.id))).collect();
+    let tabs: Vec<_> = panel_tabs(app)
+        .map(|tab| {
+            let key = super::tabs::work_resource_tab_id(tab.id);
+            let label =
+                app.main_tabs.aliases.get(&key).cloned().unwrap_or_else(|| title(app, tab.id));
+            (tab.id, label)
+        })
+        .collect();
     let new_button = move || {
         tab_tooltip(
             app,
@@ -242,11 +253,9 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
                     .filter(|(_, width)| width.is_none() || !has_hidden)
                     .map(|((id, title), _)| {
                         let id = *id;
-                        let file_icon =
-                            file_path(app, id).map(|path| file_tab_icon_svg(file_icon_for(path)));
                         let option = tab_overflow::menu_item(
                             title.clone(),
-                            file_icon,
+                            Some(tab_icon(app, id).svg(14.0)),
                             show_checks.then_some(selected == Some(id)),
                             message(Event::Select(id)),
                             Some(message(Event::Close(id))),
@@ -273,55 +282,30 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
             strip = strip.push(more);
         }
         if let Some(Menu::Tab(id, point)) = app.resource_tabs.menu
-            && let Some(index) = tabs.iter().position(|(tab, _)| *tab == id)
+            && tabs.iter().any(|(tab, _)| *tab == id)
         {
-            let [left, right] = move_actions(index, tabs.len(), |to| message(Event::Move { id, to }));
-            let close_group = |label: &'static str, scope, enabled: bool| {
-                menu_item_btn_with_action(
-                    i18n.__(label),
-                    None,
-                    enabled.then_some(message(Event::CloseTabs(id, scope))),
-                    std::convert::identity,
-                )
-            };
-            let actions = column![
-                menu_item_btn_with_action(i18n.__("左移"), None, left, std::convert::identity),
-                menu_item_btn_with_action(i18n.__("右移"), None, right, std::convert::identity),
-                menu_separator(),
-                menu_item_btn_with_action(
-                    i18n.__("关闭"),
-                    None,
-                    Some(message(Event::Close(id))),
-                    std::convert::identity,
-                ),
-                menu_separator(),
-                close_group(
-                    "关闭左侧",
-                    TabCloseScope::Left,
-                    tabs.first().is_some_and(|tab| tab.0 != id)
-                ),
-                close_group(
-                    "关闭右侧",
-                    TabCloseScope::Right,
-                    tabs.last().is_some_and(|tab| tab.0 != id)
-                ),
-                menu_separator(),
-                close_group("关闭所有", TabCloseScope::All, true),
-                menu_separator(),
-                menu_item_btn_with_action(
-                    i18n.__("移到顶部标签栏"),
-                    None,
-                    Some(message(Event::Promote(id))),
-                    std::convert::identity,
-                ),
-            ];
-            PointBelowOverlay::new(strip, menu_container(actions.into()))
+            let ids: Vec<_> = tabs.iter().map(|tab| tab.0).collect();
+            let key = super::tabs::work_resource_tab_id(id);
+            let actions = tab_panes::context_menu(
+                app.general_settings.desktop_locale,
+                message(Event::Rename(key.clone())),
+                duplicate_action(app, &key),
+                Some(message(Event::Close(id))),
+                &ids,
+                id,
+                Some(&|target| {
+                    let to = ids.iter().position(|&tab| tab == target).expect("tab neighbor");
+                    message(Event::Move { id, to })
+                }),
+                |scope| message(Event::CloseTabs(id, scope)),
+                Some(message(Event::Promote(id))),
+            );
+            PointBelowOverlay::new(strip, actions)
                 .global_anchor(point)
                 .gap(4.0)
                 .within_window()
                 .on_close(message(Event::DismissMenu))
-                .close_on_target_click(true)
-                .capture_keyboard()
+                .context_menu()
                 .show(true)
                 .into()
         } else {
@@ -332,6 +316,44 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
     (strip.into(), minimum_width)
 }
 
+const LAUNCHER_WIDTH: f32 = 534.0;
+const LAUNCHER_HEIGHT: f32 = 480.0;
+
+pub(crate) fn home_search(app: &App) -> Element<'_, Message> {
+    let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+    let search = app.main_tabs.home_search.as_ref();
+    let trigger =
+        icon_btn(Icon::Search, i18n.__("搜索"), Some(message(Event::HomeSearch(search.is_none()))));
+    let Some(search) = search else { return trigger };
+    let panel = container(new_tab(app, search.id, &search.query))
+        .width(LAUNCHER_WIDTH)
+        .height(LAUNCHER_HEIGHT)
+        .style(|theme: &Theme| {
+            let mut style = settings_modal_card_style(theme);
+            style.background = Some(theme.palette().background.into());
+            style.border.radius = 14.0.into();
+            style
+        });
+    BelowOverlay::new(trigger, panel)
+        .show(true)
+        .gap(8.0)
+        .capture_keyboard()
+        .dismiss_on_escape()
+        .on_close(message(Event::HomeSearch(false)))
+        .into()
+}
+
+fn results_id(id: u64) -> iced::widget::Id {
+    iced::widget::Id::from(format!("resource-tab-results-{id}"))
+}
+
+pub(super) fn reset_home_results(id: u64, cleared: bool) -> Task<Message> {
+    use iced::widget::operation::{RelativeOffset, snap_to};
+
+    let reset = snap_to(results_id(id), RelativeOffset::START);
+    if cleared { Task::batch([reset, focus_address(id)]) } else { reset }
+}
+
 fn address_id(id: u64) -> iced::widget::Id {
     iced::widget::Id::from(format!("resource-tab-address-{id}"))
 }
@@ -340,11 +362,14 @@ pub(super) fn focus_address(id: u64) -> Task<Message> {
     iced::widget::operation::focus(address_id(id))
 }
 
-fn entry(kind: Icon, label: impl Into<String>, event: Option<Event>) -> Element<'static, Message> {
-    button(column![icon(kind, 17.0), SingleLineLabel::new(label.into(), 13.0)].spacing(10))
+fn entry(kind: Icon, label: impl Into<String>, event: Event) -> Element<'static, Message> {
+    let content = column![icon(kind, 17.0), SingleLineLabel::new(label.into(), 13.0).centered()]
+        .align_x(Alignment::Center)
+        .spacing(10);
+    button(content)
         .width(Length::Fill)
         .padding([13, 14])
-        .on_press_maybe(event.map(message))
+        .on_press(message(event))
         .style(|theme, status| {
             let mut style = rounded_action_btn_style(theme, status);
             style.border = Border { radius: 8.0.into(), ..Border::default() };
@@ -362,7 +387,6 @@ fn address_bar(
     address: &str,
     placeholder: &'static str,
     submit: Option<Event>,
-    clear: bool,
 ) -> Element<'static, Message> {
     let input = text_input(placeholder, address)
         .id(address_id(id))
@@ -379,7 +403,7 @@ fn address_bar(
         .padding(Padding::default().left(12.0))
         .center_y(Length::Fill);
     let mut bar = stack![input, address_icon];
-    if clear && !address.is_empty() {
+    if !address.is_empty() {
         let reset = button(icon(Icon::X, 14.0))
             .padding(5)
             .style(quiet_button_style)
@@ -393,36 +417,17 @@ fn address_bar(
 
 fn quick_actions(id: u64) -> impl Iterator<Item = (Icon, &'static str, Event)> {
     [
+        (Icon::ChatTextFill, "新建聊天", Event::OpenChat(id)),
         #[cfg(not(target_arch = "wasm32"))]
         (Icon::Terminal, "终端", Event::OpenTerminal(id)),
         (Icon::BarChartFill, "用量", Event::OpenUsage(id)),
         (Icon::File, "文件", Event::OpenFile(id)),
         (Icon::PencilSquare, "备忘录", Event::OpenMemos(id)),
         (Icon::Sticky, "便签", Event::OpenStickies(id)),
+        #[cfg(not(target_arch = "wasm32"))]
+        (Icon::ListTask, "任务池", Event::OpenBoard(id)),
     ]
     .into_iter()
-}
-
-pub(super) fn new_tab(app: &App, id: u64, address: &str) -> Element<'static, Message> {
-    let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
-    if super::active_promoted(app) == Some(id) {
-        return main_launcher(app, id, address);
-    }
-    let actions = iced::widget::grid(quick_actions(id).map(|(icon, label, action)| {
-        let enabled =
-            !matches!(action, Event::OpenTerminal(_)) || app.navigation_tabs.project_path.is_some();
-        entry(icon, i18n.__(label), enabled.then_some(action))
-    }))
-    .fluid(116)
-    .height(Length::Shrink)
-    .spacing(8);
-    let submit = (!address.trim().is_empty()).then_some(Event::OpenAddress(id));
-    let address = address_bar(id, address, i18n.__("输入网址"), submit, false);
-    let panel = container(column![address, actions].spacing(16))
-        .width(Length::Fill)
-        .max_width(520)
-        .padding(12);
-    container(panel).center(Length::Fill).into()
 }
 
 fn launcher_menu(
@@ -452,25 +457,102 @@ fn launcher_menu(
     Some((point, menu_container(items.into())))
 }
 
-fn main_launcher(app: &App, id: u64, query: &str) -> Element<'static, Message> {
+fn project_picker<'a>(
+    app: &'a App,
+    id: u64,
+    card: Element<'a, Message>,
+) -> Element<'a, Message> {
+    use crate::app::components::system_settings_projects::workspace_project_style;
+    use desktop_chat_input::input_panel::quick_messages::{WorkspacePicker, workspace_menu_view};
+
+    let menu = workspace_menu_view(
+        &WorkspacePicker {
+            i18n: desktop_i18n::I18n::new(app.general_settings.desktop_locale),
+            projects: &app.workspace_state.recent_projects,
+            project_labels: &app.workspace_state.recent_projects_edits,
+            project_style: Some(workspace_project_style(app)),
+            selected: app.navigation_tabs.project_path.as_deref(),
+            current: None,
+            query: &app.resource_tabs.project_query,
+            open: true,
+            within_window: true,
+        },
+        move |query| message(Event::ProjectQuery(id, query)),
+        move |path| message(Event::OpenProject(id, path)),
+        None,
+        Some(message(Event::Launch(id, desktop_apps_ui::apps_tiles::Event::OpenFolder))),
+    );
+    BelowOverlay::new(card, menu)
+        .show(true)
+        .within_window()
+        .gap(4.0)
+        .capture_keyboard()
+        .dismiss_on_escape()
+        .on_close(message(Event::DismissMenu))
+        .into()
+}
+
+pub(super) fn new_tab<'a>(app: &'a App, id: u64, query: &str) -> Element<'a, Message> {
     use iced::widget::grid;
 
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
-    let mut cards = Vec::new();
+    let mut cards: Vec<Element<'a, Message>> = Vec::new();
     let mut first = None;
-    for (icon, label, action) in quick_actions(id) {
-        if desktop_i18n::apps::matches_navigation(i18n, label, query) {
-            first.get_or_insert_with(|| action.clone());
-            cards.push(entry(icon, i18n.__(label), Some(action)));
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut extra_pages = Vec::new();
+    let mut exact = None;
+    let panel = super::panel_owns(app, id);
+    let actions = quick_actions(id);
+    #[cfg(not(target_arch = "wasm32"))]
+    let actions = actions.chain(super::pages::actions(id));
+    for (icon, label, action) in actions {
+        // The project already owns the chat composer and project selection.
+        if panel && matches!(action, Event::OpenChat(_)) {
+            continue;
+        }
+        if !desktop_i18n::apps::matches_navigation(i18n, label, query) {
+            continue;
+        }
+        first.get_or_insert_with(|| action.clone());
+        let title = i18n.__(label);
+        if [label, title].iter().any(|name| name.eq_ignore_ascii_case(query.trim())) {
+            exact = Some(action.clone());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(action, Event::OpenPage(..)) && !super::pages::featured(&action) {
+            extra_pages.push(entry(icon, title, action));
+            continue;
+        }
+        cards.push(entry(icon, title, action));
+    }
+    let mut tiles = crate::app::views::apps::launcher_tiles(app, query);
+    if panel {
+        use desktop_apps_ui::apps_tiles::Event as Action;
+        tiles.retain(|tile| !matches!(tile.primary.1, Action::OpenProjectsSettings));
+        for tile in &mut tiles {
+            if matches!(tile.primary.1, Action::OpenWebUrlWithTitleAndSize(..)) {
+                tile.primary.0 = "打开";
+            }
         }
     }
-    let tiles = crate::app::views::apps::launcher_tiles(app, query);
     let popup = launcher_menu(app, id, &tiles);
+    let picking = matches!(app.resource_tabs.menu, Some(Menu::Projects(owner)) if owner == id);
     for (index, tile) in tiles.into_iter().enumerate() {
         let (label, action) = tile.primary;
-        let action = Event::Launch(id, action);
+        let action = match action {
+            desktop_apps_ui::apps_tiles::Event::OpenProjectsSettings => Event::ShowProjects(id),
+            other => Event::Launch(id, other),
+        };
         first.get_or_insert_with(|| action.clone());
-        let card = entry(tile.icon, tile.title, Some(action));
+        if tile.title.eq_ignore_ascii_case(query.trim()) && exact.is_none() {
+            exact = Some(action.clone());
+        }
+        let show_picker = picking && matches!(action, Event::ShowProjects(_));
+        let card = entry(tile.icon, tile.title, action);
+        if show_picker {
+            cards.push(project_picker(app, id, card));
+            continue;
+        }
         if tile.more.is_empty() {
             cards.push(card);
             continue;
@@ -481,9 +563,15 @@ fn main_launcher(app: &App, id: u64, query: &str) -> Element<'static, Message> {
         )
         .use_global_position();
         let hint = format!("{} · {}", i18n.__(label), i18n.__("右键查看更多操作"));
-        cards.push(if popup.is_none() { resource_tooltip(card, hint, None) } else { card.into() });
+        cards.push(if popup.is_none() && !picking {
+            resource_tooltip(card, hint, None)
+        } else {
+            card.into()
+        });
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    cards.extend(extra_pages);
     let submit = if query.trim().is_empty() {
         None
     } else if super::work_browser::normalize_tab_address(query).is_some() {
@@ -491,31 +579,34 @@ fn main_launcher(app: &App, id: u64, query: &str) -> Element<'static, Message> {
     } else if cards.len() == 1 {
         first
     } else {
-        None
+        exact
     };
     let placeholder = if cfg!(target_arch = "wasm32") {
         i18n.__("搜索工具、网址或动作")
     } else {
         i18n.__("输入网址或搜索应用与书签")
     };
-    let address = address_bar(id, query, placeholder, submit.clone(), true);
-    let body: Element<'static, Message> = if cards.is_empty() {
+    let address = address_bar(id, query, placeholder, submit.clone());
+    let body: Element<'a, Message> = if cards.is_empty() {
         if let Some(action) = submit {
-            entry(Icon::Globe, query.to_owned(), Some(action))
+            entry(Icon::Globe, query.to_owned(), action)
         } else {
             text(i18n.__("没有匹配项")).size(13).into()
         }
     } else {
         grid(cards).fluid(200).height(Length::Shrink).spacing(8).into()
     };
-    let body = scrollable(container(body).padding([0, 7])).height(Length::Fill).direction(
-        scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4)),
-    );
+    let body = scrollable(container(body).padding([0, 7]))
+        .id(results_id(id))
+        .height(Length::Fill)
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new().width(4).scroller_width(4),
+        ));
     let panel = container(column![container(address).padding([0, 7]), body].spacing(16))
         .width(Length::Fill)
         .height(Length::Fill)
-        .max_width(534)
-        .max_height(480)
+        .max_width(LAUNCHER_WIDTH)
+        .max_height(LAUNCHER_HEIGHT)
         .padding(12);
     let content = container(panel).center(Length::Fill);
     let open = popup.is_some();
@@ -526,7 +617,6 @@ fn main_launcher(app: &App, id: u64, query: &str) -> Element<'static, Message> {
         .within_window()
         .gap(4.0)
         .on_close(message(Event::DismissMenu))
-        .close_on_target_click(true)
-        .capture_keyboard()
+        .context_menu()
         .into()
 }

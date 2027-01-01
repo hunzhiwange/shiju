@@ -5,25 +5,24 @@ use vw_api_chat_identity::ReasoningEffortDto;
 
 struct Fixture {
     acp_agents: Vec<String>,
-    show_executor_popover: bool,
+    picker: desktop_session::message::chat::input::task_mode::TaskPicker,
     theme: iced::Theme,
 }
 fn test_app() -> Fixture {
     Fixture {
         acp_agents: vec![],
-        show_executor_popover: false,
+        picker: Default::default(),
         theme: iced::Theme::Dark,
     }
 }
 fn input(fixture: &Fixture) -> Input<'_> {
     Input {
-        picker: None,
+        picker: Some(&fixture.picker),
         i18n: desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         theme: &fixture.theme,
         providers: &[],
         default_model: None,
         agents: &fixture.acp_agents,
-        expanded: fixture.show_executor_popover,
     }
 }
 
@@ -57,7 +56,7 @@ fn disabled_task_mode_returns_placeholder_element() {
 fn enabled_task_mode_builds_with_default_executor() {
     let mut app = test_app();
     app.acp_agents = vec!["codex".to_string(), "claude".to_string()];
-    app.show_executor_popover = true;
+    app.picker.open = true;
 
     keep(task_mode_form(
         input(&app),

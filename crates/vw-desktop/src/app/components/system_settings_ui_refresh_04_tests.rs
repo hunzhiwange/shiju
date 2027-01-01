@@ -83,10 +83,10 @@ async fn ui_refresh_04_layout_and_interaction() {
 
     assert!(matches!(
         scene.click(first).as_slice(),
-        [Message::Settings(SettingsMessage::SystemSearchTargetSelected(
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::SystemSearchTargetSelected(
             SystemSettingsSearchTarget::TopLevel(SystemTab::General)
-        ))]
-    ));
+        ))));
     assert!(
         scene
             .dispatch(
@@ -100,24 +100,24 @@ async fn ui_refresh_04_layout_and_interaction() {
     assert!(
         !matches!(
             scene.click(first).as_slice(),
-            [Message::Settings(SettingsMessage::SystemSearchTargetSelected(
+            [Message::Settings(__inner)]
+         if matches!(__inner.as_ref(), SettingsMessage::SystemSearchTargetSelected(
                 SystemSettingsSearchTarget::TopLevel(SystemTab::General)
-            ))]
-        ),
+            ))),
         "wheel must move the result list under the pointer"
     );
 
     for action in [scene.bounds(SIDEBAR, &[0, 0, 0, 0]), scene.bounds(ACTIONS, &[1])] {
         assert!(matches!(
             scene.click(action.center()).as_slice(),
-            [Message::View(ViewMessage::ToggleSystemSettings)]
-        ));
+            [Message::View(__inner)]
+         if matches!(__inner.as_ref(), ViewMessage::ToggleSystemSettings)));
     }
     let help = scene.bounds(ACTIONS, &[0]);
     assert!(matches!(
         scene.click(help.center()).as_slice(),
-        [Message::Settings(SettingsMessage::SystemHelpOpen(SystemTab::General))]
-    ));
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::SystemHelpOpen(SystemTab::General))));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -130,14 +130,12 @@ async fn ui_refresh_04_preserves_values_and_disabled_states() {
     assert!(scene.click(Point::new(input.x + 45.0, input.center_y())).is_empty());
     assert!(scene.key(Key::Named(Named::End), None).is_empty());
     let typed = scene.key(Key::Character("R".into()), Some("R"));
-    assert!(matches!(typed.as_slice(), [Message::Settings(
-        SettingsMessage::SystemTabQueryChanged(value)
-    )] if value == "OCR"));
+    assert!(matches!(typed.as_slice(), [Message::Settings(__inner)] if matches!(__inner.as_ref(), SettingsMessage::SystemTabQueryChanged(value) if value == "OCR")));
     assert!(scene.key(Key::Named(Named::Enter), None).is_empty());
     assert!(scene.key(Key::Named(Named::Escape), None).is_empty());
     drop(scene);
     let Message::Settings(query) = typed.into_iter().next().unwrap() else { unreachable!() };
-    let _ = message::settings::update(&mut app, query);
+    let _ = message::settings::update(&mut app, *query);
 
     let mut scene = Scene::new(view(&app), 950, 760).await;
     scene.snapshot(&Theme::Light, mouse::Cursor::Unavailable, "search-ocr");
@@ -145,13 +143,13 @@ async fn ui_refresh_04_preserves_values_and_disabled_states() {
     let selected = scene.click(result.center());
     assert!(matches!(
         selected.as_slice(),
-        [Message::Settings(SettingsMessage::SystemSearchTargetSelected(
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::SystemSearchTargetSelected(
             SystemSettingsSearchTarget::Models(ModelConfigTab::Multimodal)
-        ))]
-    ));
+        ))));
     drop(scene);
     let Message::Settings(selected) = selected.into_iter().next().unwrap() else { unreachable!() };
-    let _ = message::settings::update(&mut app, selected);
+    let _ = message::settings::update(&mut app, *selected);
     assert_eq!(app.navigation_panels.system_settings_tab, SystemTab::Models);
     assert_eq!(app.model_settings.active_tab, ModelConfigTab::Multimodal);
 
@@ -159,11 +157,11 @@ async fn ui_refresh_04_preserves_values_and_disabled_states() {
     let clear = scene.bounds(SIDEBAR, &[0, 1, 0, 1, 2, 0]).center();
     let cleared = scene.click(clear);
     assert!(matches!(cleared.as_slice(), [
-        Message::Settings(SettingsMessage::SystemTabQueryChanged(query))
-    ] if query.is_empty()));
+        Message::Settings(__inner)
+    ] if matches!(__inner.as_ref(), SettingsMessage::SystemTabQueryChanged(query) if query.is_empty())));
     drop(scene);
     let Message::Settings(clear) = cleared.into_iter().next().unwrap() else { unreachable!() };
-    let _ = message::settings::update(&mut app, clear);
+    let _ = message::settings::update(&mut app, *clear);
     assert!(app.general_settings.system_settings_query.is_empty());
     assert_eq!(app.model_settings.active_tab, ModelConfigTab::Multimodal);
 
@@ -197,10 +195,10 @@ async fn ui_refresh_04_renders_each_page_and_preserves_help_close() {
         for (index, tab) in tabs.iter().enumerate() {
             let entry = scene.bounds(SIDEBAR, &[0, 2, 0, 0, group, 1, index]);
             assert!(matches!(scene.click(entry.center()).as_slice(), [
-                Message::Settings(SettingsMessage::SystemSearchTargetSelected(
+                Message::Settings(__inner)
+            ] if matches!(__inner.as_ref(), SettingsMessage::SystemSearchTargetSelected(
                     SystemSettingsSearchTarget::TopLevel(target)
-                ))
-            ] if target == tab));
+                ) if target == tab)));
         }
     }
     drop(scene);
@@ -240,8 +238,8 @@ async fn ui_refresh_04_renders_each_page_and_preserves_help_close() {
         assert!(scene.key(Key::Named(Named::Escape), None).is_empty());
         assert!(matches!(
             scene.click(close.center()).as_slice(),
-            [Message::Settings(SettingsMessage::SystemHelpClose)]
-        ));
+            [Message::Settings(__inner)]
+         if matches!(__inner.as_ref(), SettingsMessage::SystemHelpClose)));
     }
 }
 
@@ -265,10 +263,10 @@ async fn ui_refresh_04_keeps_general_select_overlay_interactive() {
     assert!(scene.key(Key::Named(Named::End), None).is_empty());
     assert!(matches!(
         scene.key(Key::Named(Named::Enter), None).as_slice(),
-        [Message::Settings(SettingsMessage::General(GeneralSettingsMessage::LocaleSelected(
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::General(GeneralSettingsMessage::LocaleSelected(
             DesktopLocale::English
-        )))]
-    ));
+        )))));
     assert!(scene.overlay_bounds().is_none());
 }
 
@@ -284,13 +282,12 @@ async fn ui_refresh_04_search_opens_the_language_control_row() {
     let messages = scene.click(result.center());
     assert!(matches!(
         messages.as_slice(),
-        [Message::Settings(SettingsMessage::SystemSearchTargetSelected(
+        [Message::Settings(__inner)] if matches!(__inner.as_ref(), SettingsMessage::SystemSearchTargetSelected(
             SystemSettingsSearchTarget::GeneralField(field)
-        ))] if **field == general_fields::LANGUAGE
-    ));
+        ) if **field == general_fields::LANGUAGE)));
     drop(scene);
     let Message::Settings(selected) = messages.into_iter().next().unwrap() else { unreachable!() };
-    let task = message::settings::update(&mut app, selected);
+    let task = message::settings::update(&mut app, *selected);
     assert_eq!(app.general_settings.general_settings_tab, GeneralSettingsTab::Interface);
 
     let mut scene = Scene::new(view(&app), 420, 210).await;
@@ -423,24 +420,22 @@ async fn settings_help_gap_01_terminal_theme_moves_into_help() {
             assert!(scene.overlay_bounds().is_some(), "system theme remains selectable");
             assert!(matches!(
                 scene.key(Key::Named(Named::Enter), None).as_slice(),
-                [Message::Terminal(TerminalMessage::ThemeSelected(TerminalTheme::System))]
-            ));
+                [Message::Terminal(__inner)]
+             if matches!(__inner.as_ref(), TerminalMessage::ThemeSelected(TerminalTheme::System))));
 
             let shell = scene.control(general_fields::TERMINAL_SHELL).bounds().center();
             assert!(scene.click(shell).is_empty());
             assert!(scene.key(Key::Named(Named::End), None).is_empty());
             assert!(matches!(
                 scene.key(Key::Named(Named::Enter), None).as_slice(),
-                [Message::Terminal(TerminalMessage::ShellSelected(shell))] if *shell == last_shell
-            ));
+                [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::ShellSelected(shell) if *shell == last_shell)));
 
             let font = scene.control(general_fields::TERMINAL_FONT).bounds().center();
             assert!(scene.click(font).is_empty());
             assert!(scene.key(Key::Named(Named::Home), None).is_empty());
             assert!(matches!(
                 scene.key(Key::Named(Named::Enter), None).as_slice(),
-                [Message::Terminal(TerminalMessage::FontSelected(family))] if family == "JetBrains Mono"
-            ));
+                [Message::Terminal(__inner)] if matches!(__inner.as_ref(), TerminalMessage::FontSelected(family) if family == "JetBrains Mono")));
 
             let slider = scene
                 .control(general_fields::TERMINAL_FONT_SIZE)
@@ -452,8 +447,9 @@ async fn settings_help_gap_01_terminal_theme_moves_into_help() {
                 let point = Point::new(x, slider.center_y());
                 assert!(matches!(
                     scene.click(point).as_slice(),
-                    [Message::Terminal(TerminalMessage::FontSizePreview(value)),
-                     Message::Terminal(TerminalMessage::FontSizePreviewCommit)] if *value == size
+                    [Message::Terminal(first), Message::Terminal(second)]
+                        if matches!(first.as_ref(), TerminalMessage::FontSizePreview(value) if *value == size)
+                            && matches!(second.as_ref(), TerminalMessage::FontSizePreviewCommit)
                 ));
             }
         }
@@ -509,13 +505,13 @@ async fn settings_help_gap_01_editor_theme_and_lsp_keep_their_controls() {
             let messages = scene.click(follow);
             assert!(matches!(
                 messages.as_slice(),
-                [Message::Editor(EditorMessage::ToggleFollowSystemTheme(false))]
-            ));
+                [Message::Editor(__inner)]
+             if matches!(__inner.as_ref(), EditorMessage::ToggleFollowSystemTheme(false))));
             drop(scene);
             let Message::Editor(toggle) = messages.into_iter().next().unwrap() else {
                 unreachable!()
             };
-            let _ = message::editor::update(&mut app, toggle);
+            let _ = message::editor::update(&mut app, *toggle);
             assert!(!app.appearance.editor_follow_system_theme);
 
             let mut scene = Scene::new(view(&app), width, 760).await;
@@ -529,8 +525,7 @@ async fn settings_help_gap_01_editor_theme_and_lsp_keep_their_controls() {
             assert!(scene.overlay_bounds().is_some(), "the picker opens and dismisses help");
             assert!(matches!(
                 scene.key(Key::Named(Named::Enter), None).as_slice(),
-                [Message::Editor(EditorMessage::ThemeChanged(value))] if value == &app.appearance.editor_theme
-            ));
+                [Message::Editor(__inner)] if matches!(__inner.as_ref(), EditorMessage::ThemeChanged(value) if value == &app.appearance.editor_theme)));
             assert!(scene.overlay_bounds().is_none());
 
             assert!(scene.click(picker).is_empty());
@@ -567,8 +562,8 @@ async fn settings_help_gap_01_editor_theme_and_lsp_keep_their_controls() {
                 - translation;
             assert!(matches!(
                 scene.click(checkbox).as_slice(),
-                [Message::Preview(PreviewMessage::LspToggleDisabled(false))]
-            ));
+                [Message::Preview(__inner)]
+             if matches!(__inner.as_ref(), PreviewMessage::LspToggleDisabled(false))));
         }
     }
 }
@@ -587,15 +582,14 @@ async fn settings_help_gap_01_search_reveals_both_theme_rows() {
         let messages = scene.click(result.center());
         assert!(matches!(
             messages.as_slice(),
-            [Message::Settings(SettingsMessage::SystemSearchTargetSelected(
+            [Message::Settings(__inner)] if matches!(__inner.as_ref(), SettingsMessage::SystemSearchTargetSelected(
                 SystemSettingsSearchTarget::GeneralField(selected)
-            ))] if **selected == field
-        ));
+            ) if **selected == field)));
         drop(scene);
         let Message::Settings(selected) = messages.into_iter().next().unwrap() else {
             unreachable!()
         };
-        let task = message::settings::update(&mut app, selected);
+        let task = message::settings::update(&mut app, *selected);
         assert_eq!(app.general_settings.general_settings_tab, field.tab);
 
         let mut scene = Scene::new(view(&app), 420, 225).await;

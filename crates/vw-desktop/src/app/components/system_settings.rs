@@ -212,11 +212,11 @@ fn settings_shell(
             desktop_i18n::I18n::new(app.general_settings.desktop_locale),
             settings_content(app, active_tab),
             help,
-            Message::View(message::ViewMessage::MobileBack),
+            Message::View(Box::new(message::ViewMessage::MobileBack)),
             None,
         );
     }
-    let close_message = Message::View(message::ViewMessage::ToggleSystemSettings);
+    let close_message = Message::View(Box::new(message::ViewMessage::ToggleSystemSettings));
     let mut actions = row![].spacing(6).align_y(Alignment::Center);
     if let Some(help) = help {
         actions = actions.push(help);

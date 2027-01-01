@@ -42,8 +42,8 @@ pub(super) fn view(app: &App, width: f32) -> iced::Element<'_, Message> {
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
         width,
         groups,
-        Message::View(ViewMessage::ToggleSystemSettings),
-        |value| Message::Settings(SettingsMessage::SystemTabQueryChanged(value)),
+        Message::View(Box::new(ViewMessage::ToggleSystemSettings)),
+        |value| Message::Settings(Box::new(SettingsMessage::SystemTabQueryChanged(value))),
     )
 }
 fn project(app: &App, entry: SystemSettingsSearchEntry) -> NavigationEntry<Message> {
@@ -52,7 +52,7 @@ fn project(app: &App, entry: SystemSettingsSearchEntry) -> NavigationEntry<Messa
         tab: entry.target.page(),
         parent_label: entry.parent_path(),
         label: entry.label,
-        on_press: Message::Settings(SettingsMessage::SystemSearchTargetSelected(entry.target)),
+        on_press: Message::Settings(Box::new(SettingsMessage::SystemSearchTargetSelected(entry.target))),
     }
 }
 fn search_target_is_active(app: &App, target: SystemSettingsSearchTarget) -> bool {

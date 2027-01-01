@@ -43,6 +43,7 @@ pub(crate) fn open_agent_management(
     app.navigation_panels.close_menu();
     app.popover_visibility.acp = false;
     app.navigation_mode.code_projects_menu_open = false;
+    app.navigation_mode.code_projects_menu_search = None;
     app.navigation_sidebar.work_sidebar_more_open = false;
     app.workspace_state.project_tools_menu_path = None;
     app.mobile_layout.drawer_open = false;
@@ -76,7 +77,7 @@ pub(crate) fn refresh_agent_management(app: &mut App, page: AgentManagementPage)
             SettingsMessage::Channels(ChannelsMessage::Refresh)
         }
     };
-    Task::done(Message::Settings(refresh))
+    Task::done(Message::Settings(Box::new(refresh)))
 }
 
 pub(crate) fn management_page(tab: AgentConfigTab) -> Option<AgentManagementPage> {
@@ -135,9 +136,9 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 )
             } else if tab == SystemTab::Themes {
                 app.themes_settings.error = None;
-                Task::done(Message::Settings(SettingsMessage::Themes(
+                Task::done(Message::Settings(Box::new(SettingsMessage::Themes(
                     super::messages::ThemesMessage::Refresh,
-                )))
+                ))))
             } else if tab == SystemTab::Providers {
                 refresh_for_current_project(app)
             } else if tab == SystemTab::Models {
@@ -146,12 +147,12 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 models_refresh_task(app)
             } else if tab == SystemTab::Hooks {
                 Task::batch([
-                    Task::done(Message::Settings(SettingsMessage::Hooks(
+                    Task::done(Message::Settings(Box::new(SettingsMessage::Hooks(
                         HooksMessage::CatalogRefresh,
-                    ))),
-                    Task::done(Message::Settings(SettingsMessage::Hooks(
+                    )))),
+                    Task::done(Message::Settings(Box::new(SettingsMessage::Hooks(
                         HooksMessage::AuditRefresh,
-                    ))),
+                    )))),
                 ])
             } else if tab == SystemTab::Agents {
                 update(
@@ -162,18 +163,18 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 )
             } else if tab == SystemTab::Browser {
                 app.browser_settings.save_error = None;
-                Task::done(Message::Settings(SettingsMessage::Browser(BrowserMessage::Refresh)))
+                Task::done(Message::Settings(Box::new(SettingsMessage::Browser(BrowserMessage::Refresh))))
             } else if tab == SystemTab::WebSearch {
                 app.web_search_settings.save_error = None;
-                Task::done(Message::Settings(SettingsMessage::WebSearch(WebSearchMessage::Refresh)))
+                Task::done(Message::Settings(Box::new(SettingsMessage::WebSearch(WebSearchMessage::Refresh))))
             } else if tab == SystemTab::HttpRequest {
                 app.http_request_settings.save_error = None;
-                Task::done(Message::Settings(SettingsMessage::HttpRequest(
+                Task::done(Message::Settings(Box::new(SettingsMessage::HttpRequest(
                     HttpRequestMessage::Refresh,
-                )))
+                ))))
             } else if tab == SystemTab::Gateway {
                 app.gateway_settings.save_error = None;
-                Task::done(Message::Settings(SettingsMessage::Gateway(GatewayMessage::Refresh)))
+                Task::done(Message::Settings(Box::new(SettingsMessage::Gateway(GatewayMessage::Refresh))))
             } else if tab == SystemTab::Tunnel {
                 app.tunnel_settings.save_error = None;
                 Task::none()
@@ -295,7 +296,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.navigation_panels.system_settings_help_tab = None;
             match tab {
                 crate::app::state::AgentConfigTab::DialogueFlow => {
-                    Task::done(Message::Settings(SettingsMessage::DialogueFlowPermissionRefresh))
+                    Task::done(Message::Settings(Box::new(SettingsMessage::DialogueFlowPermissionRefresh)))
                 }
                 AgentConfigTab::QuickMessages => Task::none(),
                 _ => unreachable!(),

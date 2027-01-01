@@ -52,9 +52,9 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                             Ok((next_id, msgs, usage))
                         },
                         |res| {
-                            Message::Project(
+                            Message::Project(Box::new(
                                 crate::app::message::ProjectMessage::SessionMessagesLoaded(res),
-                            )
+                            ))
                         },
                     );
                     switch_task = Task::batch([load_messages, load_permissions]);
@@ -87,7 +87,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             },
             |res| match res {
                 Ok(info) => {
-                    Message::Project(crate::app::message::ProjectMessage::SessionCreated(info))
+                    Message::Project(Box::new(crate::app::message::ProjectMessage::SessionCreated(info)))
                 }
                 Err(e) => {
                     eprintln!("Failed to fork session: {}", e);

@@ -14,13 +14,13 @@ mod local_import;
 use desktop_settings_skills::update::catalog::{self as domain, Event, Effect};
 fn refresh_task(project_path: Option<String>) -> Task<Message> {
     Task::perform(async move { gateway_skills_async(crate::app::config::gateway_client_endpoint(), project_path.as_deref()).await }, |result| {
-        Message::Settings(SettingsMessage::SkillsLoaded(result))
+        Message::Settings(Box::new(SettingsMessage::SkillsLoaded(result)))
     })
 }
 
 fn plugins_refresh_task() -> Task<Message> {
     Task::perform(async move { gateway_plugins_async(crate::app::config::gateway_client_endpoint()).await }, |result| {
-        Message::Settings(SettingsMessage::PluginsLoaded(result))
+        Message::Settings(Box::new(SettingsMessage::PluginsLoaded(result)))
     })
 }
 
@@ -29,10 +29,10 @@ fn detail_task(project_path: Option<String>, skill_id: String) -> Task<Message> 
     Task::perform(
         async move { gateway_skill_detail_async(crate::app::config::gateway_client_endpoint(), project_path.as_deref(), &skill_id).await },
         move |result| {
-            Message::Settings(SettingsMessage::SkillsDetailLoaded {
+            Message::Settings(Box::new(SettingsMessage::SkillsDetailLoaded {
                 skill_id: response_skill_id.clone(),
                 result,
-            })
+            }))
         },
     )
 }
@@ -48,11 +48,11 @@ fn set_enabled_task(
             gateway_skill_set_enabled_async(crate::app::config::gateway_client_endpoint(), project_path.as_deref(), &skill_id, enabled).await
         },
         move |result| {
-            Message::Settings(SettingsMessage::SkillsSetEnabledCompleted {
+            Message::Settings(Box::new(SettingsMessage::SkillsSetEnabledCompleted {
                 skill_id: response_skill_id.clone(),
                 enabled,
                 result,
-            })
+            }))
         },
     )
 }
@@ -62,10 +62,10 @@ fn delete_task(project_path: Option<String>, skill_id: String) -> Task<Message> 
     Task::perform(
         async move { gateway_skill_delete_async(crate::app::config::gateway_client_endpoint(), project_path.as_deref(), &skill_id).await },
         move |result| {
-            Message::Settings(SettingsMessage::SkillsDeleteCompleted {
+            Message::Settings(Box::new(SettingsMessage::SkillsDeleteCompleted {
                 skill_id: response_skill_id.clone(),
                 result,
-            })
+            }))
         },
     )
 }
@@ -75,11 +75,11 @@ fn plugin_set_enabled_task(plugin_id: String, enabled: bool) -> Task<Message> {
     Task::perform(
         async move { gateway_plugin_set_enabled_async(crate::app::config::gateway_client_endpoint(), &plugin_id, enabled).await },
         move |result| {
-            Message::Settings(SettingsMessage::PluginsSetEnabledCompleted {
+            Message::Settings(Box::new(SettingsMessage::PluginsSetEnabledCompleted {
                 plugin_id: response_plugin_id.clone(),
                 enabled,
                 result,
-            })
+            }))
         },
     )
 }
@@ -87,10 +87,10 @@ fn plugin_set_enabled_task(plugin_id: String, enabled: bool) -> Task<Message> {
 fn plugin_delete_task(plugin_id: String) -> Task<Message> {
     let response_plugin_id = plugin_id.clone();
     Task::perform(async move { gateway_plugin_delete_async(crate::app::config::gateway_client_endpoint(), &plugin_id).await }, move |result| {
-        Message::Settings(SettingsMessage::PluginsDeleteCompleted {
+        Message::Settings(Box::new(SettingsMessage::PluginsDeleteCompleted {
             plugin_id: response_plugin_id.clone(),
             result,
-        })
+        }))
     })
 }
 
@@ -185,11 +185,11 @@ fn execute(app: &mut App, effect: Effect) -> Task<Message> {
         Effect::PluginDelete(id) => plugin_delete_task(id),
         Effect::Create(path) => Task::perform(
             async move { gateway_skill_create_async(crate::app::config::gateway_client_endpoint(), &path).await },
-            |result| Message::Settings(SettingsMessage::SkillsCreateNewCompleted(result)),
+            |result| Message::Settings(Box::new(SettingsMessage::SkillsCreateNewCompleted(result))),
         ),
         Effect::InstallBuiltin(path, id) => Task::perform(
             async move { gateway_skill_install_builtin_async(crate::app::config::gateway_client_endpoint(), &path, &id).await },
-            |result| Message::Settings(SettingsMessage::SkillsInstallBuiltInCompleted(result)),
+            |result| Message::Settings(Box::new(SettingsMessage::SkillsInstallBuiltInCompleted(result))),
         ),
         Effect::Save(auto_load_project_skills) => {
             crate::app::update_skills_config_async(move |skills| {

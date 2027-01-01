@@ -1,0 +1,51 @@
+{
+  "id": "windows-xp-classic",
+  "name": "Windows XP 经典怀旧灰",
+  "tagline": "Windows XP 经典暖灰面板、灰色渐变标题栏与白色工作区，搭配方角立体按钮。",
+  "palette": {
+    "background": "#d4d0c8",
+    "text": "#000000",
+    "primary": "#0a246a",
+    "success": "#1e6b34",
+    "warning": "#9c5700",
+    "danger": "#a81c1c"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "sidebar_bg": "sidebar_bg.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#d4d0c8",
+    "panel_border": "#808080",
+    "input_bg": "#ffffff",
+    "input_border": "#404040",
+    "input_text": "#000000",
+    "button_bg": "#d4d0c8",
+    "button_text": "#000000",
+    "radius_px": 0,
+    "panel_alpha": 255,
+    "chat_header_alpha": 255,
+    "chat_body_alpha": 255,
+    "chat_input_alpha": 255,
+    "chat_header_image_fit": "fill",
+    "glass_style": "solid",
+    "blur_radius_px": 0,
+    "specular_intensity": 0,
+    "hairline_alpha": 0,
+    "ambient_glow": "none",
+    "window_backdrop": "none",
+    "sidebar_alpha": 255,
+    "topbar_alpha": 255,
+    "modal_alpha": 255,
+    "sidebar_fade_px": 0,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

@@ -71,11 +71,14 @@ impl Harness {
             Message::Ui(message) if self.live => {
                 return match message {
                     AppMessage::Voice(event) => {
-                        voice::update(&mut self.app, event).map(Message::Ui)
+                        voice::update(&mut self.app, *event).map(Message::Ui)
                     }
-                    AppMessage::Settings(app::message::SettingsMessage::Voice(event)) => {
-                        settings::voice::update(&mut self.app, event).map(Message::Ui)
-                    }
+                    AppMessage::Settings(settings) => match *settings {
+                        app::message::SettingsMessage::Voice(event) => {
+                            settings::voice::update(&mut self.app, event).map(Message::Ui)
+                        }
+                        _ => Task::none(),
+                    },
                     _ => Task::none(),
                 };
             }
@@ -202,7 +205,7 @@ impl Harness {
             button(text(label))
                 .padding([8, 14])
                 .style(rounded_action_btn_style)
-                .on_press(AppMessage::Voice(event))
+                .on_press(AppMessage::Voice(Box::new(event)))
         };
         let base = container(
             column![
@@ -229,9 +232,9 @@ impl Harness {
                 button("语音设置与音色试听")
                     .padding([8, 14])
                     .style(rounded_action_btn_style)
-                    .on_press(AppMessage::Settings(app::message::SettingsMessage::Voice(
+                    .on_press(AppMessage::Settings(Box::new(app::message::SettingsMessage::Voice(
                         settings::voice::Event::Open
-                    ))),
+                    )))),
                 text("完成文档中所有真人场景后，关闭语音弹窗并确认；直接关闭窗口视为未完成。"),
             ]
             .spacing(16),

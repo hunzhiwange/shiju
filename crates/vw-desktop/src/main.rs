@@ -1,5 +1,7 @@
-#![cfg_attr(target_os = "macos", allow(linker_messages, reason = "Apple ld compact unwind size note; rust-lang/rust#159105"))]
-
+#![cfg_attr(
+    target_os = "macos",
+    allow(linker_messages, reason = "Apple ld compact unwind size note; rust-lang/rust#159105")
+)]
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
 #[cfg(target_os = "macos")]
@@ -48,6 +50,7 @@ fn main_window_settings() -> iced::window::Settings {
         min_size: Some(iced::Size::new(420.0, 480.0)),
         maximized: cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos"), not(windows))),
         position: iced::window::Position::Centered,
+        transparent: cfg!(any(target_os = "macos", windows)),
         platform_specific: main_window_platform_settings(),
         exit_on_close_request: false,
         visible: !cfg!(windows),
@@ -202,6 +205,7 @@ fn boot_app() -> (app::WindowHost, iced::Task<app::Message>) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         app.register_window_ids(main_window_id, None);
+        let backdrop_task = app.apply_native_backdrop_to_window(main_window_id);
 
         #[cfg(windows)]
         let prepare_window = app::App::prepare_windows_main_window(main_window_id);
@@ -209,7 +213,10 @@ fn boot_app() -> (app::WindowHost, iced::Task<app::Message>) {
         let prepare_window = app.restore_main_window_state();
         (
             app::WindowHost::new(app),
-            iced::Task::batch([startup_task, main_window_task.discard().chain(prepare_window)]),
+            iced::Task::batch([
+                startup_task,
+                main_window_task.discard().chain(prepare_window).chain(backdrop_task),
+            ]),
         )
     }
 }
@@ -235,7 +242,10 @@ fn raise_desktop_open_file_limit() {
 
 pub fn main() -> iced::Result {
     #[cfg(target_os = "macos")]
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == config_runtime_paths::INSTALL_COMPUTER_USE_ARG) {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == config_runtime_paths::INSTALL_COMPUTER_USE_ARG)
+    {
         match desktop_config::config_cli_bootstrap::install_computer_use_from_bundle() {
             Ok(path) => println!("已安装 {}。请在电脑操控设置中刷新状态。", path.display()),
             Err(error) => {
@@ -308,7 +318,6 @@ pub fn main() -> iced::Result {
 #[cfg(test)]
 #[path = "main_tests.rs"]
 mod main_tests;
-
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "app/components/archived_chats_window_tests.rs"]

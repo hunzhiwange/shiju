@@ -92,7 +92,9 @@ fn is_packaging_copy(path: &Path) -> bool {
         return std::fs::read_link(volume.join("Applications")).ok().as_deref()
             == Some(Path::new(APPLICATIONS));
     }
-    if path.ends_with("dist/macos/dmg-stage/ShiJu.app") {
+    if path.ends_with("dist/macos/dmg-stage/ShiJu.app")
+        || path.ends_with("dist/macos-dev/local/ShiJu.app")
+    {
         return path.ancestors().nth(4).is_some_and(is_packaging_checkout);
     }
     path.ends_with("bundle/osx/ShiJu.app")

@@ -45,10 +45,23 @@ fn main_window_settings_use_expected_desktop_defaults() {
     let settings = main_window_settings();
 
     assert_eq!(settings.size, MAIN_WINDOW_SIZE);
-    assert_eq!(settings.maximized, cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos"), not(windows))));
+    assert_eq!(
+        settings.maximized,
+        cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos"), not(windows)))
+    );
     assert_eq!(settings.visible, !cfg!(windows));
+    assert_eq!(settings.transparent, cfg!(any(target_os = "macos", windows)));
     assert!(matches!(settings.position, iced::window::Position::Centered));
     assert!(!settings.exit_on_close_request);
+}
+
+#[test]
+fn main_window_settings_enable_transparency_only_on_supported_desktop_platforms() {
+    let settings = main_window_settings();
+    assert_eq!(settings.transparent, cfg!(any(target_os = "macos", windows)));
+    if cfg!(target_arch = "wasm32") {
+        assert!(!settings.transparent);
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -14,6 +14,9 @@ static ICONS: Lazy<HashMap<Icon, svg::Handle>> = Lazy::new(|| {
 });
 
 pub fn get_icon(icon: Icon) -> svg::Handle {
+    if let Some(handle) = super::icon_registry::resolve_icon_handle(icon) {
+        return handle;
+    }
     ICONS.get(&icon).cloned().expect("Icon missing in assets map")
 }
 #[cfg(test)]

@@ -41,7 +41,7 @@ pub fn builtin_section_default_label(section_id: &str) -> Option<&'static str> {
         STATUS_GROUP_RUNNING_KEY => Some("正在执行"),
         STATUS_GROUP_PENDING_KEY => Some("待处理"),
         STATUS_GROUP_UNREAD_KEY => Some("待读取"),
-        STATUS_GROUP_COMPLETED_KEY => Some("已完成"),
+        STATUS_GROUP_COMPLETED_KEY => Some("空闲"),
         _ => None,
     }
 }
@@ -143,6 +143,10 @@ pub struct CustomSectionModalState {
 #[serde(default)]
 pub struct CustomSectionsCatalog {
     pub sections: Vec<CustomSection>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub follow_up: BTreeMap<String, super::session_actions::FollowUp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snooze_presets: Option<super::session_actions::Presets>,
     #[serde(default, skip_serializing_if = "is_default_sort_mode")]
     pub pinned_sort_mode: CustomSectionSortMode,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

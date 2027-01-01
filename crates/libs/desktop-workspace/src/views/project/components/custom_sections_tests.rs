@@ -340,6 +340,6 @@ fn builtin_sections_support_rename_manual_sort_drag_and_round_trip() {
     assert_eq!(restored.section_id_for_session("c-1"), None);
 
     // Renaming back to default label removes override
-    assert!(restored.rename_section(STATUS_GROUP_COMPLETED_KEY, "已完成"));
+    assert!(restored.rename_section(STATUS_GROUP_COMPLETED_KEY, "空闲"));
     assert_eq!(restored.builtin_section_custom_name(STATUS_GROUP_COMPLETED_KEY), None);
 }

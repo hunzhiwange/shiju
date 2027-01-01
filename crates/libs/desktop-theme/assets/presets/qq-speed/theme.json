@@ -1,0 +1,50 @@
+{
+  "id": "qq-speed",
+  "name": "QQ飞车 十一城漂移",
+  "tagline": "晴空海滨十一城赛道、蔚蓝氮气光轨与极速仪表顶栏，青春飞驰的竞速桌面。",
+  "palette": {
+    "background": "#ecf6ff",
+    "text": "#0a1f3b",
+    "primary": "#0066e0",
+    "success": "#1a9458",
+    "warning": "#dc8210",
+    "danger": "#d63629"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#f5faff",
+    "panel_border": "#7fbbf2",
+    "input_bg": "#ffffff",
+    "input_border": "#75b6f0",
+    "input_text": "#0a1f3b",
+    "button_bg": "#0066e0",
+    "button_text": "#ffffff",
+    "radius_px": 8,
+    "panel_alpha": 214,
+    "chat_header_alpha": 74,
+    "chat_body_alpha": 214,
+    "chat_input_alpha": 228,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 84,
+    "hairline_alpha": 12,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 156,
+    "topbar_alpha": 208,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

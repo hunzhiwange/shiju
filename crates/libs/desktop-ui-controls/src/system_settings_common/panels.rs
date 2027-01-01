@@ -18,6 +18,7 @@ use std::borrow::Cow;
 
 pub const SETTINGS_PAGE_TITLE_SIZE: u32 = 18;
 pub const SETTINGS_SECTION_CONTENT_PADDING: Padding = Padding::ZERO;
+const HEADING_MARKER_WIDTH: f32 = 3.0;
 
 pub fn settings_panel<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
@@ -72,22 +73,30 @@ pub fn settings_group_heading<'a, Message: Clone + 'a>(
     settings_group_header_with_description(text(title).size(17).into(), description)
 }
 
+pub fn settings_heading_marker<'a, Message: 'a>(
+    height: u32,
+) -> iced::widget::Container<'a, Message> {
+    let marker = container(Space::new())
+        .width(HEADING_MARKER_WIDTH)
+        .height(height)
+        .style(|theme: &Theme| container::Style::default().background(theme.palette().primary));
+
+    // Shift the marker down 1 px from the line box center to match the visible title glyphs.
+    container(marker).padding(Padding::ZERO.top(2))
+}
+
 fn settings_group_header_with_description<'a, Message: Clone + 'a>(
     heading: Element<'a, Message>,
     description: &'a str,
 ) -> Element<'a, Message> {
-    let marker_width: f32 = 3.0;
     let marker_gap: f32 = 8.0;
-    let marker = container(Space::new())
-        .width(marker_width)
-        .height(16)
-        .style(|theme: &Theme| container::Style::default().background(theme.palette().primary));
-    let title = row![marker, heading].spacing(marker_gap).align_y(Alignment::Center);
+    let title =
+        row![settings_heading_marker(16), heading].spacing(marker_gap).align_y(Alignment::Center);
     let mut heading = column![title].spacing(6);
     if !description.is_empty() {
         heading = heading.push(
             container(text(description).size(13).style(settings_muted_text_style))
-                .padding(Padding::ZERO.left(marker_width + marker_gap)),
+                .padding(Padding::ZERO.left(HEADING_MARKER_WIDTH + marker_gap)),
         );
     }
 
@@ -353,7 +362,7 @@ pub fn settings_right_drawer_overlay<'a, Message: Clone + 'a>(
     };
     let drawer = container(opaque(drawer)).align_right(Length::Fill).height(Length::Fill);
     stack![
-        Element::new(ModalBackground(base)),
+        Element::new(ModalBackground(base, None)),
         stack![modal_backdrop(close.clone()), drawer],
         Element::new(ModalEscape(close)),
     ]
@@ -384,19 +393,82 @@ fn modal_overlay<'a, Message: Clone + 'a>(
     let modal_stack: Element<'a, Message> = stack![modal_backdrop(close_message), modal_layer].into();
 
     if let Some(base) = base {
-        stack![Element::new(ModalBackground(base)), modal_stack].into()
+        stack![Element::new(ModalBackground(base, None)), modal_stack].into()
     } else {
         modal_stack
     }
 }
 
 pub fn settings_inactive_view<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
-    Element::new(ModalBackground(content))
+    Element::new(ModalBackground(content, None))
 }
 
-struct ModalBackground<'a, Message>(Element<'a, Message>);
+/// Inactive panes can receive a context click and optionally report geometry.
+/// Modal backgrounds never receive either event.
+pub fn inactive_pane<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    layout_event: Option<fn(&Message) -> bool>,
+) -> Element<'a, Message> {
+    Element::new(ModalBackground(content, Some(InactivePane { layout_event })))
+}
+
+struct InactivePane<M> {
+    layout_event: Option<fn(&M) -> bool>,
+}
+
+struct ModalBackground<'a, Message>(Element<'a, Message>, Option<InactivePane<Message>>);
 
 impl<Message> Widget<Message, Theme, Renderer> for ModalBackground<'_, Message> {
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &iced::Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        _: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let Some(pane) = &self.1 else { return };
+        let cursor = match event {
+            iced::Event::Window(iced::window::Event::RedrawRequested(_))
+                if pane.layout_event.is_some() =>
+            {
+                mouse::Cursor::Unavailable
+            }
+            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
+                if !shell.is_event_captured()
+                    && cursor.is_over(layout.bounds())
+                    && cursor.is_over(*viewport) =>
+            {
+                cursor
+            }
+            _ => return,
+        };
+        let mut messages = Vec::new();
+        let mut child = iced::advanced::Shell::new(&mut messages);
+        self.0.as_widget_mut().update(
+            tree,
+            event,
+            layout,
+            cursor,
+            renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut child,
+            viewport,
+        );
+        if cursor.position().is_some() {
+            if child.is_event_captured() {
+                shell.merge(child, std::convert::identity);
+            }
+        } else if let Some(allow) = pane.layout_event {
+            for message in messages.into_iter().filter(allow) {
+                shell.publish(message);
+            }
+        }
+    }
+
     fn tag(&self) -> iced::advanced::widget::tree::Tag {
         self.0.as_widget().tag()
     }

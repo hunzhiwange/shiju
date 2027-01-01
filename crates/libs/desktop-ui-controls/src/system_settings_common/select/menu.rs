@@ -46,8 +46,8 @@ pub(super) fn content<'a, Message: Clone + 'a>(
     on_selected: &'a dyn Fn(usize) -> Message,
     on_close: Option<&'a dyn Fn(usize) -> Message>,
 ) -> Element<'a, Message> {
-    let close_row_padding = ((menu_layout.row_height - CLOSE_SIZE) / 2.0).min(6.0);
-    let close_option_padding = Padding::from([close_row_padding, 10.0]).right(5.0);
+    let row_padding = ((menu_layout.row_height - CLOSE_SIZE) / 2.0).min(6.0);
+    let close_option_padding = Padding::from([row_padding, 10.0]).right(5.0);
     let items = labels.iter().enumerate().map(|(index, label)| {
         let mut line = row![Label::new(label.clone())]
             .spacing(OPTION_SPACING)
@@ -74,7 +74,7 @@ pub(super) fn content<'a, Message: Clone + 'a>(
                 .center_y(Length::Fill);
             button(hover(label, close)).padding(0)
         } else {
-            button(line).padding([6.0, OPTION_INSET])
+            button(line).padding([row_padding, OPTION_INSET])
         };
         let button = button
             .on_press_with(move || on_selected(index))

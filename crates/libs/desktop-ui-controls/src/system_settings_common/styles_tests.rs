@@ -1,17 +1,32 @@
 use super::styles::{
     danger_action_btn_style, primary_action_btn_style, round_icon_btn_style,
-    rounded_action_btn_style, settings_checkbox_style, settings_modal_backdrop_style,
-    settings_modal_card_style, settings_muted_text_style, settings_panel_style,
-    settings_pick_list_menu_style, settings_pick_list_style, settings_segment_button_style,
-    settings_text_editor_style, settings_text_input_style,
+    rounded_action_btn_style, settings_checkbox_style, settings_modal_backdrop_glass_style,
+    settings_modal_backdrop_style, settings_modal_card_glass_style, settings_modal_card_style,
+    settings_muted_text_style, settings_panel_glass_style, settings_panel_style,
+    settings_pick_list_menu_glass_style, settings_pick_list_menu_style, settings_pick_list_style,
+    settings_segment_button_style, settings_text_editor_glass_style, settings_text_editor_style,
+    settings_text_input_glass_style, settings_text_input_style,
 };
+use crate::glass::{ActiveThemeSkin, GlassStyle, VisualQualityMode, resolve_glass_tokens};
+use desktop_theme::ThemeChrome;
 use iced::widget::{button, checkbox, pick_list, text_editor, text_input};
-use iced::{Background, Color, Theme};
+use iced::{Background, Color, Gradient, Theme};
 
 fn background_color(background: Option<Background>) -> Color {
     match background {
         Some(Background::Color(color)) => color,
         other => panic!("expected solid color background, got {other:?}"),
+    }
+}
+
+fn gradient_endpoints(background: Option<Background>) -> (Color, Color) {
+    match background {
+        Some(Background::Gradient(Gradient::Linear(linear))) => {
+            let stops: Vec<Color> = linear.stops.into_iter().flatten().map(|s| s.color).collect();
+            assert!(stops.len() >= 2, "expected at least 2 gradient stops");
+            (stops[0], *stops.last().unwrap())
+        }
+        other => panic!("expected linear gradient background, got {other:?}"),
     }
 }
 
@@ -328,10 +343,70 @@ fn panel_and_modal_styles_cover_light_and_dark_branches() {
     let dark_modal = settings_modal_card_style(&Theme::Dark);
     let light_modal = settings_modal_card_style(&Theme::Light);
 
-    assert_ne!(background_color(dark_panel.background), background_color(light_panel.background));
+    let (dark_panel_top, dark_panel_bottom) = gradient_endpoints(dark_panel.background);
+    let (light_panel_top, light_panel_bottom) = gradient_endpoints(light_panel.background);
+    let (dark_modal_top, _dark_modal_bottom) = gradient_endpoints(dark_modal.background);
+    let (light_modal_top, _light_modal_bottom) = gradient_endpoints(light_modal.background);
+
+    assert_ne!(dark_panel_top, light_panel_top);
+    assert!(dark_panel_top.r >= dark_panel_bottom.r);
+    assert!(light_panel_top.r >= light_panel_bottom.r);
     assert_ne!(dark_panel.border.color, light_panel.border.color);
-    assert_ne!(background_color(dark_modal.background), background_color(light_modal.background));
+    assert!(dark_panel.border.color.a <= 0.12, "dark panel should use low-alpha hairline");
+    assert_ne!(dark_modal_top, light_modal_top);
     assert_ne!(dark_modal.shadow.color, light_modal.shadow.color);
+}
+
+#[test]
+fn glass_variant_styles_consume_resolved_glass_tokens() {
+    let skin = ActiveThemeSkin {
+        theme_id: "obsidian-glass".to_string(),
+        chrome: ThemeChrome {
+            glass_style: Some(GlassStyle::Obsidian),
+            specular_intensity: Some(74),
+            hairline_alpha: Some(9),
+            ..ThemeChrome::default()
+        },
+        ..ActiveThemeSkin::default()
+    };
+    let dark_tokens =
+        resolve_glass_tokens(&Theme::Dark, Some(&skin), VisualQualityMode::Ultra, false, true);
+    let light_tokens =
+        resolve_glass_tokens(&Theme::Light, None, VisualQualityMode::Balanced, false, false);
+
+    let panel = settings_panel_glass_style(&dark_tokens);
+    let (panel_top, panel_bottom) = gradient_endpoints(panel.background);
+    assert_eq!(panel_top, dark_tokens.glass_card_top);
+    assert_eq!(panel_bottom, dark_tokens.glass_card_bottom);
+    assert_eq!(panel.border.color, dark_tokens.hairline);
+
+    let modal = settings_modal_card_glass_style(&dark_tokens);
+    assert_eq!(modal.border.radius, 24.0.into());
+    assert_eq!(modal.shadow, dark_tokens.shadow_elevated);
+
+    let backdrop = settings_modal_backdrop_glass_style(&dark_tokens);
+    assert_eq!(background_color(backdrop.background), dark_tokens.modal_backdrop);
+
+    let input_active =
+        settings_text_input_glass_style(&dark_tokens, &Theme::Dark, text_input::Status::Active);
+    let input_focused = settings_text_input_glass_style(
+        &dark_tokens,
+        &Theme::Dark,
+        text_input::Status::Focused { is_hovered: false },
+    );
+    assert_ne!(
+        solid_background(input_active.background),
+        solid_background(input_focused.background)
+    );
+    assert_ne!(input_active.border.color, input_focused.border.color);
+
+    let editor =
+        settings_text_editor_glass_style(&light_tokens, &Theme::Light, text_editor::Status::Active);
+    assert_eq!(editor.border.color, light_tokens.hairline);
+
+    let menu = settings_pick_list_menu_glass_style(&dark_tokens, &Theme::Dark);
+    assert_eq!(solid_background(menu.background), dark_tokens.elevated_bg);
+    assert_eq!(menu.border.color, dark_tokens.hairline);
 }
 
 #[test]

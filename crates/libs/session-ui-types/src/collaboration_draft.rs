@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
 use unicode_segmentation::UnicodeSegmentation;
 use vw_api_session::{
     CollaborationAgent, CollaborationIntent, CollaborationMention, CollaborationMode,
@@ -17,14 +17,59 @@ pub enum DraftError {
     LostBinding,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WorkbenchRuntime {
+    ClientAcp {
+        backend: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
+    NativeAcp {
+        backend: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selection: Option<vw_api_acp_model::native_options::AcpNativeSelection>,
+    },
+    Tui,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkbenchTarget {
+    pub project: String,
+    pub directory: String,
+    pub runtime: WorkbenchRuntime,
+}
+
 /// Only persist the visible draft. All ranges here are half-open UTF-8 byte offsets.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollaborationDraftSnapshot {
     pub body: String,
     pub mentions: Vec<CollaborationMention>,
+    /// Only explicitly chosen Workbench targets have a binding at the mention start.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub workbench: BTreeMap<usize, WorkbenchTarget>,
     pub selection: Range<usize>,
     /// Damaged tags retain no identity. Keep their text out of file discovery.
     pub unresolved: Vec<Range<usize>>,
+}
+
+impl CollaborationDraftSnapshot {
+    /// Preserve byte offsets for existing path scanners.
+    pub fn file_scan_body(&self) -> String {
+        let mut body = self.body.clone();
+        for r in
+            self.mentions.iter().map(|m| m.start..m.end).chain(self.unresolved.iter().cloned())
+        {
+            let mask = body[r.clone()]
+                .bytes()
+                .map(|b| match b {
+                    b'\n' | b'\r' => char::from(b),
+                    _ => ' ',
+                })
+                .collect::<String>();
+            body.replace_range(r, &mask);
+        }
+        body
+    }
 }
 
 #[derive(Clone, Default)]
@@ -33,6 +78,7 @@ pub struct CollaborationDraft {
     undo: Vec<CollaborationDraftSnapshot>,
     redo: Vec<CollaborationDraftSnapshot>,
     generation: u64,
+    pending_send: Option<u64>,
 }
 
 fn boundary(body: &str, byte: usize) -> bool {
@@ -48,6 +94,13 @@ impl CollaborationDraft {
         let d = Self { current: snapshot, ..Self::default() };
         if !d.mentions().is_empty() {
             d.build_intent(CollaborationMode::Direct)?;
+        }
+        if d.current.workbench.iter().any(|(start, target)| {
+            target.project.is_empty()
+                || target.directory.is_empty()
+                || !d.mentions().iter().any(|mention| mention.start == *start)
+        }) {
+            return Err(DraftError::InvalidInput);
         }
         let mut end = 0;
         for r in &d.current.unresolved {
@@ -82,13 +135,36 @@ impl CollaborationDraft {
         &self.current.mentions
     }
 
+    pub fn workbench(&self) -> &BTreeMap<usize, WorkbenchTarget> {
+        &self.current.workbench
+    }
+
     pub fn unresolved(&self) -> &[Range<usize>] {
         &self.current.unresolved
     }
 
     pub fn begin_candidates(&mut self) -> u64 {
+        self.pending_send = None;
         self.generation = self.generation.wrapping_add(1);
         self.generation
+    }
+
+    pub fn begin_send_check(&mut self) -> u64 {
+        let generation = self.begin_candidates();
+        self.pending_send = Some(generation);
+        generation
+    }
+
+    pub fn accept_send_check(&mut self, generation: u64, draft: &CollaborationDraftSnapshot) -> bool {
+        if self.pending_send != Some(generation) {
+            return false;
+        }
+        self.pending_send = None;
+        // Moving the caret changes the picker anchor, but not the submitted message.
+        self.current.body == draft.body
+            && self.current.mentions == draft.mentions
+            && self.current.workbench == draft.workbench
+            && self.current.unresolved == draft.unresolved
     }
 
     pub fn is_current(&self, generation: u64) -> bool {
@@ -133,25 +209,40 @@ impl CollaborationDraft {
         let selection = self.atomic(start..end);
         if self.current.selection != selection {
             self.current.selection = selection;
-            self.begin_candidates();
+            self.generation = self.generation.wrapping_add(1);
         }
         Ok(())
     }
 
     pub fn insert_agent(&mut self, agent: &CollaborationAgent) -> Result<(), DraftError> {
-        if agent.unavailable_reason.is_some()
-            || agent.key.trim().is_empty()
-            || agent.display_name.trim().is_empty()
-            || agent.display_name.contains(['\n', '\r'])
-        {
+        if agent.unavailable_reason.is_some() {
             return Err(DraftError::InvalidInput);
         }
-        self.apply(
-            self.current.selection.clone(),
-            &format!("@{}", agent.display_name),
-            Some(&agent.key),
-            false,
-        )
+        self.insert_mention(&agent.key, &agent.display_name, None)
+    }
+
+    pub fn insert_workbench(
+        &mut self,
+        key: &str,
+        label: &str,
+        target: WorkbenchTarget,
+    ) -> Result<(), DraftError> {
+        if target.project.is_empty() || target.directory.is_empty() {
+            return Err(DraftError::InvalidInput);
+        }
+        self.insert_mention(key, label, Some(target))
+    }
+
+    fn insert_mention(
+        &mut self,
+        key: &str,
+        label: &str,
+        target: Option<WorkbenchTarget>,
+    ) -> Result<(), DraftError> {
+        if key.trim().is_empty() || label.trim().is_empty() || label.contains(['\n', '\r']) {
+            return Err(DraftError::InvalidInput);
+        }
+        self.apply(self.current.selection.clone(), &format!("@{label}"), Some((key, target)), false)
     }
 
     /// Use for typing, committed IME text and clipboard text, even if the text is identical.
@@ -207,7 +298,7 @@ impl CollaborationDraft {
         &mut self,
         range: Range<usize>,
         text: &str,
-        key: Option<&str>,
+        binding: Option<(&str, Option<WorkbenchTarget>)>,
         ambiguous: bool,
     ) -> Result<(), DraftError> {
         let mut next = self.snapshot();
@@ -233,6 +324,7 @@ impl CollaborationDraft {
                 unresolved.push(r);
             }
         }
+        let mut targets = std::mem::take(&mut next.workbench);
         next.mentions.retain_mut(|m| {
             let Some(r) = transform(m.start..m.end) else { return false };
             if (m.start < range.end && range.start < m.end)
@@ -242,6 +334,9 @@ impl CollaborationDraft {
                 lost = true;
                 unresolved.push(r);
                 return false;
+            }
+            if let Some(target) = targets.remove(&m.start) {
+                next.workbench.insert(r.start, target);
             }
             m.start = r.start;
             m.end = r.end;
@@ -256,12 +351,15 @@ impl CollaborationDraft {
                 next.unresolved.push(r);
             }
         }
-        if let Some(key) = key {
+        if let Some((key, target)) = binding {
             if !boundary(&next.body, range.start)
                 || !boundary(&next.body, end)
                 || next.unresolved.iter().any(|r| r.start < end && range.start < r.end)
             {
                 return Err(DraftError::InvalidSelection);
+            }
+            if let Some(target) = target {
+                next.workbench.insert(range.start, target);
             }
             let index = next.mentions.partition_point(|m| m.start < range.start);
             next.mentions.insert(
@@ -303,22 +401,8 @@ impl CollaborationDraft {
         true
     }
 
-    /// Preserve byte offsets for existing path scanners.
     pub fn file_scan_body(&self) -> String {
-        let mut body = self.body().to_owned();
-        for r in
-            self.mentions().iter().map(|m| m.start..m.end).chain(self.unresolved().iter().cloned())
-        {
-            let mask = body[r.clone()]
-                .bytes()
-                .map(|b| match b {
-                    b'\n' | b'\r' => char::from(b),
-                    _ => ' ',
-                })
-                .collect::<String>();
-            body.replace_range(r, &mask);
-        }
-        body
+        self.current.file_scan_body()
     }
 
     pub fn intent(
@@ -326,18 +410,28 @@ impl CollaborationDraft {
         mode: CollaborationMode,
         agents: &[CollaborationAgent],
     ) -> Result<CollaborationIntent, DraftError> {
+        if !self.workbench().is_empty() {
+            return Err(DraftError::LostBinding);
+        }
+        self.validate_roles(agents)?;
+        self.build_intent(mode)
+    }
+
+    /// Workbench mentions have their own project catalog and may share a role's key.
+    pub fn validate_roles(&self, agents: &[CollaborationAgent]) -> Result<(), DraftError> {
         if !self.unresolved().is_empty()
             || self.mentions().iter().any(|m| {
-                !agents.iter().any(|a| {
-                    a.unavailable_reason.is_none()
-                        && a.key == m.key
-                        && m.label.strip_prefix('@') == Some(a.display_name.as_str())
-                })
+                !self.workbench().contains_key(&m.start)
+                    && !agents.iter().any(|a| {
+                        a.unavailable_reason.is_none()
+                            && a.key == m.key
+                            && m.label.strip_prefix('@') == Some(a.display_name.as_str())
+                    })
             })
         {
             return Err(DraftError::LostBinding);
         }
-        self.build_intent(mode)
+        Ok(())
     }
 
     fn build_intent(&self, mode: CollaborationMode) -> Result<CollaborationIntent, DraftError> {

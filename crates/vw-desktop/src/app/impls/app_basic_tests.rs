@@ -135,3 +135,32 @@ fn title_for_window_returns_distinct_titles_per_main_window() {
     assert_eq!(app.title_for_window(win_a), "shiju — 窗口A会话");
     assert_eq!(app.title_for_window(win_b), "识矩 - 任务看板");
 }
+
+#[test]
+fn window_title_follows_selected_stickies_tab_in_its_own_window() {
+    use crate::app::message::{ViewMessage, view::panel::tabs};
+    use crate::app::{resource_tabs, state::window_state::MainWindowState};
+
+    let mut app = new_app();
+    let main = iced::window::Id::unique();
+    let other = iced::window::Id::unique();
+    app.register_primary_window(main);
+
+    let _ = resource_tabs::update(&mut app, resource_tabs::Event::ShowStickies);
+    let stickies = resource_tabs::active_promoted(&app).unwrap();
+    assert_eq!(app.title_for_window(main), "识矩 - 便签");
+
+    let _ = resource_tabs::update(&mut app, resource_tabs::Event::NewMain);
+    assert_eq!(app.title_for_window(main), "识矩 - 新建标签页");
+    let _ = tabs::update(&mut app, ViewMessage::TabSelected(tabs::work_resource_tab_id(stickies)));
+
+    let mut state = MainWindowState::new_default();
+    state.navigation_tabs.screen = Screen::TaskBoard;
+    app.insert_secondary_window(other, state);
+    assert!(app.swap_in_window(other));
+    assert_eq!(app.title_for_window(main), "识矩 - 便签");
+    assert_eq!(app.title_for_window(other), "识矩 - 任务看板");
+
+    app.general_settings.desktop_locale = config_ui::DesktopLocale::English;
+    assert_eq!(app.title_for_window(main), "ShiJu - Sticky Notes");
+}

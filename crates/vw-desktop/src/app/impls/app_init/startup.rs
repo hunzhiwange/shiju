@@ -5,11 +5,33 @@ use super::*;
 pub(super) fn build_startup_task(app: &mut App) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = app;
-        Task::perform(
-            crate::app::config::bootstrap_cli_service_async(),
-            Message::StartupCliServiceBootstrapped,
-        )
+        let selected_server = app
+            .gateway_client_settings
+            .servers
+            .iter()
+            .find(|server| server.id == app.gateway_client_settings.selected_server_id)
+            .cloned();
+        let fast_probe = match selected_server {
+            Some(server) => Task::perform(
+                crate::app::message::gateway_health::check_servers(vec![server]),
+                |results| {
+                    if results.iter().any(|(_, healthy)| *healthy) {
+                        Message::StartupFastPathReady
+                    } else {
+                        Message::None
+                    }
+                },
+            ),
+            None => Task::none(),
+        };
+        Task::batch([
+            Task::perform(
+                crate::app::config::bootstrap_cli_service_async(),
+                Message::StartupCliServiceBootstrapped,
+            ),
+            crate::app::message::account::load_repository(),
+            fast_probe,
+        ])
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -21,11 +43,11 @@ pub(super) fn build_startup_task(app: &mut App) -> Task<Message> {
             crate::app::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
             Task::perform(
                 crate::app::config::load_system_settings_config_async(),
-                Message::BootstrapSystemSettings,
+                |result| Message::BootstrapSystemSettings(result.map(Box::new)),
             ),
             Task::perform(
                 crate::app::config::load_browser_config_async(),
-                Message::BootstrapBrowserConfig,
+                |result| Message::BootstrapBrowserConfig(result.map(Box::new)),
             ),
             Task::perform(
                 async {
@@ -43,13 +65,13 @@ pub(super) fn build_startup_task(app: &mut App) -> Task<Message> {
                     )
                     .await
                 },
-                Message::BootstrapArchivedSessions,
+                |result| Message::BootstrapArchivedSessions(result.map(Box::new)),
             ),
             Task::perform(
                 crate::app::message::project::helpers::load_gateway_recent_projects(),
                 |result| {
-                    Message::Project(crate::app::message::ProjectMessage::RecentProjectsLoaded(
-                        result,
+                    Message::Project(Box::new(
+                        crate::app::message::ProjectMessage::RecentProjectsLoaded(result),
                     ))
                 },
             ),
@@ -60,7 +82,7 @@ pub(super) fn build_startup_task(app: &mut App) -> Task<Message> {
                     )
                     .await
                 },
-                Message::ExternalAppsLoaded,
+                |result| Message::ExternalAppsLoaded(result.map(Box::new)),
             ),
             app.reload_sessions_for_project(None),
         ])

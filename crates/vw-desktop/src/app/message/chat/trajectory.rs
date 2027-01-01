@@ -64,10 +64,10 @@ fn refresh_trajectory_task(app: &mut App, session_id: String) -> Task<Message> {
             desktop_session::session_gateway::gateway_load_session_any_with_raw_async(crate::app::config::gateway_client_endpoint(), &session_id).await
         },
         move |result| {
-            Message::Chat(ChatMessage::TrajectorySnapshotLoaded {
+            Message::Chat(Box::new(ChatMessage::TrajectorySnapshotLoaded {
                 session_id: snapshot_session_id,
                 result,
-            })
+            }))
         },
     );
     Task::batch([raw_task, snapshot_task])
@@ -155,13 +155,13 @@ fn raw_load_task(
             (session_id, turn_id, step_index, attempt, result)
         },
         |(session_id, turn_id, step_index, attempt, result)| {
-            Message::Chat(ChatMessage::TrajectoryRawLoaded {
+            Message::Chat(Box::new(ChatMessage::TrajectoryRawLoaded {
                 session_id,
                 turn_id,
                 step_index,
                 attempt,
                 result,
-            })
+            }))
         },
     )
 }
@@ -186,9 +186,9 @@ fn apply_raw_result(
         }
         RawResultEffect::Retry { attempt, delay } => crate::app::message::after(
             delay,
-            Message::Chat(ChatMessage::TrajectoryRawRetry {
+            Message::Chat(Box::new(ChatMessage::TrajectoryRawRetry {
                 session_id: key.0, turn_id: key.1, step_index: key.2, attempt,
-            }),
+            })),
         ),
         RawResultEffect::None => Task::none(),
     }

@@ -78,39 +78,39 @@ mod native {
     fn message_mapper_preserves_hover_direction() {
         assert!(matches!(
             map_lsp_overlay_message(LspOverlayMessage::HoverEntered),
-            Message::Preview(PreviewMessage::LspHoverEntered)
-        ));
+            Message::Preview(__inner)
+         if matches!(__inner.as_ref(), PreviewMessage::LspHoverEntered)));
         assert!(matches!(
             map_lsp_overlay_message(LspOverlayMessage::HoverExited),
-            Message::Preview(PreviewMessage::LspHoverExited)
-        ));
+            Message::Preview(__inner)
+         if matches!(__inner.as_ref(), PreviewMessage::LspHoverExited)));
     }
 
     #[test]
     fn message_mapper_preserves_completion_selection_index() {
         assert!(matches!(
             map_lsp_overlay_message(LspOverlayMessage::CompletionSelected(usize::MAX)),
-            Message::Preview(PreviewMessage::LspCompletionSelected(usize::MAX))
-        ));
+            Message::Preview(__inner)
+         if matches!(__inner.as_ref(), PreviewMessage::LspCompletionSelected(usize::MAX))));
     }
 
     #[test]
     fn message_mapper_preserves_completion_controls() {
         assert!(matches!(
             map_lsp_overlay_message(LspOverlayMessage::CompletionClosed),
-            Message::Preview(PreviewMessage::LspCompletionClosed)
-        ));
+            Message::Preview(__inner)
+         if matches!(__inner.as_ref(), PreviewMessage::LspCompletionClosed)));
         assert!(matches!(
             map_lsp_overlay_message(LspOverlayMessage::CompletionNavigateUp),
-            Message::Preview(PreviewMessage::LspCompletionNavigateUp)
-        ));
+            Message::Preview(__inner)
+         if matches!(__inner.as_ref(), PreviewMessage::LspCompletionNavigateUp)));
         assert!(matches!(
             map_lsp_overlay_message(LspOverlayMessage::CompletionNavigateDown),
-            Message::Preview(PreviewMessage::LspCompletionNavigateDown)
-        ));
+            Message::Preview(__inner)
+         if matches!(__inner.as_ref(), PreviewMessage::LspCompletionNavigateDown)));
         assert!(matches!(
             map_lsp_overlay_message(LspOverlayMessage::CompletionConfirm),
-            Message::Preview(PreviewMessage::LspCompletionConfirm)
-        ));
+            Message::Preview(__inner)
+         if matches!(__inner.as_ref(), PreviewMessage::LspCompletionConfirm)));
     }
 }

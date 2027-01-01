@@ -6,7 +6,7 @@ pub fn build_preview_tab_menu<'a>(i18n: desktop_i18n::I18n, path: &str) -> iced:
     tabs::build_preview_tab_menu(i18n, path, true, false).map(map_message)
 }
 pub(super) fn map_message(action: tabs::Message) -> Message {
-    Message::Preview(match action {
+    Message::Preview(Box::new(match action {
         tabs::Message::MoveTab { path, to } => PreviewMessage::MoveTab { path, to },
         tabs::Message::Close(path) => PreviewMessage::Close(path),
         tabs::Message::TabMenuCloseLeft(path) => PreviewMessage::TabMenuCloseLeft(path),
@@ -15,5 +15,5 @@ pub(super) fn map_message(action: tabs::Message) -> Message {
         tabs::Message::FileAction { path, action } => {
             PreviewMessage::TabMenuFileAction { path, action }
         }
-    })
+    }))
 }

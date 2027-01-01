@@ -7,34 +7,34 @@ pub(super) fn map_lsp_overlay_message(msg: iced_code_editor::LspOverlayMessage) 
 
     match msg {
         LspOverlayMessage::HoverFile(path, line, column) => {
-            Message::Preview(PreviewMessage::HoverFile(path, line, column))
+            Message::Preview(Box::new(PreviewMessage::HoverFile(path, line, column)))
         }
-        LspOverlayMessage::HoverEntered => Message::Preview(PreviewMessage::LspHoverEntered),
-        LspOverlayMessage::HoverExited => Message::Preview(PreviewMessage::LspHoverExited),
+        LspOverlayMessage::HoverEntered => Message::Preview(Box::new(PreviewMessage::LspHoverEntered)),
+        LspOverlayMessage::HoverExited => Message::Preview(Box::new(PreviewMessage::LspHoverExited)),
         LspOverlayMessage::HoverAction(action) => {
-            Message::Preview(PreviewMessage::LspHoverAction(action))
+            Message::Preview(Box::new(PreviewMessage::LspHoverAction(action)))
         }
-        LspOverlayMessage::HoverCopy => Message::Preview(PreviewMessage::LspHoverCopy),
+        LspOverlayMessage::HoverCopy => Message::Preview(Box::new(PreviewMessage::LspHoverCopy)),
         LspOverlayMessage::HoverCopyExpired(started) => {
-            Message::Preview(PreviewMessage::LspHoverCopyExpired(started))
+            Message::Preview(Box::new(PreviewMessage::LspHoverCopyExpired(started)))
         }
         LspOverlayMessage::HoverMenuHovered(hovered) => {
-            Message::Preview(PreviewMessage::LspHoverMenuHovered(hovered))
+            Message::Preview(Box::new(PreviewMessage::LspHoverMenuHovered(hovered)))
         }
         LspOverlayMessage::CompletionSelected(index) => {
-            Message::Preview(PreviewMessage::LspCompletionSelected(index))
+            Message::Preview(Box::new(PreviewMessage::LspCompletionSelected(index)))
         }
         LspOverlayMessage::CompletionClosed => {
-            Message::Preview(PreviewMessage::LspCompletionClosed)
+            Message::Preview(Box::new(PreviewMessage::LspCompletionClosed))
         }
         LspOverlayMessage::CompletionNavigateUp => {
-            Message::Preview(PreviewMessage::LspCompletionNavigateUp)
+            Message::Preview(Box::new(PreviewMessage::LspCompletionNavigateUp))
         }
         LspOverlayMessage::CompletionNavigateDown => {
-            Message::Preview(PreviewMessage::LspCompletionNavigateDown)
+            Message::Preview(Box::new(PreviewMessage::LspCompletionNavigateDown))
         }
         LspOverlayMessage::CompletionConfirm => {
-            Message::Preview(PreviewMessage::LspCompletionConfirm)
+            Message::Preview(Box::new(PreviewMessage::LspCompletionConfirm))
         }
     }
 }

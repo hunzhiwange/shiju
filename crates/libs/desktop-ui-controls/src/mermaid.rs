@@ -27,11 +27,32 @@ fn render(source: &str, dark: bool) -> Option<svg::Handle> {
     (svg.len() <= 1024 * 1024).then(|| svg::Handle::from_memory(svg.into_bytes()))
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum ExportFormat {
+    Svg,
+    Png,
+}
+
+#[derive(Clone, Debug)]
+pub struct Export {
+    pub handle: svg::Handle,
+    pub dark: bool,
+    pub format: ExportFormat,
+}
+
 pub fn preview<'a, M: 'a>(
     language: Option<&str>,
     code: &str,
     dark: bool,
 ) -> Option<Element<'a, M>> {
+    preview_with_handle(language, code, dark).map(|(view, _)| view)
+}
+
+pub fn preview_with_handle<'a, M: 'a>(
+    language: Option<&str>,
+    code: &str,
+    dark: bool,
+) -> Option<(Element<'a, M>, svg::Handle)> {
     if !language.is_some_and(is_mermaid) || code.len() > 16 * 1024 {
         return None;
     }
@@ -54,7 +75,7 @@ pub fn preview<'a, M: 'a>(
         cache.push_front(Entry { source: source.to_owned(), dark, handle: handle.clone() });
         handle
     })?;
-    Some(svg(handle).width(Length::Fill).height(Length::Shrink).into())
+    Some((svg(handle.clone()).width(Length::Fill).height(Length::Shrink).into(), handle))
 }
 
 #[cfg(test)]

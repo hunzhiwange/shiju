@@ -15,8 +15,7 @@ pub(crate) use tabs::reap_retired_task;
 pub(crate) fn save_panel_visibility(app: &mut App) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     if app.terminal_project_path().is_some() {
-        workspace::checkpoint(app);
-        return Task::none();
+        return workspace::checkpoint_task(app);
     }
     app.save_desktop_preference("show_terminal", app.terminal.is_visible.into())
 }
@@ -25,7 +24,7 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     if matches!(message, TerminalMessage::CheckpointWorkspace) {
         if !app.shutdown_requested {
-            workspace::checkpoint(app);
+            return workspace::checkpoint_task(app);
         }
         return Task::none();
     }
@@ -126,16 +125,23 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
         &mut effects,
         message,
     )
-    .map(Message::Terminal);
+    .map(|msg| Message::Terminal(Box::new(msg)));
     #[cfg(not(target_arch = "wasm32"))]
-    if (checkpoint || visible != app.terminal.is_visible) && !app.shutdown_requested {
-        workspace::checkpoint(app);
-    }
+    let checkpoint_task = if (checkpoint || visible != app.terminal.is_visible)
+        && !app.shutdown_requested
+    {
+        workspace::checkpoint_task(app)
+    } else {
+        Task::none()
+    };
     if focused {
         app.focus_area = FocusArea::Terminal;
     } else if app.focus_area == FocusArea::Terminal {
         app.focus_area = FocusArea::None;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut tasks = vec![task, checkpoint_task];
+    #[cfg(target_arch = "wasm32")]
     let mut tasks = vec![task];
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(closed) = group_change {
@@ -203,7 +209,7 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
             }
             #[cfg(not(target_arch = "wasm32"))]
             Effect::OpenUrl(url) => open_terminal_url(url),
-            Effect::Delay(duration, message) => super::after(duration, Message::Terminal(message)),
+            Effect::Delay(duration, message) => super::after(duration, Message::Terminal(Box::new(message))),
             Effect::SaveConfig(patch) => {
                 let client = crate::app::config::gateway_client();
                 Task::perform(
@@ -214,7 +220,7 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
                         .desktop_system_settings_patch(&patch)
                         .await
                     },
-                    |result| Message::Terminal(TerminalMessage::ConfigSaved(result)),
+                    |result| Message::Terminal(Box::new(TerminalMessage::ConfigSaved(result))),
                 )
             }
             Effect::Error(error) => app.show_message_toast(crate::app::state::ToastKind::Error, desktop_i18n::input::feedback(&(error))),
@@ -306,12 +312,12 @@ pub(crate) fn open_path_with_goto(
                     column.saturating_sub(1),
                 ));
             }
-            Task::done(Message::View(ViewMessage::OpenChatPath(resolved)))
+            Task::done(Message::View(Box::new(ViewMessage::OpenChatPath(resolved))))
         }
-        Err(error) => Task::done(Message::View(ViewMessage::ChatPathKindResolved {
+        Err(error) => Task::done(Message::View(Box::new(ViewMessage::ChatPathKindResolved {
             path: path.to_owned(),
             result: Err(error),
-        })),
+        }))),
     }
 }
 
@@ -323,17 +329,17 @@ pub(crate) fn reveal_path_in_finder(
     use super::ViewMessage;
 
     if !crate::app::config::gateway_client_endpoint().is_loopback() {
-        return Task::done(Message::View(ViewMessage::PathRevealFinished {
+        return Task::done(Message::View(Box::new(ViewMessage::PathRevealFinished {
             path: path.to_owned(),
             result: Err("仅支持本机直连网关".to_owned()),
-        }));
+        })));
     }
     match resolve_terminal_path(path, directory) {
-        Ok((resolved, _)) => Task::done(Message::View(ViewMessage::OpenPathInFinder(resolved))),
-        Err(error) => Task::done(Message::View(ViewMessage::PathRevealFinished {
+        Ok((resolved, _)) => Task::done(Message::View(Box::new(ViewMessage::OpenPathInFinder(resolved)))),
+        Err(error) => Task::done(Message::View(Box::new(ViewMessage::PathRevealFinished {
             path: path.to_owned(),
             result: Err(error),
-        })),
+        }))),
     }
 }
 
@@ -346,18 +352,18 @@ pub(crate) fn open_path_with_default_app(
     use vw_api_file::file::FileNodeKind;
 
     if !crate::app::config::gateway_client_endpoint().is_loopback() {
-        return Task::done(Message::View(ViewMessage::ChatPathKindResolved {
+        return Task::done(Message::View(Box::new(ViewMessage::ChatPathKindResolved {
             path: path.to_owned(),
             result: Err("仅支持本机直连网关".to_owned()),
-        }));
+        })));
     }
     let resolved = match resolve_terminal_path(path, directory) {
         Ok((resolved, _)) => resolved,
         Err(error) => {
-            return Task::done(Message::View(ViewMessage::ChatPathKindResolved {
+            return Task::done(Message::View(Box::new(ViewMessage::ChatPathKindResolved {
                 path: path.to_owned(),
                 result: Err(error),
-            }));
+            })));
         }
     };
     Task::perform(
@@ -387,10 +393,10 @@ pub(crate) fn open_path_with_default_app(
         },
         |(path, result)| match result {
             Ok(()) => Message::None,
-            Err(error) => Message::View(ViewMessage::ChatPathKindResolved {
+            Err(error) => Message::View(Box::new(ViewMessage::ChatPathKindResolved {
                 path,
                 result: Err(error),
-            }),
+            })),
         },
     )
 }
@@ -407,7 +413,7 @@ pub(crate) fn copy_terminal_path(
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn open_terminal_url(url: String) -> Task<Message> {
-    Task::done(Message::View(super::ViewMessage::OpenUrlExternal(url)))
+    Task::done(Message::View(Box::new(super::ViewMessage::OpenUrlExternal(url))))
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

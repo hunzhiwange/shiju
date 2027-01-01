@@ -56,24 +56,24 @@ async fn terminal_fullscreen_clears_on_hide_project_switch_and_pty_exit() {
     assert!(!h.app.terminal.is_dragging);
     assert!(h.app.terminal.drag_anchor_y.is_none());
 
-    let _ = h.app.update(Message::BootstrapAppConfig(Ok(serde_json::json!({
+    let _ = h.app.update(Message::BootstrapAppConfig(Ok(Box::new(serde_json::json!({
         "show_terminal": false,
-    }))));
+    })))));
     assert!(!h.app.terminal.is_visible);
     assert!(!h.app.terminal.is_fullscreen);
-    let _ = h.app.update(Message::BootstrapAppConfig(Ok(serde_json::json!({
+    let _ = h.app.update(Message::BootstrapAppConfig(Ok(Box::new(serde_json::json!({
         "show_terminal": true,
-    }))));
+    })))));
     assert!(h.app.terminal.is_visible);
     assert!(!h.app.terminal.is_fullscreen);
 
     h.message(TerminalMessage::ToggleFullscreen).await;
-    let _ = h.app.update(Message::View(ViewMessage::ToggleTerminalPanel));
+    let _ = h.app.update(Message::View(Box::new(ViewMessage::ToggleTerminalPanel)));
     assert!(!h.app.terminal.is_visible);
     assert!(!h.app.terminal.is_fullscreen);
     h.message(TerminalMessage::ToggleFullscreen).await;
     assert!(!h.app.terminal.is_fullscreen);
-    let _ = h.app.update(Message::View(ViewMessage::ToggleTerminalPanel));
+    let _ = h.app.update(Message::View(Box::new(ViewMessage::ToggleTerminalPanel)));
     assert!(h.app.terminal.is_visible);
     assert!(!h.app.terminal.is_fullscreen);
     assert_eq!(h.app.terminal.height, 220.0);
@@ -138,8 +138,8 @@ async fn workspace_terminal_toolbar_routes_fullscreen_and_preserves_widget() {
         }
         assert!(messages.iter().any(|message| matches!(
             message,
-            Message::Terminal(TerminalMessage::ToggleFullscreen)
-        )));
+            Message::Terminal(__inner)
+         if matches!(__inner.as_ref(), TerminalMessage::ToggleFullscreen))));
         for message in messages {
             let _ = h.app.update(message);
         }

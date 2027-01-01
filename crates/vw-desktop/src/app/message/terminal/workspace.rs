@@ -1,10 +1,151 @@
 use crate::app::cli_workbench::Event;
 use crate::app::{App, Message, Screen, TerminalState, project_dirs};
-use desktop_terminal::workspace::{read_json, write_json};
+use desktop_terminal::workspace::{SavedLayout, read_json, write_json};
 use iced::Task;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+
+const MAX_CHECKPOINT_CACHE_ENTRIES: usize = 32;
+
+#[derive(Serialize)]
+struct AsyncWorkspaceSnapshot {
+    visible: bool,
+    fullscreen: bool,
+    height: f32,
+    #[serde(flatten)]
+    active: SavedLayout<u64>,
+    tabs: Vec<AsyncTabSnapshot>,
+    active_group: u64,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    parked_groups: BTreeMap<u64, SavedLayout<u64>>,
+    group_order: Vec<u64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    group_names: BTreeMap<u64, String>,
+}
+
+#[derive(Serialize)]
+struct AsyncTabSnapshot {
+    id: u64,
+    title: String,
+    default_title: bool,
+    shell: String,
+    directory: Option<OsString>,
+}
+
+#[derive(Default)]
+struct CheckpointSnapshotCache {
+    bytes: HashMap<PathBuf, Vec<u8>>,
+    order: VecDeque<PathBuf>,
+}
+
+impl CheckpointSnapshotCache {
+    fn update_if_changed(&mut self, path: &Path, serialized: Vec<u8>) -> bool {
+        if self.bytes.get(path).is_some_and(|previous| *previous == serialized) {
+            return false;
+        }
+        let key = path.to_path_buf();
+        self.bytes.insert(key.clone(), serialized);
+        if let Some(pos) = self.order.iter().position(|existing| existing == &key) {
+            self.order.remove(pos);
+        }
+        self.order.push_back(key);
+        while self.bytes.len() > MAX_CHECKPOINT_CACHE_ENTRIES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            self.bytes.remove(&oldest);
+        }
+        true
+    }
+}
+
+static LAST_CHECKPOINT_SNAPSHOTS: LazyLock<Mutex<CheckpointSnapshotCache>> =
+    LazyLock::new(|| Mutex::new(CheckpointSnapshotCache::default()));
+
+fn capture_async_snapshot(terminal: &TerminalState) -> Option<AsyncWorkspaceSnapshot> {
+    if !terminal.is_visible && !terminal.needs_workspace_checkpoint() {
+        return None;
+    }
+    let active_group = terminal.dock_group.unwrap_or_else(|| terminal.active_group());
+    let active = SavedLayout::capture(
+        terminal.group_panes(active_group).unwrap_or(&terminal.panes),
+        |id| id,
+    );
+    let default_shell: &'static str = terminal.shell.into();
+    let tabs = terminal
+        .tabs
+        .iter()
+        .map(|tab| AsyncTabSnapshot {
+            id: tab.id,
+            title: tab.title.clone(),
+            default_title: tab.default_title,
+            shell: default_shell.to_owned(),
+            directory: tab.term.working_directory().map(PathBuf::into_os_string),
+        })
+        .collect();
+    let group_order: Vec<u64> = terminal.groups().map(|(id, _)| id).collect();
+    let mut group_names = BTreeMap::new();
+    let mut parked_groups = BTreeMap::new();
+    for &id in &group_order {
+        if let Some(name) = terminal.group_name(id) {
+            group_names.insert(id, name.to_owned());
+        }
+        if id != active_group
+            && let Some(panes) = terminal.group_panes(id)
+        {
+            parked_groups.insert(id, SavedLayout::capture(panes, |tab_id| tab_id));
+        }
+    }
+    Some(AsyncWorkspaceSnapshot {
+        visible: terminal.is_visible,
+        fullscreen: terminal.is_fullscreen,
+        height: terminal.height,
+        active,
+        tabs,
+        active_group,
+        parked_groups,
+        group_order,
+        group_names,
+    })
+}
+
+pub(crate) fn checkpoint_task(app: &mut App) -> Task<Message> {
+    let Some(project) = app.terminal_project_path().map(str::to_owned) else {
+        return Task::none();
+    };
+    let Some(storage) = storage_dir() else {
+        return Task::none();
+    };
+    let Some(snapshot) = capture_async_snapshot(&app.terminal) else {
+        return Task::none();
+    };
+    let path = project_file(&storage, &project);
+    let Ok(serialized) = serde_json::to_vec(&snapshot) else {
+        return Task::none();
+    };
+    let changed = LAST_CHECKPOINT_SNAPSHOTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .update_if_changed(&path, serialized);
+    if !changed {
+        return Task::none();
+    }
+    Task::perform(
+        async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Err(error) = write_json(&path, &snapshot) {
+                    tracing::warn!(kind = ?error.kind(), "failed to save local terminal workspace");
+                }
+            })
+            .await;
+        },
+        |_| Message::None,
+    )
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -113,6 +254,7 @@ pub(crate) fn flush(app: &mut App) {
 
 pub(crate) fn reopen(app: &mut App) -> Task<Message> {
     if app.main_windows.len() > 1
+        || app.main_tabs.has_layout
         || app.shutdown_requested
         || !app.startup_configuration.preferences_loaded()
         || app.navigation_tabs.screen != Screen::Home

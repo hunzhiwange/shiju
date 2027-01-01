@@ -321,11 +321,11 @@ fn model_overlay(app: &App) -> Element<'_, Message> {
     .show(true)
     .block_background_events(true)
     .gap(6.0)
-    .on_close(Message::View(ViewMessage::CloseModelPopover));
+    .on_close(Message::View(Box::new(ViewMessage::CloseModelPopover)));
     column![
         row![
             Space::new().width(Length::Fill),
-            action(text("fixture send")).on_press(Message::Chat(ChatMessage::SendPressed))
+            action(text("fixture send")).on_press(Message::Chat(Box::new(ChatMessage::SendPressed)))
         ],
         Space::new().height(Length::Fill),
         overlay,
@@ -360,7 +360,10 @@ async fn ui_refresh_42_model_search_stays_visible_in_short_overlay() {
     assert!(click(&mut ui, &mut renderer, search.center()).is_empty());
     let messages =
         key(&mut ui, &mut renderer, search.center(), Key::Character("m".into()), Some("m"));
-    let [Message::Settings(SettingsMessage::ModelQueryChanged(query))] = messages.as_slice() else {
+    let [Message::Settings(settings)] = messages.as_slice() else {
+        panic!("expected a model query, got {messages:?}");
+    };
+    let SettingsMessage::ModelQueryChanged(query) = settings.as_ref() else {
         panic!("expected a model query, got {messages:?}");
     };
     assert_eq!(query, "m");
@@ -387,8 +390,8 @@ async fn ui_refresh_42_model_search_stays_visible_in_short_overlay() {
     let send = label(&filtered, "fixture send").center();
     assert!(matches!(
         click(&mut ui, &mut renderer, send).as_slice(),
-        [Message::View(ViewMessage::CloseModelPopover)]
-    ));
+        [Message::View(__inner)]
+     if matches!(__inner.as_ref(), ViewMessage::CloseModelPopover)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -430,7 +433,10 @@ async fn ui_refresh_42_acp_effort_is_editable_between_turns() {
     assert!(body.contains(choice));
     let mut messages = click(&mut ui, &mut renderer, choice);
     assert_eq!(messages.len(), 1);
-    let Message::Chat(message @ ChatMessage::AcpOptionSelected(_)) = messages.remove(0) else {
+    let Message::Chat(chat) = messages.remove(0) else {
+        panic!("expected an ACP option selection");
+    };
+    let message @ ChatMessage::AcpOptionSelected(_) = *chat else {
         panic!("expected an ACP option selection");
     };
     drop(ui);
@@ -445,6 +451,7 @@ pub(in crate::app::components::input_panel) async fn verify_effort_entry(test: &
         return;
     }
     let mut app = fixture();
+    app.general_settings.desktop_locale = config_ui::DesktopLocale::SimplifiedChinese;
     let runtime = app.current_session_runtime_mut();
     runtime.draft = None;
     runtime.acp_agent = Some("copilot".into());
@@ -455,14 +462,17 @@ pub(in crate::app::components::input_panel) async fn verify_effort_entry(test: &
     let panel = || container(Space::new()).width(Length::Fill).height(Length::Fill).into();
     {
         let mut ui = scene(super::super::view(&app), &mut renderer, size);
-        let entry = (65..180).step_by(5).any(|y| {
-            (220..370).step_by(10).any(|x| {
-                click(&mut ui, &mut renderer, Point::new(x as f32, y as f32))
-                    .iter()
-                    .any(|message| matches!(message, Message::Chat(ChatMessage::AcpOptionsOpen)))
-            })
-        });
-        assert!(entry, "main input panel has no ACP options entry");
+        let layout = bounds(&mut ui, &renderer);
+        assert!(!layout.labels.iter().any(|(text, _)| text == "ACP 选项"));
+    }
+    {
+        let picker = model_popover::model_popover_content(&app, "fixture/model-00");
+        let mut ui = scene(picker, &mut renderer, size);
+        let choice = label(&bounds(&mut ui, &renderer), "待選選項").center();
+        assert!(matches!(
+            click(&mut ui, &mut renderer, choice).as_slice(),
+            [Message::Chat(__inner)]
+                if matches!(__inner.as_ref(), ChatMessage::AcpOptionSelected(selection) if selection.kind == kind && selection.value == NEXT_VALUE)));
     }
     let _ = chat::update(&mut app, ChatMessage::AcpOptionsOpen);
     assert!(app.current_session_runtime().acp_options_state.open);
@@ -495,8 +505,7 @@ pub(in crate::app::components::input_panel) async fn verify_effort_entry(test: &
             let choice = label(&layout, name).center() - offset;
             assert!(matches!(
                 click(&mut ui, &mut renderer, choice).as_slice(),
-                [Message::Chat(ChatMessage::AcpOptionSelected(selection))] if selection.value == value
-            ));
+                [Message::Chat(__inner)] if matches!(__inner.as_ref(), ChatMessage::AcpOptionSelected(selection) if selection.value == value)));
         }
     }
     let _ = chat::update(&mut app, selection(NEXT_VALUE));
@@ -525,8 +534,8 @@ pub(in crate::app::components::input_panel) async fn verify_effort_entry(test: &
     let mut ui = scene(with_modal(&app, panel()), &mut renderer, size);
     assert!(matches!(
         key(&mut ui, &mut renderer, Point::ORIGIN, Key::Named(Named::Escape), None).as_slice(),
-        [Message::Chat(ChatMessage::AcpOptionsClose)]
-    ));
+        [Message::Chat(__inner)]
+     if matches!(__inner.as_ref(), ChatMessage::AcpOptionsClose)));
 }
 
 #[tokio::test]
@@ -592,6 +601,87 @@ async fn windows_acp_options_refresh_preserves_session_model_and_replaces_permis
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_model_permissions_follow_the_session_grant() {
+    use desktop_session::message::chat::native::NativeAction;
+    use vw_api_acp_model::native_options::*;
+
+    if !isolated("native_model_permissions_follow_the_session_grant") {
+        return;
+    }
+    let mut app = fixture();
+    app.general_settings.desktop_locale = config_ui::DesktopLocale::SimplifiedChinese;
+    app.navigation_tabs.project_path = Some("/workspace".into());
+    app.popover_visibility.model = true;
+    let runtime = app.current_session_runtime_mut();
+    runtime.acp_model_source = AcpModelSource::CliLocal;
+    runtime.full_access_initialized = true;
+    runtime.acp_options_state.options.model_source_capabilities =
+        vec![AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal }];
+    let native = &mut runtime.acp_options_state.native;
+    native.bind("codex");
+    native.start(NativeAction::Load);
+    let generation = native.take_native_request().unwrap().generation;
+    let catalog = AcpNativeCatalog {
+        backend: "codex".into(),
+        options: vec![
+            AcpNativeOption {
+                address: AcpNativeAddress::Config("mode".into()),
+                name: "Private".into(),
+                category: None,
+                description: None,
+                current: None,
+                state: AcpNativeState::Default,
+                kind: AcpNativeKind::Unsupported("private".into()),
+                read_only: Some(AcpNativeReadOnly::Permission),
+            },
+            AcpNativeOption {
+                address: AcpNativeAddress::Config("collaboration_mode".into()),
+                name: "Collaboration mode".into(),
+                category: Some("collaboration_mode".into()),
+                description: None,
+                current: Some(AcpNativeValue::Select("default".into())),
+                state: AcpNativeState::Confirmed,
+                kind: AcpNativeKind::Select(vec![AcpNativeChoice {
+                    id: "default".into(),
+                    name: "Default".into(),
+                    description: None,
+                    group: None,
+                    unavailable: false,
+                }]),
+                read_only: Some(AcpNativeReadOnly::UnknownSemantics),
+            },
+        ],
+    };
+    assert!(native.apply_native_response(generation, AcpNativeResponse::Catalog(catalog)));
+    let mut renderer = renderer().await;
+    for (full, saving) in [(false, false), (true, false), (true, true)] {
+        let runtime = app.current_session_runtime_mut();
+        runtime.full_access_enabled = full;
+        runtime.full_access_saving = saving;
+        let mut ui = scene(model_overlay(&app), &mut renderer, Size::new(640, 700));
+        let layout = bounds(&mut ui, &renderer);
+        assert!(!layout.labels.iter().any(|(name, _)| {
+            name.starts_with("Private") || name.starts_with("Collaboration mode")
+        }));
+        let (selected, other) = if full {
+            ("✓ 完全访问权限", "审批模式")
+        } else {
+            ("✓ 审批模式", "完全访问权限")
+        };
+        assert!(click(&mut ui, &mut renderer, label(&layout, selected).center()).is_empty());
+        let messages = click(&mut ui, &mut renderer, label(&layout, other).center());
+        if saving {
+            assert!(messages.is_empty());
+        } else {
+            assert!(matches!(
+                messages.as_slice(),
+                [Message::Chat(__inner)]
+             if matches!(__inner.as_ref(), ChatMessage::ToggleFullAccessPermission)));
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn acp_native_17_draft_click_confirm_and_first_send_without_providers() {
     use desktop_session::message::chat::native::{NativeAction, NativeReply};
     use vw_api_acp_model::native_options::*;
@@ -641,8 +731,12 @@ async fn acp_native_17_draft_click_confirm_and_first_send_without_providers() {
         let mut ui = scene(model_overlay(&app), &mut renderer, Size::new(640, 700));
         let point = label(&bounds(&mut ui, &renderer), "组织/B 2").center();
         let mut messages = click(&mut ui, &mut renderer, point);
-        let Message::Chat(message @ ChatMessage::AcpNative(NativeAction::Select(_))) = messages.remove(0)
-            else { panic!("expected typed model selection") };
+        let Message::Chat(chat) = messages.remove(0) else {
+            panic!("expected typed model selection")
+        };
+        let message @ ChatMessage::AcpNative(NativeAction::Select(_)) = *chat else {
+            panic!("expected typed model selection")
+        };
         message
     };
     let _ = chat::update(&mut app, message);

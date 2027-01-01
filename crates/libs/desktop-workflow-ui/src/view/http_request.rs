@@ -37,6 +37,11 @@ pub fn build_http_request_section<'a>(
     retry: WorkflowNodeRetryDraft,
     error_strategy: &'a str,
 ) -> Element<'a, Message> {
+    let request_editor = |content: &'a text_editor::Content, placeholder: &'static str,
+                          action: fn(text_editor::Action) -> Message, height| {
+        let editor = node_editor::embedded_editor(content, placeholder, action, height);
+        desktop_ui_controls::selectable_text::with_config_editor_menu(i18n, content, editor)
+    };
     let auth_fields: Element<'a, Message> = match auth_type {
         "basic" => row![
             workflow_text_input(i18n.__("用户名"), auth_username, |v| http_message(
@@ -90,7 +95,7 @@ pub fn build_http_request_section<'a>(
             column![
                 build_editor_field(
                     i18n.__("请求头 YAML"),
-                    build_embedded_text_editor(
+                    request_editor(
                         headers,
                         i18n.__("请求头 YAML"),
                         headers_action,
@@ -99,7 +104,7 @@ pub fn build_http_request_section<'a>(
                 ),
                 build_editor_field(
                     i18n.__("查询参数 YAML"),
-                    build_embedded_text_editor(
+                    request_editor(
                         params,
                         i18n.__("查询参数 YAML"),
                         params_action,
@@ -114,7 +119,7 @@ pub fn build_http_request_section<'a>(
                 ),
                 build_editor_field(
                     i18n.__("请求体 YAML"),
-                    build_embedded_text_editor(body, "body.data YAML", body_action, 120.0)
+                    request_editor(body, "body.data YAML", body_action, 120.0)
                 ),
             ]
             .spacing(12)

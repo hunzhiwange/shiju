@@ -61,6 +61,7 @@ pub fn build_node_visual_section<'a>(
                 build_editor_field(
                     "Completion Params YAML",
                     build_embedded_text_editor(
+                        i18n,
                         completion_params_editor,
                         i18n.__("输入 completion_params YAML map"),
                         WorkflowMessage::NodeEditorLlmCompletionParamsAction,
@@ -70,6 +71,7 @@ pub fn build_node_visual_section<'a>(
                 build_editor_field(
                     "Structured Output YAML",
                     build_embedded_text_editor(
+                        i18n,
                         structured_output_editor,
                         i18n.__("输入 structured_output YAML map"),
                         WorkflowMessage::NodeEditorLlmStructuredOutputAction,
@@ -79,6 +81,7 @@ pub fn build_node_visual_section<'a>(
                 build_editor_field(
                     "Memory YAML",
                     build_embedded_text_editor(
+                        i18n,
                         memory_editor,
                         i18n.__("输入 memory YAML map"),
                         WorkflowMessage::NodeEditorLlmMemoryAction,
@@ -139,6 +142,7 @@ pub fn build_node_visual_section<'a>(
                 build_editor_field(
                     "SYSTEM Prompt",
                     build_embedded_text_editor(
+                        i18n,
                         system_prompt_editor,
                         i18n.__("输入 system prompt"),
                         WorkflowMessage::NodeEditorLlmSystemPromptAction,
@@ -148,6 +152,7 @@ pub fn build_node_visual_section<'a>(
                 build_editor_field(
                     "USER Prompt",
                     build_embedded_text_editor(
+                        i18n,
                         user_prompt_editor,
                         i18n.__("输入 user prompt"),
                         WorkflowMessage::NodeEditorLlmUserPromptAction,
@@ -181,6 +186,7 @@ pub fn build_node_visual_section<'a>(
         WorkflowNodeVisualDraft::Answer { answer_editor } => Some(build_editor_field_validated(
             i18n.__("回复内容"),
             build_embedded_text_editor(
+                i18n,
                 answer_editor,
                 i18n.__("输入回复文本或模版内容"),
                 WorkflowMessage::NodeEditorAnswerAction,
@@ -205,6 +211,7 @@ pub fn build_node_visual_section<'a>(
                 build_editor_field_validated(
                     i18n.__("Jinja 模板"),
                     build_embedded_text_editor(
+                        i18n,
                         template_editor,
                         i18n.__("输入 Jinja 模板"),
                         WorkflowMessage::NodeEditorTemplateAction,
@@ -583,6 +590,7 @@ fn build_question_classifier_section<'a>(
         build_editor_field_validated(
             i18n.__("分类指令"),
             build_embedded_text_editor(
+                i18n,
                 instruction_editor,
                 i18n.__("输入分类指令"),
                 |action| WorkflowMessage::NodeEditorStructuredFieldEdit(
@@ -675,6 +683,7 @@ fn build_parameter_extractor_section<'a>(
         build_editor_field(
             i18n.__("提取指令"),
             build_embedded_text_editor(
+                i18n,
                 instruction_editor,
                 i18n.__("输入提取指令"),
                 |action| WorkflowMessage::NodeEditorStructuredFieldEdit(

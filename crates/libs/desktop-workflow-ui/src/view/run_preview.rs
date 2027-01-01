@@ -148,6 +148,9 @@ pub fn build_saved_app_run_detail_layer(
         .height(Length::Fill)
         .on_action(WorkflowMessage::SavedAppRunDetailAction)
         .style(settings_text_editor_style);
+    let editor = desktop_ui_controls::selectable_text::with_text_area_menu(
+        i18n, &detail.content, editor,
+    );
     let header = settings_modal_header(
         column![
             text(detail.title_source.map(|source| i18n.__(source)).unwrap_or(&detail.title))

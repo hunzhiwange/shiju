@@ -115,6 +115,7 @@ fn node_editor_parts_build_individually() {
     let content = text_editor::Content::with_text("正文");
 
     let _embedded = build_embedded_text_editor(
+        desktop_i18n::I18n::new(Default::default()),
         &content,
         "占位",
         WorkflowMessage::NodeEditorDescriptionAction,
@@ -163,6 +164,7 @@ fn embedded_text_editor_preserves_zero_height_boundary() {
     let content = text_editor::Content::with_text("");
 
     let element = build_embedded_text_editor(
+        desktop_i18n::I18n::new(Default::default()),
         &content,
         "空内容",
         WorkflowMessage::NodeEditorDescriptionAction,

@@ -167,6 +167,7 @@ pub fn build_variable_editor_modal(
         build_editor_field(
             i18n.__("变量值 YAML"),
             build_embedded_text_editor(
+                i18n,
                 &editor.raw_value_editor,
                 i18n.__("输入变量值，支持字符串、数字、对象或数组 YAML"),
                 WorkflowMessage::VariableEditorValueAction,

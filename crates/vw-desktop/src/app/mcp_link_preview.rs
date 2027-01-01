@@ -55,12 +55,12 @@ pub(crate) fn handoff(app: &mut App, id: u64) -> Task<Message> {
 
 pub(crate) fn overlay<'a>(app: &App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(link) = pending() else { return base };
-    let close = Message::Settings(SettingsMessage::General(
+    let close = Message::Settings(Box::new(SettingsMessage::General(
         GeneralSettingsMessage::McpLinkRejected(link.id),
-    ));
-    let accept = Message::Settings(SettingsMessage::General(
+    )));
+    let accept = Message::Settings(Box::new(SettingsMessage::General(
         GeneralSettingsMessage::McpLinkPreview(link.id),
-    ));
+    )));
     desktop_navigation::view_layout::link_preview::mcp(
         base,
         &link.url,

@@ -18,7 +18,7 @@ fn scope(app: &App, task: &Task) -> Option<NativeScope> {
         app.main_window_id,
         task.id.clone(),
         None,
-        Some(app.navigation_tabs.project_path.clone()?),
+        Some(app.resource_tabs.boards.project(&app.navigation_tabs).clone()?),
         profile,
         backend.into(),
     );
@@ -69,7 +69,7 @@ pub(super) fn update(app: &mut App, message: TaskBoardMessage) -> iced::Task<Mes
             let request = editor
                 .picker
                 .native_task(scope, crate::app::gateway_client())
-                .map(|reply| Message::TaskBoard(TaskBoardMessage::EditNativeLoaded(reply)));
+                .map(|reply| Message::TaskBoard(Box::new(TaskBoardMessage::EditNativeLoaded(reply))));
             return iced::Task::batch([focus, request]);
         }
         TaskBoardMessage::EditNativeLoaded(reply) => {
@@ -101,7 +101,7 @@ pub(super) fn update(app: &mut App, message: TaskBoardMessage) -> iced::Task<Mes
                     submit_agent_scheduler_bulk_command(&path, commands, "应用到已选的同执行者任务")
                         .await
                 },
-                |result| Message::TaskBoard(TaskBoardMessage::BulkActionCompleted(result)),
+                |result| Message::TaskBoard(Box::new(TaskBoardMessage::BulkActionCompleted(result))),
             );
         }
         _ => {}

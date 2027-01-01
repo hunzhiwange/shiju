@@ -1,5 +1,5 @@
 use super::next_agent_scheduler_status_generation;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 use desktop_task_board::message::TaskBoardMessage;
 use desktop_task_board::state::WorkProjectSnapshot;
 use desktop_task_board::update::projection::task_from_agent_scheduler_snapshot;
@@ -28,7 +28,7 @@ pub(super) fn open_detailed_task(
 
     let mut snapshots = std::mem::take(&mut board.work_project_snapshots);
     let selected = snapshots.remove(index);
-    if let Some(directory) = app.navigation_tabs.project_path.clone() {
+    if let Some(directory) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() {
         let project_id = board.work_snapshot_project_id.clone().unwrap_or_default();
         let viewer_id = board.work_viewer_id.clone();
         let subscribed_task_ids = viewer_id
@@ -63,8 +63,7 @@ pub(super) fn open_detailed_task(
     let all_tasks = SidebarWorkView::Builtin(BuiltinWorkView::AllTasks);
     let expanded = board.work_sidebar_view_expansion.get(&all_tasks).copied();
     let task_limit = board.work_sidebar_task_limits.get(&all_tasks).copied();
-    let open_project = app.open_project_and_index(project_path.clone());
-    let open_tab = super::open_tab(app, project_path.clone());
+    let open = super::switch_board_project(app, &project_path);
 
     let board = &mut app.task_board;
     board.work_project_snapshots = snapshots;
@@ -89,15 +88,15 @@ pub(super) fn open_detailed_task(
         board.work_sidebar_task_limits.insert(all_tasks, task_limit);
     }
     let detail = super::open_detailed_task(app, project_path, task_id, false);
-    Task::batch([open_project, open_tab, detail])
+    Task::batch([open, detail])
 }
 
 pub(super) fn refresh(app: &mut App) -> Task<Message> {
+    if !app.task_board_active() {
+        return Task::none();
+    }
     let board = &mut app.task_board;
-    if app.navigation_tabs.screen != Screen::TaskBoard
-        || board.work_project.is_some()
-        || board.work_projects_request.is_some()
-    {
+    if board.work_project.is_some() || board.work_projects_request.is_some() {
         return Task::none();
     }
     let project_id =
@@ -130,7 +129,7 @@ pub(super) fn loaded(
         board.work_projects_load_failed = true;
         return;
     };
-    let current_path = app.navigation_tabs.project_path.as_deref();
+    let current_path = app.resource_tabs.boards.project(&app.navigation_tabs).as_deref();
     let current_id = board.work_snapshot_project_id.as_deref();
     #[cfg(not(target_arch = "wasm32"))]
     let removed = app.workbench_projects.active_removed();

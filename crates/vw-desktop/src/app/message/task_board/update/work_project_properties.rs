@@ -1,6 +1,6 @@
 use super::next_agent_scheduler_status_generation;
 use crate::app::state::ToastKind;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 use chrono::{Datelike, Local, Months, NaiveDate};
 use desktop_task_board::message::TaskBoardMessage;
 use desktop_task_board::work_views::{
@@ -9,7 +9,7 @@ use desktop_task_board::work_views::{
 };
 use gateway_project::GatewayProjectClient;
 use iced::Task;
-use vw_api_project::{ProjectScopeDto, ResolveProjectRequest, WorkProjectPropertyChange};
+use vw_api_project::{ProjectScopeDto, WorkProjectPropertyChange};
 
 pub(in crate::app) fn project_lead_member(
     app: &App,
@@ -31,10 +31,10 @@ pub(in crate::app) fn project_lead_member(
 }
 
 pub(super) fn load(app: &mut App) -> Task<Message> {
-    if app.navigation_tabs.screen != Screen::TaskBoard {
+    if !app.task_board_active() {
         return Task::none();
     }
-    let Some(path) = app.navigation_tabs.project_path.clone() else {
+    let Some(path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
         return Task::none();
     };
     let Some(project) = &mut app.task_board.work_project else {
@@ -63,13 +63,8 @@ pub(super) fn load(app: &mut App) -> Task<Message> {
             let tenant = endpoint.tenant_scope().clone();
             let gateway = vw_gateway_client::GatewayClient::new(endpoint)?;
             let client = GatewayProjectClient::new(gateway.transport().clone());
-            let resolved = client
-                .project_resolve(
-                    &tenant,
-                    &ResolveProjectRequest { directory: path.clone(), create_if_missing: false },
-                )
-                .await?;
-            let scope = ProjectScopeDto::new(tenant, resolved.project.id)
+            let checkout = client.git_resolve_existing(&tenant, &path, None).await?;
+            let scope = ProjectScopeDto::new(tenant, checkout.project_id)
                 .map_err(|error| error.to_string())?;
             let (value, access) = tokio::join!(
                 client.project_work_properties(&scope),
@@ -108,7 +103,7 @@ pub(super) fn loaded(
     state.request = None;
     match result {
         Ok(snapshot)
-            if app.navigation_tabs.project_path.as_deref()
+            if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref()
                 == Some(snapshot.project_path.as_str()) =>
         {
             let endpoint = crate::app::config::gateway_client_endpoint();
@@ -189,7 +184,7 @@ pub(super) fn save(app: &mut App, change: WorkProjectPropertyChange) -> Task<Mes
         return Task::none();
     };
     let endpoint = crate::app::config::gateway_client_endpoint();
-    if app.navigation_tabs.project_path.as_deref() != Some(snapshot.project_path.as_str())
+    if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() != Some(snapshot.project_path.as_str())
         || endpoint.base_url() != snapshot.gateway_url
         || endpoint.tenant_scope() != snapshot.scope.tenant_scope()
     {

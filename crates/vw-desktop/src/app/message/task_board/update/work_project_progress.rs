@@ -4,15 +4,15 @@ use desktop_task_board::work_views::WorkProjectSidebarSection;
 use vw_api_agent_scheduler::AgentSchedulerProjectProgressHistory;
 
 use super::{
-    App, Message, Screen, TaskBoardMessage, next_agent_scheduler_status_generation,
+    App, Message, TaskBoardMessage, next_agent_scheduler_status_generation,
     resolve_task_board_scheduler_scope, task_board_project_matches,
 };
 
 pub(super) fn load(app: &mut App, force: bool) -> iced::Task<Message> {
-    if app.navigation_tabs.screen != Screen::TaskBoard {
+    if !app.task_board_active() {
         return iced::Task::none();
     }
-    let Some(project_path) = app.navigation_tabs.project_path.clone() else {
+    let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
         return iced::Task::none();
     };
     let board = &mut app.task_board;

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::app::message::TaskBoardMessage;
 use crate::app::state::ToastKind;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 use chrono::{DateTime, Datelike, Days, Local, Months, NaiveDate, TimeDelta, TimeZone};
 use desktop_task_board::board::task_title;
 use desktop_task_board::detail::time_tracking::{Draft, Editor as DetailEditor, Input};
@@ -33,7 +33,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
 
     let board = &mut app.task_board;
     let Some(state) = board.work_log.as_mut().filter(|state| {
-        app.navigation_tabs.project_path.as_deref() == Some(state.project.as_str())
+        app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(state.project.as_str())
     }) else {
         return Task::none();
     };
@@ -236,8 +236,8 @@ fn open(app: &mut App) -> Task<Message> {
     } else {
         board.detail.write_pending()
     };
-    let Some(project) = app.navigation_tabs.project_path.clone().filter(|_| {
-        app.navigation_tabs.screen == Screen::TaskBoard
+    let Some(project) = app.resource_tabs.boards.project(&app.navigation_tabs).clone().filter(|_| {
+        app.task_board_active()
             && !board.task_board_create_modal_open
             && !board.task_board_settings_modal_open
             && !detail_pending

@@ -436,6 +436,9 @@ pub(super) fn build_text_document_panel(app: ViewInput<'_>) -> Element<'_, Messa
         )
         .height(Length::Fixed(320.0))
         .style(settings_text_editor_style);
+    let editor = desktop_ui_controls::selectable_text::with_text_area_menu(
+        desktop_i18n::I18n::new(app.desktop_locale), &app.knowledge.document_content_editor, editor,
+    );
 
     container(
         column![

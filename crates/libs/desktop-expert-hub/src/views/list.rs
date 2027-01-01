@@ -1047,6 +1047,14 @@ fn installed(app: &ViewInput<'_>, width: f32, columns: usize) -> Element<'static
 }
 
 pub fn view<'a>(app: &ViewInput<'a>, install: Element<'a, Message>) -> Element<'a, Message> {
+    view_at(app, app.expert_hub.skill_tab, install)
+}
+
+pub(super) fn view_at<'a>(
+    app: &ViewInput<'a>,
+    selected: SkillTab,
+    install: Element<'a, Message>,
+) -> Element<'a, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let input = ViewInput {
         expert_hub: app.expert_hub,
@@ -1055,17 +1063,17 @@ pub fn view<'a>(app: &ViewInput<'a>, install: Element<'a, Message>) -> Element<'
     };
     let tabs = row(skill_tab_specs()
         .iter()
-        .map(|(label, tab)| tab_button(i18n, label, *tab, app.expert_hub.skill_tab == *tab)))
+        .map(|(label, tab)| tab_button(i18n, label, *tab, selected == *tab)))
     .spacing(6)
     .wrap();
 
-    let content: Element<'_, Message> = if app.expert_hub.skill_tab == SkillTab::Install {
+    let content: Element<'_, Message> = if selected == SkillTab::Install {
         install
     } else {
         responsive(move |size| {
             let width = (size.width - SCROLLBAR_GUTTER as f32).max(1.0);
             let columns = grid_column_count(width);
-            let content = match input.expert_hub.skill_tab {
+            let content = match selected {
                 SkillTab::Marketplace => marketplace(&input, width, columns),
                 SkillTab::Installed => installed(&input, width, columns),
                 SkillTab::Mine => maintained::view(&input, width),
@@ -1085,7 +1093,7 @@ pub fn view<'a>(app: &ViewInput<'a>, install: Element<'a, Message>) -> Element<'
                 SkillTab::Install => unreachable!("install guide is handled before layout"),
             };
             let state = input.expert_hub;
-            let load_more = state.skill_tab == SkillTab::Marketplace
+            let load_more = selected == SkillTab::Marketplace
                 && !state.market_loading_more && state.market_more_error.is_none()
                 && matches!(&state.marketplace, LoadState::Loaded(page) if page.has_more && page.next_cursor.is_some());
             scrolling(content, load_more)

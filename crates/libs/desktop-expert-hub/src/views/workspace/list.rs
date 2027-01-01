@@ -21,8 +21,13 @@ pub(super) fn view<'a>(app: &WorkspaceInput<'a>) -> Element<'a, Message> {
         desktop_locale: app.desktop_locale,
         app_theme: app.app_theme,
     };
-    domain::view(
+    let selected = match app.screen {
+        super::Screen::Skills(tab) => tab,
+        _ => app.expert_hub.skill_tab,
+    };
+    domain::view_at(
         &input,
+        selected,
         views::install_guide::view(&views::install_guide::InstallInput {
             state: &app.expert_hub.install_guide,
             desktop_locale: app.desktop_locale,

@@ -5,8 +5,13 @@ pub fn view<'a, M: Clone + 'static>(
     map: fn(Message) -> M,
     layout: impl FnOnce(Element<'a, M>) -> Element<'a, M>,
 ) -> Element<'a, M> {
-    crate::views::shiju_apps::view(
+    let selected = match app.screen {
+        super::Screen::Apps(tab) => tab,
+        _ => app.shiju_apps.tab,
+    };
+    crate::views::shiju_apps::view_at(
         &input(app),
+        selected,
         super::section_tabs(app, map),
         move |message| map(map_app_message(message)),
         layout,

@@ -17,7 +17,12 @@ mod styles;
 mod upgrade_actions;
 
 fn visible_section(app: &WorkspaceInput<'_>) -> ExpertHubSection {
-    match app.expert_hub.section {
+    let section = match app.screen {
+        Screen::Section(section) => section,
+        Screen::Public(_) => ExpertHubSection::Skills,
+        _ => app.expert_hub.section,
+    };
+    match section {
         ExpertHubSection::Knowledge | ExpertHubSection::Connectors if !desktop_ui_controls::shiju_cloud_enabled() => ExpertHubSection::Skills,
         section => section,
     }
@@ -29,9 +34,9 @@ fn section_tabs<M: Clone + 'static>(
 ) -> Element<'static, M> {
     use crate::views::shell::{self, Navigation};
     let screen = match app.screen {
-        Screen::ExpertHub => shell::Screen::ExpertHub,
-        Screen::ShijuSkills => shell::Screen::ShijuSkills,
-        Screen::ShijuApps => shell::Screen::ShijuApps,
+        Screen::ExpertHub | Screen::Section(_) | Screen::Public(_) => shell::Screen::ExpertHub,
+        Screen::ShijuSkills | Screen::Skills(_) => shell::Screen::ShijuSkills,
+        Screen::ShijuApps | Screen::Apps(_) => shell::Screen::ShijuApps,
         _ => shell::Screen::Other,
     };
     shell::section_tabs(
@@ -63,14 +68,17 @@ pub fn view<'a, M: Clone + 'static>(
     layout: impl FnOnce(Element<'a, M>) -> Element<'a, M>,
     local_skills: impl FnOnce() -> Element<'a, M>,
 ) -> Element<'a, M> {
-    let body = match visible_section(app) {
+    let selected = visible_section(app);
+    let current = selected == app.expert_hub.section
+        && !matches!(app.screen, Screen::Public(tab) if tab != app.expert_hub.public_market.tab);
+    let body = match selected {
         ExpertHubSection::Experts => experts::view(app).map(map),
         ExpertHubSection::Connectors => connectors::view(app).map(map),
         ExpertHubSection::Knowledge => knowledge::view(app).map(map),
-        ExpertHubSection::Skills if app.expert_hub.public_market.installed_open => {
+        ExpertHubSection::Skills if current && app.expert_hub.public_market.installed_open => {
             installed_skills::view(app).map(map)
         }
-        ExpertHubSection::Skills if app.expert_hub.public_market.detail.is_some() => {
+        ExpertHubSection::Skills if current && app.expert_hub.public_market.detail.is_some() => {
             public_skill_detail::view(app).map(map)
         }
         ExpertHubSection::Skills => public_skills::view(app, map, local_skills),
@@ -78,8 +86,11 @@ pub fn view<'a, M: Clone + 'static>(
 
     let base = layout(crate::views::shell::view(section_tabs(app, map), body));
 
-    let base = installed_skills::with_delete_confirmation(app, base, map);
-    if desktop_ui_controls::shiju_cloud_enabled() { connectors::with_binding_modal(app, base, map) } else { base }
+    match selected {
+        ExpertHubSection::Skills if current => installed_skills::with_delete_confirmation(app, base, map),
+        ExpertHubSection::Connectors => connectors::with_binding_modal(app, base, map),
+        _ => base,
+    }
 }
 
 pub fn shiju_skills_view<'a, M: Clone + 'static>(
@@ -87,8 +98,14 @@ pub fn shiju_skills_view<'a, M: Clone + 'static>(
     map: fn(Message) -> M,
     layout: impl FnOnce(Element<'a, M>) -> Element<'a, M>,
 ) -> Element<'a, M> {
-    let body = if app.expert_hub.detail.is_some() { detail::view(app) } else { list::view(app) };
+    let current = !matches!(app.screen, Screen::Skills(tab) if tab != app.expert_hub.skill_tab);
+    let body = if current && app.expert_hub.detail.is_some() {
+        detail::view(app)
+    } else {
+        list::view(app)
+    };
     let base = layout(crate::views::shell::view(section_tabs(app, map), body.map(map)));
+    if !current { return base; }
     let base = list::with_maintained_action(app, base, map);
     install_guide::with_uninstall_confirmation(app, base, map)
 }
@@ -96,6 +113,10 @@ pub fn shiju_skills_view<'a, M: Clone + 'static>(
 #[derive(Debug, Clone, Copy)]
 pub enum Screen {
     ExpertHub,
+    Section(ExpertHubSection),
+    Public(desktop_skill_hub::skill_hub::PublicSkillTab),
+    Skills(desktop_skill_hub::skill_hub::SkillTab),
+    Apps(desktop_app_launch::ShijuAppsTab),
     ShijuSkills,
     ShijuApps,
     Other,

@@ -132,12 +132,8 @@ fn area() -> RightClickArea<'static, TestMessage, Theme, RecordingRenderer> {
     RightClickArea::new(TestContent::default().into(), Box::new(TestMessage::RightClicked))
 }
 
-fn tree_for(
-    _widget: &RightClickArea<'static, TestMessage, Theme, RecordingRenderer>,
-) -> widget::Tree {
-    let mut tree = widget::Tree::empty();
-    tree.children.push(widget::Tree::empty());
-    tree
+fn tree_for(area: &RightClickArea<'static, TestMessage, Theme, RecordingRenderer>) -> widget::Tree {
+    widget::Tree::new(area as &dyn Widget<TestMessage, Theme, RecordingRenderer>)
 }
 
 fn layout_for(bounds: Rectangle) -> layout::Node {
@@ -266,7 +262,7 @@ fn draw_delegates_to_content() {
 }
 
 #[test]
-fn right_click_inside_publishes_local_position_before_child_update() {
+fn right_click_inside_publishes_local_position_after_child_update() {
     let mut area = area();
     let mut tree = tree_for(&area);
 
@@ -279,7 +275,7 @@ fn right_click_inside_publishes_local_position_before_child_update() {
 
     assert_eq!(
         messages,
-        vec![TestMessage::RightClicked(Point::new(24.0, 27.0)), TestMessage::ChildUpdated,]
+        vec![TestMessage::ChildUpdated, TestMessage::RightClicked(Point::new(24.0, 27.0))]
     );
 }
 

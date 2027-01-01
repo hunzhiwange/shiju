@@ -15,6 +15,7 @@ pub(super) fn columns(width: f32) -> usize {
 
 pub(super) fn cards(
     state: &State,
+    pane: &Pane,
     indices: &[usize],
     split: bool,
     i18n: I18n,
@@ -23,7 +24,7 @@ pub(super) fn cards(
     let columns = columns(viewport.width);
     let card_width =
         ((viewport.width - 2.0 * INSET - GAP * (columns - 1) as f32) / columns as f32).max(1.0);
-    let (x, y) = state.board_offset;
+    let (x, y) = pane.board_offset;
     let mut cards: Vec<_> = indices
         .iter()
         .enumerate()
@@ -51,16 +52,22 @@ pub(super) fn cards(
     let mut faces = Vec::with_capacity(cards.len());
     for (_, index, origin) in cards {
         entries.push((index, origin));
-        let face =
-            content::card_face(state, index, split && state.selected == Some(index), false, i18n);
-        faces.push(content::with_card_menu(face, state, index, i18n));
+        let face = content::card_face(
+            state,
+            pane,
+            index,
+            split && pane.selected == Some(index),
+            false,
+            i18n,
+        );
+        faces.push(content::with_card_menu(face, state, pane, index, i18n));
     }
     Element::new(Sheets {
         generation: state.generation,
         entries,
         faces,
         card_size: Size::new(card_width, CARD_HEIGHT),
-        offset: state.board_offset,
+        offset: pane.board_offset,
     })
 }
 

@@ -19,10 +19,10 @@ async fn settings_tabs_editors_appearance_provider() {
         420,
         test_app,
         |scene, app| {
-            let _ = app.update(Message::Settings(SettingsMessage::CustomProviderOpen));
+            let _ = app.update(Message::Settings(Box::new(SettingsMessage::CustomProviderOpen)));
             let name = "自定义草稿 · Provider draft";
             let _ = app
-                .update(Message::Settings(SettingsMessage::CustomProviderNameChanged(name.into())));
+                .update(Message::Settings(Box::new(SettingsMessage::CustomProviderNameChanged(name.into()))));
             app.provider_settings.custom.headers = (0..8)
                 .map(|i| ProviderHeaderDraft {
                     key: format!("x-fixture-{i}"),
@@ -38,7 +38,7 @@ async fn settings_tabs_editors_appearance_provider() {
                 message,
                 SettingsMessage::CustomProviderTabSelected(CustomProviderTab::Authentication)
             ));
-            let _ = app.update(Message::Settings(message));
+            let _ = app.update(Message::Settings(Box::new(message)));
             scene.check_modal_scroll(overlay(app), title, save);
 
             app.provider_settings.custom_models_discovering = true;
@@ -46,7 +46,7 @@ async fn settings_tabs_editors_appearance_provider() {
                 [(models, CustomProviderTab::Models), (basic, CustomProviderTab::Basic)]
             {
                 let message = scene.click(overlay(app), label);
-                let _ = app.update(Message::Settings(message));
+                let _ = app.update(Message::Settings(Box::new(message)));
                 assert_eq!(app.provider_settings.custom_provider_tab, tab);
                 scene.check_disabled(overlay(app), save);
                 assert_eq!(app.provider_settings.custom.display_name, name);
@@ -55,7 +55,7 @@ async fn settings_tabs_editors_appearance_provider() {
             }
             let message = scene.click(overlay(app), cancel);
             assert!(matches!(message, SettingsMessage::CustomProviderClose));
-            let _ = app.update(Message::Settings(message));
+            let _ = app.update(Message::Settings(Box::new(message)));
             assert!(!app.provider_settings.custom_provider_modal_open);
         },
     )

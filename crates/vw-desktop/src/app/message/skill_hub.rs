@@ -420,19 +420,28 @@ pub(crate) fn map_domain(message: D) -> SkillHubMessage {
 fn gateway() -> Result<gateway_http::GatewayTransport, String> {
     Ok(crate::app::gateway_client()?.transport().clone())
 }
+pub(crate) fn project_chat(app: &App) -> Option<&AppTab> {
+    let path = app.navigation_tabs.project_path.as_deref()?;
+    app.navigation_tabs.open_tabs.iter().find(|tab| {
+        desktop_navigation::panel::project_workspace::project_path(tab) == Some(path)
+    })
+}
+
 fn with_domain<T>(app: &mut App, operation: impl FnOnce(&mut SkillUpdate<'_>) -> T) -> (T, Vec<Effect>) {
+    let screen = crate::app::resource_tabs::apps::content_screen(app);
+    let has_project_chat = project_chat(app).is_some();
     let mut input = SkillUpdate {
         expert_hub: &mut app.expert_hub,
         active_account: app.account.active_account(),
         project_path: &app.navigation_tabs.project_path,
         recent_projects: &app.workspace_state.recent_projects,
-        screen: match app.navigation_tabs.screen {
+        screen: match screen {
             Screen::ExpertHub => HubPage::ExpertHub,
             Screen::ShijuSkills => HubPage::ShijuSkills,
             Screen::ShijuApps => HubPage::ShijuApps,
             _ => HubPage::Other,
         },
-        has_project_chat: app.navigation_tabs.open_tabs.iter().any(|tab| tab.project_path.as_deref() == app.navigation_tabs.project_path.as_deref() && tab.screen == Screen::Project),
+        has_project_chat,
         desktop_locale: app.general_settings.desktop_locale,
         gateway,
         effects: Vec::new(),
@@ -445,12 +454,14 @@ fn apply_effects(app: &mut App, effects: Vec<Effect>) -> Task<Message> {
     for effect in effects {
         tasks.push(match effect {
             Effect::SelectExpertForChat(skill_id) => {
-                app.current_session_runtime_mut().tool_selector.select_manual_skill(&skill_id);
-                if let Some(tab) = app.navigation_tabs.open_tabs.iter().find(|tab| tab.project_path.as_deref() == app.navigation_tabs.project_path.as_deref() && tab.screen == Screen::Project) {
-                    app.navigation_tabs.active_tab_id = Some(tab.id.clone());
-                    app.navigation_tabs.screen = Screen::Project;
+                let runtime = app.current_session_runtime_mut();
+                runtime.tool_selector.select_manual_skill(&skill_id);
+                runtime.sync_context_positions();
+                if let Some(id) = project_chat(app).map(|tab| tab.id.clone()) {
+                    super::view::panel::tabs::update(app, super::ViewMessage::TabSelected(id))
+                } else {
+                    Task::none()
                 }
-                Task::none()
             }
             Effect::OpenExpertHub => { open_expert_hub_tab(app); Task::none() }
             Effect::OpenSkills => { open_shiju_skills_tab(app); Task::none() }
@@ -474,7 +485,7 @@ fn apply_effects(app: &mut App, effects: Vec<Effect>) -> Task<Message> {
                     desktop_config::config_file_manager::open_gateway_directory(
                         &endpoint, path.to_str().ok_or("无效的本机文件路径")?,
                     ).await
-                }, |result| Message::View(crate::app::message::ViewMessage::SkillDirectoryOpened(result)))
+                }, |result| Message::View(Box::new(crate::app::message::ViewMessage::SkillDirectoryOpened(result))))
             }
             Effect::Feedback(kind, message, _locale) => {
                 let kind = match kind {
@@ -493,11 +504,35 @@ fn run_domain(app: &mut App, operation: impl FnOnce(&mut SkillUpdate<'_>) -> Tas
     let (task, effects) = with_domain(app, operation);
     let effects = apply_effects(app, effects);
     Task::batch([task.map(|event| match event {
-        DomainEvent::SkillHub(message) => Message::SkillHub(map_domain(message)),
+        DomainEvent::SkillHub(message) => Message::SkillHub(Box::new(map_domain(message))),
         DomainEvent::CopyCode(text) => Message::CopyCode(text),
-        DomainEvent::ReloadApps => Message::ShijuApps(crate::app::message::ShijuAppsMessage::ReloadAfterAccountChange),
+        DomainEvent::ReloadApps => Message::ShijuApps(Box::new(crate::app::message::ShijuAppsMessage::ReloadAfterAccountChange)),
     }), effects])
 }
+pub(crate) fn activate_public(app: &mut App, tab: crate::app::skill_hub::PublicSkillTab) -> Task<Message> {
+    use crate::app::skill_hub::PublicSkillTab;
+    if tab == PublicSkillTab::LocalSkills {
+        return public::open_local_skills(app);
+    }
+    let market = &mut app.expert_hub.public_market;
+    if market.tab != tab {
+        market.close_detail();
+        market.installed_open = false;
+    }
+    let activate = activate_section(app, ExpertHubSection::Skills);
+    let select = public::update(app, PublicSkillMessage::SelectTab(tab));
+    Task::batch([activate, select])
+}
+
+pub(crate) fn activate_section(app: &mut App, section: ExpertHubSection) -> Task<Message> {
+    // The resource tab already owns navigation. Keep the domain's load and reset effects.
+    run_domain(app, |input| {
+        let task = domain::update(input, D::SelectSection(section));
+        input.effects.retain(|effect| !matches!(effect, Effect::OpenExpertHub));
+        task
+    })
+}
+
 pub(crate) fn account_changed(app: &mut App) -> Task<Message> { run_domain(app, domain::account_changed) }
 #[cfg(test)]
 pub(super) fn dispatch_download_with(app: &App, version_id: u64, opener: impl FnOnce(&str) -> Result<(), SkillHubError>) -> Result<(), SkillHubError> { domain::dispatch_download_with(&app.expert_hub, version_id, opener) }

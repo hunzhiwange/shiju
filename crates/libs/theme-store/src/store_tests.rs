@@ -1,9 +1,12 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::assets::ThemeAssetSources;
 use super::ThemeStore;
-use theme_model::{ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex};
+use super::assets::ThemeAssetSources;
+use theme_model::{
+    ThemeAssets, ThemeChrome, ThemeDefinition, ThemeIconSource, ThemeIcons, ThemePaletteHex,
+};
 
 fn sample_definition(id: &str, name: &str) -> ThemeDefinition {
     ThemeDefinition {
@@ -20,6 +23,7 @@ fn sample_definition(id: &str, name: &str) -> ThemeDefinition {
         },
         assets: ThemeAssets::default(),
         chrome: ThemeChrome::default(),
+        icons: ThemeIcons::default(),
     }
 }
 
@@ -38,6 +42,13 @@ fn minimal_jpeg_bytes() -> &'static [u8] {
         0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00,
         0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9,
     ]
+}
+
+fn minimal_svg_bytes(path_d: &str) -> Vec<u8> {
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path_d}"/></svg>"#
+    )
+    .into_bytes()
 }
 
 fn write_fixture(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
@@ -149,6 +160,7 @@ fn theme_store_save_copies_chat_panel_assets() {
         chat_header: Some(header_src),
         chat_body: Some(body_src),
         chat_input: Some(input_src),
+        ..ThemeAssetSources::default()
     };
 
     let saved =
@@ -167,6 +179,152 @@ fn theme_store_save_copies_chat_panel_assets() {
     assert_eq!(loaded.assets.chat_header, saved.assets.chat_header);
     assert_eq!(loaded.assets.chat_body, saved.assets.chat_body);
     assert_eq!(loaded.assets.chat_input, saved.assets.chat_input);
+}
+
+#[test]
+fn theme_store_save_copies_glass_textures_and_custom_icons() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let fixtures = temp.path().join("fixtures");
+    fs::create_dir_all(&fixtures).expect("fixtures dir");
+    let sidebar_src = write_fixture(&fixtures, "side.png", minimal_png_bytes());
+    let rim_src = write_fixture(&fixtures, "rim.webp", minimal_jpeg_bytes());
+    let send_svg_bytes = minimal_svg_bytes("M4 12h16");
+    let send_icon_src = write_fixture(&fixtures, "send.svg", &send_svg_bytes);
+
+    let store = ThemeStore::new(temp.path().join("themes"));
+    let mut definition = sample_definition("obsidian-glass", "Obsidian Glass");
+    definition
+        .icons
+        .overrides
+        .insert("nav.home".to_string(), ThemeIconSource::named("feather", "home"));
+
+    let mut icon_overrides = BTreeMap::new();
+    icon_overrides.insert("composer.send".to_string(), send_icon_src);
+    let sources = ThemeAssetSources {
+        sidebar_bg: Some(sidebar_src),
+        composer_rim_texture: Some(rim_src),
+        icon_overrides,
+        ..ThemeAssetSources::default()
+    };
+
+    let saved = store.save_with_sources(&definition, &sources).expect("save glass theme");
+    assert_eq!(saved.assets.sidebar_bg.as_deref(), Some("sidebar_bg.png"));
+    assert_eq!(saved.assets.composer_rim_texture.as_deref(), Some("composer_rim_texture.webp"));
+    assert_eq!(
+        saved.icons.overrides.get("composer.send"),
+        Some(&ThemeIconSource::asset("icons/composer.send.svg"))
+    );
+    assert_eq!(
+        saved.icons.overrides.get("nav.home"),
+        Some(&ThemeIconSource::named("feather", "home"))
+    );
+
+    let theme_dir = temp.path().join("themes").join("obsidian-glass");
+    assert_eq!(
+        fs::read(theme_dir.join("sidebar_bg.png")).expect("read sidebar"),
+        minimal_png_bytes()
+    );
+    assert_eq!(
+        fs::read(theme_dir.join("composer_rim_texture.webp")).expect("read rim"),
+        minimal_jpeg_bytes()
+    );
+    assert_eq!(
+        fs::read(theme_dir.join("icons/composer.send.svg")).expect("read icon"),
+        send_svg_bytes
+    );
+
+    let resolved = store
+        .theme_icon_asset_path("obsidian-glass", "icons/composer.send.svg")
+        .expect("resolve stored icon path");
+    assert_eq!(resolved, theme_dir.join("icons/composer.send.svg"));
+
+    let loaded = store.load("obsidian-glass").expect("load saved glass theme");
+    assert_eq!(loaded, saved);
+}
+
+#[test]
+fn theme_store_save_cleans_up_removed_and_replaced_custom_icons() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let fixtures = temp.path().join("fixtures");
+    fs::create_dir_all(&fixtures).expect("fixtures dir");
+    let send_src = write_fixture(&fixtures, "send.svg", &minimal_svg_bytes("M2 12h20"));
+    let home_src = write_fixture(&fixtures, "home.svg", &minimal_svg_bytes("M3 10l9-7 9 7"));
+    let outside_file = write_fixture(temp.path(), "outside.svg", &minimal_svg_bytes("M0 0h10"));
+
+    let themes_root = temp.path().join("themes");
+    let store = ThemeStore::new(&themes_root);
+    let definition = sample_definition("obsidian-glass", "Obsidian Glass");
+
+    let mut initial_icons = BTreeMap::new();
+    initial_icons.insert("composer.send".to_string(), send_src);
+    initial_icons.insert("nav.home".to_string(), home_src);
+    let mut saved = store
+        .save_with_sources(
+            &definition,
+            &ThemeAssetSources { icon_overrides: initial_icons, ..ThemeAssetSources::default() },
+        )
+        .expect("initial save");
+
+    let theme_dir = themes_root.join("obsidian-glass");
+    assert!(theme_dir.join("icons/composer.send.svg").is_file());
+    assert!(theme_dir.join("icons/nav.home.svg").is_file());
+
+    // Replace `nav.home` with a named icon; keep `composer.send` as custom SVG.
+    saved.icons.overrides.insert("nav.home".to_string(), ThemeIconSource::named("feather", "home"));
+    let updated = store.save_with_sources(&saved, &ThemeAssetSources::default()).expect("update 1");
+    assert!(theme_dir.join("icons/composer.send.svg").is_file());
+    assert!(!theme_dir.join("icons/nav.home.svg").exists());
+    assert!(outside_file.is_file());
+
+    // Remove the last custom SVG icon and verify `icons/` is cleaned up.
+    let mut cleared = updated;
+    cleared.icons.overrides.remove("composer.send");
+    store.save(&cleared).expect("update 2");
+    assert!(!theme_dir.join("icons/composer.send.svg").exists());
+    assert!(!theme_dir.join("icons").exists());
+    assert!(outside_file.is_file());
+}
+
+#[test]
+fn theme_store_icon_asset_path_rejects_traversal_and_invalid_ids() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let store = ThemeStore::new(temp.path());
+
+    assert!(store.theme_icon_asset_path("ocean", "icons/composer.send.svg").is_some());
+    assert!(store.theme_icon_asset_path("../escape", "icons/composer.send.svg").is_none());
+    assert!(store.theme_icon_asset_path("a/b", "icons/composer.send.svg").is_none());
+    assert!(store.theme_icon_asset_path("ocean", "icons/../../escape.svg").is_none());
+    assert!(store.theme_icon_asset_path("ocean", "/icons/composer.send.svg").is_none());
+    assert!(store.theme_icon_asset_path("ocean", "icons/composer.send.png").is_none());
+    assert!(store.theme_icon_asset_path("ocean", "composer.send.svg").is_none());
+}
+
+#[test]
+fn theme_store_save_rejects_unsafe_icon_without_leaving_partial_dir() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let fixtures = temp.path().join("fixtures");
+    fs::create_dir_all(&fixtures).expect("fixtures dir");
+    let malicious_svg = write_fixture(
+        &fixtures,
+        "bad.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#,
+    );
+
+    let themes_root = temp.path().join("themes");
+    let store = ThemeStore::new(&themes_root);
+    let definition = sample_definition("bad-icon", "Bad Icon");
+    let mut icon_overrides = BTreeMap::new();
+    icon_overrides.insert("composer.send".to_string(), malicious_svg);
+
+    let err = store
+        .save_with_sources(
+            &definition,
+            &ThemeAssetSources { icon_overrides, ..ThemeAssetSources::default() },
+        )
+        .expect_err("malicious svg must be rejected");
+    assert!(err.to_string().to_lowercase().contains("script"), "unexpected error: {err}");
+    assert!(!themes_root.join("bad-icon").exists());
+    assert!(store.list().expect("list").is_empty());
 }
 
 #[test]
@@ -198,4 +356,28 @@ fn theme_store_save_rejects_unsupported_image() {
         "failed save must not leave a partial theme directory"
     );
     assert!(store.list().expect("list").is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn theme_store_cleanup_and_path_resolution_do_not_traverse_symlink_icons_dir() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let external_dir = temp.path().join("external");
+    fs::create_dir_all(&external_dir).expect("external dir");
+    let victim = write_fixture(&external_dir, "victim.svg", &minimal_svg_bytes("M1 1h22"));
+
+    let themes_root = temp.path().join("themes");
+    let store = ThemeStore::new(&themes_root);
+    let definition = sample_definition("symlink-guard", "Symlink Guard");
+    store.save(&definition).expect("initial save");
+
+    let theme_icons_link = themes_root.join("symlink-guard/icons");
+    symlink(&external_dir, &theme_icons_link).expect("symlink icons dir");
+
+    assert!(store.theme_icon_asset_path("symlink-guard", "icons/victim.svg").is_none());
+
+    store.save(&definition).expect("resave without custom icons");
+    assert!(victim.is_file(), "cleanup must never delete files through a symlinked icons dir");
 }

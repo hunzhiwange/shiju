@@ -252,6 +252,14 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
         return Task::none();
     }
     let Some(draft) = state.comment_drafts.get(&target) else { return Task::none() };
+    let action = match action {
+        Action::AgentPicker(AgentPickerAction::Open)
+            if draft.reply.directory.as_ref().is_some_and(|dir| dir.execution.is_some()) =>
+        {
+            Action::Model(models::Action::Open)
+        }
+        action => action,
+    };
     let comment_only = state.is_comment_only(draft);
     let editable = state.session_editable(draft);
     let live = draft.reply.session_id.is_some();
@@ -374,15 +382,22 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
                 || reply.loaded_agent != agent
             {
                 reply.directory = None;
+                reply.close_popups();
                 return Task::none();
             }
             match result {
                 Ok(directory) => {
                     reply.scope = Some(scope);
+                    let reopen = reply.model.open && directory.execution.is_some();
+                    reply.model.open = false;
                     reply.directory = Some(directory);
+                    if reopen {
+                        return update(app, target, Action::Model(models::Action::Open));
+                    }
                 }
                 Err(error) => {
                     reply.directory = None;
+                    reply.close_popups();
                     reply.error = Some(error);
                 }
             }
@@ -396,6 +411,7 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
             return reply.agent_picker.update(&id, action);
         }
         Action::PickAgent(pick) if reply.request.is_none() => {
+            let keep_open = reply.model.open || reply.agent_picker.open;
             reply.agent_picker.open = false;
             let scope = preferences_scope(&crate::app::config::gateway_client_endpoint());
             if reply.scope.as_ref() != Some(&scope) {
@@ -429,9 +445,13 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
                 };
             }
             let save = app.remember_task_comment_agent(selected);
-            return Task::batch([save, load(app, target)]);
+            let task = load(app, target.clone());
+            if let Some(draft) = app.task_board.detail.comment_drafts.get_mut(&target) {
+                draft.reply.model.open = keep_open;
+            }
+            return Task::batch([save, task]);
         }
-        Action::Model(models::Action::Close) if comment_only => {
+        Action::Model(models::Action::Close) if comment_only || reply.request.is_some() => {
             reply.model.dismiss();
         }
         Action::Model(models::Action::Settings(settings)) if !comment_only && reply.model.open => {
@@ -444,6 +464,9 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
             let scope = preferences_scope(&crate::app::config::gateway_client_endpoint());
             if reply.scope.as_ref() != Some(&scope) {
                 return load(app, target);
+            }
+            if action == models::Action::Open {
+                reply.agent_picker.query.clear();
             }
             if reply.model.native_pending() && matches!(action, models::Action::Native(_)) {
                 return Task::none();

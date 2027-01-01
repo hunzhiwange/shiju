@@ -34,6 +34,7 @@ pub mod floating_files;
 
 pub mod work_sidebar;
 
+#[allow(clippy::too_many_arguments)]
 pub fn code_workspace<'a, M: Clone + 'static>(
     left: Element<'a, M>,
     resize: Option<Element<'a, M>>,
@@ -48,10 +49,47 @@ pub fn code_workspace<'a, M: Clone + 'static>(
     radius: f32,
     spacing: f32,
 ) -> Element<'a, M> {
+    code_workspace_with_backdrop(
+        left,
+        resize,
+        main,
+        overlay,
+        hover,
+        close_hover,
+        bottom,
+        width,
+        rail,
+        scale,
+        radius,
+        spacing,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn code_workspace_with_backdrop<'a, M: Clone + 'static>(
+    left: Element<'a, M>,
+    resize: Option<Element<'a, M>>,
+    main: Element<'a, M>,
+    overlay: Element<'a, M>,
+    hover: Option<Element<'a, M>>,
+    close_hover: M,
+    bottom: Option<Element<'a, M>>,
+    width: f32,
+    rail: f32,
+    scale: f32,
+    radius: f32,
+    spacing: f32,
+    transparent_backdrop: bool,
+) -> Element<'a, M> {
     let main = iced::widget::container(main).width(Length::Fill).height(Length::Fill);
     let base: Element<'a, M> = column![main].height(Length::Fill).into();
     let right = iced::widget::stack![base, overlay].width(Length::Fill).height(Length::Fill);
-    let right = chrome::right_column_chrome(right.into(), radius, false);
+    let right = if transparent_backdrop {
+        chrome::right_column_chrome_transparent(right.into(), radius)
+    } else {
+        chrome::right_column_chrome(right.into(), radius, false)
+    };
     let workspace = if let Some(resize) = resize {
         iced::widget::row![left, resize, right].spacing(spacing).into()
     } else {

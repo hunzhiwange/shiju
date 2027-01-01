@@ -151,6 +151,10 @@ fn run_action(terminal: &mut TerminalState, theme: &iced::Theme, project_path: O
             let message = TerminalMessage::Split(panes.instance.clone(), panes.focused, direction);
             super::panes::update(terminal, theme, project_path, focused, effects, message)
         }
+        ContentAction::AddNote(target) => {
+            target.submit(tab.term.selected_text());
+            Task::none()
+        }
         ContentAction::Copy => {
             let text = tab.term.selected_text();
             if text.is_empty() { Task::none() } else { iced::clipboard::write(text) }

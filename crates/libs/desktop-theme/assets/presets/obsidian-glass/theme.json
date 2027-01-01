@@ -1,0 +1,49 @@
+{
+  "id": "obsidian-glass",
+  "name": "黑曜石玻璃 Obsidian Glass",
+  "tagline": "深邃黑曜石画布，受光冰霜悬浮输入舱与星尘微光。",
+  "palette": {
+    "background": "#09090b",
+    "text": "#f1f3f8",
+    "primary": "#6ea8ff",
+    "success": "#4ade80",
+    "warning": "#f5b95b",
+    "danger": "#f87171"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "sidebar_bg": "sidebar_bg.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#121318",
+    "panel_border": "#262934",
+    "input_bg": "#15171e",
+    "input_border": "#2e3342",
+    "input_text": "#f1f3f8",
+    "button_bg": "#6ea8ff",
+    "button_text": "#09090b",
+    "radius_px": 14,
+    "panel_alpha": 206,
+    "chat_header_alpha": 188,
+    "chat_body_alpha": 196,
+    "chat_input_alpha": 216,
+    "glass_style": "liquid",
+    "blur_radius_px": 24,
+    "specular_intensity": 78,
+    "hairline_alpha": 9,
+    "ambient_glow": "frost_stardust",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 200,
+    "topbar_alpha": 190,
+    "modal_alpha": 236,
+    "sidebar_fade_px": 42,
+    "chrome_density": "minimal"
+  },
+  "icons": {
+    "family": "feather",
+    "stroke_style": "thin",
+    "tint_mode": "adaptive_glass"
+  }
+}

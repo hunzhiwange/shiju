@@ -94,8 +94,7 @@ async fn markdown_link_keeps_web_urls_intact_and_blocks_encoded_traversal() {
     let task = preview::update(&mut app, PreviewMessage::DocumentLink(url.into()));
     assert!(matches!(
         collect_task_messages(task).await.as_slice(),
-        [Message::View(ViewMessage::OpenUrlExternal(target))] if target == url
-    ));
+        [Message::View(__inner)] if matches!(__inner.as_ref(), ViewMessage::OpenUrlExternal(target) if target == url)));
 
     app.navigation_tabs.screen = Screen::Project;
     app.navigation_tabs.project_path = Some("/repo".into());
@@ -243,8 +242,7 @@ async fn reveal_tab_in_finder_uses_the_clicked_files_full_path() {
 
     assert!(matches!(
         collect_task_messages(task).await.as_slice(),
-        [Message::View(ViewMessage::OpenPathInFinder(target))] if target == &absolute
-    ));
+        [Message::View(__inner)] if matches!(__inner.as_ref(), ViewMessage::OpenPathInFinder(target) if target == &absolute)));
     assert!(app.navigation_tabs.preview_tab_menu_path.is_none());
 }
 
@@ -333,8 +331,8 @@ async fn open_file_in_work_mode_reveals_workspace_files() {
     assert!(collect_task_messages(task).await.iter().any(|message| {
         matches!(
             message,
-            Message::View(ViewMessage::WorkResourceModeSelected(WorkResourceMode::WorkspaceFiles))
-        )
+            Message::View(__inner)
+         if matches!(__inner.as_ref(), ViewMessage::WorkResourceModeSelected(WorkResourceMode::WorkspaceFiles)))
     }));
 
     desktop_navigation::panel::work_workspace::update(
@@ -657,7 +655,7 @@ fn switching_preview_tabs_in_focus_mode_saves_the_previous_file() {
     app.navigation_tabs.preview_tabs = vec![first, preview_tab("/tmp/b.txt", "b")];
     app.preview_state.preview_auto_save_mode = PreviewAutoSaveMode::OnFocusChange;
 
-    let task = app.update(Message::Preview(PreviewMessage::Select("/tmp/b.txt".into())));
+    let task = app.update(Message::Preview(Box::new(PreviewMessage::Select("/tmp/b.txt".into()))));
     assert!(has_scheduled_action(task));
     assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/tmp/b.txt"));
     assert!(!has_scheduled_action(save_for_project(&mut app, None, "/tmp/a.txt".into())));
@@ -677,8 +675,8 @@ fn only_main_window_unfocus_saves_all_parked_and_current_dirty_tabs() {
     app.navigation_tabs.preview_tabs.push(second);
     app.preview_state.preview_auto_save_mode = PreviewAutoSaveMode::OnWindowChange;
 
-    assert!(!has_scheduled_action(app.update(Message::View(ViewMessage::WindowUnfocused(iced::window::Id::unique())))));
-    assert!(has_scheduled_action(app.update(Message::View(ViewMessage::WindowUnfocused(main)))));
+    assert!(!has_scheduled_action(app.update(Message::View(Box::new(ViewMessage::WindowUnfocused(iced::window::Id::unique()))))));
+    assert!(has_scheduled_action(app.update(Message::View(Box::new(ViewMessage::WindowUnfocused(main))))));
     assert!(!has_scheduled_action(save_for_project(&mut app, None, "/tmp/a.txt".into())));
     assert!(!has_scheduled_action(save_for_project(&mut app, Some("/tmp/project"), "b.txt".into())));
 }

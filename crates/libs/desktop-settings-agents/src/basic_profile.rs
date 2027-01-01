@@ -49,10 +49,13 @@ pub fn view<'a>(
     });
     let description = column![
         settings_field_label(label("描述")),
-        settings_text_editor(&draft.description_editor)
-            .on_action(|action| message(AgentsMessage::ProfileDescriptionAction(action)))
-            .font(iced::Font::DEFAULT)
-            .height(120),
+        desktop_ui_controls::selectable_text::with_text_area_menu(
+            I18n::new(input.locale), &draft.description_editor,
+            settings_text_editor(&draft.description_editor)
+                .on_action(|action| message(AgentsMessage::ProfileDescriptionAction(action)))
+                .font(iced::Font::DEFAULT)
+                .height(120),
+        ),
     ]
     .spacing(6);
     let mut prompts =

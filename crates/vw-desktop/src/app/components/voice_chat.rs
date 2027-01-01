@@ -8,7 +8,7 @@ use iced::Element;
 use iced::widget::text;
 
 fn message(event: Event) -> Message {
-    Message::Voice(event)
+    Message::Voice(Box::new(event))
 }
 pub(crate) fn with_voice_chat<'a>(
     app: &'a App,

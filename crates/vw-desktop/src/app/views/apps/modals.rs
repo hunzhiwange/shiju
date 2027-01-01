@@ -7,7 +7,7 @@ use desktop_apps_ui::bookmark_modals::{self as domain, Event};
 #[cfg(test)]
 const WEB_BOOKMARK_COOKIE_CONFIG_EXAMPLE: &str = domain::WEB_BOOKMARK_COOKIE_CONFIG_EXAMPLE;
 fn message(event: Event) -> Message {
-    Message::View(match event {
+    Message::View(Box::new(match event {
         Event::WebBookmarkEditCancel => ViewMessage::WebBookmarkEditCancel,
         Event::WebBookmarkEditTitleChanged(value) => ViewMessage::WebBookmarkEditTitleChanged(value),
         Event::WebBookmarkEditUrlChanged(value) => ViewMessage::WebBookmarkEditUrlChanged(value),
@@ -23,7 +23,7 @@ fn message(event: Event) -> Message {
         Event::WebBookmarkWidthChanged(value) => ViewMessage::WebBookmarkWidthChanged(value),
         Event::WebBookmarkHeightChanged(value) => ViewMessage::WebBookmarkHeightChanged(value),
         Event::WebBookmarkAddSave => ViewMessage::WebBookmarkAddSave,
-    })
+    }))
 }
 fn input(app: &App, editing: bool) -> domain::Input<'_, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);

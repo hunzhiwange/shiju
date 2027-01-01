@@ -23,12 +23,12 @@ pub(crate) fn markdown_link_message(
     use desktop_chat_view::message_view::workspace_links::LinkEffect;
 
     match effect {
-        LinkEffect::OpenUrlExternal(url) => Message::View(ViewMessage::OpenUrlExternal(url)),
-        LinkEffect::OpenChatPath(path) => Message::View(ViewMessage::OpenChatPath(path)),
-        LinkEffect::Unresolved(path) => Message::View(ViewMessage::ChatPathKindResolved {
+        LinkEffect::OpenUrlExternal(url) => Message::View(Box::new(ViewMessage::OpenUrlExternal(url))),
+        LinkEffect::OpenChatPath(path) => Message::View(Box::new(ViewMessage::OpenChatPath(path))),
+        LinkEffect::Unresolved(path) => Message::View(Box::new(ViewMessage::ChatPathKindResolved {
             path,
             result: Err("无法确定本地路径的绝对位置".to_owned()),
-        }),
+        })),
         LinkEffect::None => Message::None,
     }
 }

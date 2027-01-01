@@ -494,7 +494,12 @@ async fn workbench_and_project_show_the_same_changes_above_the_commit_form() {
         })
         .collect();
 
-    let (actions, body) = super::workbench_view(&app.view());
+    let pane = super::WorkbenchView {
+        history: false,
+        show_summary: true,
+        focused_file: &None,
+    };
+    let (actions, body) = super::workbench_view(&app.view(), pane);
     let workbench = iced::widget::column![actions, body].into();
     for page in [super::view(&app.view()), workbench] {
         let mut form = FormScene::new(page, &mut renderer, 640);

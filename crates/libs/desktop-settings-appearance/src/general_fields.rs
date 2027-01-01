@@ -33,12 +33,6 @@ pub const LANGUAGE: GeneralSettingField = GeneralSettingField {
     id: "general-settings-language",
     keywords: &["locale", "界面语言"],
 };
-pub const APP_THEME: GeneralSettingField = GeneralSettingField {
-    label: "应用主题",
-    tab: GeneralSettingsTab::Interface,
-    id: "general-settings-app-theme",
-    keywords: &[],
-};
 pub const TASK_NOTIFICATION: GeneralSettingField = GeneralSettingField {
     label: "任务完成通知",
     tab: GeneralSettingsTab::Interface,
@@ -50,6 +44,33 @@ pub const CHAT_TIMEZONE: GeneralSettingField = GeneralSettingField {
     tab: GeneralSettingsTab::Interface,
     id: "general-settings-chat-timezone",
     keywords: &["timezone"],
+};
+pub const VISUAL_QUALITY_MODE: GeneralSettingField = GeneralSettingField {
+    label: "渲染质量",
+    tab: GeneralSettingsTab::Interface,
+    id: "general-settings-visual-quality-mode",
+    keywords: &[
+        "quality",
+        "blur",
+        "glass",
+        "transparency",
+        "极致玻璃",
+        "平衡流畅",
+        "降低透明度",
+        "视觉质感与性能",
+    ],
+};
+pub const WINDOW_BACKDROP_MODE: GeneralSettingField = GeneralSettingField {
+    label: "窗口原生毛玻璃",
+    tab: GeneralSettingsTab::Interface,
+    id: "general-settings-window-backdrop-mode",
+    keywords: &["backdrop", "vibrancy", "mica", "acrylic", "liquid glass", "毛玻璃", "跟随主题"],
+};
+pub const AMBIENT_GLOW: GeneralSettingField = GeneralSettingField {
+    label: "输入舱微光氛围",
+    tab: GeneralSettingsTab::Interface,
+    id: "general-settings-ambient-glow",
+    keywords: &["ambient", "glow", "stardust", "微光", "星尘", "氛围"],
 };
 pub const TERMINAL_SHELL: GeneralSettingField = GeneralSettingField {
     label: "终端 Shell",
@@ -130,9 +151,11 @@ pub const ALL: &[&GeneralSettingField] = &[
     &CLOSE_TO_TRAY,
     &SHIJU_CLOUD,
     &LANGUAGE,
-    &APP_THEME,
     &TASK_NOTIFICATION,
     &CHAT_TIMEZONE,
+    &VISUAL_QUALITY_MODE,
+    &WINDOW_BACKDROP_MODE,
+    &AMBIENT_GLOW,
     &TERMINAL_SHELL,
     &TERMINAL_THEME,
     &TERMINAL_FONT,

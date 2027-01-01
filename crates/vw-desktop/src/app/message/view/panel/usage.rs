@@ -6,13 +6,13 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let message = match message {
         ViewMessage::UsageCenter(event) => {
             let open_workspace = if matches!(&event, desktop_usage::center::event::Event::Load(_)) {
-                if app.navigation_tabs.screen == crate::app::Screen::ThirdPartyAgents
+                if crate::app::resource_tabs::apps::content_screen(app) == crate::app::Screen::ThirdPartyAgents
                     && crate::app::views::usage::center::is_visible(app)
                 {
                     return Task::none();
                 }
                 crate::app::components::third_party_settings::invalidate(app);
-                if app.navigation_tabs.screen != crate::app::Screen::ThirdPartyAgents
+                if crate::app::resource_tabs::apps::content_screen(app) != crate::app::Screen::ThirdPartyAgents
                     || app.navigation_panels.show_system_settings
                 {
                     super::apps::update(app, ViewMessage::OpenThirdPartyAgents)
@@ -74,9 +74,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     (session_id, turn_id, step_index, result)
                 },
                 |(session_id, turn_id, step_index, result)| {
-                    Message::View(ViewMessage::UsageTurnStepRawLoaded(
+                    Message::View(Box::new(ViewMessage::UsageTurnStepRawLoaded(
                         session_id, turn_id, step_index, result,
-                    ))
+                    )))
                 },
             )
         }

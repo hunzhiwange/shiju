@@ -35,7 +35,7 @@ pub(crate) fn resolve_native_menu_action(app: &App, action: NativeMenuAction) ->
             return None;
         }
         let id = app.main_windows.active_id().or(app.main_window_id)?;
-        return Some(Message::View(ViewMessage::NavigateHistory(direction, Some(id))));
+        return Some(Message::View(Box::new(ViewMessage::NavigateHistory(direction, Some(id)))));
     }
     desktop_navigation::native_menu::resolve_native_menu_action(&snapshot(app), action)
         .map(crate::app::components::top_bar::menus::map)

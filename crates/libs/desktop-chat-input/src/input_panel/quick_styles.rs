@@ -68,7 +68,14 @@ pub fn shiju_upgrade_button_style(
     }
 }
 
-pub use super::styles::popover_style as quick_message_menu_style;
+pub fn quick_message_menu_style(theme: &Theme) -> container::Style {
+    let surface = theme.extended_palette().background.base;
+    container::Style {
+        background: Some(Background::Color(Color { a: 1.0, ..surface.color })),
+        text_color: Some(surface.text),
+        ..super::styles::popover_style(theme)
+    }
+}
 
 pub fn quick_message_action_badge_style(theme: &Theme) -> container::Style {
     let palette = theme.extended_palette();

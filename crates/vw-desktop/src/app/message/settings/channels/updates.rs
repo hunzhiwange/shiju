@@ -8,8 +8,8 @@ pub(super) fn services(app: &App) -> Services {
 }
 pub(super) fn map_effect(effect: Effect) -> Message {
  match effect {
-  Effect::Channels(message) => Message::Settings(SettingsMessage::Channels(message)),
-  effect => Message::Settings(SettingsMessage::Channels(ChannelsMessage::Effect(Box::new(effect)))),
+  Effect::Channels(message) => Message::Settings(Box::new(SettingsMessage::Channels(message))),
+  effect => Message::Settings(Box::new(SettingsMessage::Channels(ChannelsMessage::Effect(Box::new(effect))))),
  }
 }
 pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
@@ -20,12 +20,12 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         return match *effect {
             Effect::Channels(message) => update(app, SettingsMessage::Channels(message)),
             Effect::Saved { tag, result } => {
-                Task::done(Message::Settings(SettingsMessage::AgentConfigSaved { tag, result }))
+                Task::done(Message::Settings(Box::new(SettingsMessage::AgentConfigSaved { tag, result })))
             }
             Effect::WeComDelivery(message) => super::wecom_delivery::update(app, message),
             Effect::After(delay, message) => crate::app::message::after(
                 delay,
-                Message::Settings(SettingsMessage::Channels(message)),
+                Message::Settings(Box::new(SettingsMessage::Channels(message))),
             ),
             Effect::Error(error) => app.show_message_toast(
                 crate::app::state::ToastKind::Error,

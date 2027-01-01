@@ -43,10 +43,13 @@ fn return_to_parent_session_pressed_emits_open_parent_when_parent_id_present() {
     assert_eq!(app.session_state.active_session_id.as_deref(), Some("child"));
 
     match return_to_parent_session_pressed(&app) {
-        Some(Message::Project(message::ProjectMessage::OpenProjectSessionPressed(path, id))) => {
-            assert_eq!(path, "/workspace/main");
-            assert_eq!(id, "parent-session");
-        }
+        Some(Message::Project(project)) => match *project {
+            message::ProjectMessage::OpenProjectSessionPressed(path, id) => {
+                assert_eq!(path, "/workspace/main");
+                assert_eq!(id, "parent-session");
+            }
+            other => panic!("expected OpenProjectSessionPressed, got {other:?}"),
+        },
         other => panic!("expected OpenProjectSessionPressed, got {other:?}"),
     }
 }

@@ -75,6 +75,16 @@ impl BrowserEvents {
         } = self;
         #[cfg(target_os = "macos")]
         match &event {
+            Event::UserEvent(UserEvent::BrowserVault(response)) => {
+                crate::macos_passwords::receive(response);
+                return;
+            }
+            Event::UserEvent(UserEvent::SetBrowserGroup(pids)) => {
+                if let Some(visibility) = embedded_visibility {
+                    visibility.set_browser_group(window, webview, pids);
+                }
+                return;
+            }
             Event::UserEvent(UserEvent::FrontmostApplicationChanged) => {
                 if let Some(visibility) = embedded_visibility {
                     visibility.sync(window, webview);

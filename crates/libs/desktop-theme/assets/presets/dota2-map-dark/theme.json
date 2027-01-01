@@ -1,0 +1,50 @@
+{
+  "id": "dota2-map-dark",
+  "name": "Dota 2 夜魇圣战",
+  "tagline": "TI10 败者组决赛第三局，Yatoro 的斯温在夜魇高地拿下五连绝世。",
+  "palette": {
+    "background": "#071326",
+    "text": "#eceff2",
+    "primary": "#74dafa",
+    "success": "#42bf74",
+    "warning": "#eda83e",
+    "danger": "#f25549"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#0b1b30",
+    "panel_border": "#284e74",
+    "input_bg": "#10263d",
+    "input_border": "#326287",
+    "input_text": "#eceff2",
+    "button_bg": "#116ba4",
+    "button_text": "#ffffff",
+    "radius_px": 6,
+    "panel_alpha": 216,
+    "chat_header_alpha": 138,
+    "chat_body_alpha": 194,
+    "chat_input_alpha": 224,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 58,
+    "hairline_alpha": 11,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 174,
+    "topbar_alpha": 214,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

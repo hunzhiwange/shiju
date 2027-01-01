@@ -1,5 +1,18 @@
 use super::*;
 
+#[cfg(target_os = "macos")]
+#[test]
+fn browser_group_updates_replace_or_clear_the_visible_processes() {
+    assert_eq!(
+        parse_stdin_event("browser-group 21 22"),
+        Some(UserEvent::SetBrowserGroup(vec![21, 22]))
+    );
+    assert_eq!(parse_stdin_event("browser-group"), Some(UserEvent::SetBrowserGroup(vec![])));
+    for invalid in ["0", "-1", "2147483648", "other"] {
+        assert_eq!(parse_stdin_event(&format!("browser-group 21 {invalid}")), None);
+    }
+}
+
 #[test]
 fn parse_stdin_event_accepts_resize_and_move() {
     assert_eq!(parse_stdin_event(" resize 640 480 "), Some(UserEvent::Resize(640, 480)));

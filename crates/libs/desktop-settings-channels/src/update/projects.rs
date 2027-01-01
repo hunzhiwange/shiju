@@ -3,7 +3,6 @@ use super::{Effect as Message, Services};
 use crate::messages::ChannelsMessage;
 use crate::state::ChannelsSettingsState;
 use iced::Task;
-use vw_api_project::ResolveProjectRequest;
 use vw_gateway_client::GatewayClient;
 
 fn tenant(client: &GatewayClient) -> Result<String, String> {
@@ -59,15 +58,10 @@ pub fn load(
         async move {
             let client = client?;
             let mut projects = Vec::with_capacity(choices.len());
+            let api = gateway_project::GatewayProjectClient::new(client.transport().clone());
             for (directory, name) in choices {
-                let response =
-                    gateway_project::GatewayProjectClient::new(client.transport().clone())
-                        .project_resolve(
-                            client.endpoint().tenant_scope(),
-                            &ResolveProjectRequest { directory, create_if_missing: true },
-                        )
-                        .await?;
-                projects.push((response.project.id.0, name));
+                let checkout = api.git_resolve(client.endpoint().tenant_scope(), &directory).await?;
+                projects.push((checkout.project_id.0, name));
             }
             Ok(projects)
         },

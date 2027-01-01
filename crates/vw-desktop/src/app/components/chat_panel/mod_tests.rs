@@ -77,6 +77,7 @@ async fn conversation_shell_renders_visual_regression_scenarios_without_panic() 
                 chat_body_path: Some(background),
                 chat_input_path: None,
                 chrome: crate::app::theme_catalog::ThemeChrome::default(),
+                ..Default::default()
             });
         }
 
@@ -166,7 +167,8 @@ async fn conversation_shell_renders_visual_regression_scenarios_without_panic() 
 
         let heights = rough_message_heights(&app.chat_view.chat);
         app.chat_view.chat_message_estimated_heights = heights.clone();
-        app.chat_view.chat_height_index = super::height_index::ChatHeightIndex::from_heights(&heights);
+        app.chat_view.chat_height_index =
+            super::height_index::ChatHeightIndex::from_heights(&heights);
         app.chat_view.chat_virtualizer = ChatVirtualizer::from_estimated_heights(&heights);
         app.chat_view.chat_virtualizer.set_viewport_height(520.0);
         app.rebuild_active_session_message_meta();
@@ -307,7 +309,8 @@ fn chat_panel_view_builds_empty_and_loading_session_states() {
 fn chat_panel_view_builds_started_message_window() {
     let (mut app, _) = App::new();
     app.session_state.active_session_id = Some("active".to_string());
-    app.chat_view.chat = vec![message(ChatRole::User, "question"), message(ChatRole::Assistant, "answer")];
+    app.chat_view.chat =
+        vec![message(ChatRole::User, "question"), message(ChatRole::Assistant, "answer")];
     app.chat_view.chat_virtualizer = ChatVirtualizer::from_estimated_heights(&[80.0, 80.0]);
     app.chat_view.chat_virtualizer.set_viewport_height(200.0);
 
@@ -321,7 +324,8 @@ fn chat_panel_switch_preserves_conversation_state() {
 
     let (mut app, _) = App::new();
     app.session_state.active_session_id = Some("active".to_string());
-    app.chat_view.chat = vec![message(ChatRole::User, "问题"), message(ChatRole::Assistant, "回答")];
+    app.chat_view.chat =
+        vec![message(ChatRole::User, "问题"), message(ChatRole::Assistant, "回答")];
     app.chat_view.chat_virtualizer = ChatVirtualizer::from_estimated_heights(&[80.0, 120.0]);
     app.chat_view.chat_virtualizer.set_viewport_height(100.0);
     app.chat_view.chat_virtualizer.set_scroll_top_px(40.0);

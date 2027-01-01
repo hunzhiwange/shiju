@@ -73,7 +73,9 @@ async fn help_rollout_05_keeps_credentials_and_validation_outside_help() {
         let messages = scene.click(&mut renderer, menu_item(row));
         assert!(match messages.as_slice() {
             [Message::CopyCode(text)] if copy => text == description,
-            [Message::View(ViewMessage::OpenUrlExternal(url))] if !copy => url == &expected_url,
+            [Message::View(view)] if !copy => {
+                matches!(view.as_ref(), ViewMessage::OpenUrlExternal(url) if url == &expected_url)
+            }
             _ => false,
         });
     }
@@ -90,8 +92,8 @@ async fn help_rollout_05_keeps_credentials_and_validation_outside_help() {
     let messages = scene.click(&mut renderer, save);
     assert!(matches!(
         messages.as_slice(),
-        [Message::Settings(SettingsMessage::ProviderConnectSubmit)]
-    ));
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::ProviderConnectSubmit)));
     drop(scene);
     for message in messages {
         let _ = app.update(message);
@@ -120,8 +122,8 @@ async fn help_rollout_05_keeps_credentials_and_validation_outside_help() {
         let messages = scene.click(&mut renderer, save);
         assert!(matches!(
             messages.as_slice(),
-            [Message::Settings(SettingsMessage::CustomProviderSave)]
-        ));
+            [Message::Settings(__inner)]
+         if matches!(__inner.as_ref(), SettingsMessage::CustomProviderSave)));
         drop(scene);
         for message in messages {
             let _ = app.update(message);
@@ -143,14 +145,14 @@ async fn help_rollout_05_keeps_credentials_and_validation_outside_help() {
     assert!(scene.click(&mut renderer, save).is_empty());
     assert!(matches!(
         scene.click(&mut renderer, cancel).as_slice(),
-        [Message::Settings(SettingsMessage::CustomProviderClose)]
-    ));
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::CustomProviderClose)));
 }
 
 fn background() -> Element<'static, Message> {
     iced::widget::button("Underlying settings")
         .width(iced::Length::Fill)
         .height(iced::Length::Fill)
-        .on_press(Message::Settings(SettingsMessage::ProvidersRefresh))
+        .on_press(Message::Settings(Box::new(SettingsMessage::ProvidersRefresh)))
         .into()
 }

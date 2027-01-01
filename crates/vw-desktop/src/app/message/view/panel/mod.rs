@@ -1,9 +1,10 @@
 mod apps;
-pub(crate) use apps::reset_usage_page;
+pub(crate) use apps::{refresh_third_party_agents, reset_usage_page};
 mod external;
 mod popovers;
 mod session_context_actions;
 mod settings;
+pub(crate) use settings::resolve_chat_workspace;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use settings::shutdown;
 pub(crate) mod tabs;
@@ -90,6 +91,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::SessionShareFinished(_)
         | ViewMessage::CopySessionMarkdown { .. }
         | ViewMessage::SessionMarkdownCopyLoaded(_)
+        | ViewMessage::SessionAction(_)
         | ViewMessage::CopySessionDirectory(_)
         | ViewMessage::ToggleSessionUnread { .. }
         | ViewMessage::MoveSessionToProject { .. }

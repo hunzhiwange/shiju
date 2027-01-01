@@ -7,11 +7,21 @@ use crate::app::{App, Message};
 use iced::Task;
 pub(super) fn tick(app: &mut App) -> Task<Message> {
     use desktop_voice_ui::message::voice_hotkeys::{self as policy, Poll};
+    let permissions = app.voice.insertion.permissions;
     let (actions, previous_error) = match policy::poll(&mut app.voice, app.shutdown_requested, crate::app::voice::preferences::load) {
         Poll::Skip => return Task::none(),
-        Poll::Cancel => return voice::update(app, Event::Cancel),
+        Poll::Cancel => {
+            app.request_window_redraw();
+            return voice::update(app, Event::Cancel);
+        }
         Poll::Actions { actions, previous_error } => (actions, previous_error),
     };
+    if !actions.is_empty()
+        || app.voice.hotkeys.error != previous_error
+        || app.voice.insertion.permissions != permissions
+    {
+        app.request_window_redraw();
+    }
     let mut tasks = vec![dispatch(app, actions)];
     if app.voice.hotkeys.error != previous_error
         && let Some(error) = app.voice.hotkeys.error.clone()

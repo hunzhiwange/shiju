@@ -5,7 +5,7 @@ use crate::app::components::system_settings_common::{
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::message::WorkProjectAccessEvent as Event;
 use desktop_task_board::work_views::{
@@ -22,8 +22,7 @@ pub(in crate::app) fn is_open(app: &App) -> bool {
 }
 
 fn state(app: &App) -> Option<&WorkProjectPropertiesState> {
-    if app.navigation_tabs.screen != Screen::TaskBoard || app.navigation_panels.show_system_settings
-    {
+    if !app.task_board_active() || app.navigation_panels.show_system_settings {
         return None;
     }
     app.task_board.work_project.as_ref().map(|project| &project.properties)

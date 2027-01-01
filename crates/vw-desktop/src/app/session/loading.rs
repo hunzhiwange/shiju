@@ -85,6 +85,7 @@ impl App {
         self.chat_view.chat.clear();
         self.chat_view.chat_message_ids.clear();
         self.chat_view.usage = TokenUsage::default();
+        self.chat_view.active_session_view_state = Default::default();
         self.invalidate_chat_ui_state();
 
         if let Some(project_path) = path.as_ref() {
@@ -109,7 +110,7 @@ impl App {
                 ),
                 anyhow::Error,
             >| match res {
-                Ok((sessions, previews, archived_session_ids)) => crate::app::Message::Project(
+                Ok((sessions, previews, archived_session_ids)) => crate::app::Message::Project(Box::new(
                     crate::app::message::project::ProjectMessage::SessionBootstrapLoaded {
                         gateway_user_generation,
                         restore_tab_at_generation,
@@ -118,8 +119,8 @@ impl App {
                         previews,
                         archived_session_ids,
                     },
-                ),
-                Err(err) => crate::app::Message::Project(
+                )),
+                Err(err) => crate::app::Message::Project(Box::new(
                     crate::app::message::project::ProjectMessage::SessionBootstrapLoaded {
                         gateway_user_generation,
                         restore_tab_at_generation,
@@ -128,7 +129,7 @@ impl App {
                         previews: std::collections::HashMap::new(),
                         archived_session_ids: std::collections::HashSet::new(),
                     },
-                ),
+                )),
             },
         )
     }

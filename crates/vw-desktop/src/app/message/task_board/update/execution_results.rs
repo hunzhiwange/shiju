@@ -14,18 +14,19 @@ fn persist_result_task_via_gateway(
                 .await
         },
         move |result| {
-            Message::TaskBoard(TaskBoardMessage::TaskResultPersistenceCompleted {
+            Message::TaskBoard(Box::new(TaskBoardMessage::TaskResultPersistenceCompleted {
                 project_path: result_project_path.clone(),
                 task_id: task_id.clone(),
                 result,
-            })
+            }))
         },
     )
 }
 
 pub(super) fn update(app: &mut crate::app::App, message: TaskBoardMessage) -> iced::Task<Message> {
+    let mut project_path = app.board_project().clone();
     let mut state = ResultState {
-        project_path: &mut app.navigation_tabs.project_path,
+        project_path: &mut project_path,
         task_board_tasks: &mut app.task_board.task_board_tasks,
         task_board_executor: &mut app.task_board.task_board_executor,
         task_board_settings: &mut app.task_board.task_board_settings,
@@ -51,7 +52,7 @@ pub(super) fn update(app: &mut crate::app::App, message: TaskBoardMessage) -> ic
             },
             ResultEffect::ScheduleTick => tasks.push(schedule_scheduler_tick_with_deadline(app)),
             ResultEffect::MergeStopped => app.push_localized_notification("批量合并已停止，请先处理当前合并失败", vec![]),
-            ResultEffect::Message(message) => tasks.push(iced::Task::done(Message::TaskBoard(message))),
+            ResultEffect::Message(message) => tasks.push(iced::Task::done(Message::TaskBoard(Box::new(message)))),
             ResultEffect::Persist { project_path, workflow_id, task, action_label } => tasks.push(persist_result_task_via_gateway(project_path, workflow_id, task, action_label)),
         }
     }

@@ -95,6 +95,26 @@ async fn collab_41_ime_candidate_and_multiline_tag() {
         let choose = scene.send(&mut r, &[key(Named::Tab, Code::Tab)], mouse::Cursor::Unavailable);
         drop(scene);
         apply(&mut app, choose);
+        use desktop_chat_input::input_panel::workbench_task_shortcut::{
+            CONFIRM_ID, FIRST_MODE_ID, FIXED_MODEL_ID,
+        };
+        for control in [FIRST_MODE_ID, FIXED_MODEL_ID, CONFIRM_ID] {
+            assert!(app.current_session_runtime().collaboration.mentions().is_empty());
+            let mut scene = Scene::new(panel(&app), &mut r, 480, 600, 1.5);
+            let target = iced::widget::Id::new(control);
+            let geometry = scene.geometry(&r, None);
+            let point = geometry
+                .controls
+                .iter()
+                .find(|(id, _, _)| id.as_ref() == Some(&target))
+                .unwrap()
+                .1
+                .center();
+            let messages = scene.click(&mut r, point);
+            drop(scene);
+            apply(&mut app, messages);
+        }
+        assert!(!app.input_suggestions.show_file_search);
         let runtime = app.current_session_runtime_ref().unwrap();
         assert_eq!(runtime.collaboration.mentions()[0].key, "review-x");
         let pos = runtime.input_editor.cursor().position;
@@ -102,6 +122,12 @@ async fn collab_41_ime_candidate_and_multiline_tag() {
         let mut scene = Scene::new(panel(&app), &mut r, 480, 600, 1.5);
         let g = scene.geometry(&r, Some(id.clone()));
         assert!(candidate != scene.draw(&mut r, &Theme::Dark, "zh-TW-tag"));
+        assert!(matches!(
+            scene
+                .send(&mut r, &[key(Named::Enter, Code::Enter)], mouse::Cursor::Unavailable)
+                .as_slice(),
+            [Message::Chat(__inner)]
+         if matches!(__inner.as_ref(), ChatMessage::SendPressed)));
         // Second line, just inside the shaped label following 讓@.
         let bounds = g.controls.iter().find(|(i, _, _)| i.as_ref() == Some(&id)).unwrap().1;
         let select = scene.click(&mut r, iced::Point::new(bounds.x + 54., bounds.y + 49.));
@@ -109,7 +135,7 @@ async fn collab_41_ime_candidate_and_multiline_tag() {
         apply(&mut app, select);
         assert_eq!(
             app.current_session_runtime_ref().unwrap().collaboration.selection_chars(),
-            7..11
+            11..11
         );
         let mut scene = Scene::new(panel(&app), &mut r, 480, 600, 1.5);
         scene.geometry(&r, Some(id));
@@ -280,7 +306,7 @@ async fn collab_41_approval_blocks_background() {
             iced::widget::button("background")
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .on_press(Message::Chat(ChatMessage::SendPressed))
+                .on_press(Message::Chat(Box::new(ChatMessage::SendPressed)))
                 .into()
         };
         let modal = with_permission_modal(
@@ -289,7 +315,7 @@ async fn collab_41_approval_blocks_background() {
             DesktopLocale::SimplifiedChinese,
             None,
             |event| {
-                Message::Chat(match event {
+                Message::Chat(Box::new(match event {
                     Permission::PermissionApproveOnce => ChatMessage::PermissionApproveOnce,
                     Permission::PermissionReject => ChatMessage::PermissionReject,
                     Permission::PermissionSelectRequest(id) => {
@@ -299,7 +325,7 @@ async fn collab_41_approval_blocks_background() {
                     Permission::PermissionApproveAllAlways => {
                         ChatMessage::PermissionApproveAllAlways
                     }
-                })
+                }))
             },
             base(),
         );
@@ -308,14 +334,14 @@ async fn collab_41_approval_blocks_background() {
         let point = scene.geometry(&r, None).label("仅此一次").center();
         assert!(matches!(
             scene.click(&mut r, point).as_slice(),
-            [Message::Chat(ChatMessage::PermissionApproveOnce)]
-        ));
+            [Message::Chat(__inner)]
+         if matches!(__inner.as_ref(), ChatMessage::PermissionApproveOnce)));
         let mut underlying = Scene::new(base(), &mut r, 900, 720, 1.);
         assert!(covered != underlying.draw(&mut r, &Theme::Light, "approval-background"));
         assert!(matches!(
             underlying.click(&mut r, point).as_slice(),
-            [Message::Chat(ChatMessage::SendPressed)]
-        ));
+            [Message::Chat(__inner)]
+         if matches!(__inner.as_ref(), ChatMessage::SendPressed)));
     })
     .await;
 }

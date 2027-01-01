@@ -51,7 +51,11 @@ pub(super) fn view<'a>(
             .on_action(|action| Message::Settings(S::CronJobEditPromptEditorAction(action)))
     };
     let editor = container(
-        editor.height(Length::Fixed(120.0)).style(|theme, _| chat_editor_style(theme, false, None)),
+        desktop_ui_controls::selectable_text::with_text_area_menu(
+            i18n,
+            if shell { &draft.command_editor } else { &draft.prompt_editor },
+            editor.height(Length::Fixed(120.0)).style(|theme, _| chat_editor_style(theme, false, None)),
+        ),
     )
     .padding(Padding::from(5).bottom(if shell { 5 } else { 0 }));
     if shell {

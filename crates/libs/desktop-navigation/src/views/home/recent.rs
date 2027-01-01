@@ -1,25 +1,28 @@
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Grid, Image, Space, button, column, container, hover, row, scrollable, text, tooltip,
+    Grid, Image, Space, button, column, container, opaque, row, scrollable, text, tooltip,
 };
-use iced::{Alignment, Background, Border, Color, Element, Length, Pixels, Point, Theme, Vector};
+use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Pixels, Point, Theme};
 
 use desktop_assets::assets::{self, Icon};
 use desktop_i18n::I18n;
+use desktop_ui_controls::glass::{
+    GlassElevation, GlassSurfaceConfig, ResolvedGlassTokens, glass_container_style, glass_surface,
+};
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
 use desktop_ui_controls::system_settings_common::{
-    settings_divider, settings_muted_text_style, settings_panel_style, settings_text_input,
-    with_settings_modal_escape,
+    settings_muted_text_style, settings_text_input, with_settings_modal_escape,
 };
-use desktop_ui_controls::tooltip::tooltip_dark_style;
+use desktop_ui_controls::tooltip::tooltip_glass_style;
 use desktop_workspace::project_message::edit_meta::RecentProjectMeta;
 use desktop_workspace::project_order::ProjectOrder;
 
 use super::common::{
-    home_cjk_emphasis_font, home_emphasis_font, icon_svg, is_dark_theme, parse_hex_color,
-    project_accent_color, project_avatar,
+    default_glass_tokens, glass_card_button_style, home_cjk_emphasis_font, home_emphasis_font,
+    icon_svg, is_dark_theme, parse_hex_color, project_accent_color, project_avatar,
+    with_card_specular,
 };
 
 const WORKSPACE_ICON_SIZE: f32 = 94.0;
@@ -80,6 +83,13 @@ pub struct State<'a> {
 }
 
 pub fn render_body<'a>(app: &State<'_>) -> Element<'a, Message> {
+    render_body_with_glass(app, None)
+}
+
+pub fn render_body_with_glass<'a>(
+    app: &State<'_>,
+    glass_tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let recent = if app.recent_projects.is_empty() {
         container(text(i18n.__("暂无最近项目")).size(14).style(settings_muted_text_style))
@@ -87,10 +97,10 @@ pub fn render_body<'a>(app: &State<'_>) -> Element<'a, Message> {
             .padding([24, 7])
             .into()
     } else {
-        render_recent_projects_body(app, i18n)
+        render_recent_projects_body(app, i18n, glass_tokens)
     };
     let section =
-        column![render_shortcuts(i18n, app), recent].spacing(18).width(Length::Fill);
+        column![render_shortcuts(i18n, app, glass_tokens), recent].spacing(18).width(Length::Fill);
 
     let mut body = scrollable(container(section).padding([18, 16]).width(Length::Fill))
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
@@ -101,7 +111,11 @@ pub fn render_body<'a>(app: &State<'_>) -> Element<'a, Message> {
     body.into()
 }
 
-fn render_shortcuts(i18n: I18n, app: &State<'_>) -> Element<'static, Message> {
+fn render_shortcuts(
+    i18n: I18n,
+    app: &State<'_>,
+    glass_tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'static, Message> {
     let window_width = app.window_width;
     let columns = if cfg!(not(target_arch = "wasm32")) && window_width >= 960.0 {
         4
@@ -114,16 +128,16 @@ fn render_shortcuts(i18n: I18n, app: &State<'_>) -> Element<'static, Message> {
         .width(WORKSPACE_ICON_SIZE)
         .height(WORKSPACE_ICON_SIZE);
     let recent_project = app.recent_projects.first();
-    let workspace = Grid::new()
-        .columns(columns)
-        .spacing(SHORTCUT_COLUMN_SPACING)
-        .height(Length::Shrink)
-        .push(workspace_card(
-            logo.into(),
-            i18n.__("识矩引擎"),
-            i18n.__("打开最近项目"),
-            recent_project.cloned().map(Message::OpenRecentPressed),
-        ));
+    let workspace =
+        Grid::new().columns(columns).spacing(SHORTCUT_COLUMN_SPACING).height(Length::Shrink).push(
+            workspace_card(
+                logo.into(),
+                i18n.__("识矩引擎"),
+                i18n.__("打开最近项目"),
+                recent_project.cloned().map(Message::OpenRecentPressed),
+                glass_tokens,
+            ),
+        );
 
     #[cfg(not(target_arch = "wasm32"))]
     let workspace = workspace
@@ -132,12 +146,14 @@ fn render_shortcuts(i18n: I18n, app: &State<'_>) -> Element<'static, Message> {
             i18n.__("我的工作台"),
             i18n.__("使用终端与智能体"),
             Message::OpenCliWorkbench,
+            glass_tokens,
         ))
         .push(workspace_card(
             shortcut_icon(Icon::GitBranch, iced::color!(0x2b8877), WORKSPACE_ICON_SIZE, 52.0),
             i18n.__("Git 工作台"),
             i18n.__("查看变更和分支"),
             Message::OpenGitWorkbench,
+            glass_tokens,
         ));
 
     let workspace = workspace.push(workspace_card(
@@ -145,12 +161,14 @@ fn render_shortcuts(i18n: I18n, app: &State<'_>) -> Element<'static, Message> {
         i18n.__("第三方智能体"),
         i18n.__("安装和管理智能体"),
         Message::OpenThirdPartyAgents,
+        glass_tokens,
     ));
 
     let tasks = column![compact_shortcut_card(
         shortcut_icon(Icon::Clock, iced::color!(0xc26420), APP_ICON_SIZE, 20.0),
         i18n.__("定时任务"),
         Message::OpenCron,
+        glass_tokens,
     )]
     .spacing(10)
     .width(Length::Fill);
@@ -159,6 +177,7 @@ fn render_shortcuts(i18n: I18n, app: &State<'_>) -> Element<'static, Message> {
         shortcut_icon(Icon::ClipboardCheck, iced::color!(0x3585d6), APP_ICON_SIZE, 20.0),
         i18n.__("任务池"),
         Message::OpenTaskPool,
+        glass_tokens,
     ));
 
     let apps = Grid::new()
@@ -170,6 +189,7 @@ fn render_shortcuts(i18n: I18n, app: &State<'_>) -> Element<'static, Message> {
             i18n.__("智能体"),
             i18n.__("配置智能体"),
             Message::OpenAgentSettings,
+            glass_tokens,
         ))
         .push(tasks);
 
@@ -180,6 +200,7 @@ fn render_shortcuts(i18n: I18n, app: &State<'_>) -> Element<'static, Message> {
             i18n.__("数字员工"),
             i18n.__("开始会话"),
             Message::OpenDigitalEmployees,
+            glass_tokens,
         ))
         .push(
             column![
@@ -187,11 +208,13 @@ fn render_shortcuts(i18n: I18n, app: &State<'_>) -> Element<'static, Message> {
                     shortcut_icon(Icon::Box, iced::color!(0x845ad5), APP_ICON_SIZE, 20.0),
                     i18n.__("识矩应用"),
                     Message::OpenShijuApps,
+                    glass_tokens,
                 ),
                 compact_shortcut_card(
                     shortcut_icon(Icon::Star, iced::color!(0xab780a), APP_ICON_SIZE, 20.0),
                     i18n.__("识矩技能"),
                     Message::OpenShijuSkills,
+                    glass_tokens,
                 ),
             ]
             .spacing(10)
@@ -210,9 +233,10 @@ fn shortcut_icon(
     diameter: f32,
     icon_size: f32,
 ) -> Element<'static, Message> {
-    container(icon_svg(icon, icon_size).style(move |_theme: &Theme, _| iced::widget::svg::Style {
-        color: Some(accent),
-    }))
+    container(
+        icon_svg(icon, icon_size)
+            .style(move |_theme: &Theme, _| iced::widget::svg::Style { color: Some(accent) }),
+    )
     .center(diameter)
     .style(move |_theme: &Theme| iced::widget::container::Style {
         background: Some(accent.scale_alpha(0.14).into()),
@@ -227,24 +251,37 @@ fn workspace_card(
     title: &'static str,
     description: &'static str,
     action: impl Into<Option<Message>>,
+    glass_tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
+    let muted_color = glass_tokens.map(|tokens| tokens.text_muted);
     let details = column![
         text(title)
             .size(24)
             .line_height(Pixels(28.0))
             .wrapping(text::Wrapping::WordOrGlyph)
             .font(home_cjk_emphasis_font()),
-        text(description).size(16).line_height(Pixels(20.0)).style(settings_muted_text_style),
+        text(description).size(16).line_height(Pixels(20.0)).style(move |theme: &Theme| {
+            muted_color.map_or_else(
+                || settings_muted_text_style(theme),
+                |color| text::Style { color: Some(color) },
+            )
+        }),
     ]
     .spacing(3)
     .width(Length::Fill);
-    shortcut_panel(row![icon, details].spacing(10).align_y(Alignment::Center), [14, 12], action.into())
+    shortcut_panel(
+        row![icon, details].spacing(10).align_y(Alignment::Center),
+        [14, 12],
+        action.into(),
+        glass_tokens,
+    )
 }
 
 fn compact_shortcut_card(
     icon: Element<'static, Message>,
     title: &'static str,
     action: Message,
+    glass_tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
     let content = row![
         icon,
@@ -256,50 +293,42 @@ fn compact_shortcut_card(
     ]
     .spacing(7)
     .align_y(Alignment::Center);
-    shortcut_panel(content, [10, 10], Some(action))
+    shortcut_panel(content, [10, 10], Some(action), glass_tokens)
 }
 
 fn shortcut_panel(
     content: impl Into<Element<'static, Message>>,
     padding: [u16; 2],
     action: Option<Message>,
+    glass_tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
-    let card = button(content)
-        .width(Length::Fill)
-        .padding(padding)
-        .on_press_maybe(action)
-        .style(|theme: &Theme, status| {
-            let panel = settings_panel_style(theme);
-            let mut border = panel.border;
-            match status {
-                button::Status::Hovered => border.color = theme.palette().primary.scale_alpha(0.45),
-                button::Status::Pressed => border.color = theme.palette().primary,
-                _ => {}
-            }
-            button::Style {
-                background: panel.background,
-                text_color: theme.palette().text,
-                border,
-                shadow: panel.shadow,
-                snap: panel.snap,
-            }
-        });
-    let highlight =
-        container(Space::new()).width(Length::Fill).height(Length::Fill).style(|theme: &Theme| {
-            let opacity = if is_dark_theme(theme) { 0.14 } else { 0.07 };
-            iced::widget::container::Style {
-                background: Some(theme.palette().primary.scale_alpha(opacity).into()),
-                border: Border {
-                    radius: settings_panel_style(theme).border.radius,
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-        });
-    hover(card, highlight)
+    let radius = glass_tokens.map_or(18.0, |tokens| tokens.radius_lg.max(16.0));
+    let tokens_copy = glass_tokens.cloned();
+    let card = button(content).width(Length::Fill).padding(padding).on_press_maybe(action).style(
+        move |theme: &Theme, status| match &tokens_copy {
+            Some(tokens) => glass_card_button_style(tokens, theme, status, radius, None, false),
+            None => glass_card_button_style(
+                &default_glass_tokens(theme),
+                theme,
+                status,
+                radius,
+                None,
+                false,
+            ),
+        },
+    );
+    if let Some(tokens) = glass_tokens {
+        with_card_specular(card.into(), tokens, radius)
+    } else {
+        card.into()
+    }
 }
 
-fn render_recent_projects_body<'a>(app: &State<'_>, i18n: I18n) -> Element<'a, Message> {
+fn render_recent_projects_body<'a>(
+    app: &State<'_>,
+    i18n: I18n,
+    glass_tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'a, Message> {
     let query = app.search_query.unwrap_or_default().trim().to_lowercase();
     let mut projects: Vec<_> = app
         .recent_projects
@@ -316,25 +345,25 @@ fn render_recent_projects_body<'a>(app: &State<'_>, i18n: I18n) -> Element<'a, M
     if let Some(order) = app.project_order {
         order.sort(&mut projects, |(path, _)| path);
     }
+    let count_tokens = glass_tokens.cloned();
     let recent_count = container(
         text(i18n.format("%u 个项目", &[projects.len().into()]).expect("valid project count"))
             .size(11),
     )
     .padding([5, 10])
-    .style(|theme: &Theme| {
-        let palette = theme.extended_palette();
+    .style(move |theme: &Theme| {
+        let resolved;
+        let tokens = match &count_tokens {
+            Some(tokens) => tokens,
+            None => {
+                resolved = default_glass_tokens(theme);
+                &resolved
+            }
+        };
         iced::widget::container::Style {
-            background: Some(Background::Color(if is_dark_theme(theme) {
-                palette.background.weak.color.scale_alpha(0.48)
-            } else {
-                Color::WHITE.scale_alpha(0.78)
-            })),
-            border: Border {
-                width: 1.0,
-                color: palette.background.strong.color.scale_alpha(0.68),
-                radius: 999.0.into(),
-            },
-            text_color: Some(theme.palette().text.scale_alpha(0.72)),
+            background: Some(Background::Color(tokens.glass_card_bottom)),
+            border: Border { width: 1.0, color: tokens.hairline, radius: 999.0.into() },
+            text_color: Some(tokens.text_muted),
             ..Default::default()
         }
     });
@@ -351,7 +380,9 @@ fn render_recent_projects_body<'a>(app: &State<'_>, i18n: I18n) -> Element<'a, M
             1
         };
         Grid::with_children(
-            projects.into_iter().map(|(path, name)| recent_project_row(app, path, name)),
+            projects
+                .into_iter()
+                .map(|(path, name)| recent_project_row(app, path, name, glass_tokens)),
         )
         .columns(columns)
         .spacing(10)
@@ -369,22 +400,26 @@ fn render_recent_projects_body<'a>(app: &State<'_>, i18n: I18n) -> Element<'a, M
         .padding([4, 6])
         .style(icon_btn_style)
         .on_press(Message::SearchToggled);
+    let tip_tokens = glass_tokens.cloned();
     let search_button =
         tooltip(search_button, text(search_tooltip).size(12), tooltip::Position::Bottom)
             .gap(5)
             .padding(8)
-            .style(tooltip_dark_style);
+            .style(move |theme: &Theme| match &tip_tokens {
+                Some(tokens) => tooltip_glass_style(tokens),
+                None => tooltip_glass_style(&default_glass_tokens(theme)),
+            });
+    let subtitle_color = glass_tokens.map(|tokens| tokens.text_muted);
     let heading = row![
         column![
-            row![
-                text(i18n.__("最近项目")).size(15).font(home_cjk_emphasis_font()),
-                search_button,
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center),
+            row![text(i18n.__("最近项目")).size(15).font(home_cjk_emphasis_font()), search_button,]
+                .spacing(6)
+                .align_y(Alignment::Center),
             text(i18n.__("继续最近的工作区入口，并直接处理常用操作。")).size(12).style(
-                |theme: &Theme| iced::widget::text::Style {
-                    color: Some(theme.palette().text.scale_alpha(0.62)),
+                move |theme: &Theme| iced::widget::text::Style {
+                    color: Some(
+                        subtitle_color.unwrap_or_else(|| default_glass_tokens(theme).text_muted),
+                    ),
                 }
             ),
         ]
@@ -407,7 +442,12 @@ fn render_recent_projects_body<'a>(app: &State<'_>, i18n: I18n) -> Element<'a, M
     section.push(recent_list).into()
 }
 
-fn recent_project_row<'a>(app: &State<'_>, path: &str, name: String) -> Element<'a, Message> {
+fn recent_project_row<'a>(
+    app: &State<'_>,
+    path: &str,
+    name: String,
+    glass_tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'a, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let project_meta = app.recent_projects_meta.iter().find(|meta| meta.path == path);
     let custom_icon = project_meta.and_then(|meta| meta.icon.as_deref());
@@ -430,31 +470,36 @@ fn recent_project_row<'a>(app: &State<'_>, path: &str, name: String) -> Element<
     .padding([4, 10])
     .style(move |theme: &Theme| iced::widget::container::Style {
         background: Some(Background::Color(if is_dark_theme(theme) {
-            accent.scale_alpha(if selected { 0.28 } else { 0.16 })
+            accent.scale_alpha(if selected { 0.24 } else { 0.14 })
         } else {
-            accent.scale_alpha(if selected { 0.14 } else { 0.10 })
+            accent.scale_alpha(if selected { 0.14 } else { 0.09 })
         })),
         border: Border {
             width: 1.0,
-            color: accent.scale_alpha(if is_dark_theme(theme) { 0.34 } else { 0.22 }),
+            color: accent.scale_alpha(if is_dark_theme(theme) { 0.30 } else { 0.20 }),
             radius: 999.0.into(),
         },
         text_color: Some(if selected { accent } else { accent.scale_alpha(0.92) }),
         ..Default::default()
     });
 
+    let name_font = if name.is_ascii() { home_emphasis_font() } else { home_cjk_emphasis_font() };
+    let primary_text = glass_tokens.map(|tokens| tokens.text_primary);
+    let muted_text = glass_tokens.map(|tokens| tokens.text_muted);
     let meta = column![
         row![
             text(name.clone())
                 .size(14)
-                .font(home_emphasis_font())
+                .font(name_font)
                 .wrapping(text::Wrapping::WordOrGlyph)
-                .style(|theme: &Theme| {
-                    let color = if is_dark_theme(theme) {
-                        theme.extended_palette().background.base.text
-                    } else {
-                        theme.palette().text
-                    };
+                .style(move |theme: &Theme| {
+                    let color = primary_text.unwrap_or_else(|| {
+                        if is_dark_theme(theme) {
+                            theme.extended_palette().background.base.text
+                        } else {
+                            theme.palette().text
+                        }
+                    });
                     text::Style { color: Some(color) }
                 }),
             status_badge,
@@ -464,12 +509,8 @@ fn recent_project_row<'a>(app: &State<'_>, path: &str, name: String) -> Element<
         .wrap()
         .vertical_spacing(4),
         text(path.to_string()).size(11).wrapping(text::Wrapping::WordOrGlyph).style(
-            |theme: &Theme| {
-                let color = if is_dark_theme(theme) {
-                    theme.palette().text.scale_alpha(0.68)
-                } else {
-                    theme.extended_palette().secondary.base.text
-                };
+            move |theme: &Theme| {
+                let color = muted_text.unwrap_or_else(|| default_glass_tokens(theme).text_muted);
                 text::Style { color: Some(color) }
             }
         ),
@@ -488,17 +529,19 @@ fn recent_project_row<'a>(app: &State<'_>, path: &str, name: String) -> Element<
                 })),
                 border: Border {
                     width: 1.0,
-                    color: accent.scale_alpha(if is_dark_theme(theme) { 0.38 } else { 0.22 }),
+                    color: accent.scale_alpha(if is_dark_theme(theme) { 0.34 } else { 0.20 }),
                     radius: 999.0.into(),
                 },
                 text_color: Some(accent),
                 ..Default::default()
             });
 
+    let card_radius = 18.0;
+    let card_tokens = glass_tokens.cloned();
     let card = button(
         container(
             row![
-                project_avatar(&name, path, custom_icon, custom_color, 48.0),
+                project_avatar(&name, path, custom_icon, custom_color, 20.0),
                 container(meta).width(Length::Fill),
                 open_tag,
             ]
@@ -509,58 +552,29 @@ fn recent_project_row<'a>(app: &State<'_>, path: &str, name: String) -> Element<
     )
     .on_press(Message::OpenRecentPressed(path.to_string()))
     .width(Length::Fill)
-    .style(move |theme: &Theme, status| {
-        let palette = theme.extended_palette();
-        let hovered = matches!(status, iced::widget::button::Status::Hovered);
-        let pressed = matches!(status, iced::widget::button::Status::Pressed);
-        let dark = is_dark_theme(theme);
-
-        iced::widget::button::Style {
-            background: Some(Background::Color(if dark {
-                if pressed {
-                    palette.background.weak.color.scale_alpha(0.92)
-                } else {
-                    palette.background.base.color.scale_alpha(if selected { 0.98 } else { 0.90 })
-                }
-            } else if pressed {
-                Color::WHITE.scale_alpha(0.98)
-            } else {
-                Color::WHITE.scale_alpha(if selected { 0.98 } else { 0.92 })
-            })),
-            border: Border {
-                width: 1.0,
-                color: if selected {
-                    accent.scale_alpha(if dark { 0.56 } else { 0.28 })
-                } else if hovered {
-                    accent.scale_alpha(if dark { 0.32 } else { 0.18 })
-                } else {
-                    palette.background.strong.color.scale_alpha(if dark { 0.72 } else { 0.36 })
-                },
-                radius: 18.0.into(),
-            },
-            shadow: iced::Shadow {
-                color: if selected {
-                    accent.scale_alpha(if dark { 0.20 } else { 0.10 })
-                } else {
-                    Color::BLACK.scale_alpha(if hovered {
-                        if dark { 0.14 } else { 0.07 }
-                    } else if dark {
-                        0.08
-                    } else {
-                        0.04
-                    })
-                },
-                offset: Vector::new(0.0, if hovered || selected { 10.0 } else { 4.0 }),
-                blur_radius: if hovered || selected { 20.0 } else { 10.0 },
-            },
-            text_color: theme.palette().text,
-            ..Default::default()
+    .style(move |theme: &Theme, status| match &card_tokens {
+        Some(tokens) => {
+            glass_card_button_style(tokens, theme, status, card_radius, Some(accent), selected)
         }
+        None => glass_card_button_style(
+            &default_glass_tokens(theme),
+            theme,
+            status,
+            card_radius,
+            Some(accent),
+            selected,
+        ),
     });
+
+    let card: Element<'a, Message> = if let Some(tokens) = glass_tokens {
+        with_card_specular(card.into(), tokens, card_radius)
+    } else {
+        card.into()
+    };
 
     let project_path = path.to_owned();
     let card: Element<'a, Message> = RightClickArea::new(
-        card.into(),
+        card,
         Box::new(move |point| {
             Message::ProjectMenu(ProjectMenuMessage::Open(project_path.clone(), point))
         }),
@@ -569,7 +583,7 @@ fn recent_project_row<'a>(app: &State<'_>, path: &str, name: String) -> Element<
     if let Some((menu_path, point)) = app.project_menu
         && menu_path == path
     {
-        PointBelowOverlay::new(card, project_menu(i18n, path, pinned))
+        PointBelowOverlay::new(card, project_menu(i18n, path, pinned, glass_tokens))
             .show(true)
             .anchor(*point)
             .close_on_target_click(true)
@@ -581,7 +595,32 @@ fn recent_project_row<'a>(app: &State<'_>, path: &str, name: String) -> Element<
     }
 }
 
-fn project_menu(i18n: I18n, path: &str, pinned: Option<bool>) -> Element<'static, Message> {
+fn project_menu_glass_style(tokens: &ResolvedGlassTokens) -> container::Style {
+    glass_container_style(tokens, GlassElevation::Elevated, tokens.radius_md.max(12.0))
+}
+
+fn project_menu_style(theme: &Theme) -> container::Style {
+    project_menu_glass_style(&default_glass_tokens(theme))
+}
+
+fn menu_hairline_divider(glass_tokens: Option<&ResolvedGlassTokens>) -> Element<'static, Message> {
+    let color = glass_tokens.map(|tokens| tokens.hairline);
+    container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
+        .style(move |theme: &Theme| container::Style {
+            background: Some(Background::Color(
+                color.unwrap_or_else(|| default_glass_tokens(theme).hairline),
+            )),
+            ..Default::default()
+        })
+        .into()
+}
+
+fn project_menu(
+    i18n: I18n,
+    path: &str,
+    pinned: Option<bool>,
+    glass_tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'static, Message> {
     let action = |icon, label, message| {
         button(
             row![icon_svg(icon, 15.0).style(icon_btn_svg_style), text(label).size(13)]
@@ -599,11 +638,8 @@ fn project_menu(i18n: I18n, path: &str, pinned: Option<bool>) -> Element<'static
     ]
     .spacing(3);
     if let Some(label) = desktop_i18n::file_manager::open_directory_label() {
-        items = items.push(action(
-            Icon::FolderOpen,
-            i18n.__(label),
-            ProjectMenuAction::OpenDirectory,
-        ));
+        items =
+            items.push(action(Icon::FolderOpen, i18n.__(label), ProjectMenuAction::OpenDirectory));
     }
     if let Some(pinned) = pinned {
         items = items.push(action(
@@ -613,27 +649,32 @@ fn project_menu(i18n: I18n, path: &str, pinned: Option<bool>) -> Element<'static
         ));
     }
     if !desktop_workspace::projects::is_builtin_workspace_project(path) {
-        items = items.push(settings_divider()).push(action(
+        items = items.push(menu_hairline_divider(glass_tokens)).push(action(
             Icon::Trash,
             i18n.__("删除"),
             ProjectMenuAction::Delete,
         ));
     }
-    container(items)
-        .width(196)
-        .padding(5)
-        .style(|theme| iced::widget::container::Style {
-            background: Some(theme.palette().background.into()),
-            ..settings_panel_style(theme)
-        })
-        .into()
+    if let Some(tokens) = glass_tokens {
+        let config = GlassSurfaceConfig {
+            elevation: GlassElevation::Elevated,
+            radius: tokens.radius_md.max(12.0),
+            show_top_specular: true,
+            padding: Padding::from(5),
+            ..Default::default()
+        };
+        let surface = glass_surface(container(items).width(Length::Fill).into(), tokens, config);
+        return opaque(container(surface).width(196));
+    }
+    opaque(container(items).width(196).padding(5).style(project_menu_style))
 }
 
 fn recent_project_name(app: &State<'_>, index: usize, path: &str) -> String {
     if let Some(name) = app.recent_projects_edits.get(index).map(|name| name.trim())
-        && !name.is_empty() {
-            return name.to_owned();
-        }
+        && !name.is_empty()
+    {
+        return name.to_owned();
+    }
 
     if let Some(meta) = app.recent_projects_meta.iter().find(|meta| meta.path == path) {
         let name = meta.name.trim();

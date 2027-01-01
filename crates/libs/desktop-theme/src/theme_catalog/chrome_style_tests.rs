@@ -109,11 +109,7 @@ fn chrome_style_applies_default_alpha_with_wallpaper() {
     let with_wallpaper = ActiveThemeSkin {
         theme_id: "wallpaper-theme".to_string(),
         background_path: Some(PathBuf::from("/tmp/vibe-window-wallpaper.png")),
-        cover_path: None,
-        chat_header_path: None,
-        chat_body_path: None,
-        chat_input_path: None,
-        chrome: ThemeChrome::default(),
+        ..ActiveThemeSkin::default()
     };
     let overrides = resolve_chrome_style_from_skin(Some(&with_wallpaper), &theme);
 
@@ -149,25 +145,15 @@ fn chrome_style_applies_default_alpha_with_wallpaper() {
     let explicit = ActiveThemeSkin {
         theme_id: "wallpaper-theme".to_string(),
         background_path: Some(PathBuf::from("/tmp/vibe-window-wallpaper.png")),
-        cover_path: None,
-        chat_header_path: None,
-        chat_body_path: None,
-        chat_input_path: None,
         chrome: ThemeChrome { panel_alpha: Some(100), ..ThemeChrome::default() },
+        ..ActiveThemeSkin::default()
     };
     let explicit_overrides = resolve_chrome_style_from_skin(Some(&explicit), &theme);
     assert!((explicit_overrides.panel_alpha.expect("explicit") - 100.0 / 255.0).abs() < 1.0e-5);
     assert!((explicit_overrides.input_bg.expect("input_bg").a - 100.0 / 255.0).abs() < 1.0e-5);
 
-    let no_wallpaper = ActiveThemeSkin {
-        theme_id: "plain-theme".to_string(),
-        background_path: None,
-        cover_path: None,
-        chat_header_path: None,
-        chat_body_path: None,
-        chat_input_path: None,
-        chrome: ThemeChrome::default(),
-    };
+    let no_wallpaper =
+        ActiveThemeSkin { theme_id: "plain-theme".to_string(), ..ActiveThemeSkin::default() };
     assert_eq!(
         resolve_chrome_style_from_skin(Some(&no_wallpaper), &theme),
         ChromeStyleOverrides::default()

@@ -2,12 +2,12 @@ use crate::app::{App, Message, i18n::I18n, message::ChatMessage};
 use iced::Element;
 use desktop_chat_input::input_panel::acp_options as shared;
 fn emit(action: shared::Action) -> Message {
-    Message::Chat(match action {
+    Message::Chat(Box::new(match action {
         shared::Action::AcpOptionsOpen => ChatMessage::AcpOptionsOpen,
         shared::Action::AcpOptionsClose => ChatMessage::AcpOptionsClose,
         shared::Action::AcpOptionSelected(selection) => ChatMessage::AcpOptionSelected(selection),
         shared::Action::AcpModelSourceSelected(source) => ChatMessage::AcpModelSourceSelected(source),
-    })
+    }))
 }
 pub(super) fn state<'a>(app: &App, runtime: &'a crate::app::state::SessionRuntimeState) -> shared::OptionsState<'a> {
     shared::OptionsState {
@@ -18,14 +18,8 @@ pub(super) fn state<'a>(app: &App, runtime: &'a crate::app::state::SessionRuntim
             || !runtime.request_lifecycle.queue.is_empty(),
         acp_options_pending: runtime.acp_options_state.pending || runtime.acp_options_state.native.native_pending() || runtime.full_access_saving,
         source_pending: runtime.acp_options_state.source_pending.is_some(),
-        full_access_enabled: runtime.full_access_enabled,
+        full_access_enabled: app.current_session_full_access(),
     }
-}
-pub(super) fn entry<'a>(app: &'a App, runtime: Option<&crate::app::state::SessionRuntimeState>) -> Option<Element<'a, Message>> {
-    let runtime = runtime.filter(|runtime| runtime.acp_agent.is_some() && !runtime.is_employee_chat())?;
-    shared::entry(I18n::new(app.general_settings.desktop_locale), true,
-        !runtime.request_lifecycle.is_requesting && !runtime.full_access_saving
-            && !runtime.acp_options_state.pending && !runtime.acp_options_state.native.native_pending() && runtime.acp_options_state.source_pending.is_none(), emit)
 }
 pub(super) fn reasoning_control(app: &App, runtime: &crate::app::state::SessionRuntimeState) -> Option<Element<'static, Message>> {
     if runtime.acp_model_source == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal {
@@ -68,11 +62,22 @@ fn source_controls_for<'a>(app: &'a App, runtime: &crate::app::state::SessionRun
     }
     source
 }
+pub(super) fn can_change_permissions(
+    app: &App,
+    runtime: &crate::app::state::SessionRuntimeState,
+) -> bool {
+    super::send_controls::has_permission_context(app)
+        && !runtime.request_lifecycle.is_requesting
+        && !runtime.full_access_saving
+        && !runtime.acp_options_state.pending
+        && !runtime.acp_options_state.native.native_pending()
+        && runtime.acp_options_state.source_pending.is_none()
+}
+
 pub(crate) fn with_modal<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let Some(runtime) = app.current_session_runtime_ref().filter(|r| r.acp_options_state.open && r.acp_agent.is_some()) else { return base; };
     let input = state(app, runtime);
-    let can_change = super::send_controls::has_permission_context(app) && !runtime.request_lifecycle.is_requesting
-        && !runtime.full_access_saving && !runtime.acp_options_state.pending && !runtime.acp_options_state.native.native_pending() && runtime.acp_options_state.source_pending.is_none();
+    let can_change = can_change_permissions(app, runtime);
     shared::with_session_modal(&input, app.current_session_has_started(), base, can_change, source_controls_for(app, runtime), emit, super::send_controls::map)
 }
 #[cfg(test)]

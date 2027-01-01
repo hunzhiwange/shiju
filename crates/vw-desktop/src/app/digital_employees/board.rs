@@ -71,7 +71,7 @@ pub(super) fn account_reset(state: &State) -> Board {
 
 pub(crate) fn subscription(app: &App) -> Subscription<Message> {
     let board = &app.digital_employees.board;
-    if app.navigation_tabs.screen != Screen::DigitalEmployees
+    if crate::app::resource_tabs::apps::content_screen(app) != Screen::DigitalEmployees
         || app.digital_employees.page != Page::Board
         || board.task_view
         || !board.tour
@@ -82,7 +82,7 @@ pub(crate) fn subscription(app: &App) -> Subscription<Message> {
 }
 
 pub(super) fn message(event: BoardEvent) -> Message {
-    Message::DigitalEmployees(Event::Board(event))
+    Message::DigitalEmployees(Box::new(Event::Board(event)))
 }
 
 pub(super) fn update(app: &mut App, event: BoardEvent) -> Task<Message> {

@@ -41,17 +41,39 @@ pub(crate) fn process_lsp_hover_timers(app: &mut App) {
     let (tabs, _) = document_slots(&mut app.navigation_tabs, resource.as_deref());
     domain::process_lsp_hover_timers(&mut app.preview_state.lsp_hover_anchor, &mut app.preview_state.lsp_hover_hide_deadline, &mut app.preview_state.lsp_hover_pending, &mut app.preview_state.lsp_overlay, &mut app.preview_state.lsp_overlay_path, tabs);
 }
-pub(crate) fn drain_lsp_events(app: &mut App) -> Task<Message> {
+pub(crate) fn drain_lsp_events(app: &mut App) -> (Task<Message>, bool) {
     let mut notifications = Vec::new();
     let resource = crate::app::resource_tabs::active_file_path(app).map(str::to_owned);
     let (tabs, active) = document_slots(&mut app.navigation_tabs, resource.as_deref());
-    let result = domain::drain_lsp_events(active, &mut app.lsp_events, &mut app.preview_state.lsp_hover_anchor, &mut app.preview_state.lsp_hover_hide_deadline, &mut app.preview_state.lsp_hover_pending, &mut app.preview_state.lsp_overlay, &mut app.preview_state.lsp_overlay_path, &mut app.preview_state.lsp_progress, &mut app.preview_state.lsp_status, &mut app.preview_state.lsp_status_message, &mut notifications, &mut app.preview_state.pending_preview_goto, tabs);
-    for (source, arguments) in notifications { app.push_localized_notification(source, arguments); }
-    Task::batch(result.into_iter().map(|path| Task::done(if resource.is_some() {
-        crate::app::resource_tabs::message(crate::app::resource_tabs::Event::OpenEditorPath(path))
-    } else {
-        Message::Preview(PreviewMessage::Open(path))
-    })))
+    let (jumps, changed) = domain::drain_lsp_events(
+        active,
+        &mut app.lsp_events,
+        &mut app.preview_state.lsp_hover_anchor,
+        &mut app.preview_state.lsp_hover_hide_deadline,
+        &mut app.preview_state.lsp_hover_pending,
+        &mut app.preview_state.lsp_overlay,
+        &mut app.preview_state.lsp_overlay_path,
+        &mut app.preview_state.lsp_progress,
+        &mut app.preview_state.lsp_status,
+        &mut app.preview_state.lsp_status_message,
+        &mut notifications,
+        &mut app.preview_state.pending_preview_goto,
+        tabs,
+    );
+    let changed = changed || !notifications.is_empty();
+    for (source, arguments) in notifications {
+        app.push_localized_notification(source, arguments);
+    }
+    let task = Task::batch(jumps.into_iter().map(|path| {
+        Task::done(if resource.is_some() {
+            crate::app::resource_tabs::message(crate::app::resource_tabs::Event::OpenEditorPath(
+                path,
+            ))
+        } else {
+            Message::Preview(Box::new(PreviewMessage::Open(path)))
+        })
+    }));
+    (task, changed)
 }
 #[cfg(test)]
 pub(crate) fn focus_hover_overlay() -> Task<Message> { domain::focus_hover_overlay() }
@@ -64,7 +86,15 @@ pub(crate) fn tick(app: &mut App) -> Task<Message> {
         return Task::none();
     }
 
+    let hover = |app: &App| {
+        let overlay = &app.preview_state.lsp_overlay;
+        overlay.hover_visible.then_some(overlay.hover_position)
+    };
+    let previous_hover = hover(app);
     process_lsp_hover_timers(app);
-
-    drain_lsp_events(app)
+    let (task, changed) = drain_lsp_events(app);
+    if changed || previous_hover != hover(app) {
+        app.request_window_redraw();
+    }
+    task
 }

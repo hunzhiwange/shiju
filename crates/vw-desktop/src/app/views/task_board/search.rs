@@ -4,7 +4,7 @@ use crate::app::components::system_settings_common::{
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
 use desktop_task_board::task_type;
@@ -26,7 +26,7 @@ pub(in crate::app) fn with_search_modal<'a>(
     let Some(query) = app.task_board.work_search.as_deref() else {
         return base;
     };
-    if app.navigation_tabs.screen != Screen::TaskBoard
+    if !app.task_board_active()
         || app.navigation_panels.show_system_settings
         || app.task_board.task_board_create_modal_open
         || app.task_board.task_board_settings_modal_open
@@ -35,7 +35,7 @@ pub(in crate::app) fn with_search_modal<'a>(
     }
 
     let i18n = I18n::new(app.general_settings.desktop_locale);
-    let project = app.navigation_tabs.project_path.as_deref().unwrap_or("");
+    let project = app.board_project().as_deref().unwrap_or("");
     let close = Message::from(TaskBoardMessage::SearchWorkTasks(None));
     let open = |task: &Task| {
         Message::from(TaskBoardMessage::OpenTaskDetail {

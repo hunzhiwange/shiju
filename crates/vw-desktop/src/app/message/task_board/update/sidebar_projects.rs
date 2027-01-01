@@ -3,7 +3,7 @@ use super::{
     open_work_project, sync_task_board_gateway_snapshot, update,
 };
 use crate::app::state::ToastKind;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 use desktop_task_board::update::projection::task_from_agent_scheduler_snapshot;
 use desktop_task_board::work_views::{SidebarProjectPreview, SidebarProjectTask, WorkProjectTab};
 use desktop_task_model::task_workflow_from_snapshot;
@@ -17,7 +17,7 @@ pub(super) fn toggle(app: &mut App, path: String) -> Task<Message> {
         return Task::none();
     }
     app.task_board.work_sidebar_projects.entry(path.clone()).or_default();
-    if app.navigation_tabs.project_path.as_ref() == Some(&path) {
+    if app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() == Some(&path) {
         Task::none()
     } else {
         refresh(app, path)
@@ -44,7 +44,7 @@ pub(super) fn refresh(app: &mut App, path: String) -> Task<Message> {
     let Some(project) = app.task_board.work_sidebar_projects.get_mut(&path) else {
         return Task::none();
     };
-    if app.navigation_tabs.project_path.as_ref() == Some(&path) {
+    if app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() == Some(&path) {
         project.preview = None;
         app.task_board.task_board_loading = true;
         return sync_task_board_gateway_snapshot(path);
@@ -97,12 +97,12 @@ pub(super) fn loaded(
 }
 
 pub(super) fn open_task(app: &mut App, project_path: String, task_id: String) -> Task<Message> {
-    if app.navigation_tabs.project_path.as_ref() == Some(&project_path) {
+    if app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() == Some(&project_path) {
         return update(app, TaskBoardMessage::OpenTaskDetail { project_path, task_id });
     }
     let open = open_work_project(app, &project_path, Some(WorkProjectTab::Tasks));
-    if app.navigation_tabs.screen == Screen::TaskBoard
-        && app.navigation_tabs.project_path.as_ref() == Some(&project_path)
+    if app.task_board_active()
+        && app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() == Some(&project_path)
     {
         app.task_board.work_sidebar_opening_task = Some((project_path, task_id));
     }
@@ -122,7 +122,7 @@ pub(super) fn open_loaded_task(app: &mut App, path: &str) -> Task<Message> {
     let Some((project_path, task_id)) = app.task_board.work_sidebar_opening_task.take() else {
         return Task::none();
     };
-    if project_path != path || app.navigation_tabs.screen != Screen::TaskBoard {
+    if project_path != path || !app.task_board_active() {
         return Task::none();
     }
     if !app.task_board.task_board_tasks.iter().any(|task| task.id == task_id && !task.deleted) {

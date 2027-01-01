@@ -26,7 +26,7 @@ fn active_modal_prefers_edit_modal_over_add_modal() {
     let Some((_modal, close)) = super::active_modal(&app) else {
         panic!("expected edit modal");
     };
-    assert!(matches!(close, Message::View(ViewMessage::WebBookmarkEditCancel)));
+    assert!(matches!(close, Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::WebBookmarkEditCancel)));
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn active_modal_returns_add_bookmark_close_message() {
     let Some((_modal, close)) = super::active_modal(&app) else {
         panic!("expected add modal");
     };
-    assert!(matches!(close, Message::View(ViewMessage::ToggleWebLinksMenu)));
+    assert!(matches!(close, Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::ToggleWebLinksMenu)));
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn add_web_bookmark_modal_builds_for_incomplete_input() {
     let Some((_modal, close)) = super::add_web_bookmark_modal(&app) else {
         panic!("expected add modal");
     };
-    assert!(matches!(close, Message::View(ViewMessage::ToggleWebLinksMenu)));
+    assert!(matches!(close, Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::ToggleWebLinksMenu)));
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn add_web_bookmark_modal_builds_for_valid_input() {
     let Some((_modal, close)) = super::add_web_bookmark_modal(&app) else {
         panic!("expected add modal");
     };
-    assert!(matches!(close, Message::View(ViewMessage::ToggleWebLinksMenu)));
+    assert!(matches!(close, Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::ToggleWebLinksMenu)));
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn edit_web_bookmark_modal_builds_for_selected_bookmark() {
     let Some((_modal, close)) = super::edit_web_bookmark_modal(&app) else {
         panic!("expected edit modal");
     };
-    assert!(matches!(close, Message::View(ViewMessage::WebBookmarkEditCancel)));
+    assert!(matches!(close, Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::WebBookmarkEditCancel)));
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn edit_web_bookmark_modal_uses_safe_index_fallback_without_selection() {
     let Some((_modal, close)) = super::edit_web_bookmark_modal(&app) else {
         panic!("expected edit modal");
     };
-    assert!(matches!(close, Message::View(ViewMessage::WebBookmarkEditCancel)));
+    assert!(matches!(close, Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::WebBookmarkEditCancel)));
 }
 
 
@@ -143,7 +143,7 @@ async fn help_rollout_04_bookmarks_render_contextual_help() {
             "添加",
         )
         .await;
-        assert!(matches!(add.as_slice(), [Message::View(ViewMessage::WebBookmarkAddSave)]));
+        assert!(matches!(add.as_slice(), [Message::View(__inner)] if matches!(__inner.as_ref(), ViewMessage::WebBookmarkAddSave)));
 
         app.web_navigation.editing_web_bookmark = Some(0);
         let edit = verify_help(
@@ -158,7 +158,7 @@ async fn help_rollout_04_bookmarks_render_contextual_help() {
             "保存",
         )
         .await;
-        assert!(matches!(edit.as_slice(), [Message::View(ViewMessage::WebBookmarkEditSave)]));
+        assert!(matches!(edit.as_slice(), [Message::View(__inner)] if matches!(__inner.as_ref(), ViewMessage::WebBookmarkEditSave)));
     }
 }
 
@@ -384,8 +384,8 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
                         mouse::Button::Left
                     )
                     .as_slice(),
-                    [Message::View(ViewMessage::WebBookmarkEditCookieConfigsInsertExample)]
-                ));
+                    [Message::View(__inner)]
+                 if matches!(__inner.as_ref(), ViewMessage::WebBookmarkEditCookieConfigsInsertExample)));
                 assert!(matches!(
                     click(
                         &mut edit,
@@ -394,8 +394,8 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
                         mouse::Button::Left
                     )
                     .as_slice(),
-                    [Message::View(ViewMessage::WebBookmarkRemove(0))]
-                ));
+                    [Message::View(__inner)]
+                 if matches!(__inner.as_ref(), ViewMessage::WebBookmarkRemove(0))));
             }
         }
     }

@@ -7,14 +7,14 @@ use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_chat_input::input_panel::{
+    agent_models::Agents,
     composer::{Composer, Toolbar, focusable_trigger},
+    execution_model_picker::Action as ModelAction,
     panel::{AgentPickerAction, composer_icon_toggle},
     surface_styles::BOTTOM_BAR_ICON_SIZE,
 };
 use desktop_chat_tools::state::SessionToolSelectorTab;
-use desktop_task_board::creation::{
-    AGENT_PICKER_ID, AiEvent, AiPreview, Event, MODEL_PICKER_ID, PREVIEW_TITLE_ID,
-};
+use desktop_task_board::creation::{AiEvent, AiPreview, Event, MODEL_PICKER_ID, PREVIEW_TITLE_ID};
 use desktop_task_board::detail::reply::ReferenceKind;
 use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Element, Length, Padding};
@@ -84,32 +84,38 @@ pub(super) fn configure_composer<'a>(
         Some(toggle) => focusable_trigger(plan, PLAN_SKILL_TOGGLE_ID.into(), toggle),
         None => plan,
     };
-    let mut agent = None;
     let mut model = None;
     let mut status = None;
-    if ai.directory_request.is_some() {
+    if ai.directory_request.is_some() && ai.model.open {
+        model = Some(Agents::loading(
+            i18n,
+            MODEL_PICKER_ID,
+            ai.selected_agent.clone().unwrap_or_default(),
+            message(AiEvent::Model(ModelAction::Close)),
+        ));
+    } else if ai.directory_request.is_some() {
         status = Some(text(i18n.__("加载中…")).size(12).style(settings_muted_text_style).into());
     } else if let Some(directory) = &ai.directory {
-        let agent_action = |action| message(AiEvent::AgentPicker(action));
-        agent = Some(ai.agent_picker.view(
+        let agents = Agents::new(super::super::agent_choices(
+            app,
             i18n,
-            AGENT_PICKER_ID,
-            super::super::agent_choices(
-                app,
-                i18n,
-                directory.agents.iter().cloned(),
-                &directory.selected.id,
-                |id| message(AiEvent::PickAgent(id)),
-            ),
-            true,
-            agent_action,
-            super::super::configure_composer_agent(agent_action(AgentPickerAction::Close)),
+            directory.agents.iter().cloned(),
+            &directory.selected.id,
+            |id| message(AiEvent::PickAgent(id)),
+        ))
+        .search(&ai.agent_picker.query, |query| {
+            message(AiEvent::AgentPicker(AgentPickerAction::Search(query)))
+        })
+        .configure(super::super::configure_composer_agent(message(AiEvent::Model(
+            ModelAction::Close,
+        ))));
+        model = Some(ai.model.view_with_agents(
+            directory.model_context(),
+            i18n,
+            MODEL_PICKER_ID,
+            Some(agents),
+            |action| message(AiEvent::Model(action)),
         ));
-        model = Some(
-            ai.model
-                .view(directory.model_context(), i18n, MODEL_PICKER_ID)
-                .map(|action| message(AiEvent::Model(action))),
-        );
         if directory.models.is_none()
             || directory.acp_backend.is_some() && directory.acp_sources.is_none()
             || !ai.references.catalog.unavailable.is_empty()
@@ -130,7 +136,7 @@ pub(super) fn configure_composer<'a>(
     .then(|| TaskBoardMessage::Creation(Event::PickAttachments).into());
     composer.toolbar = Toolbar::desktop(
         Some(references::add(i18n, ai, has_project, pick_attachment)),
-        agent.into_iter().chain(pickers).chain(has_project.then_some(plan)).chain(status),
+        pickers.into_iter().chain(has_project.then_some(plan)).chain(status),
         model,
     );
     composer.context_card = references::context_card(i18n, ai, &composer.appearance.chrome);
@@ -177,6 +183,9 @@ fn node<'a>(
     } else {
         editor
     };
+    let editor = desktop_ui_controls::selectable_text::with_text_area_menu(
+        i18n, &draft.description, editor,
+    );
     let card = container(column![text(heading).size(13), title_row, editor].spacing(6))
         .padding(8)
         .width(Length::Fill)

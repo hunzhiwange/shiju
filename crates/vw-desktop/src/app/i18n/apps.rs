@@ -31,14 +31,16 @@ pub(crate) fn refresh_builtin_titles(app: &mut crate::app::App) {
             ("cron", "定时任务"),
             ("projects", "项目管理"),
             #[cfg(not(target_arch = "wasm32"))]
-            (crate::app::git_workbench::TAB_ID, "Git 工作台"),
-            #[cfg(not(target_arch = "wasm32"))]
             (desktop_navigation::panel::tabs::EDITOR_TAB_ID, "文件编辑器"),
             #[cfg(not(target_arch = "wasm32"))]
             (crate::app::webview_runtime::download_tab::TAB_ID, "下载记录"),
         ],
     );
     for tab in &mut app.navigation_tabs.open_tabs {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(page) = crate::app::git_workbench::Tab::from_id(&tab.id) {
+            tab.title = i18n.__(page.title()).into();
+        }
         if let Some(id) = tab.id.strip_prefix("find:") {
             if let Some(index) = app.project_find.find_results_tabs.iter().position(|result| result.id == id) {
                 tab.title = i18n.format("查找结果 %u", &[(index + 1).into()])

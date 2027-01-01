@@ -1464,7 +1464,7 @@ fn settings_hover_help_label<'a, 'theme>(
 }
 
 mod view;
-pub use view::{view, view_content, with_dialog};
+pub use view::{view, view_content, view_content_at, with_dialog};
 
 mod handoff_composer;
 pub use handoff_composer::{

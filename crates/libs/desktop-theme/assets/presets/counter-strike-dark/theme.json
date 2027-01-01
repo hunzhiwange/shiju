@@ -1,0 +1,50 @@
+{
+  "id": "counter-strike-dark",
+  "name": "反恐精英 战术指挥",
+  "tagline": "暮色中的沙城巷战，顶栏回放决胜局。",
+  "palette": {
+    "background": "#151912",
+    "text": "#eef0e6",
+    "primary": "#f2a922",
+    "success": "#4ec26a",
+    "warning": "#f5b536",
+    "danger": "#eb5a49"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#1c2218",
+    "panel_border": "#4c5844",
+    "input_bg": "#141811",
+    "input_border": "#58664e",
+    "input_text": "#eef0e6",
+    "button_bg": "#4c5844",
+    "button_text": "#ffffff",
+    "radius_px": 2,
+    "panel_alpha": 220,
+    "chat_header_alpha": 144,
+    "chat_body_alpha": 218,
+    "chat_input_alpha": 228,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 50,
+    "hairline_alpha": 14,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 178,
+    "topbar_alpha": 220,
+    "modal_alpha": 244,
+    "sidebar_fade_px": 20,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

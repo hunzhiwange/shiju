@@ -1,5 +1,6 @@
 pub struct State<'a> {
     pub code_menu: &'a mut bool,
+    pub code_menu_search: &'a mut Option<String>,
     pub hovered: &'a mut Option<String>,
     pub menu_id: &'a mut Option<String>,
     pub menu_anchor: &'a mut Option<iced::Point>,
@@ -26,6 +27,7 @@ pub fn update(state: &mut State<'_>, event: Event) -> Vec<Effect> {
     match event {
         Event::Open(path) => {
             *state.code_menu = false;
+            *state.code_menu_search = None;
             *state.hovered = None;
             *state.menu_id = None;
             *state.menu_anchor = None;
@@ -39,6 +41,9 @@ pub fn update(state: &mut State<'_>, event: Event) -> Vec<Effect> {
         }
         Event::Menu(open) => {
             *state.code_menu = open;
+            if !open {
+                *state.code_menu_search = None;
+            }
             *state.hovered = None;
             Vec::new()
         }

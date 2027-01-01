@@ -101,7 +101,7 @@ fn stop_plan_run(app: &App, entry: &shared::Entry) -> Option<Message> {
     let children = cached_running_agent_sessions(app);
     let child = children.iter().find(|child| child.session_id == entry.session_id)?;
     let task_id = stoppable_plan_run_task_id(child)?;
-    Some(Message::Chat(crate::app::message::ChatMessage::StopPlanRun(task_id.to_owned())))
+    Some(Message::Chat(Box::new(crate::app::message::ChatMessage::StopPlanRun(task_id.to_owned()))))
 }
 
 fn notice<'a>(label: &'a str, retry: Option<Event>, i18n: I18n) -> Element<'a, Message> {

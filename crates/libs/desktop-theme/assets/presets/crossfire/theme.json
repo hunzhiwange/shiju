@@ -1,0 +1,50 @@
+{
+  "id": "crossfire",
+  "name": "穿越火线 运输激战",
+  "tagline": "经典运输船甲板阳光、钢铁集装箱与佣兵战术顶栏，热血沸腾的火线竞技桌面。",
+  "palette": {
+    "background": "#f4f0ea",
+    "text": "#1b1713",
+    "primary": "#c44d14",
+    "success": "#287d44",
+    "warning": "#c7780e",
+    "danger": "#c72c24"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#faf7f2",
+    "panel_border": "#b89f88",
+    "input_bg": "#ffffff",
+    "input_border": "#c2a58c",
+    "input_text": "#1b1713",
+    "button_bg": "#c44d14",
+    "button_text": "#ffffff",
+    "radius_px": 4,
+    "panel_alpha": 216,
+    "chat_header_alpha": 78,
+    "chat_body_alpha": 216,
+    "chat_input_alpha": 230,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 74,
+    "hairline_alpha": 14,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 162,
+    "topbar_alpha": 214,
+    "modal_alpha": 244,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

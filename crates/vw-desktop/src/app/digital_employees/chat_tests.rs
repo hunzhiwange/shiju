@@ -113,7 +113,7 @@ async fn check_entry(kind: &str) {
             }));
         Event::Shared(shared::ListEvent::Chat("worker-1".into()))
     };
-    let response = output(app.update(Message::DigitalEmployees(event))).await;
+    let response = output(app.update(Message::DigitalEmployees(Box::new(event)))).await;
     let _ = app.update(response);
     assert_eq!(app.current_session_runtime().agent_label.as_deref(), Some("测试员工"));
     assert_eq!(app.current_session_runtime().employee_chat_label().as_deref(), Some("数字员工 · 测试员工"));
@@ -129,14 +129,14 @@ async fn check_entry(kind: &str) {
     app.current_session_runtime_mut().input_editor =
         iced::widget::text_editor::Content::with_text("你好");
     let expected_message = if kind == "shared" {
-        let _ = app.update(Message::Chat(ChatMessage::EmployeeCommandSelected {
+        let _ = app.update(Message::Chat(Box::new(ChatMessage::EmployeeCommandSelected {
             input: "/new",
             needs_argument: false,
-        }));
+        })));
         assert_eq!(app.current_session_runtime().input_editor.text(), "你好");
         "/new"
     } else {
-        let _ = app.update(Message::Chat(ChatMessage::SendPressed));
+        let _ = app.update(Message::Chat(Box::new(ChatMessage::SendPressed)));
         "你好"
     };
     let runtime = app.current_session_runtime();
@@ -150,10 +150,10 @@ async fn check_entry(kind: &str) {
     let second_session = app.session_state.active_session_id.clone().expect("second employee draft");
     assert_ne!(second_session, request.session);
     assert!(app.get_session_runtime(&request.session).request_lifecycle.is_requesting);
-    let _ = app.update(Message::Project(ProjectMessage::OpenProjectSessionPressed(
+    let _ = app.update(Message::Project(Box::new(ProjectMessage::OpenProjectSessionPressed(
         project_path.clone(),
         request.session.clone(),
-    )));
+    ))));
     assert_eq!(app.session_state.active_session_id.as_deref(), Some(request.session.as_str()));
     let endpoint = crate::app::config::gateway_client_endpoint();
     let credential = chat::credential(&app, &endpoint).expect("verified SHIJU account on a default local gateway");
@@ -175,7 +175,7 @@ async fn check_entry(kind: &str) {
             }
             ChatMessage::AgentStreamDelta(_, ref text) => {
                 delta |= text == "员工回复";
-                let _ = app.update(Message::Chat(message));
+                let _ = app.update(Message::Chat(Box::new(message)));
             }
             ChatMessage::AgentStreamError(_, ref error) => panic!("{error}"),
             _ => {}
@@ -183,8 +183,8 @@ async fn check_entry(kind: &str) {
     }
     assert!(delta);
     let (usage, assistant, parent) = done.expect("completed employee stream");
-    let stopped = output(app.update(Message::Chat(ChatMessage::CancelPressed))).await;
-    assert!(matches!(stopped, Message::Chat(ChatMessage::AgentStreamStopFinished(_, Ok(true)))));
+    let stopped = output(app.update(Message::Chat(Box::new(ChatMessage::CancelPressed)))).await;
+    assert!(matches!(stopped, Message::Chat(__inner) if matches!(__inner.as_ref(), ChatMessage::AgentStreamStopFinished(_, Ok(true)))));
     let recorded = server.take_requests();
     let body: Value = serde_json::from_str(&recorded[1].body).unwrap();
     assert_eq!(body["agent"], "acp-employee-acp");
@@ -208,7 +208,7 @@ async fn check_entry(kind: &str) {
         fork_execution_started: None,
         revert: None,
     };
-    let _ = app.update(Message::Chat(ChatMessage::DraftResponseReloaded {
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::DraftResponseReloaded {
         id: request.id,
         usage,
         assistant_message_id: assistant,
@@ -216,7 +216,7 @@ async fn check_entry(kind: &str) {
         publication: Some(Box::new(
             desktop_session::message::chat::stream::draft::DraftPublication { info, preview: None },
         )),
-    }));
+    })));
     assert!(app.session_state.sessions.iter().any(|info| info.id == request.session));
 
     let messages = app.chat_view.chat.clone();
@@ -235,10 +235,10 @@ async fn check_entry(kind: &str) {
     app.session_state.session_chat_cache.remove(&request.session);
     app.session_state.session_chat_message_id_cache.remove(&request.session);
     app.session_state.session_view_cache.remove(&request.session);
-    let _ = app.update(Message::Project(ProjectMessage::OpenProjectSessionPressed(
+    let _ = app.update(Message::Project(Box::new(ProjectMessage::OpenProjectSessionPressed(
         project_path.clone(),
         request.session.clone(),
-    )));
+    ))));
     assert_eq!(app.session_state.active_session_id.as_deref(), Some(request.session.as_str()));
     let mut prepared = crate::app::session::prepare_session_open(
         request.session.clone(),
@@ -258,31 +258,31 @@ async fn check_entry(kind: &str) {
     });
     let open_generation = app.session_state.session_view_cache.begin_open(&request.session);
     for _ in 0..2 {
-        let _ = app.update(Message::Project(ProjectMessage::SessionOpenPrepared {
+        let _ = app.update(Message::Project(Box::new(ProjectMessage::SessionOpenPrepared {
             target_session_id: request.session.clone(),
             project_path: project_path.clone(),
             open_generation,
             source: PreparedSessionOpenSource::RemoteHistory,
             result: Ok(prepared.clone()),
-        }));
+        })));
     }
     assert_eq!(app.chat_view.chat_message_ids, ids);
     assert!(app.current_session_runtime().is_employee_chat());
     assert!(app.current_session_runtime().employee_target.is_none());
     assert_eq!(app.current_session_runtime().employee_chat_label().as_deref(), Some("数字员工"));
     let label_request = app.digital_employees.history_label_request.clone().expect("history name lookup");
-    let _ = app.update(Message::DigitalEmployees(Event::HistoryLabelLoaded(
+    let _ = app.update(Message::DigitalEmployees(Box::new(Event::HistoryLabelLoaded(
         label_request,
         Some(chat::EmployeeAppearance {
             name: "测试员工".into(),
             portrait: super::super::portraits::avatar("测试员工", false),
         }),
-    )));
+    ))));
     assert_eq!(app.current_session_runtime().employee_chat_label().as_deref(), Some("数字员工 · 测试员工"));
     assert!(app.current_session_runtime().employee_portrait.is_some());
     app.current_session_runtime_mut().input_editor =
         iced::widget::text_editor::Content::with_text("你好");
-    let _ = app.update(Message::Chat(ChatMessage::SendPressed));
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::SendPressed)));
     let continuation = app
         .current_session_runtime()
         .request_lifecycle
@@ -301,13 +301,13 @@ async fn check_entry(kind: &str) {
         2
     );
 
-    let _ = app.update(Message::Account(crate::app::message::AccountMessage::RepositoryLoaded(
+    let _ = app.update(Message::Account(Box::new(crate::app::message::AccountMessage::RepositoryLoaded(
         Ok(Default::default()),
-    )));
+    ))));
     let _ =
-        app.update(Message::Chat(ChatMessage::AgentStreamDelta(continuation.id, "旧回复".into())));
+        app.update(Message::Chat(Box::new(ChatMessage::AgentStreamDelta(continuation.id, "旧回复".into()))));
     let _ = app
-        .update(Message::Chat(ChatMessage::AgentStreamError(continuation.id, "旧会话错误".into())));
+        .update(Message::Chat(Box::new(ChatMessage::AgentStreamError(continuation.id, "旧会话错误".into()))));
     assert!(
         app.toast_state
             .active_toast
@@ -382,7 +382,7 @@ async fn cli_workbench_employee_picker_preserves_chat_and_sends_only_the_selecte
         runtime.input_editor = iced::widget::text_editor::Content::with_text("保留草稿");
         let main = open_employee_launch(&mut app, surface);
         let event = |action| surface.message(WorkbenchEvent::Window(main, action));
-        let picker = |event| Message::DigitalEmployees(Event::ChatPicker(event));
+        let picker = |event| Message::DigitalEmployees(Box::new(Event::ChatPicker(event)));
         assert!(chat_picker::is_open(&app));
         if kind == EmployeeKind::Shared {
             let _ = app.update(picker(chat_picker::Event::Scope(kind)));
@@ -438,14 +438,14 @@ async fn employee_acp_picker_allows_agent_changes_only_before_first_send() {
     app.current_session_runtime_mut().input_editor =
         iced::widget::text_editor::Content::with_text("保留草稿");
 
-    let open = || Message::Chat(ChatMessage::SessionAgentSelected(Some(EMPLOYEE_CHAT_PROFILE.into())));
-    let select_codex = || Message::Chat(ChatMessage::SessionAgentSelected(Some("acp-codex".into())));
-    let picker_event = |event| Message::DigitalEmployees(Event::ChatPicker(event));
+    let open = || Message::Chat(Box::new(ChatMessage::SessionAgentSelected(Some(EMPLOYEE_CHAT_PROFILE.into()))));
+    let select_codex = || Message::Chat(Box::new(ChatMessage::SessionAgentSelected(Some("acp-codex".into()))));
+    let picker_event = |event| Message::DigitalEmployees(Box::new(Event::ChatPicker(event)));
     let private = EmployeeTarget { employee_id: "private-1".into(), kind: EmployeeKind::Private };
     let shared = EmployeeTarget { employee_id: "shared-1".into(), kind: EmployeeKind::Shared };
     let _ = app.update(open());
     assert!(chat_picker::is_open(&app));
-    let _ = app.update(Message::Chat(ChatMessage::SendPressed));
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::SendPressed)));
     assert!(app.session_state.active_session_id.is_none());
     let checked = output(app.update(picker_event(chat_picker::Event::Select(private.clone())))).await;
     let _ = app.update(checked);
@@ -503,7 +503,7 @@ async fn employee_acp_desktop_chat_action_has_readable_text_in_both_themes() {
         assert!(style.text_color.is_readable_on(background));
 
         let button =
-            super::super::view::chat_action(desktop_i18n::I18n::new(Default::default()), Some(Message::DigitalEmployees(Event::Refresh)));
+            super::super::view::chat_action(desktop_i18n::I18n::new(Default::default()), Some(Message::DigitalEmployees(Box::new(Event::Refresh))));
         let mut ui = UserInterface::build(button, size, Cache::new(), &mut renderer);
         let mut messages = Vec::new();
         let _ = ui.update(
@@ -546,6 +546,6 @@ async fn employee_acp_desktop_chat_action_has_readable_text_in_both_themes() {
             &mut clipboard::Null,
             &mut messages,
         );
-        assert!(matches!(messages.as_slice(), [Message::DigitalEmployees(Event::Refresh)]));
+        assert!(matches!(messages.as_slice(), [Message::DigitalEmployees(__inner)] if matches!(__inner.as_ref(), Event::Refresh)));
     }
 }

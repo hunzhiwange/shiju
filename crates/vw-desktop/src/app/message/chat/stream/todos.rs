@@ -15,7 +15,7 @@ fn panel(app: &mut App) -> desktop_session::message::chat::stream::todos::TodoPa
     }
 }
 fn animation_task(tick: bool) -> Task<Message> {
-    if tick { after(Duration::from_millis(16), Message::Chat(ChatMessage::TodoAnimTick)) }
+    if tick { after(Duration::from_millis(16), Message::Chat(Box::new(ChatMessage::TodoAnimTick))) }
     else { Task::none() }
 }
 fn apply_loaded_session_todos(app: &mut App, session_id: String, res: Result<Vec<todo_types::Todo>, String>) -> Task<Message> {
@@ -42,7 +42,7 @@ pub(super) fn load_input_panel_todos_task(
                     .await;
             (session_id, result)
         },
-        |(session_id, res)| Message::Chat(ChatMessage::InputPanelTodosLoaded(session_id, res)),
+        |(session_id, res)| Message::Chat(Box::new(ChatMessage::InputPanelTodosLoaded(session_id, res))),
     )
 }
 

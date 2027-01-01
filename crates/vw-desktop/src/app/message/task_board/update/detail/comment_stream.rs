@@ -19,7 +19,7 @@ use crate::app::{App, Message};
 
 fn scope_matches(app: &App) -> bool {
     let state = &app.task_board.detail;
-    app.navigation_tabs.project_path.as_deref() == Some(state.project.as_str())
+    app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(state.project.as_str())
         && app
             .task_board
             .task_board_viewing_logs

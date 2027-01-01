@@ -55,7 +55,7 @@ fn image_edit_reference(
     if let Some(path) = local_reference {
         controls = controls.push(action(
             "移除",
-            Message::Project(message::ProjectMessage::RemoveAttachedFile(path.to_owned())),
+            Message::Project(Box::new(message::ProjectMessage::RemoveAttachedFile(path.to_owned()))),
         ));
     } else if !has_reference {
         controls = controls.push(action("选择图片", media_jobs::message(Event::PickEditImage)));
@@ -85,10 +85,10 @@ fn image_edit_reference(
 
 fn map_message(message: shared::Message, open: impl FnOnce(String, usize) -> Message) -> Message {
     match message {
-        shared::Message::Pick => Message::Project(message::ProjectMessage::AttachmentFilesPick),
+        shared::Message::Pick => Message::Project(Box::new(message::ProjectMessage::AttachmentFilesPick)),
         shared::Message::PreviewImage { path, index } => open(path, index),
         shared::Message::Remove(path) => {
-            Message::Project(message::ProjectMessage::RemoveAttachedFile(path))
+            Message::Project(Box::new(message::ProjectMessage::RemoveAttachedFile(path)))
         }
     }
 }
@@ -106,14 +106,16 @@ fn open_draft_image(path: String, _: usize) -> Message {
     }
 }
 
-pub fn attachment_button(app: &App, mobile: bool) -> Element<'_, Message> {
+pub fn attachment_button<'a>(
+    app: &'a App, mobile: bool, files: &[String], expanded: bool,
+) -> Element<'a, Message> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let max_images = app.multimodal_settings.max_images as usize;
     let max_image_size = app.multimodal_settings.max_image_size_mb as usize;
     if mobile {
         return shared::attachment_button(
             i18n,
-            &app.session_state.files,
+            files,
             max_images,
             max_image_size,
             super::styles::round_icon_button_style,
@@ -121,17 +123,16 @@ pub fn attachment_button(app: &App, mobile: bool) -> Element<'_, Message> {
         .map(|event| map_message(event, open_draft_image));
     }
 
-    let expanded = app.popover_visibility.file;
     let trigger = shared::attachment_trigger(
         i18n,
-        &app.session_state.files,
+        files,
         max_images,
         max_image_size,
         super::styles::round_icon_button_style,
         Some(expanded),
-        Message::View(message::ViewMessage::ToggleFilePopover),
+        Message::View(Box::new(message::ViewMessage::ToggleFilePopover)),
     );
-    let close = Message::View(message::ViewMessage::CloseFilePopover);
+    let close = Message::View(Box::new(message::ViewMessage::CloseFilePopover));
     let menu = if expanded {
         attachment_menu(app, i18n, &close)
     } else {
@@ -154,7 +155,7 @@ fn attachment_menu(
     i18n: crate::app::i18n::I18n,
     close: &Message,
 ) -> Element<'static, Message> {
-    let select = |section| Message::View(message::ViewMessage::SelectFileMenuSection(section));
+    let select = |section| Message::View(Box::new(message::ViewMessage::SelectFileMenuSection(section)));
     let section = app.popover_visibility.file_section;
     let show_tools =
         app.current_session_runtime_ref().is_none_or(|runtime| runtime.acp_agent.is_none());
@@ -165,9 +166,9 @@ fn attachment_menu(
         "管理连接器",
         false,
         false,
-        close_then(close, Message::SkillHub(message::SkillHubMessage::SelectSection(
+        close_then(close, Message::SkillHub(Box::new(message::SkillHubMessage::SelectSection(
             ExpertHubSection::Connectors,
-        ))),
+        )))),
     )).on_enter(select(None))));
     #[cfg(target_arch = "wasm32")]
     let connector = None;
@@ -219,7 +220,7 @@ fn section_menu(
         let mut items = column![action(
             ComposerIcon::Upload,
             "本地文件",
-            Message::Project(message::ProjectMessage::AttachmentFilesPick),
+            Message::Project(Box::new(message::ProjectMessage::AttachmentFilesPick)),
         )]
         .spacing(3);
         if app.navigation_tabs.project_path.is_some() {
@@ -230,12 +231,12 @@ fn section_menu(
             let prefix =
                 if draft.is_empty() || draft.ends_with(char::is_whitespace) { "@" } else { " @" };
             let mention = Message::Batch(vec![
-                Message::Chat(message::ChatMessage::InputEditorAction(text_editor::Action::Move(
+                Message::Chat(Box::new(message::ChatMessage::InputEditorAction(text_editor::Action::Move(
                     text_editor::Motion::DocumentEnd,
-                ))),
-                Message::Chat(message::ChatMessage::InputEditorAction(text_editor::Action::Edit(
+                )))),
+                Message::Chat(Box::new(message::ChatMessage::InputEditorAction(text_editor::Action::Edit(
                     text_editor::Edit::Paste(std::sync::Arc::new(prefix.to_owned())),
-                ))),
+                )))),
             ]);
             items = items.push(action(ComposerIcon::Attachment, "引用项目文件", mention));
         }
@@ -267,16 +268,16 @@ fn section_menu(
             items = items.push(settings_divider()).push(action(
                 ComposerIcon::Expert,
                 "浏览专家中心",
-                Message::SkillHub(message::SkillHubMessage::SelectSection(
+                Message::SkillHub(Box::new(message::SkillHubMessage::SelectSection(
                     ExpertHubSection::Experts,
-                )),
+                ))),
             ));
         }
         FileMenuSection::Agent => {
             items = items.push(settings_divider()).push(action(
                 ComposerIcon::Agent,
                 "配置智能体",
-                Message::View(message::ViewMessage::OpenAgentManagement(None)),
+                Message::View(Box::new(message::ViewMessage::OpenAgentManagement(None))),
             ));
         }
         FileMenuSection::Skills => {
@@ -287,12 +288,12 @@ fn section_menu(
                     .push(action(
                         ComposerIcon::Upload,
                         "从文件夹导入",
-                        Message::Settings(message::SettingsMessage::SkillsImportFolder),
+                        Message::Settings(Box::new(message::SettingsMessage::SkillsImportFolder)),
                     ))
                     .push(action(
                         ComposerIcon::Upload,
                         "从 ZIP 导入",
-                        Message::Settings(message::SettingsMessage::SkillsImportZip),
+                        Message::Settings(Box::new(message::SettingsMessage::SkillsImportZip)),
                     ));
             }
             items = items.push(action(
@@ -312,11 +313,12 @@ fn section_menu(
         .into()
 }
 
-pub(super) fn attachment_strip(app: &App) -> Option<Element<'_, Message>> {
+pub(super) fn attachment_strip<'a>(
+    app: &'a App, files: &[String], focused: bool,
+) -> Option<Element<'a, Message>> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-    let files = &app.session_state.files;
     #[cfg(not(target_arch = "wasm32"))]
-    if crate::app::message::chat::media_jobs::draft_operation(app)
+    if focused && crate::app::message::chat::media_jobs::draft_operation(app)
         == Some(vw_gateway_client::media::MediaOperation::ImageEdit)
     {
         let local_reference = if crate::app::message::chat::media_jobs::image_edit_draft(app).is_none() {
@@ -326,7 +328,7 @@ pub(super) fn attachment_strip(app: &App) -> Option<Element<'_, Message>> {
             None
         };
         let reference = image_edit_reference(app, local_reference.map(|index| files[index].as_str()));
-        let mut files = std::borrow::Cow::Borrowed(files.as_slice());
+        let mut files = std::borrow::Cow::Borrowed(files);
         if let Some(index) = local_reference {
             files.to_mut().remove(index);
         }
@@ -341,10 +343,22 @@ pub(super) fn attachment_strip(app: &App) -> Option<Element<'_, Message>> {
         shared::attachment_strip(i18n, files).map(|event| map_message(event, open_draft_image))
     })
 }
-fn map_preview(event: shared::PreviewEvent, open: impl FnOnce(String, usize) -> Message) -> Message {
+fn map_preview(
+    event: shared::PreviewEvent,
+    open: impl FnOnce(String, usize) -> Message,
+    _sequence: u64,
+) -> Message {
     match event {
         shared::PreviewEvent::Chip(event) => map_message(event, open),
-        shared::PreviewEvent::FileMenu(request) => Message::Chat(message::ChatMessage::OpenFileMenu(request)),
+        #[cfg(target_os = "macos")]
+        shared::PreviewEvent::PlayVideo(path) => {
+            use crate::app::chat_video::{self, Event, Source};
+            Source::attachment(&path, _sequence)
+                .map_or(Message::None, |source| chat_video::event(Event::Open(source)))
+        }
+        #[cfg(not(target_os = "macos"))]
+        shared::PreviewEvent::PlayVideo(_) => Message::None,
+        shared::PreviewEvent::FileMenu(request) => Message::Chat(Box::new(message::ChatMessage::OpenFileMenu(request))),
     }
 }
 
@@ -358,18 +372,42 @@ pub(crate) fn attachment_preview_strip(
     #[cfg(not(target_arch = "wasm32"))]
     {
         use crate::app::chat_image_preview::{Source, display_handle, open};
+        #[cfg(target_os = "macos")]
+        let video_enabled =
+            session_id.is_some() && session_id == app.session_state.active_session_id.as_deref();
+        #[cfg(target_os = "macos")]
+        let video_source = |path: &str| {
+            video_enabled
+                .then(|| crate::app::chat_video::Source::attachment(path, sequence))
+                .flatten()
+        };
+        #[cfg(target_os = "macos")]
+        let player = items.iter()
+            .filter_map(|item| video_source(&item.path))
+            .find_map(|source| crate::app::chat_video::view(app, &source));
         let session_id = session_id.map(str::to_owned);
         let source =
             move |path, index| Source::attachment(path, session_id.as_deref(), sequence, index);
-        shared::attachment_preview_strip(i18n, items, |path, index| {
-            display_handle(app, &source(path.to_owned(), index))
-        })
-        .map(move |event| map_preview(event, |path, index| open(source(path, index))))
+        let strip = shared::attachment_preview_strip(
+            i18n,
+            items,
+            |path, index| display_handle(app, &source(path.to_owned(), index)),
+            #[cfg(target_os = "macos")]
+            |path| video_source(path).is_some(),
+            #[cfg(not(target_os = "macos"))]
+            |_| false,
+        )
+        .map(move |event| map_preview(event, |path, index| open(source(path, index)), sequence));
+        #[cfg(target_os = "macos")]
+        if let Some(player) = player {
+            return column![strip, player].spacing(6).into();
+        }
+        strip
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = (session_id, sequence);
-        shared::attachment_preview_strip(i18n, items, |_, _| None)
-            .map(|event| map_preview(event, |_, _| Message::None))
+        let _ = session_id;
+        shared::attachment_preview_strip(i18n, items, |_, _| None, |_| false)
+            .map(move |event| map_preview(event, |_, _| Message::None, sequence))
     }
 }

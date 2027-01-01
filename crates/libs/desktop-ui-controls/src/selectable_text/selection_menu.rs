@@ -1,7 +1,7 @@
 use super::is_dark_theme;
-use iced::{Element, Length, Theme, Color, Background, Border};
-use iced::widget::{button, container, column, text};
-use crate::text_editor_context_menu::TextContextAction;
+use crate::text_editor_context_menu::{NoteTarget, TextContextAction};
+use iced::widget::{button, column, container, text};
+use iced::{Background, Border, Color, Element, Length, Theme};
 pub fn text_context_menu<'a, MenuMessage: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     message: impl Fn(TextContextAction) -> MenuMessage,
@@ -13,7 +13,7 @@ pub(super) fn selectable_menu<'a, MenuMessage: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     allow_append: bool,
     allow_notes: bool,
-    copy_only: bool,
+    has_media: bool,
     message: impl Fn(TextContextAction) -> MenuMessage,
 ) -> Element<'a, MenuMessage> {
     let menu_item = |label: &'static str, action| {
@@ -34,20 +34,17 @@ pub(super) fn selectable_menu<'a, MenuMessage: Clone + 'a>(
         menu = menu.push(menu_item(i18n.__("添加到对话"), TextContextAction::Append));
     }
     if allow_notes {
-        menu = menu
-            .push(menu_item(i18n.__("添加到备忘录"), TextContextAction::AddToMemos))
-            .push(menu_item(i18n.__("添加到便签"), TextContextAction::AddToStickies));
+        for target in NoteTarget::ALL {
+            menu = menu.push(menu_item(target.label(i18n), TextContextAction::AddNote(target)));
+        }
     }
-    if !copy_only {
+    if !has_media {
         menu = menu
             .push(menu_item(i18n.__("百度搜索"), TextContextAction::Baidu))
             .push(menu_item(i18n.__("Google 搜索"), TextContextAction::Google))
             .push(menu_item(i18n.__("Bing 搜索"), TextContextAction::Bing));
     }
-    container(menu.width(Length::Fixed(148.0)))
-        .padding(3)
-        .style(chat_context_menu_style)
-        .into()
+    container(menu.width(Length::Fixed(148.0))).padding(3).style(chat_context_menu_style).into()
 }
 
 pub fn chat_context_menu_button_style(

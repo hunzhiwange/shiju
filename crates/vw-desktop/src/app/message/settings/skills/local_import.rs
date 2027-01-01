@@ -68,10 +68,10 @@ pub(super) fn pick(app: &mut App, zip: bool) -> Task<Message> {
             .map_err(|error| error.to_string())?
         },
         move |result| {
-            Message::Settings(SettingsMessage::SkillsLocalImportCompleted {
+            Message::Settings(Box::new(SettingsMessage::SkillsLocalImportCompleted {
                 project: project.clone(),
                 result,
-            })
+            }))
         },
     )
 }

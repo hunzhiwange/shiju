@@ -1,16 +1,14 @@
-use desktop_i18n::settings_models::messages::Feedback;
+use crate::provider_message::{Message, SettingsMessage};
 use crate::provider_state::*;
 use crate::state::{CustomProviderModelModalState, CustomProviderModelTab, ModelSettingsState};
-use crate::provider_message::{Message, SettingsMessage};
 use desktop_config::ConfigAccess;
+use desktop_i18n::settings_models::messages::Feedback;
 use gateway_endpoint::GatewayEndpoint;
 use iced::Task;
 
-
 use crate::provider_helpers::{is_valid_provider_id, summarize_providers};
 use crate::provider_models::{
-    discover_custom_provider_models, merge_discovered_model_drafts,
-    validate_model_drafts,
+    discover_custom_provider_models, merge_discovered_model_drafts, validate_model_drafts,
 };
 use crate::provider_refresh::{
     load_catalog_task, refresh_task, save_popular_providers_task, sync_remote_task,
@@ -105,6 +103,7 @@ fn model_modal_state(
         context_limit: model.context_limit,
         input_limit: model.input_limit,
         output_limit: model.output_limit,
+        default_limits: model.default_limits,
         reasoning: model.reasoning,
         reasoning_efforts: model.reasoning_efforts,
         tool_call: model.tool_call,
@@ -151,10 +150,7 @@ fn toggle_reasoning_effort(
             values.push(effort);
         }
         values.sort_by_key(|value| {
-            REASONING_EFFORT_ORDER
-                .iter()
-                .position(|known| known == value)
-                .unwrap_or(usize::MAX)
+            REASONING_EFFORT_ORDER.iter().position(|known| known == value).unwrap_or(usize::MAX)
         });
     } else {
         values.retain(|value| value != &effort);
@@ -189,7 +185,9 @@ fn update_task(
         return Task::none();
     }
     match message {
-        SettingsMessage::ProviderConnection(event) => connection::update(state, endpoint, config, effect, event),
+        SettingsMessage::ProviderConnection(event) => {
+            connection::update(state, endpoint, config, effect, event)
+        }
         SettingsMessage::ProvidersRefresh => {
             if state.loading || state.models_syncing {
                 return Task::none();
@@ -209,8 +207,7 @@ fn update_task(
             state.disconnect_confirm_provider_id = None;
             state.models_syncing = true;
             state.models_sync_progress = 0.08;
-            state.models_sync_label =
-                Feedback::owned("正在从 models.dev 拉取模型目录…", vec![]);
+            state.models_sync_label = Feedback::owned("正在从 models.dev 拉取模型目录…", vec![]);
             sync_remote_task(endpoint, config, state.directory.clone())
         }
         SettingsMessage::ProviderModelsSyncTick => {
@@ -269,20 +266,33 @@ fn update_task(
             }
         },
         SettingsMessage::ProviderConnectOpen(provider_id) => {
-            if state.loading || state.connect_modal.as_ref().is_some_and(|modal| modal.flow.is_some() || modal.method().is_some() && modal.busy) {
+            if state.loading
+                || state.connect_modal.as_ref().is_some_and(|modal| {
+                    modal.flow.is_some() || modal.method().is_some() && modal.busy
+                })
+            {
                 return Task::none();
             }
             if is_shiju_official_provider_id(&provider_id) {
                 state.connect_modal = None;
                 #[cfg(not(target_arch = "wasm32"))]
                 if !_account_active {
-                    *effect = Some(Message::Warning(Feedback::owned("请先登录识矩账户，模型将自动配置", vec![])));
+                    *effect = Some(Message::Warning(Feedback::owned(
+                        "请先登录识矩账户，模型将自动配置",
+                        vec![],
+                    )));
                     return Task::none();
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                { *effect = Some(Message::SyncAccount); return Task::none(); }
+                {
+                    *effect = Some(Message::SyncAccount);
+                    return Task::none();
+                }
                 #[cfg(target_arch = "wasm32")]
-                { *effect = Some(Message::Warning("请在桌面端登录识矩账户并配置模型".into())); return Task::none(); }
+                {
+                    *effect = Some(Message::Warning("请在桌面端登录识矩账户并配置模型".into()));
+                    return Task::none();
+                }
             }
             let provider_name = state
                 .catalog_items
@@ -290,11 +300,7 @@ fn update_task(
                 .find(|p| p.provider_id == provider_id)
                 .map(|p| p.provider_name.clone())
                 .or_else(|| {
-                    state
-                        .providers
-                        .iter()
-                        .find(|p| p.id == provider_id)
-                        .map(|p| p.name.clone())
+                    state.providers.iter().find(|p| p.id == provider_id).map(|p| p.name.clone())
                 })
                 .unwrap_or_else(|| {
                     if is_shiju_official_provider_id(&provider_id) {
@@ -335,7 +341,9 @@ fn update_task(
             }
             Err(e) => {
                 state.loading = false;
-                if let Some(modal) = state.connect_modal.as_mut().filter(|modal| !modal.close_requested) {
+                if let Some(modal) =
+                    state.connect_modal.as_mut().filter(|modal| !modal.close_requested)
+                {
                     modal.busy = false;
                     state.connect_error = Some(e);
                 } else {
@@ -353,12 +361,17 @@ fn update_task(
             state.disconnect_confirm_provider_id = None;
             Task::none()
         }
-        SettingsMessage::ProviderDisconnectConfirmed(provider_id) | SettingsMessage::ProviderDisconnect(provider_id) => {
+        SettingsMessage::ProviderDisconnectConfirmed(provider_id)
+        | SettingsMessage::ProviderDisconnect(provider_id) => {
             state.disconnect_confirm_provider_id = None;
-            let Some(connection_id) = state.connections.iter()
+            let Some(connection_id) = state
+                .connections
+                .iter()
                 .find(|connection| connection.provider_id == provider_id && connection.selected)
                 .map(|connection| connection.connection_id.clone())
-            else { return Task::none() };
+            else {
+                return Task::none();
+            };
             state.loading = true;
             state.connect_error = None;
             let directory = state.directory.clone();
@@ -369,11 +382,17 @@ fn update_task(
                     let client = vw_gateway_client::GatewayClient::new(endpoint.clone())
                         .map_err(connection_error)?;
                     let directory = request_directory.as_deref();
-                    client.disconnect_provider(directory, &connection_id).await.map_err(connection_error)?;
+                    client
+                        .disconnect_provider(directory, &connection_id)
+                        .await
+                        .map_err(connection_error)?;
                     crate::provider_tasks::load_settings(endpoint, config, directory).await
                 },
                 move |result| {
-                    Message::Settings(SettingsMessage::ProviderDisconnectDone(directory.clone(), result))
+                    Message::Settings(SettingsMessage::ProviderDisconnectDone(
+                        directory.clone(),
+                        result,
+                    ))
                 },
             )
         }
@@ -427,9 +446,20 @@ fn update_task(
             state.custom_provider_modal_open = false;
             state.custom_editing_provider_id = None;
             let directory = state.directory.clone();
-            Task::perform(crate::provider_tasks::load_custom_provider_draft(endpoint, config, provider_id, directory.clone()), move |res| {
-                Message::Settings(SettingsMessage::CustomProviderEditLoaded(directory.clone(), res))
-            })
+            Task::perform(
+                crate::provider_tasks::load_custom_provider_draft(
+                    endpoint,
+                    config,
+                    provider_id,
+                    directory.clone(),
+                ),
+                move |res| {
+                    Message::Settings(SettingsMessage::CustomProviderEditLoaded(
+                        directory.clone(),
+                        res,
+                    ))
+                },
+            )
         }
         SettingsMessage::CustomProviderEditLoaded(_, res) => match res {
             Ok(draft) => {
@@ -491,9 +521,7 @@ fn update_task(
             Task::none()
         }
         SettingsMessage::CustomProviderHeaderRemove(idx) => {
-            if state.custom.headers.len() > 1
-                && idx < state.custom.headers.len()
-            {
+            if state.custom.headers.len() > 1 && idx < state.custom.headers.len() {
                 state.custom.headers.remove(idx);
             }
             Task::none()
@@ -511,8 +539,7 @@ fn update_task(
             Task::none()
         }
         SettingsMessage::CustomProviderModelOpen(edit_index) => {
-            let model =
-                edit_index.and_then(|i| state.custom.models.get(i).cloned());
+            let model = edit_index.and_then(|i| state.custom.models.get(i).cloned());
             state.custom_model_modal = Some(model_modal_state(edit_index, model));
             state.save_error = None;
             state.catalog_open = false;
@@ -559,10 +586,16 @@ fn update_task(
         }
         SettingsMessage::CustomProviderModelShrinkContext => {
             if let Some(m) = &mut state.custom_model_modal
-                && let Some(limits) = m.reduced_limits()
+                && let Some(limits) = m.scaled_limits()
             {
                 limits.apply(&mut m.context_limit, &mut m.input_limit, &mut m.output_limit);
                 m.context_target.clear();
+            }
+            Task::none()
+        }
+        SettingsMessage::CustomProviderModelResetLimits => {
+            if let Some(m) = &mut state.custom_model_modal {
+                m.reset_limits();
             }
             Task::none()
         }
@@ -667,10 +700,14 @@ fn update_task(
             };
             let model_id = m.model_id.trim().to_string();
             if model_id.is_empty() {
-                state.save_error =
-                    Some(Feedback::owned("模型 ID 不能为空", vec![]));
+                state.save_error = Some(Feedback::owned("模型 ID 不能为空", vec![]));
                 return Task::none();
             }
+            let matches_default_limits = m.default_limits.as_ref().is_some_and(|defaults| {
+                m.context_limit.trim() == defaults.context_limit
+                    && m.input_limit.trim() == defaults.input_limit
+                    && m.output_limit.trim() == defaults.output_limit
+            });
             let new_model = CustomProviderModelDraft {
                 model_id,
                 display_name: m.display_name.trim().to_string(),
@@ -678,6 +715,7 @@ fn update_task(
                 context_limit: m.context_limit.trim().to_string(),
                 input_limit: m.input_limit.trim().to_string(),
                 output_limit: m.output_limit.trim().to_string(),
+                default_limits: m.default_limits,
                 reasoning: m.reasoning,
                 reasoning_efforts: m.reasoning_efforts,
                 tool_call: m.tool_call,
@@ -697,11 +735,13 @@ fn update_task(
                     .and_then(|index| state.custom.models.get(index))
                     .map(|model| model.from_catalog)
                     .unwrap_or(false),
-                limits_edited: m.edit_index.and_then(|i| state.custom.models.get(i)).is_some_and(|old| {
-                    old.limits_edited || old.context_limit != m.context_limit.trim()
-                        || old.input_limit != m.input_limit.trim()
-                        || old.output_limit != m.output_limit.trim()
-                }),
+                limits_edited: !matches_default_limits
+                    && m.edit_index.and_then(|i| state.custom.models.get(i)).is_some_and(|old| {
+                        old.limits_edited
+                            || old.context_limit != m.context_limit.trim()
+                            || old.input_limit != m.input_limit.trim()
+                            || old.output_limit != m.output_limit.trim()
+                    }),
                 original_model_id: m.original_model_id,
             };
             if state
@@ -760,9 +800,7 @@ fn update_task(
             Task::none()
         }
         SettingsMessage::CustomProviderModelsDiscover => {
-            if !state.custom_provider_modal_open
-                || state.custom_models_discovering
-            {
+            if !state.custom_provider_modal_open || state.custom_models_discovering {
                 return Task::none();
             }
             state.custom_models_discovering = true;
@@ -808,14 +846,14 @@ fn update_task(
             }
             let base_url = draft.base_url.trim().to_string();
             if base_url.is_empty() {
-                state.save_error =
-                    Some(Feedback::owned("基础 URL 不能为空", vec![]));
+                state.save_error = Some(Feedback::owned("基础 URL 不能为空", vec![]));
                 return Task::none();
             }
             if draft.api_protocols_edited
-                && !draft.api_protocols.iter().any(|protocol| {
-                    *protocol != CustomProviderProtocol::Gemini
-                })
+                && !draft
+                    .api_protocols
+                    .iter()
+                    .any(|protocol| *protocol != CustomProviderProtocol::Gemini)
             {
                 state.save_error = Some(Feedback::owned("请选择至少一种 API 协议", vec![]));
                 return Task::none();
@@ -830,9 +868,20 @@ fn update_task(
             state.save_error = None;
             state.custom.api_key.clear();
             let directory = state.directory.clone();
-            Task::perform(crate::provider_tasks::save_custom_provider(endpoint, config, draft, directory.clone()), move |res| {
-                Message::Settings(SettingsMessage::CustomProviderSaveDone(directory.clone(), res))
-            })
+            Task::perform(
+                crate::provider_tasks::save_custom_provider(
+                    endpoint,
+                    config,
+                    draft,
+                    directory.clone(),
+                ),
+                move |res| {
+                    Message::Settings(SettingsMessage::CustomProviderSaveDone(
+                        directory.clone(),
+                        res,
+                    ))
+                },
+            )
         }
         SettingsMessage::CustomProviderSaveDone(_, res) => match res {
             Ok((providers, patterns, configured, catalog, connections)) => {

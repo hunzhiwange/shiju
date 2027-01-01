@@ -110,6 +110,15 @@ fn embed_windows_icon(manifest_dir: &Path, out_dir: &Path) {
 }
 
 fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        let source = "src/app/chat_video/player.m";
+        println!("cargo:rerun-if-changed={source}");
+        cc::Build::new().file(source).flag("-fobjc-arc").compile("shiju_chat_video");
+        for framework in ["AVFoundation", "CoreGraphics", "CoreMedia", "CoreVideo", "Foundation"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+    }
+
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
         || env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
     {

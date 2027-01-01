@@ -4,7 +4,8 @@ use desktop_settings_agents::dialogue_flow_message::{
     DialogueFlowPermissionLoaded, DialogueFlowUiSettingsLoaded,
 };
 use desktop_settings_cron::state::{
-    CronAddJobType, CronAddScheduleKind, CronEditorPickerAction, CronEditorTab, CronFrequency, CronListFilter, CronSettingsTab,
+    CronAddJobType, CronAddScheduleKind, CronEditorPickerAction, CronEditorTab, CronFrequency,
+    CronListFilter, CronSettingsTab,
 };
 use desktop_settings_providers::provider_state::{
     CustomProviderModelFilter, CustomProviderTab, ModelCatalogEntry,
@@ -21,8 +22,6 @@ use iced::widget::text_editor;
 
 pub use desktop_settings_security::security_message::{BashPolicyCheck, BashValidatorCheck};
 
-
-
 pub use desktop_settings_providers::settings_message::ModelConfigTabMessage;
 
 pub use desktop_settings_agents::agents_update_message::AgentConfigTabMessage;
@@ -30,7 +29,6 @@ pub use desktop_settings_agents::agents_update_message::AgentConfigTabMessage;
 pub use desktop_settings_network::messages::BrowserMessage;
 
 pub use desktop_settings_network::messages::WebSearchMessage;
-
 
 pub use desktop_settings_network::messages::HttpRequestMessage;
 
@@ -178,7 +176,10 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     CustomProviderIdChanged(String),
     CustomProviderNameChanged(String),
     CustomProviderBaseUrlChanged(String),
-    CustomProviderProtocolToggled(desktop_settings_providers::provider_state::CustomProviderProtocol, bool),
+    CustomProviderProtocolToggled(
+        desktop_settings_providers::provider_state::CustomProviderProtocol,
+        bool,
+    ),
     CustomProviderApiKeyChanged(String),
     CustomProviderHeaderAdd,
     CustomProviderHeaderRemove(usize),
@@ -204,6 +205,7 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     CustomProviderModelModalInputModalityToggled(String, bool),
     CustomProviderModelModalOutputModalityToggled(String, bool),
     CustomProviderModelShrinkContext,
+    CustomProviderModelResetLimits,
     CustomProviderModelsShrinkContext,
     CustomProviderModelModalSave,
     CustomProviderModelRemove(usize),
@@ -492,9 +494,7 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     SkillsHelpClose,
 }
 
-pub use desktop_settings_runtime::messages::{
-    HooksMessage, MultimodalMessage,
-};
+pub use desktop_settings_runtime::messages::{HooksMessage, MultimodalMessage};
 
 mod routes;
 pub use routes::SettingsRoute;

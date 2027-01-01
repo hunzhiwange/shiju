@@ -2,9 +2,9 @@ use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::time::Duration;
 
-use super::{Workbench, message, update_git};
+use super::{Tab, Workbench, message, open_tab, update_git};
 use crate::app::message::{GitMessage, PreviewMessage};
-use crate::app::{App, Message, PreviewAutoSaveMode, Screen};
+use crate::app::{App, Message, PreviewAutoSaveMode};
 use desktop_editor::components::editor::Editor;
 use desktop_editor::components::markdown_editor::{
     PreviewDocument, is_markdown_extension, parse_preview,
@@ -64,6 +64,7 @@ pub(crate) enum PreviewGroup {
 
 #[derive(Default)]
 pub(super) struct State {
+    pub(super) inactive_tabs: std::collections::HashMap<Tab, super::tabs::Content>,
     pub(super) root: Option<String>,
     pub(super) tree: FileTreeNode,
     pub(super) expanded: HashSet<String>,
@@ -71,7 +72,7 @@ pub(super) struct State {
     pub(super) interaction: InteractionState,
     pub(super) find: FindState,
     pub(super) previews: Vec<Preview>,
-    active_preview_id: Option<u64>,
+    pub(super) active_preview_id: Option<u64>,
     pub(super) editor_popover: Option<EditorPopover>,
     pub(super) preview_menu: Option<(u64, Point)>,
     reveal_path: Option<String>,
@@ -215,7 +216,11 @@ pub(super) const PREVIEW_SCROLL_ID: &str = "git-workbench-preview";
 
 impl State {
     pub(super) fn displayed_tree(&self) -> &FileTreeNode {
-        if self.show_all_files && !self.file_filter.trim().is_empty() {
+        self.tree_for_filter(self.show_all_files, &self.file_filter)
+    }
+
+    pub(super) fn tree_for_filter(&self, all_files: bool, filter: &str) -> &FileTreeNode {
+        if all_files && !filter.trim().is_empty() {
             return self.filter_index.as_ref().unwrap_or(&self.tree);
         }
         &self.tree
@@ -241,20 +246,33 @@ impl State {
         self.previews.iter().find(|tab| Some(tab.id) == self.active_preview_id)
     }
 
+    pub(super) fn preview_for_tab(&self, tab: Tab) -> Option<&Preview> {
+        self.inactive_tabs.get(&tab)
+            .and_then(|view| view.preview)
+            .and_then(|id| self.previews.iter().find(|preview| preview.id == id))
+            .or_else(|| self.active_preview())
+    }
+
     pub(super) fn has_unsaved(&self) -> bool {
         self.previews.iter().any(Preview::has_unsaved)
     }
 
-    pub(super) fn park(&mut self) {
-        self.filter_index = None;
-        self.filter_index_loading = false;
+    pub(super) fn dismiss_menus(&mut self) {
         self.editor_popover = None;
         self.preview_menu = None;
         self.reveal_path = None;
-        self.closing_preview_id = None;
-        self.pending_preview_closes.clear();
         self.interaction.close_menu();
         self.interaction.cancel_inline_edit();
+        self.find.find_results_tab_menu_id = None;
+        self.find.find_results_tab_menu_pos = None;
+    }
+
+    pub(super) fn park(&mut self) {
+        self.dismiss_menus();
+        self.filter_index = None;
+        self.filter_index_loading = false;
+        self.closing_preview_id = None;
+        self.pending_preview_closes.clear();
         self.interaction.file_tree_pending_delete = None;
 
         if !self.loading.is_empty() {
@@ -266,8 +284,6 @@ impl State {
         self.changes_refresh_pending = false;
         self.diff_refresh_pending = false;
 
-        self.find.find_results_tab_menu_id = None;
-        self.find.find_results_tab_menu_pos = None;
         let searches: Vec<_> = self
             .find
             .find_results_tabs
@@ -319,7 +335,6 @@ impl State {
         let dirs = desktop_file_tree::tree_list::change_list_expand_keys(
             paths.iter().map(String::as_str),
         );
-        self.collapsed_change_dirs.retain(|dir| dirs.contains(dir));
         self.expanded.extend(dirs.into_iter().filter(|dir| !self.collapsed_change_dirs.contains(dir)));
     }
 }
@@ -701,6 +716,9 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
             load_filter_index(state)
         }
         ProjectMessage::FileManagerShowChanges(changes) => {
+            if state.tab != Tab::Combined && changes != (state.tab == Tab::Changes) {
+                return Task::none();
+            }
             if changes {
                 show_git_changes(state);
             } else {
@@ -783,7 +801,11 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
                     state.files.collapsed_change_dirs.remove(&dir);
                     state.files.expanded.insert(dir);
                 }
-                let tree = select_tree_mode(state, false);
+                if state.tab == Tab::Files {
+                    open_tab(app, Tab::Changes);
+                    app.git_workbench.panel_hidden = false;
+                }
+                let tree = select_tree_mode(&mut app.git_workbench, false);
                 return Task::batch([tree, open_changed(app, path)]);
             }
             open_changed(app, path)
@@ -846,11 +868,16 @@ fn set_editor_visible(state: &mut Workbench, visible: bool) {
 fn select_tree_mode(state: &mut Workbench, show_all_files: bool) -> Task<Message> {
     state.files.show_all_files = show_all_files;
     state.files.find.active_find_results_tab_id = None;
-    state.files.interaction.close_menu();
-    state.files.interaction.cancel_inline_edit();
-    state.files.reveal_path = None;
+    state.files.dismiss_menus();
+    ensure_tree(state)
+}
+
+pub(super) fn ensure_tree(state: &mut Workbench) -> Task<Message> {
+    if !state.files.show_all_files || state.files.root.is_none() {
+        return Task::none();
+    }
     let index = load_filter_index(state);
-    if show_all_files && !state.files.loaded.contains("") {
+    if !state.files.loaded.contains("") {
         Task::batch([list_folder(state, String::new()), index])
     } else {
         index
@@ -858,7 +885,11 @@ fn select_tree_mode(state: &mut Workbench, show_all_files: bool) -> Task<Message
 }
 
 fn reveal_file(app: &mut App, path: String) -> Task<Message> {
+    if app.git_workbench.tab == Tab::Changes {
+        open_tab(app, Tab::Files);
+    }
     let state = &mut app.git_workbench;
+    state.panel_hidden = false;
     let Some(root) = state.files.root.as_deref() else {
         return Task::none();
     };
@@ -870,12 +901,13 @@ fn reveal_file(app: &mut App, path: String) -> Task<Message> {
 }
 
 fn advance_reveal(app: &mut App) -> Task<Message> {
+    let visible = super::visible(app);
     let state = &mut app.git_workbench;
     let Some(path) = state.files.reveal_path.take() else {
         return Task::none();
     };
     let Some(root) = state.files.root.clone().filter(|_| {
-        app.navigation_tabs.screen == Screen::GitWorkbench
+        visible
             && state.files.show_all_files && state.files.find.active_find_results_tab_id.is_none()
     }) else {
         return Task::none();
@@ -1229,6 +1261,11 @@ fn finish_open(
         editor.set_font_size(app.preview_state.current_font_size);
         editor.set_line_height(app.preview_state.current_line_height.clamp(10.0, 60.0));
         editor.set_ui_language(app.preview_state.current_language);
+        editor.inner.set_custom_context_menu_entries(
+            desktop_editor::components::editor::note_context_menu_entries(
+                desktop_i18n::I18n::new(app.general_settings.desktop_locale),
+            ),
+        );
         editor.set_search_replace_enabled(true);
         PreviewContent::Editor(Document {
             editor,
@@ -1293,6 +1330,11 @@ fn editor_update(app: &mut App, id: u64, event: iced_code_editor::Message) -> Ta
     };
     if document.editor.markdown_preview().is_some() {
         return Task::none();
+    }
+    if let iced_code_editor::Message::CustomContextMenuAction(id) = &event
+        && let Some(target) = desktop_ui_controls::text_editor_context_menu::NoteTarget::from_editor_action(id)
+    {
+        return Task::done(crate::app::resource_tabs::add_note(target, document.editor.note_text()));
     }
     let may_edit = desktop_editor::preview::selection::editor_message_may_change_content(&event);
     let mode = app.preview_state.preview_auto_save_mode;
@@ -1488,7 +1530,7 @@ pub(crate) fn save_active(app: &mut App) -> Task<Message> {
 
 pub(crate) fn visible_editor(app: &App) -> Option<u64> {
     let state = &app.git_workbench;
-    if app.navigation_tabs.screen != Screen::GitWorkbench
+    if !super::visible(app)
         || app.navigation_panels.show_system_settings
         || app.terminal.is_fullscreen
         || !state.show_editor

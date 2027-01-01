@@ -13,7 +13,7 @@ pub mod settings;
 
 pub(super) fn action(label: &str, message: ViewMessage) -> Element<'_, Message> {
     iced::widget::button(text(label))
-        .on_press(Message::View(message))
+        .on_press(Message::View(Box::new(message)))
         .padding([10, 12])
         .height(44)
         .style(crate::app::components::system_settings_common::rounded_action_btn_style)
@@ -124,7 +124,7 @@ fn header<'a>(app: &App, title: &'a str) -> Element<'a, Message> {
                 .width(Length::Fill)
                 .height(crate::app::components::top_bar::TOP_BAR_HEIGHT),
         )
-        .on_press(Message::View(ViewMessage::WindowDragPressed));
+        .on_press(Message::View(Box::new(ViewMessage::WindowDragPressed)));
         return column![titlebar, controls].width(Length::Fill).into();
     }
     #[cfg(not(target_os = "macos"))]
@@ -140,7 +140,7 @@ fn bottom_navigation(app: &App) -> Element<'_, Message> {
         bottom_tab(
             get_icon(Icon::ChatTextFill),
             i18n.__("会话"),
-            Message::View(ViewMessage::MobileChat),
+            Message::View(Box::new(ViewMessage::MobileChat)),
             !mine
                 && !project
                 && !settings
@@ -149,7 +149,7 @@ fn bottom_navigation(app: &App) -> Element<'_, Message> {
         bottom_tab(
             get_icon(Icon::FolderClosed),
             i18n.__("项目"),
-            Message::View(ViewMessage::MobileDrawerToggled),
+            Message::View(Box::new(ViewMessage::MobileDrawerToggled)),
             project
         ),
     ];
@@ -164,13 +164,13 @@ fn bottom_navigation(app: &App) -> Element<'_, Message> {
         .push(bottom_tab(
             get_icon(Icon::Gear),
             i18n.__("设置"),
-            Message::View(ViewMessage::MobileSettings),
+            Message::View(Box::new(ViewMessage::MobileSettings)),
             settings,
         ))
         .push(bottom_tab(
             mine::person_icon(),
             i18n.__("我的"),
-            Message::View(ViewMessage::MobileMine),
+            Message::View(Box::new(ViewMessage::MobileMine)),
             mine,
         ));
     container(tabs.width(Length::Fill).align_y(iced::Alignment::Center))
@@ -260,7 +260,7 @@ fn header_icon(
         .style(|theme: &iced::Theme, _| svg::Style { color: Some(theme.palette().text) });
     let control = button(container(icon).center_x(24).center_y(24))
         .padding(0)
-        .on_press(Message::View(message))
+        .on_press(Message::View(Box::new(message)))
         .style(|theme, status| {
             desktop_navigation::components::top_bar::widgets::icon_toggle_button_style(
                 theme, status, true, false,

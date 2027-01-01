@@ -47,6 +47,16 @@ fn input_bottom_style(theme: &Theme) -> container::Style {
     }
 }
 
+pub(super) fn todo_status_label(status: &str) -> &'static str {
+    match status {
+        "completed" => "任务已完成",
+        "in_progress" => "任务执行中",
+        "blocked" => "已阻塞",
+        "cancelled" => "已取消",
+        _ => "待执行",
+    }
+}
+
 pub fn todo_status_pill_colors(
     theme: &Theme,
     is_completed: bool,
@@ -326,13 +336,7 @@ pub fn todo_panel(
             let is_completed = todo.status == "completed";
             let is_running = todo.status == "in_progress";
 
-            let status_badge = if is_completed {
-                "任务已完成"
-            } else if is_running {
-                "任务执行中"
-            } else {
-                "待执行"
-            };
+            let status_badge = todo_status_label(&todo.status);
 
             let marker: Element<'_, Message> = if is_completed {
                 container(text("✓").size(10))

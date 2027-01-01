@@ -134,7 +134,7 @@ pub(crate) struct State {
     new_project_generation: u64,
     search: Option<Search>,
     workspace_picker: Option<WorkspacePicker>,
-    pub(super) switcher_screen: Option<Screen>,
+    pub(super) switcher_screen: Option<(iced::window::Id, Screen)>,
     pub(super) linked_directory: Option<String>,
     catalog: Option<BTreeMap<String, CliWorkbenchProject>>,
     pub(crate) catalog_loading: bool,
@@ -261,12 +261,12 @@ pub(crate) fn with_remove_confirmation<'a>(
         &app.workspace_state.recent_projects_meta,
         app.general_settings.desktop_locale,
         |event| {
-            Message::WorkbenchProjects(match event {
+            Message::WorkbenchProjects(Box::new(match event {
                 recent_project_remove::Event::RecentRemoveCanceled => Event::RemoveCanceled,
                 recent_project_remove::Event::RecentRemoveConfirmed(path) => {
                     Event::RemoveConfirmed(path)
                 }
-            })
+            }))
         },
         base,
     )
@@ -402,7 +402,7 @@ pub(super) fn workspace_picker_target(app: &App, inline: bool) -> Option<&str> {
 }
 
 pub(super) fn workspace_picker_open(app: &App) -> bool {
-    active_workspace_picker(app).is_some()
+    app.navigation_mode.code_projects_menu_open || active_workspace_picker(app).is_some()
 }
 
 pub(super) fn workspace_picker_open_at(app: &App, inline: bool) -> bool {
@@ -421,7 +421,22 @@ fn active_workspace_picker(app: &App) -> Option<bool> {
         .then_some(picker.inline)
 }
 
+pub(super) fn rail_picker_changed(app: &mut App) -> Task<Message> {
+    app.workbench_projects.workspace_picker = None;
+    close_list_controls(app, ProjectList::WorkspacePicker);
+    if !app.navigation_mode.code_projects_menu_open {
+        return Task::none();
+    }
+    app.workspace_state.project_tools_menu_path = None;
+    Task::batch([
+        super::components::workbench_sidebar::reveal_workspace_project(),
+        ensure_project_catalog(app),
+        super::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
+    ])
+}
+
 pub(super) fn close_workspace_picker(app: &mut App) {
+    app.navigation_mode.code_projects_menu_open = false;
     app.workbench_projects.workspace_picker = None;
     close_list_controls(app, ProjectList::WorkspacePicker);
 }
@@ -755,7 +770,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::WorkspaceProjectSelected(path) if app.workspace_state.recent_projects.contains(&path) => {
-            if let Some(inline) = active_workspace_picker(app) {
+            let picker = active_workspace_picker(app)
+                .or_else(|| app.navigation_mode.code_projects_menu_open.then_some(false));
+            if let Some(inline) = picker {
                 close_workspace_picker(app);
                 if inline {
                     return super::git_workbench::select_inline_project(app, path);
@@ -830,8 +847,13 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::SearchClosed(list) if app.workbench_projects.search(list).is_some() => {
             app.workbench_projects.search = None;
         }
-        Event::SwitcherExpanded(screen, expanded) if screen == app.navigation_tabs.screen => {
-            app.workbench_projects.switcher_screen = expanded.then_some(screen);
+        Event::SwitcherExpanded(screen, expanded)
+            if screen == app.navigation_tabs.screen
+                && !app.main_windows.is_background_update()
+                && app.work_browser.window_focused =>
+        {
+            app.workbench_projects.switcher_screen =
+                active_window_id(app).filter(|_| expanded).map(|id| (id, screen));
         }
         Event::SwitchSurface(screen, destination) => {
             return super::project_switcher::navigate(app, screen, destination);
@@ -887,7 +909,7 @@ fn edit(app: &mut App) -> Task<Message> {
                 .project_get(&scope)
                 .await
         },
-        move |result| Message::WorkbenchProjects(Event::EditLoaded(request, result)),
+        move |result| Message::WorkbenchProjects(Box::new(Event::EditLoaded(request, result))),
     )
 }
 
@@ -935,7 +957,7 @@ fn pick_new_work_project(app: &mut App) -> Task<Message> {
     app.workbench_projects.adding = true;
     let scope = scope_key(&endpoint);
     Task::perform(select_project_folder(), move |result| {
-        Message::WorkbenchProjects(Event::NewProjectFolderPicked { scope: scope.clone(), result })
+        Message::WorkbenchProjects(Box::new(Event::NewProjectFolderPicked { scope: scope.clone(), result }))
     })
 }
 
@@ -972,7 +994,7 @@ fn open_new_work_project(
     });
     app.task_board.work_toolbar_menu = None;
     Task::perform(task_board::project_lead_member(app, endpoint), move |member| {
-        Message::WorkbenchProjects(Event::NewProjectMemberLoaded(generation, member))
+        Message::WorkbenchProjects(Box::new(Event::NewProjectMemberLoaded(generation, member)))
     })
 }
 
@@ -1012,7 +1034,7 @@ fn register_new_work_project(app: &mut App) -> Task<Message> {
         }
         gateway_project::GatewayProjectClient::new(client.transport().clone())
             .project_register_work_project(tenant, &request).await.map(|response| response.project)
-    }, move |result| Message::WorkbenchProjects(Event::NewProjectRegistered(generation, result)))
+    }, move |result| Message::WorkbenchProjects(Box::new(Event::NewProjectRegistered(generation, result))))
 }
 
 fn finish_new_work_project(
@@ -1085,7 +1107,7 @@ fn add(app: &mut App, directory: Option<String>, destination: AddDestination) ->
             .await?;
             Ok(Some((project, directory)))
         },
-        move |result| Message::WorkbenchProjects(Event::Added { scope, from_picker, destination, result }),
+        move |result| Message::WorkbenchProjects(Box::new(Event::Added { scope, from_picker, destination, result })),
     )
 }
 
@@ -1190,7 +1212,7 @@ pub(crate) fn refresh_catalog(app: &mut App, show_error: bool) -> Task<Message> 
     let scope = state.active_scope.clone();
     Task::perform(
         async move { GatewayClient::new(endpoint)?.cli_workbench_project_catalog().await },
-        move |result| Message::WorkbenchProjects(Event::CatalogLoaded(request, scope, show_error, result)),
+        move |result| Message::WorkbenchProjects(Box::new(Event::CatalogLoaded(request, scope, show_error, result))),
     )
 }
 

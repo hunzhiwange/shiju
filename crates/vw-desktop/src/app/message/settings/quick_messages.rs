@@ -10,7 +10,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         Effect::None => Task::none(),
         Effect::Save(items) => Task::perform(
             desktop_settings_appearance::general_update::save_quick_messages(super::general::config_access(), items),
-            |result| Message::Settings(SettingsMessage::QuickMessages(QuickMessagesMessage::Saved(result))),
+            |result| Message::Settings(Box::new(SettingsMessage::QuickMessages(QuickMessagesMessage::Saved(result)))),
         ),
         Effect::Toast(kind, source, arguments) => app.show_localized_toast(super::themes::toast_kind(kind), source, arguments),
     }

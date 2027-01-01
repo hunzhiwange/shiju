@@ -1,0 +1,50 @@
+{
+  "id": "qq-speed-dark",
+  "name": "QQ飞车 氮气夜道",
+  "tagline": "霓虹海湾午夜发卡弯、电光青紫氮气尾焰与碳纤仪表底栏，丝滑酷炫的暗夜飞车桌面。",
+  "palette": {
+    "background": "#080f22",
+    "text": "#ecf4ff",
+    "primary": "#2ea4ff",
+    "success": "#38cc88",
+    "warning": "#f2ae3d",
+    "danger": "#f25a64"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#0b152e",
+    "panel_border": "#234a84",
+    "input_bg": "#0e1a38",
+    "input_border": "#29589c",
+    "input_text": "#ecf4ff",
+    "button_bg": "#0d70d8",
+    "button_text": "#ffffff",
+    "radius_px": 8,
+    "panel_alpha": 214,
+    "chat_header_alpha": 136,
+    "chat_body_alpha": 214,
+    "chat_input_alpha": 222,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 64,
+    "hairline_alpha": 10,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 170,
+    "topbar_alpha": 210,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

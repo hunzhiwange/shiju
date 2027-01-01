@@ -143,7 +143,10 @@ fn basic_panel<'a>(i18n: desktop_i18n::I18n, draft: &'a Draft, editable: bool) -
     let mut body = column![identity, options, mode].spacing(14).width(Length::Fill);
     if draft.json {
         let editor = settings_text_editor(&draft.editor).height(300);
-        return body.push(if editable { editor.on_action(M::Editor) } else { editor }).into();
+        let editor = if editable { editor.on_action(M::Editor) } else { editor };
+        return body.push(desktop_ui_controls::selectable_text::with_config_editor_menu(
+            i18n, &draft.editor, editor,
+        )).into();
     }
 
     let transports =
@@ -246,7 +249,9 @@ fn import_panel<'a>(i18n: desktop_i18n::I18n, draft: &'a Draft, editable: bool) 
         .height(78);
     body = body.push(
         column![
-            if editable { paste.on_action(M::PasteEditor) } else { paste },
+            desktop_ui_controls::selectable_text::with_config_editor_menu(
+                i18n, &draft.paste, if editable { paste.on_action(M::PasteEditor) } else { paste },
+            ),
             toolbar_button(
                 i18n.__("解析配置"),
                 (editable && !draft.paste.text().trim().is_empty()).then_some(M::ParsePaste)

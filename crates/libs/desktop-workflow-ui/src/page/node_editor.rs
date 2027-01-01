@@ -24,7 +24,7 @@ pub(super) fn build_embedded_text_editor<'a, F>(
 where
     F: Fn(text_editor::Action) -> WorkflowMessage + 'static + Copy,
 {
-    crate::view::node_editor::build_embedded_text_editor(content, placeholder, map_message, height)
+    crate::view::node_editor::build_embedded_text_editor(desktop_i18n::I18n::new(Default::default()), content, placeholder, map_message, height)
         .map(Message::WorkflowTool)
 }
 #[cfg(test)]

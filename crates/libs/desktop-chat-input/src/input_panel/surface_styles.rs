@@ -1,7 +1,11 @@
+use iced::gradient;
 use iced::widget::{button, container, text_editor};
-use iced::{Background, Border, Color, Theme};
+use iced::{Background, Border, Color, Degrees, Gradient, Shadow, Theme, Vector};
 
 use desktop_theme::theme_catalog::ChromeStyleOverrides;
+use desktop_ui_controls::glass::{
+    GlassElevation, ResolvedGlassTokens, VisualQualityMode, glass_container_style,
+};
 
 pub const BOTTOM_BAR_ICON_BUTTON_SIZE: f32 = 34.0;
 pub const BOTTOM_BAR_ICON_SIZE: f32 = 17.0;
@@ -13,13 +17,29 @@ fn is_dark_theme(theme: &Theme) -> bool {
     theme.palette().background.r + theme.palette().background.g + theme.palette().background.b < 1.5
 }
 
+fn vertical_gradient(top: Color, bottom: Color) -> Background {
+    Background::Gradient(Gradient::Linear(
+        gradient::Linear::new(Degrees(180.0)).add_stop(0.0, top).add_stop(1.0, bottom),
+    ))
+}
+
+fn lift_toward_white(color: Color, factor: f32) -> Color {
+    let t = factor.clamp(0.0, 1.0);
+    Color::from_rgba(
+        color.r + (1.0 - color.r) * t,
+        color.g + (1.0 - color.g) * t,
+        color.b + (1.0 - color.b) * t,
+        color.a,
+    )
+}
+
 pub use super::quick_styles::*;
 
 pub use desktop_ui_controls::tooltip::tooltip_dark_style;
 
 pub use super::styles::square_icon_button_style;
 
-pub use desktop_chat_view::header_style::round_icon_button_style;
+pub use super::styles::round_icon_button_style;
 
 pub use super::styles::selector_label_font;
 
@@ -43,7 +63,7 @@ pub fn composer_selector_button_style(
 
 pub use super::styles::selectable_list_button_style;
 
-pub use super::styles::popover_style;
+pub use super::styles::{popover_glass_style, popover_style};
 
 pub fn input_card_style(
     theme: &Theme,
@@ -52,19 +72,15 @@ pub fn input_card_style(
 ) -> container::Style {
     let is_dark = is_dark_theme(theme);
     let base_bg = input_surface(theme, chrome);
-    let palette = theme.extended_palette();
-    let default_border = if is_dark {
-        palette.background.strong.color.scale_alpha(0.72)
-    } else {
-        palette.background.strong.color.scale_alpha(0.48)
-    };
+    let default_border =
+        if is_dark { Color::WHITE.scale_alpha(0.11) } else { Color::from_rgba8(15, 23, 42, 0.09) };
     let chrome_border = chrome.and_then(|c| c.input_border.or(c.panel_border));
     let border_color = if drop_hovered {
-        theme.palette().primary.scale_alpha(0.82)
+        theme.palette().primary.scale_alpha(0.84)
     } else {
         chrome_border.unwrap_or(default_border)
     };
-    let background = if drop_hovered {
+    let bottom = if drop_hovered {
         Color::from_rgba(
             base_bg.r * 0.94 + theme.palette().primary.r * 0.06,
             base_bg.g * 0.94 + theme.palette().primary.g * 0.06,
@@ -74,15 +90,29 @@ pub fn input_card_style(
     } else {
         base_bg
     };
+    let top = lift_toward_white(bottom, if is_dark { 0.032 } else { 0.30 });
     let radius = chrome.and_then(|c| c.radius_px).unwrap_or(16.0);
+    let shadow = if drop_hovered {
+        Shadow {
+            color: theme.palette().primary.scale_alpha(if is_dark { 0.24 } else { 0.14 }),
+            offset: Vector::new(0.0, 6.0),
+            blur_radius: 18.0,
+        }
+    } else {
+        Shadow {
+            color: if is_dark {
+                Color::BLACK.scale_alpha(0.18)
+            } else {
+                Color::from_rgb8(15, 23, 42).scale_alpha(0.05)
+            },
+            offset: Vector::new(0.0, 5.0),
+            blur_radius: 16.0,
+        }
+    };
     container::Style {
-        background: Some(Background::Color(background)),
+        background: Some(vertical_gradient(top, bottom)),
         border: Border { width: 1.0, color: border_color, radius: radius.into() },
-        shadow: iced::Shadow {
-            color: Color::BLACK.scale_alpha(if is_dark { 0.10 } else { 0.035 }),
-            offset: iced::Vector::new(0.0, 4.0),
-            blur_radius: 14.0,
-        },
+        shadow,
         ..Default::default()
     }
 }
@@ -91,7 +121,7 @@ fn input_surface(theme: &Theme, chrome: Option<&ChromeStyleOverrides>) -> Color 
     chrome.and_then(|c| c.input_bg.or(c.panel_bg)).unwrap_or_else(|| {
         desktop_theme::theme_catalog::input_surface_color(
             theme,
-            if is_dark_theme(theme) { 0.96 } else { 1.0 },
+            if is_dark_theme(theme) { 0.94 } else { 0.96 },
         )
     })
 }
@@ -114,21 +144,41 @@ pub(super) fn chat_composer_style(
     let is_dark = is_dark_theme(theme);
     let border = chrome.input_border.or(chrome.panel_border);
     let color = if drop_hovered {
-        theme.palette().primary.scale_alpha(0.82)
+        theme.palette().primary.scale_alpha(0.86)
     } else {
-        border.unwrap_or_else(|| theme.palette().text.scale_alpha(if is_dark { 0.11 } else { 0.09 }))
+        border.unwrap_or_else(|| {
+            if is_dark {
+                Color::WHITE.scale_alpha(0.13)
+            } else {
+                Color::from_rgba8(15, 23, 42, 0.10)
+            }
+        })
+    };
+    use desktop_theme::chat_skin::{ChatSkinKind, chat_skin_kind};
+    let shadow = if !drop_hovered && matches!(
+        chat_skin_kind(theme), Some(ChatSkinKind::Wechat | ChatSkinKind::Qq2009)
+    ) {
+        Shadow::default()
+    } else if drop_hovered {
+        Shadow {
+            color: theme.palette().primary.scale_alpha(if is_dark { 0.30 } else { 0.16 }),
+            offset: Vector::new(0.0, 10.0),
+            blur_radius: 28.0,
+        }
+    } else {
+        Shadow {
+            color: if is_dark {
+                Color::BLACK.scale_alpha(0.36)
+            } else {
+                Color::from_rgb8(15, 23, 42).scale_alpha(0.09)
+            },
+            offset: Vector::new(0.0, 10.0),
+            blur_radius: 28.0,
+        }
     };
     container::Style {
-        border: Border {
-            width: COMPOSER_RIM,
-            color,
-            radius: composer_radius(chrome).into(),
-        },
-        shadow: iced::Shadow {
-            color: Color::BLACK.scale_alpha(if is_dark { 0.24 } else { 0.08 }),
-            offset: iced::Vector::new(0.0, 8.0),
-            blur_radius: 26.0,
-        },
+        border: Border { width: COMPOSER_RIM, color, radius: composer_radius(chrome).into() },
+        shadow,
         ..Default::default()
     }
 }
@@ -149,13 +199,89 @@ pub(super) fn composer_body_style(
     }
 }
 
-pub fn composer_context_style(
-    theme: &Theme,
-    chrome: &ChromeStyleOverrides,
+pub fn composer_glass_style(
+    tokens: &ResolvedGlassTokens,
+    drop_hovered: bool,
+    chrome: Option<&ChromeStyleOverrides>,
 ) -> container::Style {
+    let radius = chrome.and_then(|c| c.radius_px).unwrap_or(tokens.radius_composer);
+    let mut style = glass_container_style(tokens, GlassElevation::Composer, radius);
+    if !drop_hovered && let Some(border) = chrome.and_then(|c| c.input_border.or(c.panel_border)) {
+        style.border.color = border;
+    }
+    style
+}
+
+pub fn composer_context_glass_style(tokens: &ResolvedGlassTokens, radius: f32) -> container::Style {
+    let base = tokens.composer_bg_bottom;
+    let reduced = tokens.quality_mode == VisualQualityMode::ReducedTransparency;
+    let tint = if reduced {
+        if tokens.is_dark { 0.06 } else { 0.04 }
+    } else if tokens.is_dark {
+        0.045
+    } else {
+        0.028
+    };
+    let tone = Color::from_rgba(
+        base.r + (tokens.text_primary.r - base.r) * tint,
+        base.g + (tokens.text_primary.g - base.g) * tint,
+        base.b + (tokens.text_primary.b - base.b) * tint,
+        base.a,
+    );
+    container::Style {
+        text_color: Some(tokens.text_secondary),
+        background: Some(Background::Color(tone)),
+        border: Border {
+            width: 0.0,
+            color: Color::TRANSPARENT,
+            radius: iced::border::bottom((radius - COMPOSER_RIM).max(0.0)),
+        },
+        ..Default::default()
+    }
+}
+
+pub(super) fn composer_drop_halo_style(theme: &Theme, radius: f32) -> container::Style {
+    let is_dark = is_dark_theme(theme);
+    let primary = theme.palette().primary;
+    container::Style {
+        background: Some(Background::Color(primary.scale_alpha(if is_dark {
+            0.055
+        } else {
+            0.04
+        }))),
+        border: Border { width: 1.5, color: primary.scale_alpha(0.84), radius: radius.into() },
+        shadow: Shadow {
+            color: primary.scale_alpha(if is_dark { 0.30 } else { 0.16 }),
+            offset: Vector::new(0.0, 10.0),
+            blur_radius: 28.0,
+        },
+        ..Default::default()
+    }
+}
+
+pub(super) fn composer_drop_specular_style(theme: &Theme, radius: f32) -> container::Style {
+    let primary = theme.palette().primary;
+    let edge = Color { a: 0.0, ..primary };
+    let shoulder = primary.scale_alpha(0.55);
+    let peak = lift_toward_white(primary, 0.38).scale_alpha(0.95);
+    container::Style {
+        background: Some(Background::Gradient(Gradient::Linear(
+            gradient::Linear::new(Degrees(90.0))
+                .add_stop(0.0, edge)
+                .add_stop(0.18, shoulder)
+                .add_stop(0.50, peak)
+                .add_stop(0.82, shoulder)
+                .add_stop(1.0, edge),
+        ))),
+        border: Border { width: 0.0, color: Color::TRANSPARENT, radius: iced::border::top(radius) },
+        ..Default::default()
+    }
+}
+
+pub fn composer_context_style(theme: &Theme, chrome: &ChromeStyleOverrides) -> container::Style {
     let base = input_surface(theme, Some(chrome));
     let text = chrome.input_text.unwrap_or_else(|| theme.palette().text);
-    let tint = if is_dark_theme(theme) { 0.055 } else { 0.032 };
+    let tint = if is_dark_theme(theme) { 0.048 } else { 0.028 };
     let tone = Color::from_rgba(
         base.r + (text.r - base.r) * tint,
         base.g + (text.g - base.g) * tint,

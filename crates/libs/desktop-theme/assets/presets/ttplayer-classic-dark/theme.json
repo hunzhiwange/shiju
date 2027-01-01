@@ -1,0 +1,51 @@
+{
+  "id": "ttplayer-classic-dark",
+  "name": "千千静听 经典频谱",
+  "tagline": "经典深邃金属机架、霓虹绿蓝均衡器频谱与滚动歌词微光，纯粹怀旧的千千静听暗黑皮肤。",
+  "palette": {
+    "background": "#0a111c",
+    "text": "#e8f2fc",
+    "primary": "#2ed47a",
+    "success": "#38d482",
+    "warning": "#edb040",
+    "danger": "#ed5c55"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp",
+    "sidebar_bg": "sidebar_bg.webp"
+  },
+  "appearance": {
+    "panel_bg": "#0e1726",
+    "panel_border": "#244363",
+    "input_bg": "#111c2e",
+    "input_border": "#2b5075",
+    "input_text": "#e8f2fc",
+    "button_bg": "#157a4c",
+    "button_text": "#ffffff",
+    "radius_px": 5,
+    "panel_alpha": 216,
+    "chat_header_alpha": 138,
+    "chat_body_alpha": 216,
+    "chat_input_alpha": 224,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 60,
+    "hairline_alpha": 11,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 172,
+    "topbar_alpha": 214,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

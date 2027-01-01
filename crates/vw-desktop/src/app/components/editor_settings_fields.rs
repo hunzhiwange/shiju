@@ -39,15 +39,15 @@ pub(crate) fn map_message(action: Action<Message>) -> Message {
         Action::ToggleAutoLineHeight(value) => EditorMessage::ToggleAutoLineHeight(value),
         Action::CommitMetrics => EditorMessage::CommitMetrics,
         Action::AutoSaveModeChanged(mode) => {
-            return Message::Preview(PreviewMessage::AutoSaveModeChanged(mode));
+            return Message::Preview(Box::new(PreviewMessage::AutoSaveModeChanged(mode)));
         }
         Action::LanguageChanged(value) => EditorMessage::LanguageChanged(value),
         #[cfg(not(target_arch = "wasm32"))]
-        Action::LspToggleDisabled(value) => return Message::Preview(PreviewMessage::LspToggleDisabled(value)),
+        Action::LspToggleDisabled(value) => return Message::Preview(Box::new(PreviewMessage::LspToggleDisabled(value))),
         #[cfg(not(target_arch = "wasm32"))]
         Action::CopyLspCommand(server) => EditorMessage::CopyLspCommand(server),
         #[cfg(not(target_arch = "wasm32"))]
         Action::InstallLsp(server) => EditorMessage::InstallLsp(server),
     };
-    Message::Editor(editor)
+    Message::Editor(Box::new(editor))
 }

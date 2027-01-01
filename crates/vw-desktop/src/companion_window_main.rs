@@ -63,10 +63,14 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
     }
     if matches!(
         &message,
-        Message::View(app::message::ViewMessage::GlobalKeyPressed(
-            iced::keyboard::Key::Named(iced::keyboard::key::Named::F12),
-            _
-        ))
+        Message::View(view)
+            if matches!(
+                view.as_ref(),
+                app::message::ViewMessage::GlobalKeyPressed(
+                    iced::keyboard::Key::Named(iced::keyboard::key::Named::F12),
+                    _,
+                )
+            )
     ) {
         let stamp =
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
@@ -95,10 +99,11 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
                 }),
         );
     }
-    if let Message::View(app::message::ViewMessage::GlobalKeyPressed(
-        iced::keyboard::Key::Named(key),
-        _,
-    )) = &message
+    if let Message::View(view) = &message
+        && let app::message::ViewMessage::GlobalKeyPressed(
+            iced::keyboard::Key::Named(key),
+            _,
+        ) = view.as_ref()
     {
         use app::message::ViewMessage;
         use iced::keyboard::key::Named;
@@ -116,7 +121,7 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
             _ => None,
         };
         if let Some(action) = action {
-            return app.update(Message::View(action));
+            return app.update(Message::View(Box::new(action)));
         }
     }
     if matches!(message, Message::Chat(_) | Message::Project(_)) {
@@ -167,10 +172,10 @@ fn scripted_scene(app: &mut App, scene: usize) -> Task<Message> {
     let capture = |app: &mut App| {
         update(
             app,
-            Message::View(V::GlobalKeyPressed(
+            Message::View(Box::new(V::GlobalKeyPressed(
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::F12),
                 iced::keyboard::Modifiers::empty(),
-            )),
+            ))),
         )
     };
     let action = match scene {
@@ -283,5 +288,5 @@ fn scripted_scene(app: &mut App, scene: usize) -> Task<Message> {
         42 => return iced::exit(),
         _ => None,
     };
-    action.map_or_else(Task::none, |action| app.update(Message::View(action)))
+    action.map_or_else(Task::none, |action| app.update(Message::View(Box::new(action))))
 }

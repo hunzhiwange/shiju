@@ -63,7 +63,7 @@ fn dialogue_flow_patch_failure_reaches_localized_feedback_and_queued_edits_save(
         app.general_settings.dialogue_flow_expand_shell_tool_section = false;
         app.general_settings.dialogue_flow_expand_edit_tool_section = true;
         let stale_read = loaded(Ok((true, false, false)));
-        let save = app.update(Message::Settings(SettingsMessage::DialogueFlowUiSettingsSave));
+        let save = app.update(Message::Settings(Box::new(SettingsMessage::DialogueFlowUiSettingsSave)));
         assert!(requests.try_recv().is_err());
         let failed = drive_system_settings_patch(
             save,
@@ -77,27 +77,27 @@ fn dialogue_flow_patch_failure_reaches_localized_feedback_and_queued_edits_save(
             None,
             || {
                 assert_eq!(
-                    app.update(Message::Settings(
+                    app.update(Message::Settings(Box::new(
                         SettingsMessage::DialogueFlowExpandShellToolSectionToggled(true)
-                    ))
+                    )))
                     .units(),
                     0
                 );
                 assert_eq!(
-                    app.update(Message::Settings(
+                    app.update(Message::Settings(Box::new(
                         SettingsMessage::DialogueFlowExpandShellToolSectionToggled(false)
-                    ))
+                    )))
                     .units(),
                     0
                 );
                 assert_eq!(
-                    app.update(Message::Settings(
+                    app.update(Message::Settings(Box::new(
                         SettingsMessage::DialogueFlowShowReasoningSummaryToggled(false)
-                    ))
+                    )))
                     .units(),
                     0
                 );
-                let _ = app.update(Message::Settings(stale_read));
+                let _ = app.update(Message::Settings(Box::new(stale_read)));
                 assert!(!app.general_settings.dialogue_flow_show_reasoning_summary);
                 assert!(!app.general_settings.dialogue_flow_expand_shell_tool_section);
                 assert!(app.general_settings.dialogue_flow_expand_edit_tool_section);

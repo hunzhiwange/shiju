@@ -33,11 +33,16 @@ pub struct Fixture {
     pub themes_settings: ThemesSettingsState,
     pub active_custom_theme_id: Option<String>,
     pub active_theme_skin: Option<desktop_theme::ActiveThemeSkin>,
+    pub visual_quality_mode: config_ui::VisualQualityMode,
+    pub window_backdrop_mode: config_ui::WindowBackdropMode,
+    pub ambient_glow_enabled: bool,
+    pub native_backdrop_supported: bool,
 }
 impl Default for Fixture {
     fn default() -> Self {
         Self {
-            general_settings_tab: desktop_ui_controls::settings_navigation::GeneralSettingsTab::Interface,
+            general_settings_tab:
+                desktop_ui_controls::settings_navigation::GeneralSettingsTab::Interface,
             chat_timezone: "Asia/Shanghai".into(),
             terminal: Terminal::default(),
             preview_auto_save_mode: config_ui::PreviewAutoSaveMode::Off,
@@ -51,6 +56,10 @@ impl Default for Fixture {
             themes_settings: Default::default(),
             active_custom_theme_id: None,
             active_theme_skin: None,
+            visual_quality_mode: config_ui::VisualQualityMode::default(),
+            window_backdrop_mode: config_ui::WindowBackdropMode::default(),
+            ambient_glow_enabled: true,
+            native_backdrop_supported: true,
         }
     }
 }
@@ -90,6 +99,11 @@ pub fn help<'a>(
 }
 pub fn inputs(app: &Fixture) -> themes::View<'_, Message> {
     themes::View {
+        color_scheme: if app.app_theme.extended_palette().is_dark {
+            config_ui::AppColorScheme::Dark
+        } else {
+            config_ui::AppColorScheme::Light
+        },
         desktop_locale: app.desktop_locale,
         app_theme: &app.app_theme,
         themes_settings: &app.themes_settings,
@@ -194,6 +208,10 @@ pub fn general_view(app: &Fixture) -> Element<'_, Message> {
         task_completion_notification: false,
         shiju_cloud_saving: false,
         notification_supported: true,
+        visual_quality_mode: app.visual_quality_mode,
+        window_backdrop_mode: app.window_backdrop_mode,
+        ambient_glow_enabled: app.ambient_glow_enabled,
+        native_backdrop_supported: app.native_backdrop_supported,
         general_settings_tab: app.general_settings_tab,
     };
     let page = match app.general_settings_tab {
@@ -217,7 +235,8 @@ pub fn general_view(app: &Fixture) -> Element<'_, Message> {
                     desktop_ui_controls::system_settings_common::icon_svg(
                         desktop_assets::assets::Icon::Robot,
                         size,
-                    ).into()
+                    )
+                    .into()
                 },
             )
         }

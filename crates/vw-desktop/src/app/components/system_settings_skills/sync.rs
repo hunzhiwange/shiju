@@ -18,7 +18,7 @@ use iced::{
 };
 
 fn message(event: Event) -> Message {
-    Message::Settings(SettingsMessage::SkillsSync(event))
+    Message::Settings(Box::new(SettingsMessage::SkillsSync(event)))
 }
 
 pub(super) fn available() -> bool {

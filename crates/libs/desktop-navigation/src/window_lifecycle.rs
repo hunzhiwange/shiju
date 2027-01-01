@@ -162,9 +162,17 @@ pub fn title(screen: crate::ui_types::Screen, locale: config_ui::DesktopLocale) 
         Screen::Project => desktop_i18n::I18n::new(locale).__("识矩 - 项目").to_string(),
         Screen::Preview => desktop_i18n::I18n::new(locale).__("识矩 - 预览").to_string(),
         #[cfg(not(target_arch = "wasm32"))]
-        Screen::CliWorkbench => format!("{} - {}", desktop_i18n::I18n::new(locale).__("识矩"), desktop_i18n::I18n::new(locale).__("我的工作台")),
+        Screen::CliWorkbench => format!(
+            "{} - {}",
+            desktop_i18n::I18n::new(locale).__("识矩"),
+            desktop_i18n::I18n::new(locale).__("我的工作台")
+        ),
         #[cfg(not(target_arch = "wasm32"))]
-        Screen::GitWorkbench => format!("{} - {}", desktop_i18n::I18n::new(locale).__("识矩"), desktop_i18n::I18n::new(locale).__("Git 工作台")),
+        Screen::GitWorkbench => format!(
+            "{} - {}",
+            desktop_i18n::I18n::new(locale).__("识矩"),
+            desktop_i18n::I18n::new(locale).__("Git 工作台")
+        ),
         Screen::Usage => desktop_i18n::I18n::new(locale).__("识矩 - 用量").to_string(),
         Screen::Knowledge => desktop_i18n::I18n::new(locale).__("识矩 - 知识库").to_string(),
         Screen::WorkflowTool => desktop_i18n::I18n::new(locale).__("识矩 - 工作流").to_string(),
@@ -189,6 +197,16 @@ pub fn title(screen: crate::ui_types::Screen, locale: config_ui::DesktopLocale) 
         }
         #[cfg(not(target_arch = "wasm32"))]
         Screen::ShijuApps => desktop_i18n::I18n::new(locale).__("识矩 - 识矩应用").to_string(),
+        #[cfg(not(target_arch = "wasm32"))]
+        Screen::WebviewBookmarks => {
+            let i18n = desktop_i18n::I18n::new(locale);
+            format!("{} - {}", i18n.__("识矩"), i18n.__("收藏夹"))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Screen::WebviewPasswords => {
+            let i18n = desktop_i18n::I18n::new(locale);
+            format!("{} - {}", i18n.__("识矩"), i18n.__("密码和自动填充"))
+        }
         #[cfg(not(target_arch = "wasm32"))]
         Screen::WebviewDownloads => {
             let i18n = desktop_i18n::I18n::new(locale);
@@ -254,11 +272,19 @@ pub fn theme_for_surface(theme: &iced::Theme, companion: bool) -> iced::Theme {
         let mut palette = theme.palette();
         palette.background = iced::Color::TRANSPARENT;
         iced::Theme::custom_with_fn("VibeWindow Pet", palette, |_| *theme.extended_palette())
-    } else { theme.clone() }
+    } else {
+        theme.clone()
+    }
 }
-pub fn window_style(theme: &iced::Theme) -> iced::theme::Style {
+pub fn window_style_with_backdrop(theme: &iced::Theme, transparent: bool) -> iced::theme::Style {
     use iced::theme::Base;
     let mut style = theme.base();
-    if theme.palette().background == iced::Color::TRANSPARENT { style.background_color = iced::Color::TRANSPARENT; }
+    if transparent || theme.palette().background == iced::Color::TRANSPARENT {
+        style.background_color = iced::Color::TRANSPARENT;
+    }
     style
+}
+
+pub fn window_style(theme: &iced::Theme) -> iced::theme::Style {
+    window_style_with_backdrop(theme, false)
 }

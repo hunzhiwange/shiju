@@ -11,6 +11,31 @@ fn snapshot_with_message(content: String) -> Snapshot {
     Snapshot(vec![ChatMessage {role: ChatRole::Assistant, content, model: None, think_timing: Vec::new(), processing_timing: None}])
 }
 #[test]
+fn snapshot_size_is_measured_only_on_insert() {
+    struct Measured<'a>(&'a std::cell::Cell<usize>);
+    impl ViewSnapshot for Measured<'_> {
+        fn estimated_bytes(&self) -> usize {
+            self.0.set(self.0.get() + 1);
+            10
+        }
+
+        fn content_signature(&self) -> u64 {
+            0
+        }
+    }
+
+    let calls = std::cell::Cell::new(0);
+    let mut cache = GenericCache::new();
+    for id in ["a", "a", "b", "c", "d"] {
+        let _ = cache.insert(id.to_owned(), Measured(&calls));
+    }
+    assert!(!cache.contains("a"));
+    assert!(cache.take("b").is_some());
+    assert!(cache.invalidate_if_content_changed("c", 1));
+    assert_eq!(calls.get(), 5);
+}
+
+#[test]
 fn session_view_cache_evicts_lru_after_three_entries() {
     let mut cache = SessionViewCache::new();
     for session_id in ["a", "b", "c"] {

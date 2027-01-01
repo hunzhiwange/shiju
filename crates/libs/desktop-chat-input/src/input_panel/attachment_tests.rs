@@ -266,6 +266,7 @@ fn attachment_preview_strip_builds_empty_and_non_empty_elements() {
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         vec![],
         |_, _| None,
+        |_| false,
     );
     assert_size(&empty, Length::Shrink, Length::Fixed(0.0));
 
@@ -279,6 +280,7 @@ fn attachment_preview_strip_builds_empty_and_non_empty_elements() {
             AttachmentDisplayItem::from_local_path("/tmp/readme.txt"),
         ],
         |_, _| None,
+        |_| false,
     );
     assert_size(&populated, Length::Shrink, Length::Shrink);
 }

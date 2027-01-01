@@ -198,10 +198,8 @@ async fn file_tree_move_drop_chat_release_orders_preserve_existing_delivery() {
         let action = stream.next().await;
         assert!(matches!(
             action,
-            Some(iced_runtime::Action::Output(crate::app::Message::Chat(
-                crate::app::message::chat::ChatMessage::InputAreaDragDrop
-            )))
-        ));
+            Some(iced_runtime::Action::Output(crate::app::Message::Chat(__inner)))
+         if matches!(__inner.as_ref(), crate::app::message::chat::ChatMessage::InputAreaDragDrop)));
         assert_eq!(app.file_tree_interaction.pending_drop_file_paths, ["/project/a.txt"]);
         assert!(!app.file_tree_interaction.file_tree_operation_in_progress);
     }
@@ -361,7 +359,7 @@ fn shutdown_waits_for_pending_layout_preferences() {
         assert!(iced_runtime::task::into_stream(done).is_none());
         let message =
             runtime.block_on(async { tokio::time::timeout(TIMEOUT, shutdown.next()).await });
-        assert!(matches!(message, Ok(Some(Message::View(ViewMessage::ShutdownFinished)))));
+        assert!(matches!(message, Ok(Some(Message::View(__inner))) if matches!(__inner.as_ref(), ViewMessage::ShutdownFinished)));
         assert!(requests.try_recv().is_err());
     });
 }
@@ -475,4 +473,34 @@ fn focus_switch_and_window_close_detach_embedded_webview_ownership() {
     let _ = super::update(&mut app, super::ViewMessage::WindowClosed(win_a));
     assert!(!app.work_browser_controller.is_visible());
     assert_eq!(webview_runtime::webview_owner(), None);
+}
+
+#[test]
+fn horizontal_pane_drag_started_without_tracking_anchors_on_first_pointer_move() {
+    use desktop_navigation::view_layout::drag::HorizontalPane;
+
+    let mut app = test_app();
+    app.cursor_position = iced::Point::new(10.0, 20.0);
+    assert!(!app.needs_global_pointer_move());
+
+    let _ = super::update(
+        &mut app,
+        super::ViewMessage::HorizontalPaneDragStarted {
+            pane: HorizontalPane::WorkResources,
+            width: 300.0,
+            min_width: 180.0,
+            max_width: 500.0,
+        },
+    );
+    assert!(app.needs_global_pointer_move());
+
+    // First pointer move captures the anchor without jumping from stale cursor_position.x.
+    let _ = super::update(&mut app, super::ViewMessage::PointerMoved(620.0, 40.0));
+    assert_eq!(app.layout_drag.work_file_manager_width, None);
+
+    let _ = super::update(&mut app, super::ViewMessage::PointerMoved(580.0, 40.0));
+    assert_eq!(app.layout_drag.work_file_manager_width, Some(340.0));
+
+    let _ = super::update(&mut app, super::ViewMessage::GlobalMouseReleased);
+    assert!(!app.needs_global_pointer_move());
 }

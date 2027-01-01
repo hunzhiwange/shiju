@@ -129,8 +129,10 @@ impl<'a> canvas::Program<CanvasMessage> for WorkflowCanvas<'a> {
                     cursor_pos.y.clamp(12.0, (bounds.height - menu_size.height).max(12.0)),
                 );
 
-                Some(Action::publish(
-                    CanvasMessage::OpenCanvasContextMenu(target, anchor, world)))
+                Some(
+                    Action::publish(CanvasMessage::OpenCanvasContextMenu(target, anchor, world))
+                        .and_capture(),
+                )
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 let action = match state.drag_mode.clone() {

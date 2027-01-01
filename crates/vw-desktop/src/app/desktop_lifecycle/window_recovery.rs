@@ -1,7 +1,9 @@
 use crate::app::{App, Message, Screen, config, main_tabs, message};
 use desktop_navigation::panel::project_workspace::project_path;
 use desktop_terminal::workspace::{read_json, write_json};
-use gateway_desktop_settings::{OPEN_PROJECT_TABS_PREF_KEY as KEY, SavedTab};
+use gateway_desktop_settings::{
+    OPEN_PROJECT_TABS_PREF_KEY as KEY, OPEN_TAB_LAYOUT_PREF_KEY as TAB_LAYOUT, SavedTab,
+};
 use iced::{Task, window};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,19 +15,27 @@ pub(crate) struct WindowRecovery {
     previous: Option<Layout>,
 }
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub(crate) struct Layout {
     active: usize,
     windows: Vec<SavedWindow>,
 }
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct SavedWindow {
     size: (f32, f32),
     position: (f32, f32),
     tabs: Vec<Value>,
     selected: Option<usize>,
     session: Option<String>,
+    #[serde(default)]
+    tab_layout: Option<main_tabs::layout::Layout>,
+}
+
+impl SavedWindow {
+    fn preferences(&self) -> Value {
+        json!({(KEY): self.tabs, (TAB_LAYOUT): self.tab_layout})
+    }
 }
 
 fn layout_path() -> Option<PathBuf> {
@@ -47,19 +57,18 @@ impl Layout {
         for &id in ids {
             let view = app.window_snapshot(id)?;
             let mut tabs = Vec::new();
-            let mut selected = None;
+            let mut slots = Vec::new();
+            let parked = app
+                .main_windows
+                .inactive_state(id)
+                .map_or(&app.session_state.parked_project_tab_sessions, |s| {
+                    &s.parked_project_tab_sessions
+                });
             let mut session = None;
             for tab in &view.navigation_tabs.open_tabs {
                 let Some(target) = main_tabs::target(app, tab) else { continue };
                 if view.navigation_tabs.active_tab_id.as_ref() == Some(&tab.id) {
-                    selected = Some(tabs.len());
                     if let Some(path) = project_path(tab) {
-                        let parked = app
-                            .main_windows
-                            .inactive_state(id)
-                            .map_or(&app.session_state.parked_project_tab_sessions, |s| {
-                                &s.parked_project_tab_sessions
-                            });
                         session = view
                             .active_session_id
                             .map(str::to_owned)
@@ -67,13 +76,23 @@ impl Layout {
                     }
                 }
                 let alias = view.main_tabs.aliases.get(&tab.id).map(String::as_str);
+                slots.push(tab.id.as_str());
                 tabs.push(json!(SavedTab::new(target, alias)));
             }
+            let tab_layout = main_tabs::layout::Layout::capture(
+                app,
+                view.navigation_tabs,
+                view.main_tabs,
+                view.active_session_id,
+                parked,
+                &slots,
+            );
             windows.push(SavedWindow {
                 size: view.window_size,
                 position: view.window_position,
                 tabs,
-                selected,
+                selected: tab_layout.selected,
+                tab_layout: Some(tab_layout),
                 session,
             });
         }
@@ -100,6 +119,40 @@ impl App {
             return;
         }
         self.save_window_layout();
+    }
+
+    pub(crate) fn checkpoint_windows_task(&mut self) -> Task<Message> {
+        let Some(path) = self.main_windows.recovery.file.clone() else { return Task::none() };
+        if self.main_windows.is_empty()
+            || (self.main_windows.len() == 1 && self.main_windows.recovery.previous.is_none())
+            || layout_path().as_ref() != Some(&path)
+        {
+            return Task::none();
+        }
+        let layout = Layout::capture(self);
+        if layout == self.main_windows.recovery.previous {
+            return Task::none();
+        }
+        self.main_windows.recovery.previous = layout.clone();
+        Task::perform(
+            async move {
+                let result = tokio::task::spawn_blocking(move || match &layout {
+                    Some(layout) => write_json(&path, layout),
+                    None => std::fs::remove_file(&path),
+                })
+                .await;
+                match result {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        tracing::warn!(kind = ?error.kind(), "failed to save window layout")
+                    }
+                    Err(error) => {
+                        tracing::warn!(error = %error, "window layout checkpoint task failed")
+                    }
+                }
+            },
+            |()| Message::None,
+        )
     }
 
     fn save_window_layout(&mut self) {
@@ -138,7 +191,7 @@ impl App {
         match read_json::<Layout>(&path) {
             Ok(Some(layout)) if layout.valid() => {
                 // Install primary tabs before the older, single-window preference is applied.
-                self.restore_main_tabs(&json!({(KEY): layout.windows[0].tabs}));
+                self.restore_main_tabs(&layout.windows[0].preferences());
                 Some(layout)
             }
             Ok(_) => None,
@@ -190,13 +243,19 @@ impl App {
                 let prepare = Self::prepare_windows_window(id, false);
                 #[cfg(not(windows))]
                 let prepare = self.restore_main_window_state_for(id, false);
-                open_windows = open_windows.chain(open.discard().chain(prepare));
+                let backdrop = self.apply_native_backdrop_to_window(id);
+                open_windows = open_windows.chain(open.discard().chain(prepare).chain(backdrop));
                 id
             };
             let task = self
                 .with_window_context(id, |app| {
                     if index != 0 {
-                        app.restore_main_tabs(&json!({(KEY): saved.tabs}));
+                        app.restore_main_tabs(&saved.preferences());
+                    }
+                    if saved.tab_layout.is_some() {
+                        let selected = app.activate_restored_tab();
+                        let visible = crate::app::resource_tabs::activate_visible_resources(app);
+                        return Task::batch([selected, visible]);
                     }
                     let Some(selected) = saved.selected else { return Task::none() };
                     // Home is implicit. Restoring a resource may allocate a fresh runtime ID.

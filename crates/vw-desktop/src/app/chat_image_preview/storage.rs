@@ -28,6 +28,7 @@ pub(crate) enum Source {
         kind: &'static str,
         file: gateway_desktop_settings::note_files::Attachment,
         window: Option<iced::window::Id>,
+        target: Option<u64>,
     },
     TaskAttachment {
         project: String,
@@ -95,7 +96,12 @@ impl Source {
     }
 
     pub(crate) fn can_save(&self) -> bool {
-        !matches!(self, Self::Message { session_id: None, .. } | Self::TaskAttachment { .. } | Self::NoteAttachment { .. })
+        !matches!(
+            self,
+            Self::Message { session_id: None, .. }
+                | Self::TaskAttachment { .. }
+                | Self::NoteAttachment { target: None, .. }
+        )
     }
 }
 
@@ -446,6 +452,41 @@ pub(crate) async fn save(
     .await
 }
 
+pub(super) async fn upload_note_image(
+    endpoint: GatewayEndpoint,
+    kind: &'static str,
+    name: String,
+    image: RgbaImage,
+) -> Result<gateway_desktop_settings::note_files::Attachment, &'static str> {
+    use gateway_desktop_settings::note_files::MAX_BYTES;
+
+    const ERROR: &str = "无法保存附件";
+    let name = filename_with_extension(&name, "png");
+    let bytes = write_background(move || {
+        use image::ImageEncoder;
+
+        let mut bytes = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut bytes)
+            .write_image(
+                image.as_raw(),
+                image.width(),
+                image.height(),
+                image::ExtendedColorType::Rgba8,
+            )
+            .map_err(|_| ERROR)?;
+        if bytes.len() > MAX_BYTES {
+            return Err(SIZE_ERROR);
+        }
+        Ok(bytes)
+    })
+    .await?;
+    let client = GatewayClient::new(endpoint).map_err(|_| ERROR)?;
+    let gateway = gateway_desktop_settings::GatewayDesktopSettingsClient::new(
+        client.transport().clone(),
+    );
+    gateway.upload_note_file(kind, &name, bytes, |_| {}).await.map_err(|_| ERROR)
+}
+
 fn draft_path(source: &Source, image: &RgbaImage) -> Option<PathBuf> {
     let mut hash = Sha256::new();
     hash.update(image.width().to_le_bytes());
@@ -541,3 +582,6 @@ async fn write_background<T: Send + 'static>(
 ) -> Result<T, &'static str> {
     tokio::task::spawn_blocking(run).await.map_err(|_| WRITE_ERROR)?
 }
+
+mod diagram;
+pub(crate) use diagram::export_diagram;

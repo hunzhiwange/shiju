@@ -1,7 +1,7 @@
 use super::list_bulk::selected_tasks;
 use crate::app::message::TaskBoardMessage as Board;
 use crate::app::views::task_board::LIST_BULK_INPUT_ID;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 use desktop_task_board::bulk::{ListBulkAction, ListBulkPicker as Picker};
 use desktop_task_board::detail::subtasks::shared;
 use desktop_task_board::work_views::{TaskBoardViewMode, WorkProjectTab};
@@ -77,7 +77,7 @@ pub(super) fn update(app: &mut App, message: &Board) -> Option<Task<Message>> {
 }
 
 pub(super) fn editor_ready(app: &App) -> bool {
-    app.navigation_tabs.screen == Screen::TaskBoard
+    app.task_board_active()
         && app.task_board.work_display_mode().supports_bulk_editing()
         && app
             .task_board

@@ -93,14 +93,14 @@ fn native_startup_backfills_once_and_retries_only_failed_reads() {
         let first_request = requests.recv_timeout(timeout).expect("startup makes real HTTP reads");
         assert!(layout_window(&app).bounds().height > 0.0);
         assert!(app.session_state.archived_session_ids.is_empty());
-        let save = app.update(Message::View(ViewMessage::ToggleGitDiffSummary));
-        let _ = app.update(Message::Settings(SettingsMessage::QuickMessages(
+        let save = app.update(Message::View(Box::new(ViewMessage::ToggleGitDiffSummary)));
+        let _ = app.update(Message::Settings(Box::new(SettingsMessage::QuickMessages(
             QuickMessagesMessage::TextChanged(0, "local draft".into()),
-        )));
-        let _ = app.update(Message::Settings(SettingsMessage::ProjectEnableWorktreeToggled(
+        ))));
+        let _ = app.update(Message::Settings(Box::new(SettingsMessage::ProjectEnableWorktreeToggled(
             "/local".into(),
             true,
-        )));
+        ))));
 
         let mut counts = HashMap::new();
         let mut reply = |request: String| {
@@ -248,5 +248,29 @@ fn native_startup_backfills_once_and_retries_only_failed_reads() {
         assert!(!app.task_board.task_board_clear_prompt_after_create);
         assert_eq!(app.update(healthy()).units(), 0);
         assert!(requests.try_recv().is_err());
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn startup_fast_path_ready_starts_snapshot_and_sessions_without_duplicating_bootstrap_reads() {
+    use crate::app::{App, Message};
+    use iced_runtime::task::into_stream;
+
+    crate::app::config::with_settings_gateway(|_, _| {
+        let (mut app, _) = App::new();
+
+        // Fast-path readiness kicks off snapshot + sessions before bootstrap finishes.
+        let fast = app.update(Message::StartupFastPathReady);
+        assert!(into_stream(fast).is_some());
+
+        // Subsequent fast-path readiness is deduplicated while loads are already in flight.
+        let duplicate_fast = app.update(Message::StartupFastPathReady);
+        assert_eq!(duplicate_fast.units(), 0);
+
+        // Completing bootstrap stays idempotent and does not restart in-flight snapshot/sessions.
+        let bootstrap = app.update(Message::StartupCliServiceBootstrapped(Ok(())));
+        assert!(into_stream(bootstrap).is_some());
+        assert_eq!(app.startup_state, crate::app::state::NativeStartupState::Ready);
     });
 }

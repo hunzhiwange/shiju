@@ -46,15 +46,17 @@ fn assert_close_nav_then(message: Message, expected_path: &str, expected_dir: bo
     };
 
     assert_eq!(messages.len(), 2);
-    assert!(matches!(messages[0], Message::Preview(PreviewMessage::CloseNavPopup)));
+    assert!(matches!(&messages[0], Message::Preview(__inner) if matches!(__inner.as_ref(), PreviewMessage::CloseNavPopup)));
 
     match (&messages[1], expected_dir) {
-        (Message::Project(ProjectMessage::ToggleTreeDir(path)), true) => {
-            assert_eq!(path, expected_path);
-        }
-        (Message::Preview(PreviewMessage::Open(path)), false) => {
-            assert_eq!(path, expected_path);
-        }
+        (Message::Project(project), true) => match project.as_ref() {
+            ProjectMessage::ToggleTreeDir(path) => assert_eq!(path, expected_path),
+            _ => panic!("unexpected nav popup action"),
+        },
+        (Message::Preview(preview), false) => match preview.as_ref() {
+            PreviewMessage::Open(path) => assert_eq!(path, expected_path),
+            _ => panic!("unexpected nav popup action"),
+        },
         _ => panic!("unexpected nav popup action"),
     }
 }

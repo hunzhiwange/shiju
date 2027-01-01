@@ -330,6 +330,9 @@ fn work_log_form<'a>(
         if enabled {
             description = description.on_action(|action| message(Event::Description(action)));
         }
+        let description = desktop_ui_controls::selectable_text::with_text_area_menu(
+            i18n, &draft.description, description,
+        );
         column![
             form_row_with_label(spent_label, spent, wide),
             form_row(i18n.__("工作开始时间"), start, wide),

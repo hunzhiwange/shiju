@@ -173,9 +173,8 @@ async fn work_sidebar_task_context_menu_routes_session_id_and_pointer_position()
 
     assert!(matches!(
         messages.as_slice(),
-        [Message::Project(ProjectMessage::SessionRightClicked(id, x, y))]
-            if id == "session-42" && *x == 19.0 && *y == 13.0
-    ));
+        [Message::Project(__inner)]
+            if matches!(__inner.as_ref(), ProjectMessage::SessionRightClicked(id, x, y) if id == "session-42" && *x == 19.0 && *y == 13.0)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -197,10 +196,10 @@ async fn shared_session_row_draws_right_details_and_routes_hover_actions() {
         &info.id,
         &details,
         SessionRowStatus::Running,
-        Message::Project(ProjectMessage::OpenProjectSessionPressed(
+        Message::Project(Box::new(ProjectMessage::OpenProjectSessionPressed(
             info.directory.clone(),
             info.id.clone(),
-        )),
+        ))),
     );
     let mut tree = Tree::new(element.as_widget());
     let limits = layout::Limits::new(Size::ZERO, Size::new(280.0, 400.0));
@@ -261,20 +260,17 @@ async fn shared_session_row_draws_right_details_and_routes_hover_actions() {
     let pin = click_at(&mut element, &mut tree, &renderer, layout, action_position(206.0));
     assert!(matches!(
         pin.as_slice(),
-        [Message::Project(ProjectMessage::SessionPinPressed(project, id, true))]
-            if project == &info.project_id && id == &info.id
-    ));
+        [Message::Project(__inner)]
+            if matches!(__inner.as_ref(), ProjectMessage::SessionPinPressed(project, id, true) if project == &info.project_id && id == &info.id)));
     let archive = click_at(&mut element, &mut tree, &renderer, layout, action_position(229.0));
     assert!(matches!(
         archive.as_slice(),
-        [Message::Project(ProjectMessage::SessionArchivePressed(id))] if id == &info.id
-    ));
+        [Message::Project(__inner)] if matches!(__inner.as_ref(), ProjectMessage::SessionArchivePressed(id) if id == &info.id)));
     let open = click_at(&mut element, &mut tree, &renderer, layout, center);
     assert!(matches!(
         open.as_slice(),
-        [Message::Project(ProjectMessage::OpenProjectSessionPressed(directory, id))]
-            if directory == &info.directory && id == &info.id
-    ));
+        [Message::Project(__inner)]
+            if matches!(__inner.as_ref(), ProjectMessage::OpenProjectSessionPressed(directory, id) if directory == &info.directory && id == &info.id)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -290,10 +286,10 @@ async fn shared_session_row_renders_pin_without_hover_in_both_themes() {
     let key = (info.project_id.clone(), info.id.clone());
     app.session_ui_projection.pinned.remove(&key);
     let details = SessionRowDetails::new(&info, "示例项目".into());
-    let open = Message::Project(ProjectMessage::OpenProjectSessionPressed(
+    let open = Message::Project(Box::new(ProjectMessage::OpenProjectSessionPressed(
         info.directory.clone(),
         info.id.clone(),
-    ));
+    )));
     let viewport = Rectangle::with_size(Size::new(240.0, 30.0));
     let limits = layout::Limits::new(Size::ZERO, viewport.size());
     for pinned in [false, true] {
@@ -327,12 +323,12 @@ async fn shared_session_row_renders_pin_without_hover_in_both_themes() {
 fn work_sidebar_navigation_routes_project_actions() {
     assert!(matches!(
         work_sidebar::project_navigation_message(),
-        Message::View(ViewMessage::OpenProjects)
-    ));
+        Message::View(__inner)
+     if matches!(__inner.as_ref(), ViewMessage::OpenProjects)));
     assert!(matches!(
         work_sidebar::project_create_message(),
-        Message::View(ViewMessage::ProjectFileNewProject)
-    ));
+        Message::View(__inner)
+     if matches!(__inner.as_ref(), ViewMessage::ProjectFileNewProject)));
 }
 
 
@@ -391,7 +387,7 @@ async fn work_sidebar_routes_shiju_entries_and_expert_hub_separately() {
     ));
     let mut shiju_messages = click(&mut shiju_apps, &renderer);
     assert_eq!(shiju_messages.len(), 1);
-    assert!(matches!(shiju_messages.remove(0), Message::ShijuApps(ShijuAppsMessage::Open)));
+    assert!(matches!(shiju_messages.remove(0), Message::ShijuApps(__inner) if matches!(__inner.as_ref(), ShijuAppsMessage::Open)));
 
     let mut shiju_skills = work_sidebar::shiju_skills_button(crate::app::i18n::I18n::new(
         config_ui::DesktopLocale::SimplifiedChinese,
@@ -400,15 +396,15 @@ async fn work_sidebar_routes_shiju_entries_and_expert_hub_separately() {
     assert_eq!(skill_messages.len(), 1);
     assert!(matches!(
         skill_messages.remove(0),
-        Message::SkillHub(SkillHubMessage::OpenShijuSkills)
-    ));
+        Message::SkillHub(__inner)
+     if matches!(__inner.as_ref(), SkillHubMessage::OpenShijuSkills)));
 
     let mut expert_hub = work_sidebar::expert_hub_button(crate::app::i18n::I18n::new(
         config_ui::DesktopLocale::SimplifiedChinese,
     ));
     let mut expert_messages = click(&mut expert_hub, &renderer);
     assert_eq!(expert_messages.len(), 1);
-    assert!(matches!(expert_messages.remove(0), Message::SkillHub(SkillHubMessage::Open)));
+    assert!(matches!(expert_messages.remove(0), Message::SkillHub(__inner) if matches!(__inner.as_ref(), SkillHubMessage::Open)));
 }
 
 #[test]
@@ -423,14 +419,12 @@ fn work_sidebar_refresh_message_deduplicates_recent_projects() {
     assert_eq!(refreshes.len(), 2);
     assert!(matches!(
         refreshes.first(),
-        Some(Message::Project(ProjectMessage::ProjectLoadSessions(path)))
-            if path == "/workspace/alpha"
-    ));
+        Some(Message::Project(__inner))
+            if matches!(__inner.as_ref(), ProjectMessage::ProjectLoadSessions(path) if path == "/workspace/alpha")));
     assert!(matches!(
         refreshes.get(1),
-        Some(Message::Project(ProjectMessage::ProjectLoadSessions(path)))
-            if path == "/workspace/beta"
-    ));
+        Some(Message::Project(__inner))
+            if matches!(__inner.as_ref(), ProjectMessage::ProjectLoadSessions(path) if path == "/workspace/beta")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -450,14 +444,12 @@ async fn work_sidebar_refreshes_sessions_for_every_space() {
     assert_eq!(refreshes.len(), 2);
     assert!(matches!(
         refreshes.first(),
-        Some(Message::Project(ProjectMessage::ProjectLoadSessions(path)))
-            if path == "/workspace/alpha"
-    ));
+        Some(Message::Project(__inner))
+            if matches!(__inner.as_ref(), ProjectMessage::ProjectLoadSessions(path) if path == "/workspace/alpha")));
     assert!(matches!(
         refreshes.get(1),
-        Some(Message::Project(ProjectMessage::ProjectLoadSessions(path)))
-            if path == "/workspace/beta"
-    ));
+        Some(Message::Project(__inner))
+            if matches!(__inner.as_ref(), ProjectMessage::ProjectLoadSessions(path) if path == "/workspace/beta")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -494,23 +486,23 @@ async fn work_sidebar_current_project_above_new_task_has_refresh_and_tools_butto
         assert!(matches!(
             click_at(&mut sidebar, &mut tree, &renderer, layout, new_task.bounds().center())
                 .as_slice(),
-            [Message::View(ViewMessage::ProjectFileNewSession)]
-        ));
+            [Message::View(__inner)]
+         if matches!(__inner.as_ref(), ViewMessage::ProjectFileNewSession)));
         let controls = card.child(0).child(0).child(1);
         assert_eq!(controls.children().count(), 2);
         let refresh = controls.child(0).bounds().center();
         let refresh = click_at(&mut sidebar, &mut tree, &renderer, layout, refresh);
         assert!(matches!(
             refresh.as_slice(),
-            [Message::Project(ProjectMessage::ProjectLoadSessions(path))] if path == active
-        ));
+            [Message::Project(__inner)] if matches!(__inner.as_ref(), ProjectMessage::ProjectLoadSessions(path) if path == active)));
 
         let tools = controls.child(1).bounds().center();
         let viewport = Rectangle::with_size(VIEWPORT);
         let messages = click_at(&mut sidebar, &mut tree, &renderer, layout, tools);
-        let [Message::Project(open @ ProjectMessage::CurrentProjectMenuToggled(path))] =
-            messages.as_slice()
-        else {
+        let [Message::Project(open_box)] = messages.as_slice() else {
+            panic!("clicking the second button should open the project menu");
+        };
+        let open @ ProjectMessage::CurrentProjectMenuToggled(path) = open_box.as_ref() else {
             panic!("clicking the second button should open the project menu");
         };
         assert_eq!(path, active);
@@ -551,11 +543,20 @@ async fn work_sidebar_current_project_above_new_task_has_refresh_and_tools_butto
             }
         }
         let [
-            Message::Project(edit @ ProjectMessage::ProjectEditOpened(edit_path)),
-            Message::Project(copy @ ProjectMessage::ProjectCopyPathPressed(copy_path)),
-            Message::Project(reveal @ ProjectMessage::RecentRevealPressed(reveal_path)),
-            Message::Project(ProjectMessage::RecentRemovePressed(remove_path)),
+            Message::Project(edit_box),
+            Message::Project(copy_box),
+            Message::Project(reveal_box),
+            Message::Project(remove_box),
         ] = actions.as_slice()
+        else {
+            panic!("unexpected project menu actions");
+        };
+        let (
+            edit @ ProjectMessage::ProjectEditOpened(edit_path),
+            copy @ ProjectMessage::ProjectCopyPathPressed(copy_path),
+            reveal @ ProjectMessage::RecentRevealPressed(reveal_path),
+            ProjectMessage::RecentRemovePressed(remove_path),
+        ) = (edit_box.as_ref(), copy_box.as_ref(), reveal_box.as_ref(), remove_box.as_ref())
         else {
             panic!("unexpected project menu actions");
         };
@@ -575,19 +576,31 @@ async fn work_sidebar_current_project_above_new_task_has_refresh_and_tools_butto
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn work_sidebar_task_pool_control_reuses_code_mode_entry() {
+async fn work_sidebar_task_pool_control_opens_main_tab() {
     let renderer =
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
             .expect("tiny-skia headless renderer should be available");
-    let app = App::new().0;
+    let mut app = App::new().0;
+    let path = std::env::current_dir().unwrap().to_string_lossy().into_owned();
+    let _ = app.navigation_tabs.begin_project(&path);
+    app.navigation_tabs.screen = crate::app::Screen::Project;
     let mut button = work_sidebar::task_pool_control(&app);
     let messages = click(&mut button, &renderer);
 
     assert!(matches!(
         messages.as_slice(),
-        [Message::TaskBoard(crate::app::message::TaskBoardMessage::ToggleBoard)]
-    ));
+        [Message::TaskBoard(__inner)]
+     if matches!(__inner.as_ref(), crate::app::message::TaskBoardMessage::OpenBoardTab)));
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.navigation_tabs.screen, crate::app::Screen::TaskBoard);
+    assert_eq!(
+        app.navigation_tabs.active_tab_id.as_deref(),
+        Some(crate::app::message::task_board::TAB_ID)
+    );
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(path.as_str()));
 }
 
 
@@ -623,46 +636,50 @@ async fn work_sidebar_collapsed_keeps_session_list_and_one_new_task() {
     });
     assert!(matches!(
         actions.next().unwrap().as_slice(),
-        [Message::View(ViewMessage::WorkProjectHome)]
-    ));
+        [Message::View(__inner)]
+     if matches!(__inner.as_ref(), ViewMessage::WorkProjectHome)));
     assert!(matches!(
         actions.next().unwrap().as_slice(),
-        [Message::View(ViewMessage::OpenAgentManagement(None))]
-    ));
+        [Message::View(__inner)]
+     if matches!(__inner.as_ref(), ViewMessage::OpenAgentManagement(None))));
     let remaining: Vec<_> = actions.flatten().collect();
     assert!(
         !remaining
             .iter()
-            .any(|message| matches!(message, Message::View(ViewMessage::ProjectFileNewSession)))
+            .any(|message| matches!(message, Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::ProjectFileNewSession)))
     );
     assert!(
         remaining
             .iter()
-            .any(|message| matches!(message, Message::View(ViewMessage::WorkSidebarMoreOpened)))
+            .any(|message| matches!(message, Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::WorkSidebarMoreOpened)))
     );
     let click = |sidebar: &mut iced::Element<'_, Message>, tree: &mut Tree, target: Layout<'_>| {
         click_at(sidebar, tree, &renderer, root, target.bounds().center())
     };
     assert!(matches!(
         click(&mut sidebar, &mut tree, sessions.child(0).child(1)).as_slice(),
-        [Message::View(ViewMessage::ProjectFileNewSession)]
-    ));
+        [Message::View(__inner)]
+     if matches!(__inner.as_ref(), ViewMessage::ProjectFileNewSession)));
     assert!(matches!(
         click(&mut sidebar, &mut tree, sessions.child(1).child(1)).as_slice(),
-        [Message::View(ViewMessage::WorkSidebarTabSelected(WorkSidebarTab::Spaces))]
-    ));
+        [Message::View(__inner)]
+     if matches!(__inner.as_ref(), ViewMessage::WorkSidebarTabSelected(WorkSidebarTab::Spaces))));
     let task_list = sessions.child(2).child(0).child(0);
     let group_header = task_list.child(0);
     let task = task_list.child(1);
     assert_eq!(group_header.bounds().x, task.bounds().x);
     assert!(matches!(
         click(&mut sidebar, &mut tree, group_header).as_slice(),
-        [Message::View(ViewMessage::WorkTaskGroupToggled(TaskStatusGroup::Completed))]
-    ));
+        [Message::View(__inner)]
+     if matches!(__inner.as_ref(), ViewMessage::WorkTaskGroupToggled(TaskStatusGroup::Completed))));
     assert!(click(&mut sidebar, &mut tree, task).iter().any(|message| matches!(
         message,
-        Message::Project(ProjectMessage::OpenProjectSessionPressed(path, id))
-            if path == project_path && id == "existing"
+        Message::Project(project)
+            if matches!(
+                project.as_ref(),
+                ProjectMessage::OpenProjectSessionPressed(path, id)
+                    if path == project_path && id == "existing"
+            )
     )));
     let trigger = rail.child(3).bounds();
     let position = trigger.center();
@@ -679,7 +696,10 @@ async fn work_sidebar_collapsed_keeps_session_list_and_one_new_task() {
         &mut Shell::new(&mut messages),
         &viewport,
     );
-    let [Message::View(message @ ViewMessage::WorkSidebarMoreOpened)] = messages.as_slice() else {
+    let [Message::View(view_box)] = messages.as_slice() else {
+        panic!("hovering the collapsed More control should open its menu");
+    };
+    let message @ ViewMessage::WorkSidebarMoreOpened = view_box.as_ref() else {
         panic!("hovering the collapsed More control should open its menu");
     };
     drop(sidebar);
@@ -739,8 +759,8 @@ async fn work_sidebar_collapsed_keeps_session_list_and_one_new_task() {
     assert!(move_over_menu(bounds.center()).is_empty());
     assert!(matches!(
         move_over_menu(Point::new(0.0, 0.0)).as_slice(),
-        [Message::View(ViewMessage::WorkSidebarMoreClosed)]
-    ));
+        [Message::View(__inner)]
+     if matches!(__inner.as_ref(), ViewMessage::WorkSidebarMoreClosed)));
     drop(overlay);
     assert!(click_at(&mut sidebar, &mut tree, &renderer, root, new_task).is_empty());
 }
@@ -870,12 +890,12 @@ fn work_sidebar_projection_reuses_scroll_snapshot_and_updates_after_session_chan
     app.workspace_state.project_sessions.insert("/workspace".into(), vec![session("old", "Old", "/workspace", 1)]);
     let first = work_sidebar::cached_model(&app);
     let _ =
-        app.prepare_session_ui_projection(&Message::View(ViewMessage::PointerMoved(20.0, 30.0)));
+        app.prepare_session_ui_projection(&Message::View(Box::new(ViewMessage::PointerMoved(20.0, 30.0))));
     let second = work_sidebar::cached_model(&app);
     assert!(std::sync::Arc::ptr_eq(&first, &second));
     let frame = app.status_animation_frame;
     let tick = ViewMessage::ActivityAnimationTick;
-    app.prepare_session_ui_projection(&Message::View(tick.clone()));
+    app.prepare_session_ui_projection(&Message::View(Box::new(tick.clone())));
     let _ = crate::app::message::view::update(&mut app, tick);
     assert_eq!(app.status_animation_frame, frame.wrapping_add(1));
     assert!(std::sync::Arc::ptr_eq(&first, &work_sidebar::cached_model(&app)));
@@ -884,7 +904,7 @@ fn work_sidebar_projection_reuses_scroll_snapshot_and_updates_after_session_chan
         "/workspace".into(),
         Ok(vec![session("new", "New", "/workspace", 2)]),
     );
-    app.prepare_session_ui_projection(&Message::Project(event.clone()));
+    app.prepare_session_ui_projection(&Message::Project(Box::new(event.clone())));
     let _ = crate::app::message::project::update(&mut app, event);
     let changed = work_sidebar::cached_model(&app);
     assert!(!std::sync::Arc::ptr_eq(&first, &changed));
@@ -954,7 +974,7 @@ async fn session_ui_projection_open_scroll_probe() {
                 iced::widget::text_editor::Action::SelectAll,
             ),
         ] {
-            app.prepare_session_ui_projection(&Message::Chat(event.clone()));
+            app.prepare_session_ui_projection(&Message::Chat(Box::new(event.clone())));
             let _ = crate::app::message::chat::update(&mut app, event);
         }
         let event = ChatMessage::ScrollChanged {
@@ -962,7 +982,7 @@ async fn session_ui_projection_open_scroll_probe() {
             absolute_offset_y: step as f32 * 30.0,
             viewport_h: 600.0,
         };
-        app.prepare_session_ui_projection(&Message::Chat(event.clone()));
+        app.prepare_session_ui_projection(&Message::Chat(Box::new(event.clone())));
         let _ = crate::app::message::chat::update(&mut app, event);
         let mut element = crate::app::views::project::view(&app);
         element.as_widget().diff(&mut tree);
@@ -1007,7 +1027,7 @@ fn browser_and_request_polling_reuse_sidebar_without_hiding_metadata_updates() {
     let snapshot = work_sidebar::cached_model(&app);
     for _ in 0..30 {
         let tick = ViewMessage::WorkBrowserRuntimeTick;
-        app.prepare_session_ui_projection(&Message::View(tick.clone()));
+        app.prepare_session_ui_projection(&Message::View(Box::new(tick.clone())));
         let _ = crate::app::message::view::update(&mut app, tick);
         let frame = app.current_session_runtime_ref().unwrap().request_lifecycle.submit_anim;
         for event in [
@@ -1019,7 +1039,7 @@ fn browser_and_request_polling_reuse_sidebar_without_hiding_metadata_updates() {
             ChatMessage::QuestionListLoaded(Ok(Vec::new())),
             ChatMessage::PermissionListLoaded(Ok(Vec::new())),
         ] {
-            app.prepare_session_ui_projection(&Message::Chat(event.clone()));
+            app.prepare_session_ui_projection(&Message::Chat(Box::new(event.clone())));
             let _ = crate::app::message::chat::update(&mut app, event);
         }
         assert_eq!(app.current_session_runtime_ref().unwrap().request_lifecycle.submit_anim, (frame + 1) % 3);
@@ -1030,7 +1050,7 @@ fn browser_and_request_polling_reuse_sidebar_without_hiding_metadata_updates() {
         "/workspace".into(),
         Ok(vec![session("task", "Renamed", "/workspace", 2)]),
     );
-    app.prepare_session_ui_projection(&Message::Project(event.clone()));
+    app.prepare_session_ui_projection(&Message::Project(Box::new(event.clone())));
     let _ = crate::app::message::project::update(&mut app, event);
     let changed = work_sidebar::cached_model(&app);
     assert!(!std::sync::Arc::ptr_eq(&snapshot, &changed));
@@ -1049,7 +1069,7 @@ fn sidebar_navigation_hover_and_menus_reuse_session_projection() {
         ViewMessage::WorkSidebarMoreOpened,
         ViewMessage::WorkSidebarMoreClosed,
     ] {
-        app.prepare_session_ui_projection(&Message::View(event.clone()));
+        app.prepare_session_ui_projection(&Message::View(Box::new(event.clone())));
         let _ = crate::app::message::view::update(&mut app, event);
         assert!(std::sync::Arc::ptr_eq(&snapshot, &work_sidebar::cached_model(&app)));
     }
@@ -1596,7 +1616,7 @@ fn sessions_with_pending_questions_or_permissions_group_under_needs_confirmation
         tool: None,
     };
     let loaded = ChatMessage::QuestionListLoaded(Ok(vec![question_req]));
-    app.prepare_session_ui_projection(&Message::Chat(loaded.clone()));
+    app.prepare_session_ui_projection(&Message::Chat(Box::new(loaded.clone())));
     let _ = crate::app::message::chat::update(&mut app, loaded);
 
     let with_question = work_sidebar::cached_model(&app);
@@ -1660,7 +1680,7 @@ fn sessions_with_pending_questions_or_permissions_group_under_needs_confirmation
         tool: None,
     };
     let perm_loaded = ChatMessage::PermissionListLoaded(Ok(vec![perm_req]));
-    app.prepare_session_ui_projection(&Message::Chat(perm_loaded.clone()));
+    app.prepare_session_ui_projection(&Message::Chat(Box::new(perm_loaded.clone())));
     let _ = crate::app::message::chat::update(&mut app, perm_loaded);
     let with_perm = work_sidebar::cached_model(&app);
     assert_eq!(

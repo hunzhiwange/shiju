@@ -102,6 +102,7 @@ fn fields<'a>(i18n: desktop_i18n::I18n,
             }
             body = body.push(column![settings_field_label(i18n.__("API Key 引用")), key_ref].spacing(6));
         }
+        let source = desktop_ui_controls::selectable_text::with_text_area_menu(i18n, content, source);
         body = body.push(column![settings_field_label(i18n.__(caption)), source].spacing(6));
     }
 

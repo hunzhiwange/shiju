@@ -67,9 +67,9 @@ pub(super) fn add(app: &App, task: &Task, i18n: I18n, enabled: bool) -> Element<
                 ui::choice(
                     ui::value(ui::mark(Icon::Sliders), i18n.__("管理任务属性"), false),
                     false,
-                    Some(Message::View(ViewMessage::OpenSystemSettingsTab(
+                    Some(Message::View(Box::new(ViewMessage::OpenSystemSettingsTab(
                         desktop_settings_shell::SystemTab::TaskProperties,
-                    ))),
+                    )))),
                 ),
             ]
             .spacing(4)
@@ -356,7 +356,7 @@ pub(in crate::app::views::task_board) fn picker_with_input<'a>(
             } else {
                 input
             };
-            input.into()
+            desktop_ui_controls::selectable_text::with_text_area_menu(i18n, content, input)
         }
         Kind::Number | Kind::Link => {
             let raw = match current {
@@ -528,7 +528,7 @@ fn list<'a>(
             entry = entry.push(
                 button(ui::mark(Icon::Link45Deg)).padding(5).style(quiet_action).on_press_maybe(
                     crate::app::message::task_board::attachment_link(item)
-                        .map(|url| Message::View(ViewMessage::OpenUrlExternal(url))),
+                        .map(|url| Message::View(Box::new(ViewMessage::OpenUrlExternal(url)))),
                 ),
             );
         }

@@ -20,20 +20,20 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 };
                 ViewMessage::ChatPathKindResolved { path, result }
             },
-            Message::View,
+            |msg| Message::View(Box::new(msg)),
         ),
         ViewMessage::ChatPathKindResolved { path, result } => match result {
-            Ok(FileNodeKind::File) => Task::done(Message::Preview(PreviewMessage::Open(path))),
+            Ok(FileNodeKind::File) => Task::done(Message::Preview(Box::new(PreviewMessage::Open(path)))),
             Ok(FileNodeKind::Directory) => {
                 #[cfg(target_arch = "wasm32")]
                 {
-                    Task::done(Message::View(ViewMessage::OpenPathInFinder(
+                    Task::done(Message::View(Box::new(ViewMessage::OpenPathInFinder(
                         urlencoding::encode(&path).into_owned(),
-                    )))
+                    ))))
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 match reqwest::Url::from_file_path(&path) {
-                    Ok(url) => Task::done(Message::View(ViewMessage::OpenPathInFinder(url.into()))),
+                    Ok(url) => Task::done(Message::View(Box::new(ViewMessage::OpenPathInFinder(url.into())))),
                     Err(()) => app.show_localized_toast(
                         crate::app::state::ToastKind::Error,
                         "无法确定本地路径的绝对位置",
@@ -57,7 +57,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     .await;
                     ViewMessage::PathRevealFinished { path, result }
                 },
-                Message::View,
+                |msg| Message::View(Box::new(msg)),
             )
         }
         ViewMessage::OpenPathInFinder(path) => Task::perform(
@@ -70,7 +70,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 };
                 ViewMessage::PathRevealFinished { path, result }
             },
-            Message::View,
+            |msg| Message::View(Box::new(msg)),
         ),
         ViewMessage::PathRevealFinished { path, result } => match result {
             Ok(()) => Task::none(),
@@ -92,7 +92,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     let result = open_project_external(&path, target).await;
                     ViewMessage::PathRevealFinished { path, result }
                 },
-                Message::View,
+                |msg| Message::View(Box::new(msg)),
             )
         }
         ViewMessage::OpenProjectInExternalWith(target) => {
@@ -111,7 +111,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     let result = open_project_external(&path, target).await;
                     ViewMessage::PathRevealFinished { path, result }
                 },
-                Message::View,
+                |msg| Message::View(Box::new(msg)),
             );
             Task::batch([save, open])
         }

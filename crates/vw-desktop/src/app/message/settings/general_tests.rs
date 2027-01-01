@@ -9,9 +9,9 @@ fn timezone_selection_updates_immediately_and_persists_last_choice() {
 
     with_editor_settings_gateway(|mut app, requests, responses| {
         let select = |app: &mut App, timezone: &str| {
-            app.update(Message::Settings(SettingsMessage::General(
+            app.update(Message::Settings(Box::new(SettingsMessage::General(
                 GeneralSettingsMessage::TimezoneSelected(timezone.to_owned()),
-            )))
+            ))))
         };
         let task = select(&mut app, "America/New_York");
         assert_eq!(app.general_settings.chat_timezone, "America/New_York");
@@ -378,13 +378,13 @@ fn in_process_multi_window_open_focus_and_close_lifecycle() {
     app.navigation_tabs.project_path = Some("/workspace/alpha".to_owned());
     app.navigation_tabs.screen = crate::app::Screen::Project;
 
-    let _ = app.update(Message::View(ViewMessage::OpenNewWindow));
+    let _ = app.update(Message::View(Box::new(ViewMessage::OpenNewWindow)));
     assert_eq!(app.main_windows.len(), 2);
     let win_b = app.main_windows.ordered_ids()[1];
     assert_ne!(win_a, win_b);
     assert_eq!(app.main_windows.active_id(), Some(win_b));
 
-    let _ = app.update(Message::View(ViewMessage::WindowFocused(win_a)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::WindowFocused(win_a))));
     assert_eq!(app.main_windows.active_id(), Some(win_a));
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/workspace/alpha"));
 
@@ -403,17 +403,17 @@ fn in_process_multi_window_open_focus_and_close_lifecycle() {
         fork_execution_started: None,
         revert: None,
     });
-    let _ = app.update(Message::View(ViewMessage::OpenSessionInNewWindow {
+    let _ = app.update(Message::View(Box::new(ViewMessage::OpenSessionInNewWindow {
         session_id: "sess-99".to_owned(),
         directory: "/workspace/beta".to_owned(),
-    }));
+    })));
     assert_eq!(app.main_windows.len(), 3);
     let win_c = app.main_windows.ordered_ids()[2];
     let snap_c = app.window_snapshot(win_c).expect("window C snapshot");
     assert_eq!(snap_c.project_path, Some("/workspace/beta"));
     assert_eq!(snap_c.active_session_id, Some("sess-99"));
 
-    let _ = app.update(Message::View(ViewMessage::WindowClosed(win_c)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::WindowClosed(win_c))));
     assert_eq!(app.main_windows.len(), 2);
     assert!(!app.main_windows.contains(win_c));
     assert!(app.main_windows.active_id().is_some());

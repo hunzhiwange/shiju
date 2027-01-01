@@ -47,16 +47,16 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             {
                 let copy_task =
                     tab.editor.inner.update(&iced_code_editor::Message::Copy).map(|e| {
-                        Message::Preview(crate::app::message::preview::PreviewMessage::EditorEvent(
+                        Message::Preview(Box::new(crate::app::message::preview::PreviewMessage::EditorEvent(
                             e,
-                        ))
+                        )))
                     });
 
                 app.preview_state.show_preview_context_menu = false;
 
                 return copy_task
                     .chain(iced::clipboard::read().map(|opt| {
-                        Message::Chat(ChatMessage::AppendText(opt.unwrap_or_default()))
+                        Message::Chat(Box::new(ChatMessage::AppendText(opt.unwrap_or_default())))
                     }));
             }
             app.preview_state.show_preview_context_menu = false;

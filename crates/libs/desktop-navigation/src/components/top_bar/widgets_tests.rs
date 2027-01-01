@@ -1,22 +1,31 @@
+use desktop_assets::assets::Icon;
+use desktop_ui_controls::glass::{GlassStyle, VisualQualityMode, resolve_glass_tokens};
+use iced::widget::svg;
 use iced::widget::tooltip::Position as TooltipPosition;
 use iced::widget::{button, text};
 use iced::{Background, Color, Element, Length, Theme};
 
-use super::widgets::{
-    color_with_alpha, icon_button, icon_svg, icon_svg_style, icon_toggle_button,
-    icon_toggle_button_opt, icon_toggle_button_style, icon_tooltip_style,
-    menu_button_style, menu_container, menu_container_style,  menu_item_button_style,
-     menu_separator, menu_separator_style,
-};
 use super::Message;
-use desktop_assets::assets::Icon;
-
+use super::widgets::{
+    color_with_alpha, icon_button, icon_svg, icon_svg_interactive_style, icon_svg_style,
+    icon_toggle_button, icon_toggle_button_opt, icon_toggle_button_style, icon_tooltip_glass_style,
+    icon_tooltip_style, menu_button_style, menu_container, menu_container_glass_style,
+    menu_container_style, menu_container_with_glass, menu_item_button_style, menu_separator,
+    menu_separator_style, workspace_mode_button_style,
+};
 
 fn assert_size(element: &Element<'_, Message>, width: Length, height: Length) {
     let size = element.as_widget().size();
 
     assert_eq!(size.width, width);
     assert_eq!(size.height, height);
+}
+
+fn background_color(background: Option<Background>) -> Color {
+    match background {
+        Some(Background::Color(color)) => color,
+        other => panic!("expected color background, got {other:?}"),
+    }
 }
 
 #[test]
@@ -58,6 +67,26 @@ fn icon_svg_style_distinguishes_enabled_and_disabled() {
 }
 
 #[test]
+fn icon_svg_interactive_style_dims_idle_icons_and_lifts_on_hover_or_active() {
+    let theme = Theme::Dark;
+    let text = theme.palette().text;
+
+    assert_eq!(
+        icon_svg_interactive_style(&theme, svg::Status::Idle, true, false).color,
+        Some(text.scale_alpha(0.72))
+    );
+    assert_eq!(
+        icon_svg_interactive_style(&theme, svg::Status::Hovered, true, false).color,
+        Some(text)
+    );
+    assert_eq!(icon_svg_interactive_style(&theme, svg::Status::Idle, true, true).color, Some(text));
+    assert_eq!(
+        icon_svg_interactive_style(&theme, svg::Status::Hovered, false, true).color,
+        Some(text.scale_alpha(0.35))
+    );
+}
+
+#[test]
 fn icon_button_builds_tooltip_wrapped_button() {
     let element = icon_button(Icon::Gear, "Settings", TooltipPosition::Bottom, Message::NewTab);
 
@@ -95,74 +124,112 @@ fn icon_toggle_button_opt_without_message_still_renders_disabled_button() {
 
 #[test]
 fn icon_toggle_button_style_covers_disabled_hovered_pressed_active_and_idle() {
-    let theme = Theme::Light;
-    let text = theme.palette().text;
+    for (theme, hover_range, press_range) in
+        [(Theme::Light, 0.06..=0.10, 0.06..=0.10), (Theme::Dark, 0.08..=0.12, 0.08..=0.12)]
+    {
+        let text = theme.palette().text;
 
-    let disabled = icon_toggle_button_style(&theme, button::Status::Hovered, false, true);
-    assert_eq!(disabled.background, None);
-    assert_eq!(disabled.text_color, text.scale_alpha(0.35));
+        let disabled = icon_toggle_button_style(&theme, button::Status::Hovered, false, true);
+        assert_eq!(disabled.background, None);
+        assert_eq!(disabled.text_color, text.scale_alpha(0.35));
 
-    let hovered = icon_toggle_button_style(&theme, button::Status::Hovered, true, false);
-    assert_eq!(hovered.background, Some(Background::Color(color_with_alpha(text, 0.14))));
+        let hovered = icon_toggle_button_style(&theme, button::Status::Hovered, true, false);
+        let hovered_bg = background_color(hovered.background);
+        assert!(hover_range.contains(&hovered_bg.a), "hovered alpha {hovered_bg:?}");
+        assert_eq!(hovered.text_color, text);
+        assert_eq!(hovered.border.width, 0.0);
 
-    let active_hovered = icon_toggle_button_style(&theme, button::Status::Hovered, true, true);
-    assert_eq!(active_hovered.background, Some(Background::Color(color_with_alpha(text, 0.14))));
+        let active_hovered = icon_toggle_button_style(&theme, button::Status::Hovered, true, true);
+        assert_eq!(active_hovered.background, hovered.background);
 
-    let pressed = icon_toggle_button_style(&theme, button::Status::Pressed, true, false);
-    assert_eq!(pressed.background, Some(Background::Color(color_with_alpha(text, 0.22))));
+        let pressed = icon_toggle_button_style(&theme, button::Status::Pressed, true, false);
+        let pressed_bg = background_color(pressed.background);
+        assert!(press_range.contains(&pressed_bg.a), "pressed alpha {pressed_bg:?}");
+        assert!(pressed_bg.a > hovered_bg.a);
+        assert_eq!(pressed.text_color, text);
 
-    let active = icon_toggle_button_style(&theme, button::Status::Active, true, true);
-    assert_eq!(active.background, Some(Background::Color(color_with_alpha(text, 0.10))));
+        let active = icon_toggle_button_style(&theme, button::Status::Active, true, true);
+        let active_bg = background_color(active.background);
+        assert!(active_bg.a > 0.0 && active_bg.a < hovered_bg.a);
+        assert_eq!(active.text_color, text);
 
-    let idle = icon_toggle_button_style(&theme, button::Status::Active, true, false);
-    assert_eq!(idle.background, None);
-    assert_eq!(idle.text_color, text);
+        let idle = icon_toggle_button_style(&theme, button::Status::Active, true, false);
+        assert_eq!(idle.background, None);
+        assert_eq!(idle.border.width, 0.0);
+        assert_eq!(idle.border.color, Color::TRANSPARENT);
+        assert_eq!(idle.text_color, text.scale_alpha(0.72));
+    }
 }
 
 #[test]
 fn icon_toggle_button_style_pressed_state_precedes_active_state() {
     let theme = Theme::Dark;
-    let text = theme.palette().text;
 
-    let style = icon_toggle_button_style(&theme, button::Status::Pressed, true, true);
+    let active = icon_toggle_button_style(&theme, button::Status::Active, true, true);
+    let pressed = icon_toggle_button_style(&theme, button::Status::Pressed, true, true);
 
-    assert_eq!(style.background, Some(Background::Color(color_with_alpha(text, 0.22))));
-    assert_eq!(style.border.width, 0.0);
-    assert_eq!(style.border.color, Color::TRANSPARENT);
+    assert!(background_color(pressed.background).a > background_color(active.background).a);
+    assert_eq!(pressed.border.width, 0.0);
+    assert_eq!(pressed.border.color, Color::TRANSPARENT);
 }
 
 #[test]
-fn icon_tooltip_style_uses_theme_palette() {
-    let theme = Theme::Dark;
-    let style = icon_tooltip_style(&theme);
+fn icon_tooltip_style_uses_elevated_glass_and_preserves_readable_text() {
+    for theme in [Theme::Dark, Theme::Light] {
+        let style = icon_tooltip_style(&theme);
+        let tokens = resolve_glass_tokens(&theme, None, VisualQualityMode::Balanced, false, false);
 
-    assert_eq!(style.text_color, Some(theme.palette().text));
-    assert_eq!(style.background, Some(Background::Color(theme.palette().background)));
-    assert_eq!(style.border.width, 1.0);
-    assert_eq!(style.border.color, theme.extended_palette().background.strong.color);
+        assert_eq!(style.text_color, Some(theme.extended_palette().background.base.text));
+        assert!(matches!(style.background, Some(Background::Gradient(_))));
+        assert_eq!(style.border.width, 1.0);
+        assert_eq!(style.border.color, tokens.hairline);
+        assert!((0.06..=0.09).contains(&style.border.color.a));
+        assert!(style.shadow.blur_radius >= 24.0);
+
+        let glass_style = icon_tooltip_glass_style(&tokens);
+        assert_eq!(glass_style.border.color, tokens.hairline);
+    }
 }
 
 #[test]
-fn menu_button_style_covers_active_hovered_and_idle_states() {
-    let theme = Theme::Light;
-    let text = theme.palette().text;
-    let highlighted = Some(Background::Color(color_with_alpha(text, 0.10)));
+fn menu_button_style_covers_active_hovered_pressed_and_idle_states() {
+    for (theme, expected_range) in [(Theme::Light, 0.06..=0.10), (Theme::Dark, 0.08..=0.12)] {
+        let text = theme.palette().text;
 
-    assert_eq!(menu_button_style(&theme, button::Status::Active, true).background, highlighted);
-    assert_eq!(menu_button_style(&theme, button::Status::Hovered, false).background, highlighted);
+        let idle = menu_button_style(&theme, button::Status::Active, false);
+        assert_eq!(idle.background, Some(Background::Color(Color::TRANSPARENT)));
+        assert_eq!(idle.border.width, 0.0);
+        assert_eq!(idle.border.color, Color::TRANSPARENT);
+        assert_eq!(idle.text_color, text.scale_alpha(0.72));
 
-    let idle = menu_button_style(&theme, button::Status::Active, false);
-    assert_eq!(idle.background, Some(Background::Color(Color::TRANSPARENT)));
-    assert_eq!(idle.text_color, text);
+        let active = menu_button_style(&theme, button::Status::Active, true);
+        assert!(expected_range.contains(&background_color(active.background).a));
+        assert_eq!(active.text_color, text);
+
+        let hovered = menu_button_style(&theme, button::Status::Hovered, false);
+        assert!(expected_range.contains(&background_color(hovered.background).a));
+        assert_eq!(hovered.text_color, text);
+
+        let pressed = menu_button_style(&theme, button::Status::Pressed, false);
+        assert!(expected_range.contains(&background_color(pressed.background).a));
+        assert!(background_color(pressed.background).a > background_color(hovered.background).a);
+        assert_eq!(pressed.text_color, text);
+    }
 }
 
 #[test]
-fn menu_button_style_pressed_inactive_menu_remains_transparent() {
-    let theme = Theme::Dark;
-    let style = menu_button_style(&theme, button::Status::Pressed, false);
+fn workspace_mode_button_is_transparent_at_rest_and_uses_glass_pill_on_hover() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let idle = workspace_mode_button_style(&theme, button::Status::Active, false);
+        let hovered = workspace_mode_button_style(&theme, button::Status::Hovered, false);
+        let open = workspace_mode_button_style(&theme, button::Status::Active, true);
 
-    assert_eq!(style.background, Some(Background::Color(Color::TRANSPARENT)));
-    assert_eq!(style.text_color, theme.palette().text);
+        assert_eq!(idle.background, Some(Background::Color(Color::TRANSPARENT)));
+        assert_eq!(idle.border.width, 0.0);
+        assert_eq!(idle.border.radius.top_left, 7.0);
+        assert!(background_color(hovered.background).a > 0.0);
+        assert!(background_color(open.background).a > 0.0);
+    }
 }
 
 #[test]
@@ -174,22 +241,36 @@ fn menu_container_uses_fixed_menu_width() {
 }
 
 #[test]
-fn menu_container_style_uses_translucent_background_and_shadow() {
-    let theme = Theme::Dark;
-    let style = menu_container_style(&theme);
+fn menu_container_with_glass_uses_fixed_width_and_supports_specular_tokens() {
+    let mut tokens =
+        resolve_glass_tokens(&Theme::Dark, None, VisualQualityMode::Ultra, false, false);
+    tokens.glass_style = GlassStyle::Obsidian;
+    tokens.specular_top = Color::WHITE.scale_alpha(0.30);
+    tokens.inner_highlight = Color::WHITE.scale_alpha(0.12);
 
-    assert_eq!(style.text_color, Some(theme.palette().text));
-    assert_eq!(
-        style.background,
-        Some(Background::Color(color_with_alpha(theme.palette().background, 0.96)))
-    );
-    assert_eq!(
-        style.border.color,
-        theme.extended_palette().background.strong.color.scale_alpha(0.70)
-    );
-    assert_eq!(style.shadow.color, Color::BLACK.scale_alpha(0.18));
-    assert_eq!(style.shadow.offset, iced::Vector::new(0.0, 10.0));
-    assert_eq!(style.shadow.blur_radius, 26.0);
+    let style = menu_container_glass_style(&tokens);
+    assert!(matches!(style.background, Some(Background::Gradient(_))));
+    assert_eq!(style.border.width, 1.0);
+    assert!(style.shadow.blur_radius >= 24.0);
+
+    let content: Element<'_, Message> = text("content").into();
+    let element = menu_container_with_glass(content, &tokens);
+    assert_size(&element, Length::Fixed(220.0), Length::Shrink);
+}
+
+#[test]
+fn menu_container_style_uses_elevated_glass_hairline_and_diffuse_shadow() {
+    for theme in [Theme::Dark, Theme::Light] {
+        let tokens = resolve_glass_tokens(&theme, None, VisualQualityMode::Balanced, false, false);
+        let style = menu_container_style(&theme);
+
+        assert_eq!(style.text_color, Some(tokens.text_primary));
+        assert!(matches!(style.background, Some(Background::Gradient(_))));
+        assert_eq!(style.border.width, 1.0);
+        assert_eq!(style.border.color, tokens.hairline);
+        assert!((0.06..=0.09).contains(&style.border.color.a));
+        assert_eq!(style.shadow, tokens.shadow_elevated);
+    }
 }
 
 #[test]
@@ -230,11 +311,12 @@ fn menu_separator_fills_width_and_shrinks_height() {
 }
 
 #[test]
-fn menu_separator_style_uses_strong_translucent_background() {
-    let theme = Theme::Dark;
+fn menu_separator_style_uses_hairline_alpha_boundary() {
+    for theme in [Theme::Dark, Theme::Light] {
+        let tokens = resolve_glass_tokens(&theme, None, VisualQualityMode::Balanced, false, false);
+        let bg = background_color(menu_separator_style(&theme).background);
 
-    assert_eq!(
-        menu_separator_style(&theme).background,
-        Some(Background::Color(theme.extended_palette().background.strong.color.scale_alpha(0.70)))
-    );
+        assert_eq!(bg, tokens.hairline);
+        assert!((0.06..=0.09).contains(&bg.a));
+    }
 }

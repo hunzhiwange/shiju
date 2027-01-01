@@ -78,7 +78,7 @@ fn project_row<'a, Host: Clone + 'static>(
     let is_menu_open = app.project_tools_menu_path.as_deref() == Some(path);
     let pinned = app.order.is_some_and(|order| order.is_pinned(path));
     let (icon, color) = appearance(path);
-    let logo_size = 44.0;
+    let logo_size = 34.0;
     let project_padding = [12, 14];
     let drag_message = |event| map(Event::DragProject(event));
     let mut summary = row![

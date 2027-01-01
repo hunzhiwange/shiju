@@ -254,6 +254,24 @@ fn toggle_git_worktree_menu_uses_requested_state() {
     assert!(!app.git.git_worktree_menu_open);
 }
 
+#[tokio::test]
+async fn worktree_menu_requests_options_only_on_open_and_skips_in_flight_loads() {
+    use crate::test_support::{Output, collect_task_messages};
+
+    let mut app = test_app();
+    let toggle = |app: &mut Fixture, open| {
+        collect_task_messages(update(app, GitMessage::ToggleGitWorktreeMenu(open)))
+    };
+    assert!(matches!(
+        toggle(&mut app, true).await.as_slice(),
+        [Output::Git(GitMessage::RefreshWorktreeOptions)]
+    ));
+    assert!(toggle(&mut app, true).await.is_empty());
+    assert!(toggle(&mut app, false).await.is_empty());
+    app.git.git_worktree_options_loading = true;
+    assert!(toggle(&mut app, true).await.is_empty());
+}
+
 #[test]
 fn refresh_changed_files_without_repository_clears_cached_state() {
     let (mut app, _task) = Fixture::new();

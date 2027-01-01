@@ -7,7 +7,7 @@ use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, primary_action_btn_style,
     rounded_action_btn_style, settings_checkbox_style, settings_close_button, settings_divider,
     settings_group_header, settings_modal_card, settings_modal_header, settings_modal_layout, settings_section_content,
-    settings_segment_button_style, settings_select,
+    settings_segment_button_style,
 };
 use desktop_i18n::I18n;
 use crate::message::TaskBoardMessage;
@@ -21,6 +21,8 @@ pub mod logs_modal;
 pub mod styles;
 mod task_logs;
 mod forms;
+mod import;
+use import::build_import_field;
 use forms::*;
 use styles::{editor_style, input_label, input_style, panel_container_style};
 use task_logs::build_task_logs;
@@ -256,7 +258,11 @@ fn build_create_modal<'a, M: Clone + 'a>(
             .font(iced::Font { weight: iced::font::Weight::Bold, ..Default::default() }),
         row![
             build_mode_toggle(app),
-            build_close_button(TaskBoardMessage::CreateTaskCancelled),
+            if app.import.pending.is_some() {
+                Space::new().width(28).into()
+            } else {
+                build_close_button(TaskBoardMessage::CreateTaskCancelled)
+            },
         ]
         .spacing(12)
         .align_y(Alignment::Center),
@@ -267,8 +273,8 @@ fn build_create_modal<'a, M: Clone + 'a>(
             build_import_field(app),
             Some(build_action_buttons(app, false)),
         )
-        .width(760)
-        .height(660)
+        .width(780)
+        .height(700)
         .into();
         import.map(map)
     } else {
@@ -578,6 +584,9 @@ pub struct PanelView<'a> {
     pub task_board_logs_context_menu_pos: Option<(f32, f32)>,
     pub current_line_height: f32,
     pub task_board_logs_scroll_top_line: f32,
+    pub last_copied_code_hash: Option<u64>,
+    pub import: &'a crate::import::ImportState,
+    pub catalog: crate::import::Catalog<'a>,
     pub task_board_import_editor: &'a iced::widget::text_editor::Content,
     pub task_board_prompt_editor: &'a iced::widget::text_editor::Content,
     pub task_board_logs_editor: &'a iced::widget::text_editor::Content,

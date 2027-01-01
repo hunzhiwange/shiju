@@ -3,7 +3,7 @@ use crate::app::config::{gateway_client_endpoint, SystemSettingsSection};
 use super::messages::SettingsMessage;
 use desktop_settings_agents::dialogue_flow_update as domain;
 use iced::Task;
-fn event(message: domain::Message) -> Message { Message::Settings(match message {
+fn event(message: domain::Message) -> Message { Message::Settings(Box::new(match message {
  domain::Message::DialogueFlowPermissionRefresh => SettingsMessage::DialogueFlowPermissionRefresh,
  domain::Message::DialogueFlowPermissionReset => SettingsMessage::DialogueFlowPermissionReset,
  domain::Message::DialogueFlowPermissionLoaded(v) => SettingsMessage::DialogueFlowPermissionLoaded(v),
@@ -13,7 +13,7 @@ fn event(message: domain::Message) -> Message { Message::Settings(match message 
  domain::Message::DialogueFlowShowReasoningSummaryToggled(v) => SettingsMessage::DialogueFlowShowReasoningSummaryToggled(v),
  domain::Message::DialogueFlowExpandShellToolSectionToggled(v) => SettingsMessage::DialogueFlowExpandShellToolSectionToggled(v),
  domain::Message::DialogueFlowExpandEditToolSectionToggled(v) => SettingsMessage::DialogueFlowExpandEditToolSectionToggled(v),
-}) }
+})) }
 #[cfg(test)]
 pub fn dialogue_flow_permission_text_task(path: Option<String>) -> Task<Message> { domain::dialogue_flow_permission_text_task(path).map(event) }
 #[cfg(test)]

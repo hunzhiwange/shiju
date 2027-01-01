@@ -78,6 +78,8 @@ fn preview_context_menu_uses_stable_actions_default_entries_and_localized_labels
                 APP_CONTEXT_MENU_INSERT_SELECTION_POSITIONS,
                 "Insert selection positions",
             ),
+            ContextMenuEntry::item("app.add_to_memos", "Add to Memos"),
+            ContextMenuEntry::item("app.add_to_stickies", "Add to Sticky Notes"),
         ]
     );
 
@@ -88,6 +90,8 @@ fn preview_context_menu_uses_stable_actions_default_entries_and_localized_labels
         &[
             ContextMenuEntry::item(APP_CONTEXT_MENU_INSERT_SELECTION, "插入选择到聊天"),
             ContextMenuEntry::item(APP_CONTEXT_MENU_INSERT_SELECTION_POSITIONS, "插入选区位置信息"),
+            ContextMenuEntry::item("app.add_to_memos", "添加到备忘录"),
+            ContextMenuEntry::item("app.add_to_stickies", "添加到便签"),
         ]
     );
 
@@ -103,6 +107,8 @@ fn preview_context_menu_uses_stable_actions_default_entries_and_localized_labels
                 APP_CONTEXT_MENU_INSERT_SELECTION_POSITIONS,
                 "插入選取範圍位置資訊"
             ),
+            ContextMenuEntry::item("app.add_to_memos", "加入備忘錄"),
+            ContextMenuEntry::item("app.add_to_stickies", "加入便箋"),
         ]
     );
 }

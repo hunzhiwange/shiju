@@ -52,26 +52,26 @@ fn update_picker(app: &mut App, event: Event) -> iced::Task<Message> {
             Effect::Create { project_path, name, generation } => {
                 let path = project_path.clone();
                 tasks.push(iced::Task::perform(async move { create_gateway_session_worktree(path, name).await }, move |result| {
-                    Message::Project(ProjectMessage::SessionWorktreeCreated { project_path, generation, result })
+                    Message::Project(Box::new(ProjectMessage::SessionWorktreeCreated { project_path, generation, result }))
                 }));
             }
-            Effect::CreateFailed(error) => tasks.push(iced::Task::done(Message::Project(ProjectMessage::SessionCreateFailed(error)))),
+            Effect::CreateFailed(error) => tasks.push(iced::Task::done(Message::Project(Box::new(ProjectMessage::SessionCreateFailed(error))))),
             Effect::Delete { project_path, directory, force } => {
                 let path = project_path.clone();
                 let target = directory.clone();
                 tasks.push(iced::Task::perform(async move { delete_gateway_worktree(&path, &target, force).await }, move |result| {
-                    Message::Project(ProjectMessage::ProjectCreateSessionDeleteWorktreeResult { project_path, directory: directory.clone(), result })
+                    Message::Project(Box::new(ProjectMessage::ProjectCreateSessionDeleteWorktreeResult { project_path, directory: directory.clone(), result }))
                 }));
             }
             Effect::Reload { project_path, clear_last_directory } => {
                 if clear_last_directory { tasks.push(app.save_desktop_preference("new_session_last_directory", serde_json::Value::Null)); }
-                tasks.push(iced::Task::done(Message::Project(ProjectMessage::ProjectCreateSession(project_path))));
+                tasks.push(iced::Task::done(Message::Project(Box::new(ProjectMessage::ProjectCreateSession(project_path)))));
             }
             Effect::Reset { project_path, directory } => {
                 let path = project_path.clone();
                 let target = directory.clone();
                 tasks.push(iced::Task::perform(async move { reset_gateway_worktree(&path, &target).await }, move |result| {
-                    Message::Project(ProjectMessage::ProjectCreateSessionResetWorktreeResult { project_path, directory: directory.clone(), result })
+                    Message::Project(Box::new(ProjectMessage::ProjectCreateSessionResetWorktreeResult { project_path, directory: directory.clone(), result }))
                 }));
             }
             Effect::ResetNotification => app.push_localized_notification("工作区已重置", vec![]),

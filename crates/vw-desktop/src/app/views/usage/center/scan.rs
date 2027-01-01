@@ -4,14 +4,14 @@ use desktop_usage::center::{Outcome, scan as domain};
 use iced::Element;
 fn map(outcome: Outcome<Event>) -> Message {
     match outcome {
-        Outcome::Event(event) => Message::View(ViewMessage::UsageCenter(super::Event::Scan(event))),
-        Outcome::Refresh => Message::View(ViewMessage::UsageCenter(super::Event::Refresh)),
-        Outcome::Error(message) => Message::View(ViewMessage::UsageCenter(super::Event::Scan(
+        Outcome::Event(event) => Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Scan(event)))),
+        Outcome::Refresh => Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Refresh))),
+        Outcome::Error(message) => Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Scan(
             Event::Feedback(false, message),
-        ))),
-        Outcome::Success(message) => Message::View(ViewMessage::UsageCenter(super::Event::Scan(
+        )))),
+        Outcome::Success(message) => Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Scan(
             Event::Feedback(true, message),
-        ))),
+        )))),
     }
 }
 pub fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {

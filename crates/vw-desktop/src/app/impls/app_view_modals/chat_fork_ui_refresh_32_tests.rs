@@ -276,7 +276,10 @@ fn click_user_fork(app: &mut App, renderer: &mut Renderer, row: usize) -> ChatMe
     let mut ui = scene(build(), renderer, VIEW_SIZE);
     let mut messages = click(&mut ui, renderer, point);
     assert_eq!(messages.len(), 1, "{messages:?}");
-    let Message::Chat(message @ ChatMessage::OpenForkSessionDialog(_)) = messages.remove(0) else {
+    let Message::Chat(chat) = messages.remove(0) else {
+        panic!("user row did not open the fork dialog");
+    };
+    let message @ ChatMessage::OpenForkSessionDialog(_) = *chat else {
         panic!("user row did not open the fork dialog");
     };
     message
@@ -292,7 +295,10 @@ fn click_fork_target(app: &App, renderer: &mut Renderer, target: ForkSessionTarg
     let point = label(&geometry(&mut ui, renderer), i18n.__(title)).center();
     let mut messages = click(&mut ui, renderer, point);
     assert_eq!(messages.len(), 1);
-    let Message::Chat(message @ ChatMessage::ForkSessionAt { .. }) = messages.remove(0) else {
+    let Message::Chat(chat) = messages.remove(0) else {
+        panic!("fork dialog did not emit a confirmation");
+    };
+    let message @ ChatMessage::ForkSessionAt { .. } = *chat else {
         panic!("fork dialog did not emit a confirmation");
     };
     message
@@ -587,9 +593,10 @@ async fn fork_desktop_clicks_send_frozen_turn_and_open_gateway_history() {
                 );
             }
         }
-        let Message::Chat(finished @ ChatMessage::ForkSessionFinished { .. }) =
-            next_output(task, |_| true).await
-        else {
+        let Message::Chat(chat) = next_output(task, |_| true).await else {
+            panic!("expected fork completion");
+        };
+        let finished @ ChatMessage::ForkSessionFinished { .. } = *chat else {
             panic!("expected fork completion");
         };
         let post = requests.try_recv().unwrap();
@@ -653,13 +660,13 @@ async fn fork_desktop_clicks_send_frozen_turn_and_open_gateway_history() {
                 ProjectMessage::OpenProjectSessionPressed(directory.into(), id.into()),
             );
             let Message::Project(loaded) = next_output(task, |message| {
-                matches!(message, Message::Project(ProjectMessage::SessionOpenPrepared { .. }))
+                matches!(message, Message::Project(__inner) if matches!(__inner.as_ref(), ProjectMessage::SessionOpenPrepared { .. }))
             })
             .await
             else {
                 panic!("expected normal session readback");
             };
-            let _ = project::update(&mut app, loaded);
+            let _ = project::update(&mut app, *loaded);
             assert_fork_readback(&mut requests, id, directory);
             assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/fixture/source"));
             if id == "first" {
@@ -711,10 +718,10 @@ async fn ui_refresh_32_invalid_file_name_feedback_keeps_inline_editor() {
     assert!(click(&mut ui, &mut renderer, input.center()).is_empty());
     let messages = key(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
     drop(ui);
-    let [message @ Message::Project(ProjectMessage::FileTreeRenameSave)] = messages.as_slice()
-    else {
+    let [message @ Message::Project(project)] = messages.as_slice() else {
         panic!("expected exactly one save message");
     };
+    assert!(matches!(project.as_ref(), ProjectMessage::FileTreeRenameSave));
     let _ = app.update(message.clone());
     assert_eq!(
         app.file_tree_interaction.file_tree_rename_path.as_deref(),
@@ -771,14 +778,14 @@ async fn fork_selection_reopen_gateway_reads_worktree_authority() {
         ProjectMessage::OpenProjectSessionPressed("/fixture/source".into(), "reopen".into()),
     );
     let resolved = next_output(task, |message| {
-        matches!(message, Message::Project(ProjectMessage::SessionNavigationResolved { .. }))
+        matches!(message, Message::Project(__inner) if matches!(__inner.as_ref(), ProjectMessage::SessionNavigationResolved { .. }))
     })
     .await;
     let request = requests.try_recv().unwrap();
     assert_eq!(request.method, "GET");
     assert_eq!(request.path, "/v1/session/reopen?directory=/fixture/worktree");
     let Message::Project(resolved) = resolved else { unreachable!() };
-    let _ = project::update(&mut app, resolved);
+    let _ = project::update(&mut app, *resolved);
     assert_eq!(app.session_state.active_session_id.as_deref(), Some("reopen"));
     assert!(!app.current_session_has_started());
     assert_eq!(app.current_session_runtime().input_editor.text(), "未发送草稿");

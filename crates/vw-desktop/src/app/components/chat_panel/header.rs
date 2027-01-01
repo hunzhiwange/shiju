@@ -8,7 +8,11 @@ pub(super) fn show_half_fullscreen_control(_mode: WorkspaceMode) -> bool {
 }
 
 fn input(app: &App) -> HeaderInput<'_> {
-    let runtime = app.session_state.active_session_id.as_ref().and_then(|id| app.session_state.session_runtime_states.get(id));
+    let runtime = app
+        .session_state
+        .active_session_id
+        .as_ref()
+        .and_then(|id| app.session_state.session_runtime_states.get(id));
     let chrome = crate::app::theme_catalog::resolve_chrome_style_from_skin(
         app.appearance.active_theme_skin.as_ref(),
         &app.appearance.app_theme,
@@ -43,33 +47,58 @@ fn map(action: HeaderAction) -> Message {
     use message::{ChatMessage as C, ProjectMessage as P, ViewMessage as V};
     match action {
         HeaderAction::None => Message::None,
-        HeaderAction::Title(id) => Message::Project(P::SessionTitleClicked(id)),
-        HeaderAction::Mode(trajectory) => Message::Chat(C::ChatPanelModeSelected(if trajectory {
+        HeaderAction::Title(id) => Message::Project(Box::new(P::SessionTitleClicked(id))),
+        HeaderAction::Mode(trajectory) => Message::Chat(Box::new(C::ChatPanelModeSelected(if trajectory {
             ChatPanelMode::Trajectory
         } else {
             ChatPanelMode::Conversation
-        })),
-        HeaderAction::Fullscreen => Message::Chat(C::ToggleFullscreen),
-        HeaderAction::HalfFullscreen => Message::Chat(C::ToggleHalfFullscreen),
-        HeaderAction::Usage => Message::View(V::OpenUsage),
-        HeaderAction::ToggleActions => Message::View(V::ToggleSessionActionsPopover),
-        HeaderAction::ClosePopovers => Message::View(V::ClosePopovers),
-        HeaderAction::Rename(id) => Message::Project(P::SessionRenamePressed(id)),
-        HeaderAction::Archive(id) => Message::Project(P::SessionArchivePressed(id)),
-        HeaderAction::Delete(id) => Message::Project(P::SessionDeletePressed(id)),
+        }))),
+        HeaderAction::Fullscreen => Message::Chat(Box::new(C::ToggleFullscreen)),
+        HeaderAction::HalfFullscreen => Message::Chat(Box::new(C::ToggleHalfFullscreen)),
+        HeaderAction::Usage => Message::View(Box::new(V::OpenUsage)),
+        HeaderAction::ToggleActions => Message::View(Box::new(V::ToggleSessionActionsPopover)),
+        HeaderAction::ClosePopovers => Message::View(Box::new(V::ClosePopovers)),
+        HeaderAction::Rename(id) => Message::Project(Box::new(P::SessionRenamePressed(id))),
+        HeaderAction::Archive(id) => Message::Project(Box::new(P::SessionArchivePressed(id))),
+        HeaderAction::Delete(id) => Message::Project(Box::new(P::SessionDeletePressed(id))),
         HeaderAction::OpenParent(path, id) => {
-            Message::Project(P::OpenProjectSessionPressed(path, id))
+            Message::Project(Box::new(P::OpenProjectSessionPressed(path, id)))
         }
         HeaderAction::Compact { session_id, project_path } => {
-            Message::Chat(C::CompactSessionRequested { session_id, project_path })
+            Message::Chat(Box::new(C::CompactSessionRequested { session_id, project_path }))
         }
     }
 }
 pub fn chat_header_view(app: &App) -> Element<'_, Message> {
-    let header = view::chat_header_view(&input(app)).map(map);
+    let mut input = input(app);
+    use crate::app::components::top_bar::{ChatLayout, chat_layout};
+    let classic = chat_layout(app) != ChatLayout::Standard;
+    if classic {
+        input.header_background = None;
+    }
+    let menu = if input.show_session_actions_popover {
+        crate::app::views::project::components::header_menu(
+            app,
+            view::session_compact_message(&input).is_some(),
+        )
+    } else {
+        None
+    };
+    let header = view::chat_header_with_glass(
+        &input,
+        map,
+        menu,
+        app.main_tabs.active_chat.is_none(),
+        (!classic).then_some(&app.appearance.glass_tokens),
+    );
+    if classic {
+        return header;
+    }
     let header_bg =
         app.appearance.active_theme_skin.as_ref().and_then(|skin| skin.chat_header_path.as_deref());
-    let fit = app.appearance.active_theme_skin
+    let fit = app
+        .appearance
+        .active_theme_skin
         .as_ref()
         .map(|skin| {
             crate::app::theme_catalog::PanelImageFit::parse(

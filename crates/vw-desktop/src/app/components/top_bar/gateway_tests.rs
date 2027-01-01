@@ -2,8 +2,8 @@ use super::super::mapping::map_message;
 use crate::app::components::system_settings::SystemTab;
 use crate::app::message::view::MenuType;
 use crate::app::{App, Message, Screen, message};
-use desktop_ui_controls::settings_navigation::AgentManagementPage;
 use desktop_navigation::components::top_bar::{Message as TopBarMessage, gateway};
+use desktop_ui_controls::settings_navigation::AgentManagementPage;
 
 #[test]
 fn gateway_management_opens_the_requested_agent_config_tab() {
@@ -26,8 +26,9 @@ fn gateway_management_opens_the_requested_agent_config_tab() {
 
 #[test]
 fn gateway_tests_keep_public_view_messages_reachable() {
-    let toggle = Message::View(message::ViewMessage::ToggleMenu(Some(MenuType::GatewayServices)));
-    let close = Message::View(message::ViewMessage::ToggleMenu(None));
+    let toggle =
+        Message::View(Box::new(message::ViewMessage::ToggleMenu(Some(MenuType::GatewayServices))));
+    let close = Message::View(Box::new(message::ViewMessage::ToggleMenu(None)));
 
     assert!(matches!(toggle, Message::View(_)));
     assert!(matches!(close, Message::View(_)));

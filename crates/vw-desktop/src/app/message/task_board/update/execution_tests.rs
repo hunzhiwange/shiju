@@ -37,10 +37,12 @@ async fn task_pool_desktop_non_git_can_start_and_retry() {
         let Some(iced_runtime::Action::Output(crate::app::Message::TaskBoard(response))) = response else {
             panic!("expected global scheduler status");
         };
-        assert!(matches!(&response, TaskBoardMessage::SchedulerDispatchLoaded {
-            result: Ok(actual), ..
-        } if *actual == enabled));
-        let _ = super::update(app, response);
+        assert!(matches!(
+            response.as_ref(),
+            TaskBoardMessage::SchedulerDispatchLoaded { result: Ok(actual), .. }
+                if *actual == enabled
+        ));
+        let _ = super::update(app, *response);
         assert_eq!(app.task_board.scheduler_dispatch_enabled, Some(enabled));
     }
     change_dispatch(&mut app, false).await;
@@ -57,10 +59,13 @@ async fn task_pool_desktop_non_git_can_start_and_retry() {
         let result =
             tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await.unwrap();
         match result {
-            Some(iced_runtime::Action::Output(crate::app::Message::TaskBoard(
-                super::TaskBoardMessage::AgentSchedulerStatusLoaded { result, .. },
-            ))) => {
-                result.expect("scheduler response must deserialize");
+            Some(iced_runtime::Action::Output(crate::app::Message::TaskBoard(board))) => {
+                match *board {
+                    super::TaskBoardMessage::AgentSchedulerStatusLoaded { result, .. } => {
+                        result.expect("scheduler response must deserialize");
+                    }
+                    _ => panic!("expected scheduler status output"),
+                }
             }
             _ => panic!("expected scheduler status output"),
         }
@@ -104,7 +109,7 @@ async fn task_board_handoff_e2e_posts_drafts_and_confirms_business_fields_only()
             .await
             .expect("gateway response timeout");
         match result {
-            Some(iced_runtime::Action::Output(Message::TaskBoard(message))) => message,
+            Some(iced_runtime::Action::Output(Message::TaskBoard(message))) => *message,
             _ => panic!("expected task board response"),
         }
     }
@@ -221,9 +226,8 @@ async fn task_board_handoff_e2e_saves_and_reopens_project_step() {
         let mut stream = iced_runtime::task::into_stream(command).expect("workflow save command");
         let applied = tokio::time::timeout(std::time::Duration::from_secs(10), async {
             while let Some(action) = stream.next().await {
-                if let iced_runtime::Action::Output(Message::WorkflowManager(
-                    event @ Event::ProjectWorkflowApplied { .. },
-                )) = action
+                if let iced_runtime::Action::Output(Message::WorkflowManager(manager)) = action
+                    && let event @ Event::ProjectWorkflowApplied { .. } = *manager
                 {
                     return event;
                 }
@@ -420,6 +424,9 @@ impl DesktopRecordingGateway {
                         .unwrap();
                     step["handoff"] = body["handoff"].clone();
                     json!({"project_id": "project-test", "workflow": workflow})
+                } else if path.contains("git/resolve") {
+                    assert_eq!(body["create_if_missing"], false);
+                    json!({"project_id":"project-test"})
                 } else if path.contains("projects/resolve") {
                     json!({"project": {"id":"project-test", "name":"test", "directory":body["directory"], "display_path":"test", "status":"ready", "created_at_ms":1,"updated_at_ms":1,"git":{"is_repo":false,"has_uncommitted_changes":false}}})
 

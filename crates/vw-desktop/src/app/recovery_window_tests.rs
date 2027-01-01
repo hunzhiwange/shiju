@@ -114,7 +114,9 @@ impl Harness {
                 self.begin()
             }
             Message::Ui(event) => {
-                if let AppMessage::Chat(ChatMessage::AgentStreamStopFinished(id, result)) = &event {
+                if let AppMessage::Chat(chat) = &event
+                    && let ChatMessage::AgentStreamStopFinished(id, result) = chat.as_ref()
+                {
                     assert_eq!(*id, self.scenario as u64 + 100);
                     assert!(
                         matches!(result, Ok(true)),
@@ -122,17 +124,17 @@ impl Harness {
                     );
                     self.cancel_ack = true;
                 }
-                if let AppMessage::Chat(ChatMessage::AgentStreamError(_, error)) = &event {
+                if let AppMessage::Chat(chat) = &event
+                    && let ChatMessage::AgentStreamError(_, error) = chat.as_ref()
+                {
                     eprintln!("WINDOW ERROR {error}");
                 }
-                let waiting = matches!(&event, AppMessage::Chat(ChatMessage::AgentModelRecovery(_, state)) if state.phase == gateway_chat_stream::GatewayModelRecoveryPhase::Waiting);
+                let waiting = matches!(&event, AppMessage::Chat(__inner) if matches!(__inner.as_ref(), ChatMessage::AgentModelRecovery(_, state) if state.phase == gateway_chat_stream::GatewayModelRecoveryPhase::Waiting));
                 let terminal = matches!(
                     &event,
-                    AppMessage::Chat(
-                        ChatMessage::AgentStreamDone(..) | ChatMessage::AgentStreamError(..)
-                    )
-                );
-                if matches!(&event, AppMessage::Chat(ChatMessage::AgentModelRecovery(_, state)) if state.phase == gateway_chat_stream::GatewayModelRecoveryPhase::Recovered)
+                    AppMessage::Chat(__inner)
+                 if matches!(__inner.as_ref(), ChatMessage::AgentStreamDone(..) | ChatMessage::AgentStreamError(..)));
+                if matches!(&event, AppMessage::Chat(__inner) if matches!(__inner.as_ref(), ChatMessage::AgentModelRecovery(_, state) if state.phase == gateway_chat_stream::GatewayModelRecoveryPhase::Recovered))
                 {
                     assert!(self.waiting_seen, "recovery must follow waiting");
                 }
@@ -208,7 +210,7 @@ impl Harness {
                 if stage == "waiting" && case == "cancel" {
                     let task = self
                         .app
-                        .update(AppMessage::Chat(ChatMessage::CancelPressed))
+                        .update(AppMessage::Chat(Box::new(ChatMessage::CancelPressed)))
                         .map(Message::Ui);
                     assert!(!self.app.current_session_is_requesting());
                     assert!(

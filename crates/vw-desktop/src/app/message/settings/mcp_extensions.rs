@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 pub(crate) fn message(event: Event) -> Message {
-    Message::Settings(super::SettingsMessage::Mcp(super::McpMessage::Extension(event)))
+    Message::Settings(Box::new(super::SettingsMessage::Mcp(super::McpMessage::Extension(event))))
 }
 
 fn local_endpoint() -> Result<GatewayEndpoint, String> {

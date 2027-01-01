@@ -1,18 +1,28 @@
-use iced::widget::{Space, button, column, container, text, svg, row};
-use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
-use iced::{Background, Border, Color, Element, Length, Padding, Theme};
-use desktop_assets::assets::Icon;
-use crate::utils::theme::icon_svg;
 use crate::height_index::CHAT_MESSAGE_GAP;
+use crate::utils::theme::icon_svg;
 #[cfg(test)]
 use crate::virtualizer::ChatVirtualizer;
-use session_ui_types::{ChatMessage, ChatRole};
+use desktop_assets::assets::Icon;
 use desktop_session::session::active::UserQuestionMarker;
+use desktop_ui_controls::glass::{
+    FadeEdge, GlassElevation, ResolvedGlassTokens, VisualQualityMode, edge_fade_strip,
+    edge_fade_style, glass_container_style, resolve_glass_tokens,
+};
+use desktop_ui_controls::tooltip::tooltip_dark_style;
+use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
+use iced::widget::{Space, button, column, container, row, svg, text};
+use iced::{Background, Border, Color, Element, Length, Padding, Theme};
+use session_ui_types::{ChatMessage, ChatRole};
+
 #[derive(Debug, Clone)]
-pub enum Message { ScrollToBottom, LocateChatMessageIndex(usize) }
+pub enum Message {
+    ScrollToBottom,
+    LocateChatMessageIndex(usize),
+}
 const MAX_USER_QUESTION_MARKERS: usize = 40;
 pub const CONVERSATION_READING_COLUMN_MAX_WIDTH: f32 = 880.0;
 pub const CONVERSATION_GUTTER: Padding = Padding { top: 0.0, right: 18.0, bottom: 0.0, left: 18.0 };
+pub const CONVERSATION_BOTTOM_FADE_HEIGHT: f32 = 28.0;
 
 pub fn chat_message_column<'a, Message: Clone + 'static>() -> iced::widget::Column<'a, Message> {
     column![]
@@ -46,11 +56,12 @@ pub fn conversation_scrollable<'a, M: 'a>(
     id: iced::widget::Id,
 ) -> iced::widget::Scrollable<'a, M> {
     // Iced scopes operations to containers, not to the scrollable itself.
-    iced::widget::scrollable(conversation_reading_column(content, CONVERSATION_GUTTER).id(id.clone()))
-        .direction(crate::utils::theme::chat_scroll_direction())
-        .id(id)
+    iced::widget::scrollable(
+        conversation_reading_column(content, CONVERSATION_GUTTER).id(id.clone()),
+    )
+    .direction(crate::utils::theme::chat_scroll_direction())
+    .id(id)
 }
-
 
 #[cfg(test)]
 pub(crate) fn compute_visible_message_window_for_chat(
@@ -71,7 +82,6 @@ pub(crate) fn compute_visible_message_window_for_chat(
     (window.visible_start_idx, window.visible_end_idx)
 }
 
-
 pub fn chat_render_window<T>(
     chat: &[T],
     start_idx: usize,
@@ -84,7 +94,6 @@ pub fn chat_render_window<T>(
         .enumerate()
         .map(move |(offset, message)| (start_idx + offset, message))
 }
-
 
 pub fn user_question_indices(chat: &[ChatMessage]) -> Vec<usize> {
     chat.iter()
@@ -205,35 +214,16 @@ pub fn live_message_meta_fallback(
 }
 
 fn user_question_tooltip_content<Message: 'static>(label: String) -> Element<'static, Message> {
-    let label = text(label)
-        .size(11)
-        .shaping(text::Shaping::Advanced)
-        .wrapping(text::Wrapping::WordOrGlyph);
+    let label =
+        text(label).size(11).shaping(text::Shaping::Advanced).wrapping(text::Wrapping::WordOrGlyph);
 
-    container(label)
-        .max_width(400.0)
-        .padding([4, 8])
-        .style(|_theme: &Theme| iced::widget::container::Style {
-            text_color: Some(Color::from_rgb8(0xF3, 0xF4, 0xF6)),
-            background: Some(Background::Color(Color::from_rgb8(0x0B, 0x0B, 0x0B))),
-            border: Border {
-                width: 1.0,
-                color: Color::from_rgb8(0x14, 0x14, 0x14),
-                radius: 6.0.into(),
-            },
-            shadow: iced::Shadow {
-                color: Color::BLACK.scale_alpha(0.25),
-                offset: iced::Vector::new(0.0, 2.0),
-                blur_radius: 6.0,
-            },
-            ..Default::default()
-        })
-        .into()
+    container(label).max_width(400.0).padding([5, 9]).style(tooltip_dark_style).into()
 }
 
-
 pub fn rough_message_heights(chat: &[ChatMessage]) -> Vec<f32> {
-    chat.iter().map(|message| crate::message_view::text::estimate_message_height_rough(&message.content)).collect()
+    chat.iter()
+        .map(|message| crate::message_view::text::estimate_message_height_rough(&message.content))
+        .collect()
 }
 pub fn jump_to_bottom_button<'a>(auto_scroll: bool, viewport_h: f32) -> Element<'a, Message> {
     conversation_jump_button(auto_scroll, viewport_h, Message::ScrollToBottom)
@@ -257,31 +247,9 @@ pub fn conversation_jump_button<'a, M: Clone + 'a>(
         .align_x(iced::alignment::Horizontal::Center)
         .align_y(iced::alignment::Vertical::Center)
         .style(|theme: &Theme| {
-            let is_dark = theme.palette().background.r
-                + theme.palette().background.g
-                + theme.palette().background.b
-                < 1.5;
-            let bg = if is_dark {
-                Color::from_rgba8(24, 25, 29, 0.96)
-            } else {
-                Color::from_rgba8(252, 252, 253, 1.0)
-            };
-            let border = if is_dark {
-                Color::from_rgba8(45, 48, 54, 0.94)
-            } else {
-                Color::from_rgba8(226, 231, 237, 1.0)
-            };
-
-            iced::widget::container::Style {
-                background: Some(Background::Color(bg)),
-                border: Border { width: 1.0, color: border, radius: 999.0.into() },
-                shadow: iced::Shadow {
-                    color: Color::BLACK.scale_alpha(if is_dark { 0.18 } else { 0.08 }),
-                    offset: iced::Vector::new(0.0, 8.0),
-                    blur_radius: 18.0,
-                },
-                ..Default::default()
-            }
+            let tokens =
+                resolve_glass_tokens(theme, None, VisualQualityMode::Balanced, false, false);
+            glass_container_style(&tokens, GlassElevation::Elevated, 999.0)
         });
 
     let button = button(bubble)
@@ -390,31 +358,8 @@ pub fn user_question_nav_overlay<'a>(
     }
 
     let rail = container(dots).padding([8, 4]).style(|theme: &Theme| {
-        let is_dark = theme.palette().background.r
-            + theme.palette().background.g
-            + theme.palette().background.b
-            < 1.5;
-        let bg = if is_dark {
-            Color::from_rgba8(20, 22, 27, 0.84)
-        } else {
-            Color::from_rgba8(244, 246, 249, 0.92)
-        };
-        let border = if is_dark {
-            Color::from_rgba8(42, 45, 52, 0.92)
-        } else {
-            Color::from_rgba8(225, 230, 237, 1.0)
-        };
-
-        iced::widget::container::Style {
-            background: Some(Background::Color(bg)),
-            border: Border { width: 1.0, color: border, radius: 14.0.into() },
-            shadow: iced::Shadow {
-                color: Color::BLACK.scale_alpha(if is_dark { 0.18 } else { 0.08 }),
-                offset: iced::Vector::new(0.0, 8.0),
-                blur_radius: 18.0,
-            },
-            ..Default::default()
-        }
+        let tokens = resolve_glass_tokens(theme, None, VisualQualityMode::Balanced, false, false);
+        glass_container_style(&tokens, GlassElevation::Elevated, 14.0)
     });
 
     container(rail)
@@ -425,24 +370,22 @@ pub fn user_question_nav_overlay<'a>(
         .align_y(iced::alignment::Vertical::Center)
         .into()
 }
-pub fn empty_fullscreen_controls<'a, Message: Clone + 'static>(i18n: desktop_i18n::I18n, fullscreen: bool, half_fullscreen: bool, show_half: bool, toggle_full: Message, toggle_half: Message) -> Element<'a, Message> {
-    let fullscreen_icon =
-        if fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen };
-    let fullscreen_label = if fullscreen {
-        i18n.__("退出全屏")
-    } else {
-        i18n.__("全屏")
-    };
+pub fn empty_fullscreen_controls<'a, Message: Clone + 'static>(
+    i18n: desktop_i18n::I18n,
+    fullscreen: bool,
+    half_fullscreen: bool,
+    show_half: bool,
+    toggle_full: Message,
+    toggle_half: Message,
+) -> Element<'a, Message> {
+    let fullscreen_icon = if fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen };
+    let fullscreen_label = if fullscreen { i18n.__("退出全屏") } else { i18n.__("全屏") };
 
     let mut controls = row![].spacing(6).align_y(iced::Alignment::Center);
     if show_half {
         controls = controls.push(crate::header::header_icon_button(
             Icon::LayoutTextWindow,
-            if half_fullscreen {
-                i18n.__("退出半屏")
-            } else {
-                i18n.__("半屏")
-            },
+            if half_fullscreen { i18n.__("退出半屏") } else { i18n.__("半屏") },
             toggle_half,
         ));
     }
@@ -460,7 +403,6 @@ pub fn empty_fullscreen_controls<'a, Message: Clone + 'static>(i18n: desktop_i18
         .into()
 }
 
-
 pub fn started_view<'a, Message: Clone + 'static>(
     header: Element<'a, Message>,
     body: Element<'a, Message>,
@@ -471,21 +413,38 @@ pub fn started_view<'a, Message: Clone + 'static>(
         .width(Length::Fill)
         .height(Length::Fill)
 }
-pub fn placeholder_view<'a, Message: Clone + 'static>(content: Element<'a, Message>, controls: Element<'a, Message>, status: Element<'a, Message>) -> Element<'a, Message> {
+pub fn placeholder_view<'a, Message: Clone + 'static>(
+    content: Element<'a, Message>,
+    controls: Element<'a, Message>,
+    status: Element<'a, Message>,
+) -> Element<'a, Message> {
     iced::widget::column![
         iced::widget::stack![
-            conversation_reading_column(content, CONVERSATION_GUTTER).height(Length::Fill), controls
-        ].width(Length::Fill).height(Length::Fill), status
-    ].width(Length::Fill).height(Length::Fill).into()
+            conversation_reading_column(content, CONVERSATION_GUTTER).height(Length::Fill),
+            controls
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill),
+        status
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
 }
-pub fn todo_overlay<'a, Message: Clone + 'static>(panel: Element<'a, Message>) -> Element<'a, Message> {
+pub fn todo_overlay<'a, Message: Clone + 'static>(
+    panel: Element<'a, Message>,
+) -> Element<'a, Message> {
     container(iced::widget::opaque(panel))
         .padding(Padding { top: 14.0, right: 22.0, bottom: 0.0, left: 0.0 })
-        .width(Length::Fill).height(Length::Fill)
-        .align_x(iced::alignment::Horizontal::Right).align_y(iced::alignment::Vertical::Top).into()
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(iced::alignment::Horizontal::Right)
+        .align_y(iced::alignment::Vertical::Top)
+        .into()
 }
 
 pub struct ConversationInput<'a> {
+    pub highlighted: Option<usize>,
     pub chat: &'a [ChatMessage],
     pub cache: &'a std::collections::HashMap<usize, crate::render_cache::ChatRenderCacheEntry>,
     pub metadata: &'a [Option<desktop_i18n::chat::MessageMeta>],
@@ -501,7 +460,10 @@ pub struct ConversationInput<'a> {
     pub reasoning_summary: bool,
 }
 
-pub fn conversation_window<'a, M: crate::message_view::markdown_selection::SelectionMessage + 'static>(
+pub fn conversation_window<
+    'a,
+    M: crate::message_view::markdown_selection::SelectionMessage + 'static,
+>(
     input: ConversationInput<'a>,
     snapshot: &crate::message_view::render_snapshot::MessageViewSnapshot<'a, M>,
     scroll: impl Fn(iced::widget::scrollable::Viewport) -> M + 'a,
@@ -537,7 +499,9 @@ pub fn conversation_window<'a, M: crate::message_view::markdown_selection::Selec
                     input.i18n,
                     message.role,
                     input.requesting,
-                    snapshot.live_assistant_index.map_or(i + 1 == input.chat.len(), |index| i == index),
+                    snapshot
+                        .live_assistant_index
+                        .map_or(i + 1 == input.chat.len(), |index| i == index),
                     input.model,
                 )
             })
@@ -555,6 +519,22 @@ pub fn conversation_window<'a, M: crate::message_view::markdown_selection::Selec
             input.requesting,
             revision.as_ref(),
         );
+        let content = if input.highlighted == Some(i) {
+            container(content)
+                .width(Length::Fill)
+                .style(|theme: &iced::Theme| container::Style {
+                    background: Some(theme.palette().primary.scale_alpha(0.12).into()),
+                    border: iced::Border {
+                        color: theme.palette().primary,
+                        width: 1.0,
+                        radius: 8.0.into(),
+                    },
+                    ..Default::default()
+                })
+                .into()
+        } else {
+            content
+        };
         messages = messages
             .push(crate::message_measure::MeasuredChatMessage::new(i, content).with_target(target));
     }
@@ -566,16 +546,72 @@ pub fn conversation_window<'a, M: crate::message_view::markdown_selection::Selec
     .into()
 }
 
+pub fn conversation_bottom_fade_overlay<'a, M: 'a>(
+    base_color: Option<Color>,
+    extent_px: f32,
+) -> Element<'a, M> {
+    if !extent_px.is_finite() || extent_px <= 0.0 {
+        return Space::new().width(Length::Fixed(0.0)).height(Length::Fixed(0.0)).into();
+    }
+
+    let strip: Element<'a, M> = match base_color {
+        Some(color) => {
+            if color.a <= 0.001 {
+                return Space::new().width(Length::Fixed(0.0)).height(Length::Fixed(0.0)).into();
+            }
+            edge_fade_strip(FadeEdge::Bottom, color, extent_px)
+        }
+        None => container(Space::new().width(Length::Fill).height(Length::Fill))
+            .width(Length::Fill)
+            .height(Length::Fixed(extent_px))
+            .style(|theme: &Theme| edge_fade_style(FadeEdge::Bottom, theme.palette().background))
+            .into(),
+    };
+
+    container(strip)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .into()
+}
+
 pub fn conversation_body<'a, M: 'a>(
     content: Element<'a, M>,
     questions: Element<'a, M>,
     jump: Element<'a, M>,
     todo: Element<'a, M>,
 ) -> Element<'a, M> {
-    iced::widget::stack![content, questions, jump, todo]
+    conversation_body_with_fade(content, questions, jump, todo, None)
+}
+
+pub fn conversation_body_with_fade<'a, M: 'a>(
+    content: Element<'a, M>,
+    questions: Element<'a, M>,
+    jump: Element<'a, M>,
+    todo: Element<'a, M>,
+    fade_color: Option<Color>,
+) -> Element<'a, M> {
+    let bottom_fade = conversation_bottom_fade_overlay(fade_color, CONVERSATION_BOTTOM_FADE_HEIGHT);
+    iced::widget::stack![content, bottom_fade, questions, jump, todo]
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+pub fn conversation_body_with_glass<'a, M: 'a>(
+    content: Element<'a, M>,
+    questions: Element<'a, M>,
+    jump: Element<'a, M>,
+    todo: Element<'a, M>,
+    glass_tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'a, M> {
+    conversation_body_with_fade(
+        content,
+        questions,
+        jump,
+        todo,
+        glass_tokens.map(|tokens| tokens.canvas_bg),
+    )
 }
 
 pub fn context_menu_overlay<'a, M: Clone + 'static>(
@@ -630,9 +666,5 @@ pub fn status_reading_column<'a, M: Clone + 'static>(
     recovery: Element<'a, M>,
     status: Element<'a, M>,
 ) -> Element<'a, M> {
-    conversation_reading_column(
-        column![recovery, status].spacing(6),
-        CONVERSATION_GUTTER,
-    )
-    .into()
+    conversation_reading_column(column![recovery, status].spacing(6), CONVERSATION_GUTTER).into()
 }

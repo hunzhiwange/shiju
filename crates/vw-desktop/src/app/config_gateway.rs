@@ -19,7 +19,7 @@ pub fn spawn_gateway_task(
     future: impl std::future::Future<Output = Result<(), String>> + 'static,
 ) -> Task<Message> {
     Task::perform(async move { future.await }, move |result| {
-        Message::Settings(SettingsMessage::AgentConfigSaved { tag, result })
+        Message::Settings(Box::new(SettingsMessage::AgentConfigSaved { tag, result }))
     })
 }
 
@@ -29,7 +29,7 @@ pub fn spawn_gateway_task(
     future: impl std::future::Future<Output = Result<(), String>> + Send + 'static,
 ) -> Task<Message> {
     Task::perform(future, move |result| {
-        Message::Settings(SettingsMessage::AgentConfigSaved { tag, result })
+        Message::Settings(Box::new(SettingsMessage::AgentConfigSaved { tag, result }))
     })
 }
 

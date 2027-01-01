@@ -147,3 +147,41 @@ fn create_project_modal_state_transitions_and_disk_creation() {
     assert!(target.is_dir());
     let _ = std::fs::remove_dir_all(&temp_root);
 }
+
+#[test]
+fn regenerated_title_cannot_override_a_rename_or_cross_accounts() {
+    use desktop_workspace::views::project::components::session_actions::Action;
+    let mut app = test_app();
+    app.session_state.sessions.push(sample_session("chat", "proj", "/project", "original"));
+    let generation = app.session_state.gateway_user_generation;
+    let response = |generation| {
+        ViewMessage::SessionAction(Action::Regenerated {
+            generation,
+            id: "chat".into(),
+            previous: "original".into(),
+            title: Ok("generated".into()),
+        })
+    };
+    let _ = update(&mut app, response(generation.wrapping_add(1)));
+    assert_eq!(app.session_state.sessions[0].title, "original");
+    app.session_state.sessions[0].title = "manual".into();
+    let _ = update(&mut app, response(generation));
+    assert_eq!(app.session_state.sessions[0].title, "manual");
+}
+
+#[test]
+fn snooze_and_wake_do_not_remove_pins() {
+    use desktop_workspace::views::project::components::session_actions::{Action, Placement};
+    let mut app = test_app();
+    let key = ("proj".to_string(), "chat".to_string());
+    app.session_state.sessions.push(sample_session("chat", "proj", "/project", "original"));
+    app.session_ui_projection.apply_pin(key.clone(), true);
+    let _ = update(&mut app, ViewMessage::SessionAction(Action::Snooze("chat".into(), None)));
+    assert_eq!(
+        app.navigation_sidebar.custom_sections.follow_up["chat"].placement,
+        Placement::Snoozed(None)
+    );
+    let _ = update(&mut app, ViewMessage::SessionAction(Action::Wake("chat".into())));
+    assert!(!app.navigation_sidebar.custom_sections.follow_up.contains_key("chat"));
+    assert!(app.session_ui_projection.pinned.contains(&key));
+}

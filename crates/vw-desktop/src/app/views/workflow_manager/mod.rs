@@ -18,7 +18,7 @@ fn client() -> domain::ClientResult {
 }
 fn map_message(message: domain::Message) -> Message {
     match message {
-        domain::Message::WorkflowManager(message) => Message::WorkflowManager(message),
+        domain::Message::WorkflowManager(message) => Message::WorkflowManager(Box::new(message)),
         domain::Message::CopyCode(text) => Message::CopyCode(text),
         domain::Message::AppendText(text) => crate::app::components::text_editor_context_menu::text_context_message(desktop_ui_controls::text_editor_context_menu::TextContextEffect::Append(text)),
         domain::Message::OpenUrl(url) => crate::app::components::text_editor_context_menu::text_context_message(desktop_ui_controls::text_editor_context_menu::TextContextEffect::OpenUrl(url)),
@@ -76,6 +76,23 @@ pub fn view(app: &App) -> Element<'_, Message> {
     ).map(map_message)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn view_at(app: &App, selected: WorkflowManagerTab) -> Element<'_, Message> {
+    let content = domain::view_content_at(
+        &app.workflow_manager,
+        selected,
+        desktop_i18n::I18n::new(app.general_settings.desktop_locale),
+        &app.appearance.app_theme,
+        project_path(app),
+        &composer_appearance(app),
+    ).map(map_message);
+    if app.workflow_manager.active_tab() == selected {
+        settings_overlay(app, content)
+    } else {
+        content
+    }
+}
+
 pub(crate) fn settings_content(app: &App) -> Element<'_, Message> {
     domain::view_content(
         &app.workflow_manager,
@@ -110,9 +127,9 @@ pub(crate) fn with_project_drawer<'a>(app: &'a App, base: Element<'a, Message>) 
     .width(Length::Fill)
     .max_width(620)
     .into();
-    let close = Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(
+    let close = Message::WorkflowManager(Box::new(WorkflowManagerMessage::ProjectDrawer(
         ProjectWorkflowDrawerEvent::Close,
-    ));
+    )));
     let drawer = settings_right_drawer_overlay(base, Some((close, body)));
     settings_overlay(app, drawer)
 }
@@ -120,9 +137,9 @@ pub(crate) fn with_project_drawer<'a>(app: &'a App, base: Element<'a, Message>) 
 pub(crate) fn active_drawer_path(app: &App) -> Option<&str> {
     app.workflow_manager.project_drawer_path().filter(|path| {
         !app.navigation_panels.show_system_settings
-            && app.navigation_tabs.screen == Screen::TaskBoard
+            && app.task_board_active()
             && app.task_board.work_project.is_some()
-            && app.navigation_tabs.project_path.as_deref() == Some(*path)
+            && app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(*path)
     })
 }
 
@@ -131,7 +148,7 @@ pub(crate) fn creation_handoff_path(app: &App) -> Option<&str> {
     board.create.project_path.as_deref().filter(|path| {
         board.task_board_create_modal_open && board.create.editing_handoff
             && !app.navigation_panels.show_system_settings
-            && app.navigation_tabs.screen == Screen::TaskBoard
+            && app.task_board_active()
             && app.workflow_manager.project_handoff_modal_path() == Some(*path)
     })
 }
@@ -147,7 +164,7 @@ fn workflow_preview_project_path(app: &App) -> Option<&str> {
     let preview_visible = if app.navigation_panels.show_system_settings {
         task_settings::active_tab(app) == Some(SystemTab::TaskWorkflow)
     } else {
-        app.navigation_tabs.screen == Screen::WorkflowManager
+        crate::app::resource_tabs::apps::content_screen(app) == Screen::WorkflowManager
     };
     preview_visible.then(|| project_path(app)).flatten()
 }
@@ -188,9 +205,9 @@ fn load_project_workflow_task(app: &mut App) -> Task<Message> {
     };
     let request_path = path.clone();
     Task::perform(async move { load_project_workflow(&request_path).await }, move |result| {
-        Message::WorkflowManager(WorkflowManagerMessage::ProjectWorkflowLoaded {
+        Message::WorkflowManager(Box::new(WorkflowManagerMessage::ProjectWorkflowLoaded {
             path: path.clone(), generation, result,
-        })
+        }))
     })
 }
 
@@ -236,9 +253,9 @@ fn save_project_handoff(app: &mut App) -> Task<Message> {
             .filter(|workflow| confirms_handoff(workflow, &request))
             .ok_or_else(|| "网关未确认项目工作流交接设置".to_string())?;
         Ok(Some(snapshot))
-    }, move |result| Message::WorkflowManager(WorkflowManagerMessage::ProjectWorkflowApplied {
+    }, move |result| Message::WorkflowManager(Box::new(WorkflowManagerMessage::ProjectWorkflowApplied {
         path: path.clone(), generation, result,
-    }))
+    })))
 }
 
 fn native_task(app: &mut App, target: domain::HandoffTarget) -> Task<Message> {
@@ -247,10 +264,10 @@ fn native_task(app: &mut App, target: domain::HandoffTarget) -> Task<Message> {
     if !picker.native_pending() { return Task::none() }
     let scope = request.native_scope(backend);
     picker.native_task(scope, crate::app::config::gateway_client()).map(move |reply| {
-        Message::WorkflowManager(WorkflowManagerMessage::HandoffComposer {
+        Message::WorkflowManager(Box::new(WorkflowManagerMessage::HandoffComposer {
             target,
             action: domain::HandoffComposerAction::NativeLoaded(reply),
-        })
+        }))
     })
 }
 
@@ -327,8 +344,8 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
 
     let message = match message {
         WorkflowManagerMessage::ProjectDrawer(Open(path)) => {
-            if app.navigation_tabs.screen != Screen::TaskBoard
-                || app.navigation_tabs.project_path.as_deref() != Some(path.as_str())
+            if !app.task_board_active()
+                || app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() != Some(path.as_str())
                 || app.task_board.work_project.is_none()
                 || app.navigation_panels.show_system_settings
             {
@@ -338,9 +355,10 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
             WorkflowManagerMessage::RefreshLifecycles
         }
         WorkflowManagerMessage::ProjectDrawer(OpenStageModal { path, status_key }) => {
+            let active = app.task_board_active();
             let board = &mut app.task_board;
             if board.task_board_create_modal_open && !app.navigation_panels.show_system_settings
-                && app.navigation_tabs.screen == Screen::TaskBoard
+                && active
             {
                 let state = &mut board.create;
                 let Some(settings) = state.settings.as_ref() else { return Task::none() };
@@ -417,9 +435,9 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
             let request_path = path.clone();
             return Task::perform(
                 async move { select_project_workflow(&request_path, request).await.map(Some) },
-                move |result| Message::WorkflowManager(WorkflowManagerMessage::ProjectWorkflowApplied {
+                move |result| Message::WorkflowManager(Box::new(WorkflowManagerMessage::ProjectWorkflowApplied {
                     path: path.clone(), generation, result,
-                }),
+                })),
             );
         }
         WorkflowManagerMessage::ProjectWorkflowLoaded { path, generation, result } => {
@@ -445,13 +463,13 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
             }
             return match result {
                 Ok(snapshot) => {
-                    let refresh = if app.navigation_tabs.project_path.as_deref() == Some(path.as_str()) {
+                    let refresh = if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == Some(path.as_str()) {
                         app.task_board.task_board_workflow_generation =
                             next_agent_scheduler_status_generation();
                         if current {
                             app.task_board.task_board_settings.apply_workflow_snapshot(snapshot);
                         }
-                        Task::done(Message::TaskBoard(TaskBoardMessage::LoadTasks))
+                        Task::done(Message::TaskBoard(Box::new(TaskBoardMessage::LoadTasks)))
                     } else {
                         Task::none()
                     };

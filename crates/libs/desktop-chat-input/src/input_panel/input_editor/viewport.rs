@@ -17,7 +17,7 @@ use super::{
 };
 
 pub(super) fn composer_viewport<'a, Message: 'a>(
-    content: &'a text_editor::Content,
+    content: impl std::ops::Deref<Target = text_editor::Content> + 'a,
     editor: Element<'a, Message>,
     page_lines: Rc<Cell<usize>>,
     fill_height: bool,
@@ -69,8 +69,8 @@ pub(super) fn fit_page_motion<Message>(
     )
 }
 
-struct ComposerViewport<'a, Message> {
-    content: &'a text_editor::Content,
+struct ComposerViewport<'a, Message, C> {
+    content: C,
     scroller: Element<'a, Message>,
     page_lines: Rc<Cell<usize>>,
 }
@@ -87,7 +87,9 @@ struct CaretLayout {
     viewport: Size,
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for ComposerViewport<'_, Message> {
+impl<Message, C: std::ops::Deref<Target = text_editor::Content>> Widget<Message, Theme, Renderer>
+    for ComposerViewport<'_, Message, C>
+{
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<ViewportState>()
     }
@@ -181,7 +183,7 @@ impl<Message> Widget<Message, Theme, Renderer> for ComposerViewport<'_, Message>
                     .caret
                     .filter(|last| last.cursor == cursor && last.viewport == viewport)
                     .map(|last| last.document_y)
-                    .or_else(|| selection_caret_y(self.content, cursor, renderer, content.width))
+                    .or_else(|| selection_caret_y(&self.content, cursor, renderer, content.width))
             });
             let mut reveal = RevealCaret {
                 cursor,

@@ -1,1 +1,1 @@
-pub(super) use desktop_navigation::app_init::external_apps::resolve_external_apps;
+pub(super) use desktop_navigation::app_init::external_apps::default_external_apps;

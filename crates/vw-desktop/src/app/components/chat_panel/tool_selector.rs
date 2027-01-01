@@ -8,7 +8,7 @@ use iced::Element;
 fn map_message(local: LocalMessage) -> Message {
     use message::{ChatMessage, ViewMessage};
 
-    Message::Chat(match local {
+    Message::Chat(Box::new(match local {
         LocalMessage::SessionToolSelectorTabSelected(tab) => {
             ChatMessage::SessionToolSelectorTabSelected(tab)
         }
@@ -28,11 +28,11 @@ fn map_message(local: LocalMessage) -> Message {
         LocalMessage::SessionSkillSelected(skill) => ChatMessage::SessionSkillSelected(skill),
         LocalMessage::OpenAgentSettings => {
             return Message::Batch(vec![
-                Message::View(ViewMessage::ClosePopovers),
-                Message::View(ViewMessage::OpenAgentManagement(None)),
+                Message::View(Box::new(ViewMessage::ClosePopovers)),
+                Message::View(Box::new(ViewMessage::OpenAgentManagement(None))),
             ]);
         }
-    })
+    }))
 }
 
 pub(crate) fn session_tool_selector_popover(
@@ -63,10 +63,6 @@ pub(crate) fn session_tool_selector_picker(
     selector(app, tab, Some((placeholder, experts)))
 }
 
-pub(crate) fn combined_selector(app: &App, tab: SessionToolSelectorTab) -> Element<'static, Message> {
-    selector(app, tab, None)
-}
-
 fn selector(
     app: &App,
     tab: SessionToolSelectorTab,
@@ -82,7 +78,7 @@ fn selector(
         active_tab: tab,
         tool_selector: &runtime.tool_selector,
         base_tools: if show_tools && tab == SessionToolSelectorTab::Tools {
-            app.session_tool_inventory(&runtime).base_tools
+            app.session_selectable_tools(&runtime)
         } else {
             Vec::new()
         },

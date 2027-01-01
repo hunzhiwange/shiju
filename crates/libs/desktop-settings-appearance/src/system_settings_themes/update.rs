@@ -1,27 +1,32 @@
 use std::path::PathBuf;
 
 use super::editor::{
-    allocate_unique_theme_id, draft_from_builtin, draft_from_definition,
-    new_theme_draft, slugify_theme_id, try_definition_from_draft,
+    allocate_unique_theme_id, draft_from_builtin, draft_from_definition, new_theme_draft,
+    slugify_theme_id, try_definition_from_draft,
 };
+use super::editor_glass::{
+    MAX_BLUR_RADIUS_PX, MAX_HAIRLINE_ALPHA, MAX_SIDEBAR_FADE_PX, MAX_SPECULAR_INTENSITY,
+    apply_glass_preset, apply_glass_style_defaults,
+};
+use super::editor_icons::{filtered_named_icons, icon_picker_page_count};
 use super::gallery::{
-    ThemeGallerySource, gallery_page_count, palette_hex_from_theme, refresh_gallery_state,
+    ThemeGallerySource, gallery_card_count, gallery_page_count, palette_hex_from_theme,
+    refresh_gallery_state, reveal_theme,
 };
 use super::state::{ThemeEditorDraft, ThemeEditorTab, ThemesSettingsMode};
+use desktop_assets::assets::{get_named_icon_svg, icon_for_slot_key};
 use desktop_theme::{
-    ActiveThemeSkin, ThemeAssetSources, ThemeAssets, ThemeChrome, ThemeDefinition,
-    builtin_overlay_exists, builtin_overlay_slug, current_themes_root,
+    ActiveThemeSkin, GlassStyle, ThemeAssetSources, ThemeAssets, ThemeChrome, ThemeDefinition,
+    ThemeIconSource, ThemeIcons, builtin_overlay_exists, builtin_overlay_slug, current_themes_root,
     delete_builtin_overlay, ensure_bundled_presets, export_theme_definition_to_pack,
     export_theme_dir_to_pack, find_builtin_theme, import_theme_pack_into_store,
-    is_bundled_preset_id, load_builtin_overlay, overlay_theme_store, resolve_app_theme_name,
-    resolve_builtin_with_overlay, restore_bundled_preset, save_builtin_overlay_with_sources,
-    theme_store_from_home, to_iced_theme,
+    is_bundled_preset_id, load_builtin_overlay, overlay_theme_store, resolve_app_appearance,
+    resolve_builtin_appearance, restore_bundled_preset, save_builtin_overlay,
+    save_builtin_overlay_with_sources, sync_active_theme_icons, theme_store_from_home, to_iced_theme,
 };
 
 use iced::Task;
 use iced::Theme;
-
-
 
 pub use super::messages::{
     ThemeChromeField, ThemeColorPickerTarget, ThemePaletteField, ThemesMessage,
@@ -35,54 +40,78 @@ pub struct Update<'a> {
     pub effects: Vec<Effect>,
 }
 pub enum Effect {
-    ApplyTheme(Theme, Option<String>),
+    ApplyTheme,
+    SampleScreenColor(ThemeColorPickerTarget),
+    SelectScheme { key: Option<String>, scheme: config_ui::AppColorScheme },
     Toast(ToastKind, String, Vec<desktop_i18n::format::Argument>),
 }
-pub enum ToastKind { Success, Warning, Error }
+pub enum ToastKind {
+    Success,
+    Warning,
+    Error,
+}
 impl Update<'_> {
-    fn show_localized_toast(&mut self, kind: ToastKind, source: &str, args: Vec<desktop_i18n::format::Argument>) -> Task<ThemesMessage> {
+    fn show_localized_toast(
+        &mut self,
+        kind: ToastKind,
+        source: &str,
+        args: Vec<desktop_i18n::format::Argument>,
+    ) -> Task<ThemesMessage> {
         self.effects.push(Effect::Toast(kind, source.to_owned(), args));
         Task::none()
     }
 }
-fn clear_active_theme_skin(app: &mut Update<'_>) { desktop_theme::clear_active_theme_skin(app.active_theme_skin); }
-fn sync_active_theme_skin(app: &mut Update<'_>) { desktop_theme::sync_active_theme_skin(app.active_custom_theme_id.as_deref(), app.active_theme_skin); }
+fn clear_active_theme_skin(app: &mut Update<'_>) {
+    desktop_theme::clear_active_theme_skin(app.active_theme_skin);
+}
 fn existing_custom_ids(app: &Update<'_>, exclude: Option<&str>) -> Vec<String> {
-    app.themes_settings.entries.iter().filter(|entry| matches!(entry.source, super::gallery::ThemeGallerySource::Custom | super::gallery::ThemeGallerySource::Preset))
-        .map(|entry| entry.id.clone()).filter(|id| exclude.is_none_or(|skip| id != skip)).collect()
+    app.themes_settings
+        .entries
+        .iter()
+        .filter(|entry| {
+            matches!(
+                entry.source,
+                super::gallery::ThemeGallerySource::Custom
+                    | super::gallery::ThemeGallerySource::Preset
+            )
+        })
+        .map(|entry| entry.id.clone())
+        .filter(|id| exclude.is_none_or(|skip| id != skip))
+        .collect()
 }
 fn apply_theme(app: &mut Update<'_>, theme: Theme) -> Task<ThemesMessage> {
-    *app.app_theme = theme.clone();
-    if !matches!(theme, Theme::Custom(_)) {
-        *app.active_custom_theme_id = None;
-        clear_active_theme_skin(app);
-    } else {
-        if app.active_custom_theme_id.is_none()
-            && let Some(store) = theme_store_from_home() {
-                *app.active_custom_theme_id = desktop_theme::find_custom_theme_id(&theme, &store);
-            }
-        sync_active_theme_skin(app);
-    }
-    app.effects.push(Effect::ApplyTheme(theme, app.active_custom_theme_id.clone()));
+    *app.app_theme = theme;
+    app.themes_settings.error = None;
+    app.themes_settings.error_translation = None;
+    app.effects.push(Effect::ApplyTheme);
     Task::none()
 }
 
 fn refresh(app: &mut Update) -> Task<ThemesMessage> {
     let mut toast = Task::none();
     if let Some(root) = current_themes_root()
-        && let Err(err) = ensure_bundled_presets(&root) {
-            tracing::warn!(
-                target: "vw_desktop",
-                error = %err,
-                "failed to seed bundled theme presets"
-            );
-            toast = app.show_localized_toast(
-                ToastKind::Warning,
-                "内置预设主题同步失败: %s",
-                vec![err.to_string().into()],
-            );
-        }
+        && let Err(err) = ensure_bundled_presets(&root)
+    {
+        tracing::warn!(
+            target: "vw_desktop",
+            error = %err,
+            "failed to seed bundled theme presets"
+        );
+        toast = app.show_localized_toast(
+            ToastKind::Warning,
+            "内置预设主题同步失败: %s",
+            vec![err.to_string().into()],
+        );
+    }
+    let first_open = app.themes_settings.entries.is_empty();
     refresh_gallery_state(app.themes_settings);
+    if first_open {
+        let key = desktop_theme::config_value_for_theme(
+            app.app_theme,
+            app.active_custom_theme_id.as_deref(),
+        );
+        reveal_theme(app.themes_settings, &key);
+    }
     toast
 }
 
@@ -91,31 +120,7 @@ fn clear_editor(app: &mut Update) {
     app.themes_settings.editor_tab = ThemeEditorTab::Basics;
     app.themes_settings.draft = None;
     app.themes_settings.color_picker_target = None;
-    app.themes_settings.color_picker_format =
-        desktop_ui_controls::color_picker::ColorFormat::Hex;
-}
-
-fn sync_overlay_skin(app: &mut Update, builtin_name: &str) {
-    let Some(root) = current_themes_root() else {
-        clear_active_theme_skin(app);
-        return;
-    };
-    match load_builtin_overlay(&root, builtin_name) {
-        Ok(Some(definition)) => {
-            let store = overlay_theme_store(&root);
-            *app.active_theme_skin = Some(ActiveThemeSkin::from_definition(&store, &definition));
-        }
-        Ok(None) => clear_active_theme_skin(app),
-        Err(err) => {
-            tracing::warn!(
-                target: "vw_desktop",
-                theme = %builtin_name,
-                error = %err,
-                "failed to load builtin overlay skin"
-            );
-            clear_active_theme_skin(app);
-        }
-    }
+    app.themes_settings.color_picker_format = desktop_ui_controls::color_picker::ColorFormat::Hex;
 }
 
 fn is_active_builtin(app: &Update, builtin_name: &str) -> bool {
@@ -166,8 +171,7 @@ fn apply_color_picker_hex(
 
 fn reset_color_picker(app: &mut Update) {
     app.themes_settings.color_picker_target = None;
-    app.themes_settings.color_picker_format =
-        desktop_ui_controls::color_picker::ColorFormat::Hex;
+    app.themes_settings.color_picker_format = desktop_ui_controls::color_picker::ColorFormat::Hex;
 }
 
 fn sync_new_theme_id(app: &mut Update) {
@@ -206,13 +210,36 @@ fn pick_image_task(on_picked: fn(Option<String>) -> ThemesMessage) -> Task<Theme
     )
 }
 
+fn bump_frosted_cache_revision(app: &mut Update<'_>) {
+    app.themes_settings.frosted_cache_revision =
+        app.themes_settings.frosted_cache_revision.wrapping_add(1);
+}
+
+fn pick_svg_task(slot: String) -> Task<ThemesMessage> {
+    Task::perform(
+        async {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let handle =
+                    rfd::AsyncFileDialog::new().add_filter("SVG Icon", &["svg"]).pick_file().await;
+                handle.map(|f| f.path().to_string_lossy().into_owned())
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                None
+            }
+        },
+        move |path| ThemesMessage::CustomSlotSvgPicked { slot: slot.clone(), path },
+    )
+}
+
 fn pick_theme_pack_task() -> Task<ThemesMessage> {
     Task::perform(
         async {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 rfd::AsyncFileDialog::new()
-                    .add_filter("VibeWindow Theme", &["vwtheme", "zip"])
+                    .add_filter("ShiJu Theme", &["shijutheme", "vwtheme", "zip"])
                     .pick_file()
                     .await
                     .map(|file| file.path().to_string_lossy().into_owned())
@@ -222,9 +249,7 @@ fn pick_theme_pack_task() -> Task<ThemesMessage> {
                 None
             }
         },
-        |picked| {
-            ThemesMessage::ImportPackPicked(picked)
-        },
+        |picked| ThemesMessage::ImportPackPicked(picked),
     )
 }
 
@@ -240,8 +265,8 @@ fn save_theme_pack_task(theme_id: String) -> Task<ThemesMessage> {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 rfd::AsyncFileDialog::new()
-                    .add_filter("VibeWindow Theme", &["vwtheme"])
-                    .set_file_name(format!("{default_id}.vwtheme"))
+                    .add_filter("ShiJu Theme", &["shijutheme", "vwtheme"])
+                    .set_file_name(format!("{default_id}.shijutheme"))
                     .save_file()
                     .await
                     .map(|file| file.path().to_string_lossy().into_owned())
@@ -251,32 +276,70 @@ fn save_theme_pack_task(theme_id: String) -> Task<ThemesMessage> {
                 None
             }
         },
-        move |path| {
-            ThemesMessage::ExportPackPicked {
-                theme_id: theme_id.clone(),
-                path,
-            }
-        },
+        move |path| ThemesMessage::ExportPackPicked { theme_id: theme_id.clone(), path },
     )
+}
+
+fn builtin_definition(name: &str, theme: &Theme) -> ThemeDefinition {
+    ThemeDefinition {
+        id: builtin_overlay_slug(name),
+        name: name.to_string(),
+        tagline: None,
+        palette: palette_hex_from_theme(theme),
+        assets: ThemeAssets::default(),
+        chrome: ThemeChrome::default(),
+        icons: ThemeIcons::default(),
+    }
+}
+
+fn select_gallery_glass_style(
+    app: &mut Update<'_>,
+    id: String,
+    source: ThemeGallerySource,
+    style: GlassStyle,
+) -> Task<ThemesMessage> {
+    let builtin = source == ThemeGallerySource::Builtin;
+    let saved = if builtin {
+        let Some(theme) = find_builtin_theme(&id) else {
+            return theme_error(app, "未找到内置主题 `%s`", vec![id.into()]);
+        };
+        let Some(root) = current_themes_root() else {
+            return theme_error(app, "无法定位主题仓库", vec![]);
+        };
+        load_builtin_overlay(&root, &id).and_then(|overlay| {
+            let mut definition = overlay.unwrap_or_else(|| builtin_definition(&id, theme));
+            apply_glass_style_defaults(&mut definition.chrome, style);
+            save_builtin_overlay(&root, &id, &definition).map(|_| ())
+        })
+    } else {
+        let Some(store) = theme_store_from_home() else {
+            return theme_error(app, "无法定位主题仓库", vec![]);
+        };
+        store.load(&id).and_then(|mut definition| {
+            apply_glass_style_defaults(&mut definition.chrome, style);
+            store.save(&definition)
+        })
+    };
+
+    if let Err(err) = saved {
+        return theme_error(app, "保存主题失败: %s", vec![err.to_string().into()]);
+    }
+
+    refresh_gallery_state(app.themes_settings);
+    let apply = if builtin { ThemesMessage::ApplyBuiltin(id) } else { ThemesMessage::ApplyCustom(id) };
+    update(app, apply)
 }
 
 fn export_theme_pack(theme_id: &str, pack_path: &str) -> Result<(), String> {
     if let Some(builtin) = find_builtin_theme(theme_id) {
         if let Some(root) = current_themes_root()
-            && builtin_overlay_exists(&root, theme_id) {
-                let theme_dir = root.join("overlays").join(builtin_overlay_slug(theme_id));
-                return export_theme_dir_to_pack(theme_dir, pack_path)
-                    .map_err(|err| err.to_string());
-            }
+            && builtin_overlay_exists(&root, theme_id)
+        {
+            let theme_dir = root.join("overlays").join(builtin_overlay_slug(theme_id));
+            return export_theme_dir_to_pack(theme_dir, pack_path).map_err(|err| err.to_string());
+        }
 
-        let definition = ThemeDefinition {
-            id: builtin_overlay_slug(theme_id),
-            name: theme_id.to_string(),
-            tagline: None,
-            palette: palette_hex_from_theme(builtin),
-            assets: ThemeAssets::default(),
-            chrome: ThemeChrome::default(),
-        };
+        let definition = builtin_definition(theme_id, builtin);
         return export_theme_definition_to_pack(&definition, pack_path)
             .map_err(|err| err.to_string());
     }
@@ -322,6 +385,18 @@ fn apply_chat_input_picked(draft: &mut ThemeEditorDraft, path: Option<String>) {
     }
 }
 
+fn apply_sidebar_bg_picked(draft: &mut ThemeEditorDraft, path: Option<String>) {
+    if let Some(path) = path.filter(|p| !p.trim().is_empty()) {
+        draft.sidebar_bg_source = Some(path);
+    }
+}
+
+fn apply_composer_rim_texture_picked(draft: &mut ThemeEditorDraft, path: Option<String>) {
+    if let Some(path) = path.filter(|p| !p.trim().is_empty()) {
+        draft.composer_rim_texture_source = Some(path);
+    }
+}
+
 fn clear_cover(draft: &mut ThemeEditorDraft) {
     draft.cover_source = None;
     draft.cover_relative = None;
@@ -347,6 +422,52 @@ fn clear_chat_input(draft: &mut ThemeEditorDraft) {
     draft.chat_input_relative = None;
 }
 
+fn clear_sidebar_bg(draft: &mut ThemeEditorDraft) {
+    draft.sidebar_bg_source = None;
+    draft.sidebar_bg_relative = None;
+}
+
+fn clear_composer_rim_texture(draft: &mut ThemeEditorDraft) {
+    draft.composer_rim_texture_source = None;
+    draft.composer_rim_texture_relative = None;
+}
+
+fn validate_custom_svg_file(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        Err("custom svg upload is not supported on wasm".to_string())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use desktop_assets::assets::{MAX_CUSTOM_SVG_BYTES, validate_custom_svg_bytes};
+        use std::io::Read;
+
+        let is_svg = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
+        if !is_svg {
+            return Err("expected a .svg file".to_string());
+        }
+        let meta = std::fs::symlink_metadata(path)
+            .map_err(|err| format!("failed to inspect svg file: {err}"))?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err("svg source must be a regular file".to_string());
+        }
+        if meta.len() > MAX_CUSTOM_SVG_BYTES as u64 {
+            return Err("svg payload exceeds 512KB limit".to_string());
+        }
+        let file =
+            std::fs::File::open(path).map_err(|err| format!("failed to read svg file: {err}"))?;
+        let mut bytes = Vec::new();
+        file.take((MAX_CUSTOM_SVG_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|err| format!("failed to read svg file: {err}"))?;
+        validate_custom_svg_bytes(&bytes).map_err(str::to_string)
+    }
+}
+
 fn asset_sources_from_draft(draft: &ThemeEditorDraft) -> ThemeAssetSources {
     ThemeAssetSources {
         cover: draft.cover_source.as_ref().map(PathBuf::from),
@@ -354,6 +475,9 @@ fn asset_sources_from_draft(draft: &ThemeEditorDraft) -> ThemeAssetSources {
         chat_header: draft.chat_header_source.as_ref().map(PathBuf::from),
         chat_body: draft.chat_body_source.as_ref().map(PathBuf::from),
         chat_input: draft.chat_input_source.as_ref().map(PathBuf::from),
+        sidebar_bg: draft.sidebar_bg_source.as_ref().map(PathBuf::from),
+        composer_rim_texture: draft.composer_rim_texture_source.as_ref().map(PathBuf::from),
+        icon_overrides: draft.icon_override_sources.clone(),
     }
 }
 
@@ -366,13 +490,24 @@ fn open_theme_editor(
     if let Some(name) = copy_name {
         // Resolve assets against the original directory before assigning a new ID.
         let source = |relative: Option<String>| {
-            relative.map(|path| store.theme_asset_path(&draft.id, &path).to_string_lossy().into_owned())
+            relative
+                .map(|path| store.theme_asset_path(&draft.id, &path).to_string_lossy().into_owned())
         };
         draft.cover_source = source(draft.cover_relative.take());
         draft.background_source = source(draft.background_relative.take());
         draft.chat_header_source = source(draft.chat_header_relative.take());
         draft.chat_body_source = source(draft.chat_body_relative.take());
         draft.chat_input_source = source(draft.chat_input_relative.take());
+        draft.sidebar_bg_source = source(draft.sidebar_bg_relative.take());
+        draft.composer_rim_texture_source = source(draft.composer_rim_texture_relative.take());
+        for (slot, icon_source) in &draft.icon_overrides {
+            if let ThemeIconSource::Asset { path } = icon_source
+                && let Some(resolved) = store.theme_icon_asset_path(&draft.id, path)
+                && resolved.is_file()
+            {
+                draft.icon_override_sources.insert(slot.clone(), resolved);
+            }
+        }
         draft.builtin_base = None;
         draft.id_readonly = false;
         draft.name = name;
@@ -396,12 +531,24 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
 
     match message {
         ThemesMessage::Refresh => refresh(app),
+        ThemesMessage::SelectScheme(scheme) => {
+            app.effects.push(Effect::SelectScheme { key: None, scheme });
+            Task::none()
+        }
+        ThemesMessage::SelectVariant { key, scheme } => {
+            app.effects.push(Effect::SelectScheme { key: Some(key), scheme });
+            Task::none()
+        }
+        ThemesMessage::SelectGalleryGlassStyle { id, source, style } => {
+            select_gallery_glass_style(app, id, source, style)
+        }
         ThemesMessage::GalleryPrevPage => {
             app.themes_settings.page_index = app.themes_settings.page_index.saturating_sub(1);
             Task::none()
         }
         ThemesMessage::GalleryNextPage => {
-            let max_page = gallery_page_count(app.themes_settings.entries.len()).saturating_sub(1);
+            let count = gallery_card_count(&app.themes_settings.entries);
+            let max_page = gallery_page_count(count).saturating_sub(1);
             app.themes_settings.page_index = (app.themes_settings.page_index + 1).min(max_page);
             Task::none()
         }
@@ -421,6 +568,7 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                             vec![installed.id.to_string().into(), error.into()],
                         );
                     }
+                    reveal_theme(app.themes_settings, &format!("custom:{}", installed.id));
                     app.show_localized_toast(
                         ToastKind::Success,
                         "已导入主题包为 `%s`",
@@ -455,8 +603,8 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                 return theme_error(app, "未找到内置主题 `%s`", vec![name.to_string().into()]);
             };
             let root = current_themes_root();
-            let theme = match resolve_builtin_with_overlay(&builtin, root.as_deref()) {
-                Ok(theme) => theme,
+            let (theme, skin) = match resolve_builtin_appearance(&builtin, root.as_deref()) {
+                Ok(appearance) => appearance,
                 Err(err) => {
                     return theme_error(
                         app,
@@ -466,9 +614,10 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                 }
             };
             *app.active_custom_theme_id = None;
+            *app.active_theme_skin = skin;
+            sync_active_theme_icons(app.active_theme_skin.as_ref());
+            bump_frosted_cache_revision(app);
             let task = apply_theme(app, theme);
-            sync_overlay_skin(app, &name);
-            refresh_gallery_state(app.themes_settings);
             Task::batch([
                 task,
                 app.show_localized_toast(
@@ -503,9 +652,10 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                 }
             };
             *app.active_custom_theme_id = Some(id.clone());
-            sync_active_theme_skin(app);
+            *app.active_theme_skin = Some(ActiveThemeSkin::from_definition(&store, &definition));
+            sync_active_theme_icons(app.active_theme_skin.as_ref());
+            bump_frosted_cache_revision(app);
             let task = apply_theme(app, theme);
-            refresh_gallery_state(app.themes_settings);
             Task::batch([
                 task,
                 app.show_localized_toast(
@@ -530,6 +680,8 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
             if app.active_custom_theme_id.as_deref() == Some(id.as_str()) {
                 *app.active_custom_theme_id = None;
                 clear_active_theme_skin(app);
+                sync_active_theme_icons(None);
+                bump_frosted_cache_revision(app);
                 tasks.push(apply_theme(app, Theme::Light));
             }
 
@@ -562,7 +714,9 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
         }
         ThemesMessage::EditCustom(id)
         | ThemesMessage::Duplicate {
-            id, source: ThemeGallerySource::Custom | ThemeGallerySource::Preset, ..
+            id,
+            source: ThemeGallerySource::Custom | ThemeGallerySource::Preset,
+            ..
         } => {
             let Some(store) = theme_store_from_home() else {
                 return theme_error(app, "无法定位主题仓库", vec![]);
@@ -612,6 +766,8 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                 };
                 *app.active_custom_theme_id = None;
                 clear_active_theme_skin(app);
+                sync_active_theme_icons(None);
+                bump_frosted_cache_revision(app);
                 tasks.push(apply_theme(app, builtin));
             }
 
@@ -643,10 +799,7 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
 
             let mut tasks = Vec::new();
             if app.active_custom_theme_id.as_deref() == Some(id.as_str()) {
-                tasks.push(update(
-                    app,
-                    ThemesMessage::ApplyCustom(id.clone()),
-                ));
+                tasks.push(update(app, ThemesMessage::ApplyCustom(id.clone())));
             }
 
             if app.themes_settings.draft.as_ref().map(|draft| draft.id.as_str())
@@ -690,6 +843,78 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
         ThemesMessage::DraftPaletteChanged(field, value) => {
             if let Some(draft) = app.themes_settings.draft.as_mut() {
                 set_draft_palette(draft, field, value);
+            }
+            Task::none()
+        }
+        ThemesMessage::ApplyGlassPreset(preset) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                apply_glass_preset(draft, preset);
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftGlassStyleChanged(style) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.glass_style = Some(style);
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftBlurRadiusChanged(radius) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.blur_radius_px = Some(radius.min(MAX_BLUR_RADIUS_PX));
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftSpecularIntensityChanged(intensity) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.specular_intensity = Some(intensity.min(MAX_SPECULAR_INTENSITY));
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftHairlineAlphaChanged(alpha) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.hairline_alpha = Some(alpha.min(MAX_HAIRLINE_ALPHA));
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftAmbientGlowChanged(glow) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.ambient_glow = Some(glow);
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftWindowBackdropChanged(backdrop) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.window_backdrop = Some(backdrop);
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftChromeDensityChanged(density) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.chrome_density = Some(density);
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftSidebarAlphaChanged(alpha) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.sidebar_alpha = alpha;
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftTopbarAlphaChanged(alpha) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.topbar_alpha = alpha;
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftModalAlphaChanged(alpha) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.modal_alpha = alpha;
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftSidebarFadePxChanged(fade_px) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.sidebar_fade_px = Some(fade_px.min(MAX_SIDEBAR_FADE_PX));
             }
             Task::none()
         }
@@ -758,6 +983,151 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
             }
             Task::none()
         }
+        ThemesMessage::PickSidebarBg => pick_image_task(ThemesMessage::SidebarBgPicked),
+        ThemesMessage::SidebarBgPicked(path) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                apply_sidebar_bg_picked(draft, path);
+            }
+            Task::none()
+        }
+        ThemesMessage::ClearSidebarBg => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                clear_sidebar_bg(draft);
+            }
+            Task::none()
+        }
+        ThemesMessage::PickComposerRimTexture => {
+            pick_image_task(ThemesMessage::ComposerRimTexturePicked)
+        }
+        ThemesMessage::ComposerRimTexturePicked(path) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                apply_composer_rim_texture_picked(draft, path);
+            }
+            Task::none()
+        }
+        ThemesMessage::ClearComposerRimTexture => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                clear_composer_rim_texture(draft);
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftIconFamilyChanged(family) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.icon_family = family
+                    .map(|value| value.trim().to_ascii_lowercase())
+                    .filter(|value| !value.is_empty());
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftIconStrokeStyleChanged(style) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.icon_stroke_style = style;
+            }
+            Task::none()
+        }
+        ThemesMessage::DraftIconTintModeChanged(mode) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.icon_tint_mode = mode;
+            }
+            Task::none()
+        }
+        ThemesMessage::IconSlotSelected(slot) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.selected_icon_slot = Some(slot);
+                draft.icon_picker_error = None;
+            }
+            Task::none()
+        }
+        ThemesMessage::IconPickerFamilyChanged(family) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.icon_picker_family = family;
+                draft.icon_picker_page = 0;
+            }
+            Task::none()
+        }
+        ThemesMessage::IconSearchQueryChanged(query) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.icon_search_query = query;
+                draft.icon_picker_page = 0;
+            }
+            Task::none()
+        }
+        ThemesMessage::IconPickerPrevPage => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.icon_picker_page = draft.icon_picker_page.saturating_sub(1);
+            }
+            Task::none()
+        }
+        ThemesMessage::IconPickerNextPage => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                let total =
+                    filtered_named_icons(&draft.icon_picker_family, &draft.icon_search_query).len();
+                let max_page = icon_picker_page_count(total).saturating_sub(1);
+                draft.icon_picker_page = (draft.icon_picker_page + 1).min(max_page);
+            }
+            Task::none()
+        }
+        ThemesMessage::AssignBuiltInSlotIcon { slot, family, name } => {
+            if icon_for_slot_key(&slot).is_none() || get_named_icon_svg(&family, &name).is_none() {
+                if let Some(draft) = app.themes_settings.draft.as_mut() {
+                    draft.icon_picker_error = Some(format!("无效的内置图标 `{family}:{name}`"));
+                }
+                return theme_error(app, "无效的 SVG 图标文件", vec![]);
+            }
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.icon_override_sources.remove(&slot);
+                draft.icon_overrides.insert(slot, ThemeIconSource::named(family, name));
+                draft.icon_picker_error = None;
+            }
+            app.themes_settings.error = None;
+            app.themes_settings.error_translation = None;
+            Task::none()
+        }
+        ThemesMessage::PickCustomSlotSvg(slot) => pick_svg_task(slot),
+        ThemesMessage::CustomSlotSvgPicked { slot, path } => {
+            let Some(path) = path.filter(|p| !p.trim().is_empty()) else {
+                return Task::none();
+            };
+            if icon_for_slot_key(&slot).is_none() {
+                if let Some(draft) = app.themes_settings.draft.as_mut() {
+                    draft.icon_picker_error = Some(format!("无效的图标槽位 `{slot}`"));
+                }
+                return theme_error(app, "无效的 SVG 图标文件", vec![]);
+            }
+            let file_path = PathBuf::from(&path);
+            if let Err(reason) = validate_custom_svg_file(&file_path) {
+                if let Some(draft) = app.themes_settings.draft.as_mut() {
+                    draft.icon_picker_error = Some(format!("无效的 SVG 图标文件: {reason}"));
+                }
+                return theme_error(app, "无效的 SVG 图标文件", vec![]);
+            }
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.icon_override_sources.insert(slot.clone(), file_path);
+                draft
+                    .icon_overrides
+                    .insert(slot.clone(), ThemeIconSource::asset(format!("icons/{slot}.svg")));
+                draft.icon_picker_error = None;
+            }
+            app.themes_settings.error = None;
+            app.themes_settings.error_translation = None;
+            Task::none()
+        }
+        ThemesMessage::ResetSlotIcon(slot) => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.icon_overrides.remove(&slot);
+                draft.icon_override_sources.remove(&slot);
+                draft.icon_picker_error = None;
+            }
+            Task::none()
+        }
+        ThemesMessage::ResetAllSlotIcons => {
+            if let Some(draft) = app.themes_settings.draft.as_mut() {
+                draft.icon_overrides.clear();
+                draft.icon_override_sources.clear();
+                draft.icon_picker_error = None;
+            }
+            Task::none()
+        }
         ThemesMessage::DraftChromeChanged(field, value) => {
             if let Some(draft) = app.themes_settings.draft.as_mut() {
                 set_draft_chrome(draft, field, value);
@@ -778,12 +1148,24 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
             reset_color_picker(app);
             Task::none()
         }
-        ThemesMessage::ColorPickerColorChanged(hex) => {
+        ThemesMessage::SampleScreenColor => {
+            if let Some(target) = app.themes_settings.color_picker_target {
+                app.effects.push(Effect::SampleScreenColor(target));
+            }
+            Task::none()
+        }
+        ThemesMessage::ScreenColorSelected(target, _)
+            if app.themes_settings.color_picker_target != Some(target) => Task::none(),
+        ThemesMessage::ScreenColorSelected(_, hex) | ThemesMessage::ColorPickerColorChanged(hex) => {
             let Some(target) = app.themes_settings.color_picker_target else {
                 return Task::none();
             };
+            let cleared = hex.is_empty();
             if let Some(draft) = app.themes_settings.draft.as_mut() {
                 apply_color_picker_hex(draft, target, hex);
+            }
+            if cleared {
+                reset_color_picker(app);
             }
             Task::none()
         }
@@ -829,11 +1211,12 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
 
                 let mut tasks = Vec::new();
                 if is_active_builtin(app, &builtin_name) {
-                    match resolve_app_theme_name(&builtin_name, None) {
-                        Some(theme) => {
+                    match resolve_app_appearance(&builtin_name, None) {
+                        Some((theme, skin)) => {
                             *app.active_custom_theme_id = None;
+                            *app.active_theme_skin = skin;
+                            sync_active_theme_icons(app.active_theme_skin.as_ref());
                             tasks.push(apply_theme(app, theme));
-                            sync_overlay_skin(app, &builtin_name);
                         }
                         None => {
                             return theme_error(
@@ -845,6 +1228,7 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                     }
                 }
 
+                bump_frosted_cache_revision(app);
                 clear_editor(app);
                 refresh_gallery_state(app.themes_settings);
                 tasks.push(app.show_localized_toast(
@@ -888,9 +1272,11 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
 
             let mut tasks = Vec::new();
             if app.active_custom_theme_id.as_deref() == Some(saved.id.as_str()) {
-                sync_active_theme_skin(app);
                 match to_iced_theme(&saved) {
                     Ok(theme) => {
+                        *app.active_theme_skin =
+                            Some(ActiveThemeSkin::from_definition(&store, &saved));
+                        sync_active_theme_icons(app.active_theme_skin.as_ref());
                         tasks.push(apply_theme(app, theme));
                     }
                     Err(err) => {
@@ -903,8 +1289,10 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                 }
             }
 
+            bump_frosted_cache_revision(app);
             clear_editor(app);
             refresh_gallery_state(app.themes_settings);
+            reveal_theme(app.themes_settings, &format!("custom:{}", saved.id));
             tasks.push(app.show_localized_toast(
                 ToastKind::Success,
                 "已保存主题 %s",
@@ -915,8 +1303,6 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
     }
 }
 
-
-
 fn theme_error(
     app: &mut Update,
     source: &str,
@@ -925,9 +1311,7 @@ fn theme_error(
     let message = desktop_i18n::format::Message::new(source, arguments.clone());
     app.themes_settings.error = Some(
         message
-            .render(desktop_i18n::I18n::new(
-                config_ui::DesktopLocale::SimplifiedChinese,
-            ))
+            .render(desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese))
             .expect("valid theme error template"),
     );
     app.themes_settings.error_translation = Some(message);

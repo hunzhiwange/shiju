@@ -1,0 +1,50 @@
+{
+  "id": "counter-strike",
+  "name": "反恐精英 炙热沙城",
+  "tagline": "烈日下的沙城近距离交火，顶栏回放决胜局。",
+  "palette": {
+    "background": "#f3efe4",
+    "text": "#1b1d16",
+    "primary": "#4a5838",
+    "success": "#2c7d3e",
+    "warning": "#b87610",
+    "danger": "#bf3024"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#f8f5ec",
+    "panel_border": "#8f967c",
+    "input_bg": "#ffffff",
+    "input_border": "#868f73",
+    "input_text": "#1b1d16",
+    "button_bg": "#4a5838",
+    "button_text": "#ffffff",
+    "radius_px": 2,
+    "panel_alpha": 218,
+    "chat_header_alpha": 82,
+    "chat_body_alpha": 218,
+    "chat_input_alpha": 232,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 64,
+    "hairline_alpha": 16,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 166,
+    "topbar_alpha": 218,
+    "modal_alpha": 244,
+    "sidebar_fade_px": 20,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

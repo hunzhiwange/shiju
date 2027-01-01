@@ -5,10 +5,10 @@ use super::message::chat::ForkSessionTarget;
 pub(crate) fn with_chat_fork_dialog<'a>(app: &App, root: Element<'a, Message>) -> Element<'a, Message> {
     desktop_chat_view::modals::chat_fork::with_chat_fork_dialog(app.session_state.chat_fork_dialog.as_ref().filter(|dialog| crate::app::message::chat::fork_session_anchor_is_current(&dialog.anchor, app)), app.workspace_state.project_is_git_repo, app.general_settings.desktop_locale, |event| {
         use desktop_chat_view::modals::chat_fork::Event;
-        Message::Chat(match event {
+        Message::Chat(Box::new(match event {
             Event::CloseForkSessionDialog => message::ChatMessage::CloseForkSessionDialog,
             Event::ForkSessionAt { anchor, target } => message::ChatMessage::ForkSessionAt { anchor, target },
-        })
+        }))
     }, root)
 }
 

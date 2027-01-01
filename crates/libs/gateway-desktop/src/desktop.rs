@@ -21,6 +21,7 @@ const DESKTOP_PREFERENCES_NAMESPACE: &str = "desktop.preferences";
 const COMPOSER_MODES_BY_USER: &str = "task_board_composer_modes_by_user";
 const USER_PREFERENCE_KEYS: &[&str] = &[
     gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY,
+    gateway_desktop_settings::OPEN_TAB_LAYOUT_PREF_KEY,
     gateway_desktop_settings::PROJECT_RESOURCE_TABS_PREF_KEY,
     gateway_desktop_settings::SIDEBAR_CUSTOM_SECTIONS_PREF_KEY,
     "task_board_create_composer_mode",
@@ -208,6 +209,7 @@ pub fn preferences_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/desktop/note-files", post(note_files::upload)
             .layer(axum::extract::DefaultBodyLimit::max(gateway_desktop_settings::note_files::MAX_BYTES))
             .get(note_files::download))
+        .route("/desktop/browser-data", get(browser_data::load).put(browser_data::save))
         .route("/desktop/memos", get(memos::load).post(memos::create).put(memos::save))
         .route("/desktop/memos/evaluate", post(memos::evaluate))
         .route("/desktop/stickies", get(stickies::load).post(stickies::create).put(stickies::save))
@@ -318,6 +320,7 @@ async fn run_desktop_settings_task<T: Send + 'static>(
 }
 
 fn merge_preferences_patch(current: &mut Value, patch: &Value) {
+    use gateway_desktop_settings::{OPEN_PROJECT_TABS_PREF_KEY as TABS, OPEN_TAB_LAYOUT_PREF_KEY as LAYOUT};
     if !current.is_object() {
         *current = serde_json::json!({});
     }
@@ -330,15 +333,27 @@ fn merge_preferences_patch(current: &mut Value, patch: &Value) {
     };
 
     for (k, v) in patch_obj {
-        if v.is_null() {
+        if k == LAYOUT {
+            // Layout slots index the sanitized list from this same patch.
+            continue;
+        } else if v.is_null() {
             obj.remove(k);
-        } else if k == gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY {
+            if k == TABS {
+                obj.remove(LAYOUT);
+            }
+        } else if k == TABS {
             let Some(entries) = v.as_array() else { continue };
             let tabs: Vec<_> = entries.iter()
                 .filter_map(gateway_desktop_settings::SavedTab::from_preference)
                 .collect();
             if entries.is_empty() || !tabs.is_empty() {
                 obj.insert(k.clone(), serde_json::json!(tabs));
+                obj.remove(LAYOUT);
+                if tabs.len() == entries.len()
+                    && let Some(layout) = patch_obj.get(LAYOUT).filter(|value| value.is_object())
+                {
+                    obj.insert(LAYOUT.into(), layout.clone());
+                }
             }
         } else if k == gateway_desktop_settings::PROJECT_RESOURCE_TABS_PREF_KEY {
             merge_project_resource_tabs(obj, v);

@@ -11,6 +11,7 @@ pub enum ContentAction {
     NewTerminal,
     Split(Direction),
     Copy,
+    AddNote(desktop_ui_controls::text_editor_context_menu::NoteTarget),
     Paste,
     PasteText,
     SelectAll,
@@ -20,25 +21,7 @@ pub enum ContentAction {
     CloseTab,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum TabCloseScope {
-    Left,
-    Right,
-    All,
-}
-
-impl TabCloseScope {
-    pub fn targets(self, tabs: &[u64], anchor: u64) -> &[u64] {
-        let Some(index) = tabs.iter().position(|&id| id == anchor) else {
-            return &[];
-        };
-        match self {
-            Self::Left => &tabs[..index],
-            Self::Right => &tabs[index + 1..],
-            Self::All => tabs,
-        }
-    }
-}
+pub use desktop_ui_controls::tab_panes::TabCloseScope;
 
 #[derive(Debug, Clone)]
 pub enum TerminalMessage {

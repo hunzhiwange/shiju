@@ -14,7 +14,7 @@ pub(crate) use helpers::{
 };
 pub(crate) use session::{
     apply_new_session_placement, archive_sessions_batch, cache_external_session,
-    open_existing_checkout, open_project_session, open_session_draft,
+    open_existing_checkout, open_project_session, open_session_draft, reset_draft_view,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use session::open_employee_session_draft;
@@ -36,9 +36,29 @@ mod mod_tests;
 mod tests;
 
 pub fn update(app: &mut App, message: ProjectMessage) -> Task<Message> {
-    // Hand the full tree to its owner without cloning every directory and file path.
-    if matches!(&message, ProjectMessage::FileTreeSnapshotReady { .. }) {
-        return basic::handle(app, message).unwrap_or_else(Task::none);
+    // Move large payloads straight to their owner. Trying each handler by
+    // cloning a history page copies all message text and prepared UI data.
+    match &message {
+        ProjectMessage::FileTreeSnapshotReady { .. }
+        | ProjectMessage::FileIndexReady(_)
+        | ProjectMessage::FileIndexLoaded { .. }
+        | ProjectMessage::RecentProjectsLoaded(_) => {
+            return basic::handle(app, message).unwrap_or_else(Task::none);
+        }
+        ProjectMessage::SessionsLoaded(_)
+        | ProjectMessage::SessionBootstrapLoaded { .. }
+        | ProjectMessage::ProjectSessionsLoaded(..)
+        | ProjectMessage::ProjectBranchesLoaded { .. } => {
+            return session::open::handle(app, message).unwrap_or_else(Task::none);
+        }
+        ProjectMessage::SessionOpenPrepared { .. }
+        | ProjectMessage::SessionHistoryPageLoaded { .. }
+        | ProjectMessage::SessionMessagesLoaded(_)
+        | ProjectMessage::SessionMessagesRefreshed { .. }
+        | ProjectMessage::SessionUiPrepared { .. } => {
+            return session::lifecycle::handle(app, message).unwrap_or_else(Task::none);
+        }
+        _ => {}
     }
     if let Some(task) = basic::handle(app, message.clone()) {
         return task;

@@ -65,6 +65,33 @@ pub fn view_file_manager(app: &App) -> iced::Element<'_, Message> {
             diff::message(epoch, action)
         });
     }
+    if let Some(project_path) = input.project_path.as_ref()
+        && !input.file_manager_show_changes
+    {
+        let saved = &app.workspace_state;
+        let options = desktop_file_tree::VirtualFileTreeOptions {
+            viewport: if saved.file_tree_viewport_project.as_ref() == Some(project_path) {
+                saved.file_tree_viewport
+            } else {
+                Default::default()
+            },
+            ..Default::default()
+        };
+        return desktop_file_tree::view_file_manager_virtualized(
+            input,
+            input.git_changed_files,
+            true,
+            options,
+            Some(Box::new(move |viewport| {
+                Project(Tree::FileTreeViewportChanged {
+                    project_path: project_path.clone(),
+                    offset_y: viewport.absolute_offset().y,
+                    height: viewport.bounds().height,
+                })
+            })),
+        )
+        .map(adapter::map);
+    }
     desktop_file_tree::view_file_manager(input).map(adapter::map)
 }
 #[cfg(test)]

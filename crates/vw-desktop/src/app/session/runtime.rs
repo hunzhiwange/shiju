@@ -64,7 +64,7 @@ impl App {
         )
     }
 
-    fn session_full_access(&self, session_id: &str, runtime: Option<&SessionRuntimeState>) -> bool {
+    pub(crate) fn session_full_access(&self, session_id: &str, runtime: Option<&SessionRuntimeState>) -> bool {
         desktop_session::session::runtime::session_full_access(
             self.agents_settings.config_ready,
             runtime.map(|r| {
@@ -109,12 +109,12 @@ impl App {
             },
             move |result| {
                 result.map_or(crate::app::Message::None, |full_access| {
-                    crate::app::Message::Chat(
+                    crate::app::Message::Chat(Box::new(
                         crate::app::message::ChatMessage::SessionFullAccessLoaded {
                             session_id: session_id.clone(),
                             full_access,
                         },
-                    )
+                    ))
                 })
             },
         )
@@ -180,7 +180,13 @@ impl App {
     }
 
     pub(crate) fn chat_model_for_send(&self, runtime: &SessionRuntimeState) -> Option<String> {
-        if let Some(model) = self.forced_draft_model() {
+        self.chat_model_for_runtime(runtime, self.forced_draft_model())
+    }
+
+    pub(crate) fn chat_model_for_runtime(
+        &self, runtime: &SessionRuntimeState, forced: Option<String>,
+    ) -> Option<String> {
+        if let Some(model) = forced {
             return Some(model);
         }
         if runtime.is_employee_chat()
@@ -219,10 +225,15 @@ impl App {
     }
 
     pub(crate) fn forced_draft_model(&self) -> Option<String> {
-        if self.session_state.active_session_id.is_some() || !self.agents_settings.config_ready {
+        self.forced_model_for(self.session_state.active_session_id.as_deref(), self.current_session_runtime_ref())
+    }
+
+    pub(crate) fn forced_model_for(
+        &self, session: Option<&str>, runtime: Option<&SessionRuntimeState>,
+    ) -> Option<String> {
+        if session.is_some() || !self.agents_settings.config_ready {
             return None;
         }
-        let runtime = self.current_session_runtime_ref();
         if runtime.is_some_and(|runtime| runtime.is_employee_chat()) {
             return None;
         }
@@ -267,13 +278,28 @@ impl App {
         desktop_session::session::runtime::mark_viewed(self.get_session_runtime_mut(session_id));
     }
 
+    pub(crate) fn session_selectable_tools(&self, runtime: &SessionRuntimeState) -> Vec<String> {
+        let settings = &self.agents_settings;
+        let registered = settings.registered_tools.as_ref().unwrap_or(&settings.available_tools);
+        registered.iter()
+            .filter(|id| !config_tools::is_mcp_dynamic_tool_id(id))
+            .cloned()
+            .chain(self.session_mcp_tools(runtime).iter().map(|tool| tool.id.clone()))
+            .collect()
+    }
+
     pub(crate) fn session_tool_inventory(
         &self,
         runtime: &SessionRuntimeState,
     ) -> SessionToolInventory {
         let mut inventory = desktop_session::session::runtime::tool_inventory(&self.agents_settings, runtime);
         inventory.base_tools.retain(|id| !config_tools::is_mcp_dynamic_tool_id(id));
-        inventory.base_tools.extend(self.session_mcp_tools(runtime).iter().map(|tool| tool.id.clone()));
+        let key = runtime.agent.as_deref().unwrap_or(MAIN_AGENT_KEY);
+        let agent = self.agents_settings.entries.iter().find(|entry| entry.key == key);
+        let inherit = agent.is_none_or(|entry| entry.inherits_mcp_tools());
+        inventory.base_tools.extend(self.session_mcp_tools(runtime).iter()
+            .filter(|tool| inherit || agent.is_some_and(|entry| entry.tool_selected(&tool.id)))
+            .map(|tool| tool.id.clone()));
         inventory
     }
 
@@ -309,10 +335,20 @@ impl App {
         runtime: &SessionRuntimeState,
     ) -> Option<Vec<String>> {
         use desktop_session::session::runtime::{request_tools, request_tools_from_inventory};
-        if self.session_mcp_tools(runtime).is_empty() {
-            return request_tools(&self.agents_settings, runtime);
+        let mut allowed = if self.session_mcp_tools(runtime).is_empty() {
+            request_tools(&self.agents_settings, runtime)
+        } else {
+            request_tools_from_inventory(&self.agents_settings, runtime, &self.session_tool_inventory(runtime))
+        }?;
+        if runtime.acp_agent.is_none() && !runtime.is_employee_chat()
+            && runtime.tool_selector.has_manual_context_selection()
+        {
+            allowed.extend(self.session_selectable_tools(runtime).into_iter()
+                .filter(|id| runtime.tool_selector.is_manual_tool_selected(id)));
+            allowed.sort_unstable();
+            allowed.dedup();
         }
-        request_tools_from_inventory(&self.agents_settings, runtime, &self.session_tool_inventory(runtime))
+        Some(allowed)
     }
 
     pub(crate) fn mark_active_session_viewed(&mut self) {

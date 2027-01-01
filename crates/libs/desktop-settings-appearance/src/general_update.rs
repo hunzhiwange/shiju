@@ -1,4 +1,7 @@
-use config_ui::{DesktopLocale, QuickMessageConfig};
+use config_ui::{
+    AppSystemSettingsConfig, DesktopLocale, QuickMessageConfig, VisualQualityMode,
+    WindowBackdropMode,
+};
 use desktop_config::ConfigAccess;
 
 pub async fn save_locale(access: ConfigAccess, locale: DesktopLocale) -> Result<(), String> {
@@ -8,7 +11,9 @@ pub async fn save_locale(access: ConfigAccess, locale: DesktopLocale) -> Result<
 }
 pub async fn save_shiju_cloud(access: ConfigAccess, enabled: bool) -> Result<(), String> {
     access
-        .update_system_settings_config_result_async(move |system| system.shiju_cloud_enabled = enabled)
+        .update_system_settings_config_result_async(move |system| {
+            system.shiju_cloud_enabled = enabled
+        })
         .await
 }
 
@@ -29,6 +34,84 @@ pub async fn save_quick_messages(
     access
         .update_system_settings_config_result_async(move |system| system.quick_messages = items)
         .await
+}
+
+pub fn apply_visual_quality_mode_to_config(
+    system: &mut AppSystemSettingsConfig,
+    mode: VisualQualityMode,
+) {
+    system.visual_quality_mode = mode;
+}
+
+pub fn apply_window_backdrop_mode_to_config(
+    system: &mut AppSystemSettingsConfig,
+    mode: WindowBackdropMode,
+) {
+    system.window_backdrop_mode = mode;
+}
+
+pub fn apply_ambient_glow_to_config(system: &mut AppSystemSettingsConfig, enabled: bool) {
+    system.ambient_glow_enabled = enabled;
+}
+
+pub async fn save_visual_quality_mode(
+    access: ConfigAccess,
+    mode: VisualQualityMode,
+) -> Result<(), String> {
+    access
+        .update_system_settings_config_result_async(move |system| {
+            apply_visual_quality_mode_to_config(system, mode);
+        })
+        .await
+}
+
+pub async fn save_window_backdrop_mode(
+    access: ConfigAccess,
+    mode: WindowBackdropMode,
+) -> Result<(), String> {
+    access
+        .update_system_settings_config_result_async(move |system| {
+            apply_window_backdrop_mode_to_config(system, mode);
+        })
+        .await
+}
+
+pub async fn save_ambient_glow_enabled(access: ConfigAccess, enabled: bool) -> Result<(), String> {
+    access
+        .update_system_settings_config_result_async(move |system| {
+            apply_ambient_glow_to_config(system, enabled);
+        })
+        .await
+}
+
+pub fn select_visual_quality_mode(
+    current: &mut VisualQualityMode,
+    mode: VisualQualityMode,
+) -> bool {
+    if *current == mode {
+        return false;
+    }
+    *current = mode;
+    true
+}
+
+pub fn select_window_backdrop_mode(
+    current: &mut WindowBackdropMode,
+    mode: WindowBackdropMode,
+) -> bool {
+    if *current == mode {
+        return false;
+    }
+    *current = mode;
+    true
+}
+
+pub fn toggle_ambient_glow(current: &mut bool, enabled: bool) -> bool {
+    if *current == enabled {
+        return false;
+    }
+    *current = enabled;
+    true
 }
 
 pub fn select_tab(

@@ -11,7 +11,7 @@ pub struct Context {
     pub editor_theme: iced::Theme,
     pub font_size: f32,
     pub line_height: f32,
-    pub language: iced_code_editor::i18n::Language,
+    pub locale: config_ui::DesktopLocale,
     pub manual_refresh: bool,
     pub animate: bool,
 }
@@ -40,7 +40,6 @@ pub fn refresh_task() -> Task<GitMessage> {
     Task::batch(
         [
             GitMessage::RefreshRepository,
-            GitMessage::RefreshWorktreeOptions,
             GitMessage::RefreshChangedFiles,
             GitMessage::RefreshDiffFileMetas,
         ]
@@ -81,7 +80,7 @@ impl Default for Context {
             editor_theme: iced::Theme::Dark,
             font_size: 16.0,
             line_height: 1.5,
-            language: iced_code_editor::i18n::Language::ChineseSimplified,
+            locale: config_ui::DesktopLocale::SimplifiedChinese,
             manual_refresh: false,
             animate: false,
         }
@@ -131,6 +130,7 @@ pub fn update(
         | GitMessage::DiffCommentCancel
         | GitMessage::DiffCommentSubmit
         | GitMessage::CopyDiffSelection
+        | GitMessage::AddDiffToNote(_)
         | GitMessage::InsertDiffSelectionComment
         | GitMessage::ConfirmDiscardFile(_)
         | GitMessage::CancelDiscardFile

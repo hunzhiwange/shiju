@@ -83,7 +83,7 @@ pub(crate) struct State {
     roster: Load<Vec<GatewaySubagentSummary>>,
     last_roster_request: Option<Instant>,
     selected: Option<Detail>,
-    execution: Option<execution::Selection>,
+    pub(in crate::app) execution: Option<execution::Selection>,
     composers: HashMap<String, composer::State>,
     separate_visible: bool,
     request_id: u64,
@@ -262,7 +262,7 @@ impl State {
 }
 
 pub(crate) fn message(event: Event) -> Message {
-    Message::View(ViewMessage::Subagents(event))
+    Message::View(Box::new(ViewMessage::Subagents(event)))
 }
 
 fn action_message(action: Action) -> Message {

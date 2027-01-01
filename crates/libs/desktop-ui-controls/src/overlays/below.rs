@@ -52,6 +52,17 @@ fn compute_overlay_position(
     Point::new(x, y)
 }
 
+fn is_mouse_motion(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Mouse(
+            mouse::Event::CursorMoved { .. }
+                | mouse::Event::CursorEntered
+                | mouse::Event::CursorLeft
+        )
+    )
+}
+
 fn layout_with_backdrop(viewport: Rectangle, overlay_node: layout::Node) -> layout::Node {
     layout::Node::with_children(viewport.size(), vec![overlay_node]).move_to(viewport.position())
 }
@@ -67,6 +78,7 @@ pub struct BelowOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Renderer>
     on_close: Option<Message>,
     on_mouse_exit: Option<Message>,
     capture_outside_click: bool,
+    pass_through_hover: bool,
     capture_keyboard: bool,
     dismiss_on_escape: bool,
     align_right: bool,
@@ -90,6 +102,7 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
             on_close: None,
             on_mouse_exit: None,
             capture_outside_click: true,
+            pass_through_hover: false,
             capture_keyboard: false,
             dismiss_on_escape: false,
             align_right: false,
@@ -160,6 +173,12 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
 
     pub fn capture_outside_click(mut self, capture: bool) -> Self {
         self.capture_outside_click = capture;
+        self
+    }
+
+    /// 打开时仍拦截外部点击，但让鼠标移动穿透到下层，使菜单栏可悬停切换。
+    pub fn pass_through_hover(mut self) -> Self {
+        self.pass_through_hover = true;
         self
     }
 }
@@ -293,6 +312,7 @@ where
         if self.show
             && self.capture_outside_click
             && matches!(event, Event::Mouse(_))
+            && !(self.pass_through_hover && is_mouse_motion(event))
             && cursor.position().is_some_and(|position| !layout.bounds().contains(position))
         {
             shell.capture_event();
@@ -360,6 +380,7 @@ where
                 toggle,
                 on_mouse_exit: self.on_mouse_exit.clone(),
                 capture_outside_click: self.capture_outside_click,
+                pass_through_hover: self.pass_through_hover,
                 capture_keyboard: self.capture_keyboard,
                 dismiss_on_escape: self.dismiss_on_escape,
                 align_right: self.align_right,
@@ -405,6 +426,7 @@ struct BelowOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     toggle: Option<&'b mut ToggleState>,
     on_mouse_exit: Option<Message>,
     capture_outside_click: bool,
+    pass_through_hover: bool,
     capture_keyboard: bool,
     dismiss_on_escape: bool,
     align_right: bool,
@@ -453,11 +475,7 @@ where
     fn layout(&mut self, renderer: &RendererT, bounds: Size) -> layout::Node {
         let viewport = Rectangle::with_size(bounds);
 
-        let placement_bounds = if self.use_window_bounds {
-            viewport
-        } else {
-            self.viewport
-        };
+        let placement_bounds = if self.use_window_bounds { viewport } else { self.viewport };
 
         let natural_max_h = if self.snap_within_viewport { viewport.height } else { bounds.height };
         let mut node = self.overlay.as_widget_mut().layout(
@@ -596,8 +614,7 @@ where
             event,
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 | Event::Touch(iced::touch::Event::FingerPressed { .. })
-        )
-            && self.can_close()
+        ) && self.can_close()
             && let Some(cursor_position) = cursor_position
             && !self.target_bounds.contains(cursor_position)
             && !overlay_bounds.contains(cursor_position)
@@ -629,11 +646,8 @@ where
                     )
             )
         {
-            let cursor = if mouse_motion && !is_over_overlay {
-                mouse::Cursor::Unavailable
-            } else {
-                cursor
-            };
+            let cursor =
+                if mouse_motion && !is_over_overlay { mouse::Cursor::Unavailable } else { cursor };
             let mut update_menu = |shell: &mut Shell<'_, Message>| {
                 self.overlay.as_widget_mut().update(
                     self.tree,
@@ -670,6 +684,7 @@ where
         let capture_pointer = is_pointer
             && (is_over_overlay
                 || (self.capture_outside_click
+                    && !(self.pass_through_hover && is_mouse_motion(event))
                     && (!is_over_target
                         || matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. })))));
         if capture_pointer || (self.capture_keyboard && keyboard_input) {
@@ -688,6 +703,7 @@ where
         };
         if !cursor.is_over(overlay_layout.bounds()) {
             return if self.capture_outside_click
+                && !self.pass_through_hover
                 && cursor.is_over(layout.bounds())
                 && !cursor.is_over(self.target_bounds)
             {
@@ -697,16 +713,12 @@ where
             };
         }
 
-        let viewport = if self.use_window_bounds {
-            layout.bounds()
-        } else {
-            self.viewport
-        };
+        let overlay_bounds = overlay_layout.bounds();
         let interaction = self.overlay.as_widget().mouse_interaction(
             self.tree,
             overlay_layout,
             cursor,
-            &viewport,
+            &overlay_bounds,
             renderer,
         );
         if interaction == mouse::Interaction::None { mouse::Interaction::Idle } else { interaction }

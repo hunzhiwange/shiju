@@ -335,7 +335,10 @@ fn import_view(i18n: desktop_i18n::I18n,
                 .push(settings_text_input(i18n.__("导入来源"), &state.source)
                     .on_input_maybe(enabled.then_some(|value| message(Event::Source(value)))))
                 .push(text(i18n.__("字段：model_id、display_name、input_cost_per_million、output_cost_per_million、cache_read_cost_per_million、cache_creation_cost_per_million。成本填十进制字符串。")).size(12).style(text::secondary))
-                .push(settings_text_editor(&state.import).on_action(|change| message(Event::ImportEdit(change))).height(320));
+                .push(desktop_ui_controls::selectable_text::with_text_area_menu(
+                    i18n, &state.import,
+                    settings_text_editor(&state.import).on_action(|change| message(Event::ImportEdit(change))).height(320),
+                ));
             footer = footer
                 .push(action(i18n.__("批量导入"), Event::Import, enabled).style(primary_action_btn_style));
         }

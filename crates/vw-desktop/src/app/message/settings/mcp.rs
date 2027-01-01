@@ -15,13 +15,13 @@ pub(crate) mod extensions;
 
 fn refresh_task() -> Task<Message> {
     Task::perform(load_global_config_value_async(), |result| {
-        Message::Settings(SettingsMessage::Mcp(McpMessage::Loaded(result)))
+        Message::Settings(Box::new(SettingsMessage::Mcp(McpMessage::Loaded(result))))
     })
 }
 
 fn inspect_task(directory: Option<String>) -> Task<Message> {
     Task::perform(async move { load_mcp_inspect_async(directory.as_deref(), None).await }, |result| {
-        Message::Settings(SettingsMessage::Mcp(McpMessage::Inspected(result)))
+        Message::Settings(Box::new(SettingsMessage::Mcp(McpMessage::Inspected(result))))
     })
 }
 
@@ -38,7 +38,7 @@ pub(super) fn refresh_configuration(app: &mut App) -> Task<Message> {
 fn save_task(mcp_servers: Value) -> Task<Message> {
     Task::perform(
         async move { patch_full_agent_config_async(json!({ "mcpServers": mcp_servers })).await },
-        |result| Message::Settings(SettingsMessage::Mcp(McpMessage::Saved(result))),
+        |result| Message::Settings(Box::new(SettingsMessage::Mcp(McpMessage::Saved(result)))),
     )
 }
 
@@ -47,7 +47,7 @@ fn save_runtime_overrides_task(runtime_overrides: Vec<Value>) -> Task<Message> {
         async move {
             patch_full_agent_config_async(json!({ "mcpServerOverrides": runtime_overrides })).await
         },
-        |result| Message::Settings(SettingsMessage::Mcp(McpMessage::Saved(result))),
+        |result| Message::Settings(Box::new(SettingsMessage::Mcp(McpMessage::Saved(result)))),
     )
 }
 
@@ -135,7 +135,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         Effect::Inspect => inspect_task(directory),
         Effect::InspectServer { key, name } => Task::perform(
             async move { (key, load_mcp_inspect_async(directory.as_deref(), Some(&name)).await) },
-            |(key, result)| Message::Settings(SettingsMessage::Mcp(McpMessage::Connected(key, result))),
+            |(key, result)| Message::Settings(Box::new(SettingsMessage::Mcp(McpMessage::Connected(key, result)))),
         ),
         Effect::RefreshAll => {
             let extension_status = if app.mcp_settings.active_tab == McpSettingsTab::Extensions {

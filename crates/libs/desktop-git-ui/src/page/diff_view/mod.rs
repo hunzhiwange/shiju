@@ -58,6 +58,8 @@ pub(crate) fn diff_view_state<'a>(
             .or_else(|| app.git.git_diff_comment_draft.as_ref().map(|draft| &draft.range)),
         hovered_line: app.git.git_diff_hovered_line.as_ref(),
         context_menu: app.git.git_diff_context_menu.as_ref(),
+        scroll_offset_y: app.git.git_diff_scroll_offset_y,
+        scroll_viewport_h: app.git.git_diff_scroll_viewport_h,
     }
 }
 
@@ -116,6 +118,7 @@ pub(super) fn map_diff_message(
         Local::ClearDiffContextStageLines => GitMessage::ClearDiffContextStageLines,
         Local::DiscardDiffSelection => GitMessage::DiscardDiffSelection,
         Local::CopyDiffSelection => GitMessage::CopyDiffSelection,
+        Local::AddDiffToNote(target) => GitMessage::AddDiffToNote(target),
         Local::InsertDiffSelectionToChat => GitMessage::InsertDiffSelectionToChat,
         Local::CloseDiffContextMenu => GitMessage::CloseDiffContextMenu,
         Local::DiffCommentEditorAction(action) => GitMessage::DiffCommentEditorAction(action),

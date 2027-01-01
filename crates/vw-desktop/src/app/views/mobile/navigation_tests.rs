@@ -67,7 +67,7 @@ async fn session_list_rows_draw_chinese_and_route_selection() {
                     );
                 }
                 assert!(
-                    matches!(messages.as_slice(), [Message::View(ViewMessage::MobileSessionSelected(path, id))] if path == "/project" && id == "session")
+                    matches!(messages.as_slice(), [Message::View(__inner)] if matches!(__inner.as_ref(), ViewMessage::MobileSessionSelected(path, id) if path == "/project" && id == "session"))
                 );
             }
         }

@@ -27,7 +27,7 @@ fn services() -> desktop_account_ui::update::Services {
     }
 }
 pub(crate) fn load_repository() -> Task<Message> {
-    desktop_account_ui::update::load_repository(services()).map(Message::Account)
+    desktop_account_ui::update::load_repository(services()).map(|msg| Message::Account(Box::new(msg)))
 }
 pub(crate) fn update(app: &mut App, message: AccountMessage) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
@@ -55,7 +55,7 @@ pub(crate) fn update(app: &mut App, message: AccountMessage) -> Task<Message> {
     let mut effects = Vec::new();
     let task =
         desktop_account_ui::update::update(&mut app.account, message, &services(), &mut effects)
-            .map(Message::Account);
+            .map(|msg| Message::Account(Box::new(msg)));
     let mut tasks = vec![task];
     for effect in effects {
         use desktop_account_ui::update::Effect;

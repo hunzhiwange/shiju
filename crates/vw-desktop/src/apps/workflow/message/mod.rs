@@ -10,7 +10,7 @@ pub fn update(app: &mut App, message: WorkflowMessage) -> Task<Message> {
             Effect::TextSelection(session, index, text_index, text) => Task::done(desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage::selection(session, index, text_index, text)),
             Effect::Error(error) => app.show_message_toast(crate::app::state::ToastKind::Error, error.message()),
             Effect::After(duration, message) => {
-                crate::app::message::after(duration, Message::WorkflowTool(*message))
+                crate::app::message::after(duration, Message::WorkflowTool(Box::new(*message)))
             }
             Effect::PreviewExport(path) => {
                 let endpoint = crate::app::config::gateway_client_endpoint();
@@ -20,7 +20,7 @@ pub fn update(app: &mut App, message: WorkflowMessage) -> Task<Message> {
                     ).await
                 }, |result| match result {
                     Ok(()) => Message::None,
-                    Err(error) => Message::WorkflowTool(WorkflowMessage::HostEffect(Box::new(Effect::Error(error.into())))),
+                    Err(error) => Message::WorkflowTool(Box::new(WorkflowMessage::HostEffect(Box::new(Effect::Error(error.into()))))),
                 })
             }
             Effect::SaveError(error) => {
@@ -48,10 +48,10 @@ pub fn update(app: &mut App, message: WorkflowMessage) -> Task<Message> {
         super::sync_top_tab(app);
     }
     task.map(|output| {
-        Message::WorkflowTool(match output {
+        Message::WorkflowTool(Box::new(match output {
             Output::Workflow(message) => message,
             Output::Effect(effect) => WorkflowMessage::HostEffect(Box::new(effect)),
-        })
+        }))
     })
 }
 pub(crate) fn sync_workflow_tenant(app: &mut App) {
@@ -62,7 +62,7 @@ pub(crate) fn load_saved_apps_task() -> Task<Message> {
         workflow_gateway_client,
         crate::app::session_gateway::active_tenant_scope(),
     )
-    .map(Message::WorkflowTool)
+    .map(|msg| Message::WorkflowTool(Box::new(msg)))
 }
 fn workflow_gateway_client() -> Result<gateway_workflow::GatewayWorkflowClient, String> {
     crate::app::config::gateway_client()

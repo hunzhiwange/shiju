@@ -8,7 +8,7 @@ pub(super) fn map(event: Event) -> Message {
         Event::Help(effect) => {
             crate::app::components::text_editor_context_menu::text_context_message(effect)
         }
-        event => Message::View(ViewMessage::UsageCenter(super::Event::Groups(event))),
+        event => Message::View(Box::new(ViewMessage::UsageCenter(super::Event::Groups(event)))),
     }
 }
 pub fn view(app: &App) -> Element<'_, Message> {

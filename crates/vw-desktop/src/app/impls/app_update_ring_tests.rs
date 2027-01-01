@@ -21,10 +21,8 @@ fn update_ring_shows_only_a_new_release_from_the_selected_source() {
     app.desktop_update.release.as_mut().unwrap().version = version.into();
     assert_eq!(ring_state(&app), Some((version, RingState::Available)));
 
-    app.desktop_update.skipped = Some(SkippedRelease {
-        source: UpdateSource::Shiju,
-        version: version.into(),
-    });
+    app.desktop_update.skipped =
+        Some(SkippedRelease { source: UpdateSource::Shiju, version: version.into() });
     assert!(ring_state(&app).is_none());
 
     app.desktop_update.skipped = None;

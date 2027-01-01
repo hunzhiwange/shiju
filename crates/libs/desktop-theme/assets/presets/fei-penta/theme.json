@@ -1,0 +1,53 @@
+{
+  "id": "fei-penta",
+  "name": "王者荣耀 KPL 夏季赛",
+  "tagline": "2026 KPL 夏季赛，成都 AG 对阵重庆狼队第二局。清清关羽获 MVP，双方阵容与出装来自狼队官方赛后图。",
+  "palette": {
+    "background": "#f6f3eb",
+    "text": "#1c1810",
+    "primary": "#00675e",
+    "success": "#1c8760",
+    "warning": "#c47a10",
+    "danger": "#c7352c"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_body": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp",
+    "sidebar_bg": "sidebar_bg.webp"
+  },
+  "appearance": {
+    "panel_bg": "#fcfaf5",
+    "panel_border": "#c9b386",
+    "input_bg": "#ffffff",
+    "input_border": "#c4ac7c",
+    "input_text": "#1c1810",
+    "button_bg": "#09665c",
+    "button_text": "#ffffff",
+    "radius_px": 8,
+    "panel_alpha": 196,
+    "chat_header_alpha": 76,
+    "chat_body_alpha": 222,
+    "chat_input_alpha": 228,
+    "chat_body_image_fit": "contain",
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 82,
+    "hairline_alpha": 13,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 177,
+    "topbar_alpha": 210,
+    "modal_alpha": 244,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

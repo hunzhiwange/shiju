@@ -81,34 +81,44 @@ pub async fn load_custom_provider_draft(
 ) -> Result<CustomProviderDraft, Feedback> {
     let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
     let raw = cfg.providers.get(&provider_id);
-    let settings_providers = load_gateway_providers(endpoint, directory.as_deref())
-        .await
-        .map_err(Feedback::gateway)?;
+    let settings_providers =
+        load_gateway_providers(endpoint, directory.as_deref()).await.map_err(Feedback::gateway)?;
     let settings = settings_providers.get(&provider_id);
     let catalog = provider_model_cache::get().await;
-    let catalog_model_ids = catalog
-        .get(&provider_id)
+    let catalog_provider = catalog.get(&provider_id);
+    let catalog_model_ids = catalog_provider
         .map(|provider| provider.models.keys().cloned().collect::<HashSet<_>>())
         .unwrap_or_default();
 
-    match (raw, settings) {
+    let mut draft = match (raw, settings) {
         (Some(raw), Some(settings)) => {
-            merge_custom_provider_draft(&provider_id, raw, settings, &catalog_model_ids)
+            merge_custom_provider_draft(&provider_id, raw, settings, &catalog_model_ids)?
         }
         (Some(raw), None) => {
             let mut draft = custom_provider_draft_from_value(&provider_id, raw)?;
             for model in &mut draft.models {
                 model.from_catalog = catalog_model_ids.contains(&model.model_id);
             }
-            Ok(draft)
+            draft
         }
         (None, Some(settings)) => {
-            Ok(draft_from_settings_provider(&provider_id, settings, &catalog_model_ids))
+            draft_from_settings_provider(&provider_id, settings, &catalog_model_ids)
         }
         (None, None) => {
-            Err(Feedback::owned("提供商 %s 不在系统配置的 providers 中", vec![provider_id]))
+            return Err(Feedback::owned(
+                "提供商 %s 不在系统配置的 providers 中",
+                vec![provider_id],
+            ));
+        }
+    };
+    if let Some(catalog_provider) = catalog_provider {
+        for model in &mut draft.models {
+            if let Some(catalog_model) = catalog_provider.models.get(model.model_id.trim()) {
+                model.default_limits = Some(catalog_model_limit_defaults(catalog_model));
+            }
         }
     }
+    Ok(draft)
 }
 
 pub async fn save_custom_provider(
@@ -129,7 +139,8 @@ pub async fn save_custom_provider(
 
     config.patch_full_agent_config_async(patch).await.map_err(Feedback::gateway)?;
     if use_key {
-        let methods = load_connection_methods(client.clone(), provider_id.clone(), directory).await?;
+        let methods =
+            load_connection_methods(client.clone(), provider_id.clone(), directory).await?;
         let method = methods
             .iter()
             .find(|method| {

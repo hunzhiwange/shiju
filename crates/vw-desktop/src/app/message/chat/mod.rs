@@ -73,7 +73,10 @@ pub(super) fn scroll_chat_to_turn_top_task(app: &mut App, user_index: usize) -> 
         return Task::none();
     }
 
-    let relative_y = app.chat_view.chat_virtualizer.relative_y();
+    // Until the first scrollable layout, the estimated fraction uses a zero-height viewport.
+    // Pin to the end so the first overflow doesn't look like a manual scroll into history.
+    let view = &app.chat_view.chat_virtualizer;
+    let relative_y = if view.viewport_height_px() > 0.0 { view.relative_y() } else { 1.0 };
 
     Task::batch([
         iced::widget::operation::snap_to(
@@ -106,31 +109,31 @@ pub(super) fn scroll_chat_to_bottom_with_followups(app: &mut App) -> Task<Messag
         .map(|_: ()| Message::CopyDone),
         message::after(
             Duration::from_millis(16),
-            Message::Chat(ChatMessage::FollowupScrollToBottom {
+            Message::Chat(Box::new(ChatMessage::FollowupScrollToBottom {
                 session_id: app.session_state.active_session_id.clone(),
                 generation: app.chat_interaction.chat_autoscroll_generation,
-            }),
+            })),
         ),
         message::after(
             Duration::from_millis(48),
-            Message::Chat(ChatMessage::FollowupScrollToBottom {
+            Message::Chat(Box::new(ChatMessage::FollowupScrollToBottom {
                 session_id: app.session_state.active_session_id.clone(),
                 generation: app.chat_interaction.chat_autoscroll_generation,
-            }),
+            })),
         ),
         message::after(
             Duration::from_millis(96),
-            Message::Chat(ChatMessage::FollowupScrollToBottom {
+            Message::Chat(Box::new(ChatMessage::FollowupScrollToBottom {
                 session_id: app.session_state.active_session_id.clone(),
                 generation: app.chat_interaction.chat_autoscroll_generation,
-            }),
+            })),
         ),
         message::after(
             Duration::from_millis(160),
-            Message::Chat(ChatMessage::FollowupScrollToBottom {
+            Message::Chat(Box::new(ChatMessage::FollowupScrollToBottom {
                 session_id: app.session_state.active_session_id.clone(),
                 generation: app.chat_interaction.chat_autoscroll_generation,
-            }),
+            })),
         ),
     ])
 }
@@ -144,7 +147,7 @@ pub(crate) fn measure_visible_chat_messages_task(app: &App) -> Task<Message> {
     );
     let owner = app.main_window_id;
     iced::advanced::widget::operate(operation).map(move |measurements| {
-        let message = Message::Chat(ChatMessage::VisibleMessageMeasurements(measurements));
+        let message = Message::Chat(Box::new(ChatMessage::VisibleMessageMeasurements(measurements)));
         match owner {
             Some(id) => crate::app::impls::wrap_for_window(id, message),
             None => message,

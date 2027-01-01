@@ -70,6 +70,9 @@ impl OpenTab {
                         resource,
                         ProjectResourceTab::New
                             | ProjectResourceTab::Browser { .. }
+                            | ProjectResourceTab::TaskBoard { project: Some(_) }
+                            | ProjectResourceTab::Page { .. }
+                            | ProjectResourceTab::ThirdPartyAgents
                             | ProjectResourceTab::Usage
                             | ProjectResourceTab::Memos
                             | ProjectResourceTab::Stickies

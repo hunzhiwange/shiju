@@ -15,7 +15,7 @@ pub(super) fn finish(app: &mut App, task: Task<WorktreeSettingsMessage>, effects
                     async move {
                         desktop_config::config_file_manager::open_gateway_directory(&endpoint, &path).await
                     },
-                    |result| Message::ProjectWorktrees(WorktreeSettingsMessage::RevealFinished(result)),
+                    |result| Message::ProjectWorktrees(Box::new(WorktreeSettingsMessage::RevealFinished(result))),
                 )
             }
             Effect::Toast { success, message } => app.show_localized_toast(
@@ -25,7 +25,7 @@ pub(super) fn finish(app: &mut App, task: Task<WorktreeSettingsMessage>, effects
             Effect::Open { project, directory } => crate::app::message::project::open_existing_checkout(app, project, directory),
         });
     }
-    tasks.push(task.map(|event| Message::ProjectWorktrees(event)));
+    tasks.push(task.map(|event| Message::ProjectWorktrees(Box::new(event))));
     Task::batch(tasks)
 }
 pub(crate) fn update(app: &mut App, event: ManagedMessage) -> Task<Message> {

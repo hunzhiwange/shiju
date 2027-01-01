@@ -104,6 +104,7 @@ pub fn build_code_visual_section<'a>(
         build_editor_field_validated(
             i18n.__("代码内容"),
             build_embedded_text_editor(
+                i18n,
                 code_editor,
                 i18n.__("输入代码体"),
                 WorkflowMessage::NodeEditorCodeAction,
@@ -225,6 +226,7 @@ pub fn build_code_visual_section<'a>(
             build_editor_field_validated(
                 i18n.__("默认输出 YAML"),
                 build_embedded_text_editor(
+                    i18n,
                     default_value_editor,
                     "- key: result\n  type: string\n  value: ''",
                     WorkflowMessage::NodeEditorCodeDefaultValueAction,

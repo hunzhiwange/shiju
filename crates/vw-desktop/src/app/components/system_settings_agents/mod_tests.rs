@@ -19,11 +19,11 @@ fn agent_config_tabs_render_each_existing_settings_page() {
 
     for mode in [WorkspaceMode::Work, WorkspaceMode::Code] {
         app.navigation_mode.workspace_mode = mode;
-        let _ = app.update(Message::View(ViewMessage::OpenAgentManagement(None)));
+        let _ = app.update(Message::View(Box::new(ViewMessage::OpenAgentManagement(None))));
         assert_eq!(app.navigation_tabs.screen, Screen::AgentManagement(AgentManagementPage::Agents));
 
         for page in AgentManagementPage::ALL {
-            let _ = app.update(Message::View(ViewMessage::OpenAgentManagement(Some(page))));
+            let _ = app.update(Message::View(Box::new(ViewMessage::OpenAgentManagement(Some(page)))));
             assert_eq!(app.navigation_tabs.screen, Screen::AgentManagement(page));
             assert!(app.navigation_tabs.screen.shows_workspace_session_sidebar());
             assert!(!app.navigation_panels.show_system_settings);
@@ -98,7 +98,7 @@ async fn settings_tabs_capabilities_appearance_agents() {
                     AgentConfigTab::QuickMessages
                 ))
             ));
-            let _ = app.update(Message::Settings(config));
+            let _ = app.update(Message::Settings(Box::new(config)));
             let labels = scene.labels(super::view(app));
             assert_eq!(app.agents_settings.active_config_tab, AgentConfigTab::QuickMessages);
             assert!(!labels.contains("fixture agent error"));

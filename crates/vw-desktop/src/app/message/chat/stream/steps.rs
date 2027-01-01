@@ -141,13 +141,13 @@ pub(super) fn handle_agent_step_finish(
 
     Task::batch(vec![
         Task::perform(compute_step_cost(model, usage), move |(resolved_model, cost)| {
-            Message::Chat(ChatMessage::AgentStepCostLoaded(
+            Message::Chat(Box::new(ChatMessage::AgentStepCostLoaded(
                 id,
                 session_id,
                 step_index,
                 resolved_model,
                 cost,
-            ))
+            )))
         }),
         raw_refresh_task,
     ])

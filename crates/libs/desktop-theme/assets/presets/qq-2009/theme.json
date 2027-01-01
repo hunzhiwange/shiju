@@ -1,0 +1,51 @@
+{
+  "id": "qq-2009",
+  "name": "QQ 2009 经典蔚蓝",
+  "tagline": "天蓝渐变标题栏、双人展示栏和左对齐的经典聊天记录。",
+  "palette": {
+    "background": "#e6f4ff",
+    "text": "#0b243e",
+    "primary": "#148be8",
+    "success": "#239e5c",
+    "warning": "#e59216",
+    "danger": "#dc4536"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "sidebar_bg": "sidebar_bg.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#f7fcff",
+    "panel_border": "#88c6f5",
+    "input_bg": "#ffffff",
+    "input_border": "#78bef3",
+    "input_text": "#0b243e",
+    "button_bg": "#168ee8",
+    "button_text": "#ffffff",
+    "radius_px": 8,
+    "panel_alpha": 236,
+    "chat_header_alpha": 86,
+    "chat_body_alpha": 232,
+    "chat_input_alpha": 248,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 72,
+    "hairline_alpha": 14,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 224,
+    "topbar_alpha": 232,
+    "modal_alpha": 248,
+    "sidebar_fade_px": 14,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

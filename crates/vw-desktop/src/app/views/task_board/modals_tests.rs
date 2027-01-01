@@ -25,17 +25,17 @@ async fn settings_tabs_peripheral_appearance_task_board() {
         420,
         test_app,
         |scene, app| {
-            let _ = app.update(Message::TaskBoard(TaskBoardMessage::OpenSettingsModal));
+            let _ = app.update(Message::TaskBoard(Box::new(TaskBoardMessage::OpenSettingsModal)));
             let i18n = I18n::new(app.general_settings.desktop_locale);
             let tabs = ["刷新与自动化", "并发与保护"].map(|label| i18n.__(label));
             scene.save_preview(app, super::super::view(app), "task-settings");
             let message = scene.check_message(app, super::super::view(app), &tabs, 1, 14);
             assert!(matches!(
-                message,
-                Message::TaskBoard(TaskBoardMessage::SelectSettingsModalTab(
+                &message,
+                Message::TaskBoard(__inner)
+             if matches!(__inner.as_ref(), TaskBoardMessage::SelectSettingsModalTab(
                     TaskBoardSettingsModalTab::Scheduling
-                ))
-            ));
+                ))));
             let _ = app.update(message);
             assert_eq!(
                 app.task_board.task_board_settings_modal_tab,
@@ -63,7 +63,7 @@ async fn task_board_modal_form_controls_render_and_apply_settings() {
         420,
         test_app,
         |scene, app| {
-            let _ = app.update(Message::TaskBoard(TaskBoardMessage::OpenSettingsModal));
+            let _ = app.update(Message::TaskBoard(Box::new(TaskBoardMessage::OpenSettingsModal)));
             app.navigation_tabs.project_path = None;
             let i18n = I18n::new(app.general_settings.desktop_locale);
             let view = super::super::view;
@@ -71,9 +71,9 @@ async fn task_board_modal_form_controls_render_and_apply_settings() {
             app.task_board.task_board_settings.refresh_interval_seconds = 37;
             let message = scene.edit_modal_input(view(app), "37", "45");
             assert!(matches!(
-                message,
-                Message::TaskBoard(TaskBoardMessage::SetRefreshIntervalSeconds(45))
-            ));
+                &message,
+                Message::TaskBoard(__inner)
+             if matches!(__inner.as_ref(), TaskBoardMessage::SetRefreshIntervalSeconds(45))));
             let _ = app.update(message);
             assert_eq!(app.task_board.task_board_settings.refresh_interval_seconds, 45);
 
@@ -85,7 +85,7 @@ async fn task_board_modal_form_controls_render_and_apply_settings() {
             );
             app.task_board.task_board_settings.max_concurrent = 4;
             let message = scene.edit_modal_input(view(app), "4", "99");
-            assert!(matches!(message, Message::TaskBoard(TaskBoardMessage::SetMaxConcurrent(10))));
+            assert!(matches!(&message, Message::TaskBoard(__inner) if matches!(__inner.as_ref(), TaskBoardMessage::SetMaxConcurrent(10))));
             let _ = app.update(message);
             assert_eq!(app.task_board.task_board_settings.max_concurrent, 10);
             scene.check_modal_scroll(view(app), i18n.__("任务设置"), None);
@@ -490,20 +490,19 @@ pub(in crate::app::views::task_board) mod help_rollout {
                 let messages = click(&mut ui, &mut renderer, plus.center());
                 assert!(matches!(
                     (tab, messages.as_slice()),
-                    (
-                        TaskBoardSettingsModalTab::Refresh,
-                        [Message::TaskBoard(TaskBoardMessage::SetRefreshIntervalSeconds(42))]
-                    ) | (
-                        TaskBoardSettingsModalTab::Scheduling,
-                        [Message::TaskBoard(TaskBoardMessage::SetMaxConcurrent(8))]
-                    )
+                    (TaskBoardSettingsModalTab::Refresh, [Message::TaskBoard(board)])
+                        if matches!(board.as_ref(), TaskBoardMessage::SetRefreshIntervalSeconds(42))
+                ) || matches!(
+                    (tab, messages.as_slice()),
+                    (TaskBoardSettingsModalTab::Scheduling, [Message::TaskBoard(board)])
+                        if matches!(board.as_ref(), TaskBoardMessage::SetMaxConcurrent(8))
                 ));
                 let close =
                     Point::new(width.min(604) as f32 / 2.0 + width as f32 / 2.0 - 46.0, notice.y);
                 assert!(matches!(
                     click(&mut ui, &mut renderer, close).as_slice(),
-                    [Message::TaskBoard(TaskBoardMessage::CloseSettingsModal)]
-                ));
+                    [Message::TaskBoard(__inner)]
+                 if matches!(__inner.as_ref(), TaskBoardMessage::CloseSettingsModal)));
             }
         }
     }
@@ -544,15 +543,18 @@ pub(in crate::app::views::task_board) mod help_rollout {
             let messages = click(&mut ui, &mut renderer, item);
             match (index, messages.as_slice()) {
                 (0, [Message::CopyCode(value)]) => assert_eq!(value, i18n.__(description)),
-                (3, [Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url))]) => {
-                    assert_eq!(
-                        url,
-                        &format!(
-                            "https://www.google.com/search?q={}",
-                            urlencoding::encode(i18n.__(description))
-                        )
-                    );
-                }
+                (3, [Message::View(view)]) => match view.as_ref() {
+                    crate::app::message::ViewMessage::OpenUrlExternal(url) => {
+                        assert_eq!(
+                            url,
+                            &format!(
+                                "https://www.google.com/search?q={}",
+                                urlencoding::encode(i18n.__(description))
+                            )
+                        );
+                    }
+                    _ => panic!("unexpected help action: {messages:?}"),
+                },
                 _ => panic!("unexpected help action: {messages:?}"),
             }
         }

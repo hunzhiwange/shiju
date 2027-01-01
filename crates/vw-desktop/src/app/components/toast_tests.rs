@@ -27,8 +27,8 @@ fn cache_sync_pending_retry_exposes_retry_action_in_toast() {
 
     assert!(matches!(
         cache_sync_retry_message(&app),
-        Some(Message::SkillHub(SkillHubMessage::RetrySkillCacheSync))
-    ));
+        Some(Message::SkillHub(__inner))
+     if matches!(__inner.as_ref(), SkillHubMessage::RetrySkillCacheSync)));
     keep_element(view(&app));
 }
 
@@ -36,7 +36,7 @@ fn cache_sync_pending_retry_exposes_retry_action_in_toast() {
 fn confirmation_cancel_keeps_recent_project_and_clears_pending_path() {
  let mut app=test_app(); const PATH:&str="/fixture/測試";
  app.workspace_state.recent_projects=vec![PATH.into()]; app.workspace_state.recent_project_remove_confirm_path=Some(PATH.into());
- let _=app.update(Message::Project(crate::app::message::ProjectMessage::RecentRemoveCanceled));
+ let _=app.update(Message::Project(Box::new(crate::app::message::ProjectMessage::RecentRemoveCanceled)));
  assert!(app.workspace_state.recent_project_remove_confirm_path.is_none());
  assert_eq!(app.workspace_state.recent_projects,[PATH]);
 }

@@ -5,7 +5,7 @@ use crate::app::message::ProjectMessage;
 use desktop_workspace::project_message::edit::Event;
 fn map(message: domain::Message) -> Message {
     match message {
-        domain::Message::Project(event) => Message::Project(match event {
+        domain::Message::Project(event) => Message::Project(Box::new(match event {
             Event::ProjectToolsMenuToggled(value) => ProjectMessage::ProjectToolsMenuToggled(value),
             Event::CurrentProjectMenuToggled(value) => ProjectMessage::CurrentProjectMenuToggled(value),
             Event::ProjectToolsMenuClosed => ProjectMessage::ProjectToolsMenuClosed,
@@ -53,8 +53,9 @@ fn map(message: domain::Message) -> Message {
             Event::RecentRemovePressed(value) => ProjectMessage::RecentRemovePressed(value),
             Event::RecentRemoveCanceled => ProjectMessage::RecentRemoveCanceled,
             Event::RecentRemoveConfirmed(value) => ProjectMessage::RecentRemoveConfirmed(value),
-        }),
-        domain::Message::OpenWorkflowManager => Message::View(crate::app::message::view::ViewMessage::OpenWorkflowManager),
+        })),
+        domain::Message::OpenWorkflowManager => Message::View(Box::new(crate::app::message::view::ViewMessage::OpenWorkflowManager)),
+        domain::Message::SampleScreenColor => Message::Project(Box::new(ProjectMessage::ProjectEditSampleScreenColor)),
         domain::Message::Copy(text) => Message::CopyCode(text),
         domain::Message::Append(text) => crate::app::components::text_editor_context_menu::text_context_message(desktop_ui_controls::text_editor_context_menu::TextContextEffect::Append(text)),
         domain::Message::OpenUrl(url) => crate::app::components::text_editor_context_menu::text_context_message(desktop_ui_controls::text_editor_context_menu::TextContextEffect::OpenUrl(url)),

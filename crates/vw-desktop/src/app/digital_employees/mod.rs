@@ -29,14 +29,14 @@ use iced::{Subscription, Task};
 pub(crate) fn subscription(app: &App) -> Subscription<Message> {
     Subscription::batch([board::subscription(app), tasks::subscription(app)])
 }
-pub(crate) use view::{page_content, view};
+pub(crate) use view::{page_content, standalone, view};
 
 pub(crate) fn is_fullscreen(app: &App) -> bool {
     app.digital_employees.board.fullscreen && board_window(app).is_some()
 }
 
 fn board_window(app: &App) -> Option<iced::window::Id> {
-    if app.navigation_tabs.screen == Screen::DigitalEmployees
+    if crate::app::resource_tabs::apps::content_screen(app) == Screen::DigitalEmployees
         && app.digital_employees.page == Page::Board
         && app.account.active_account().is_some()
     {
@@ -77,7 +77,7 @@ pub(crate) struct State {
     chat_picker: Option<chat_picker::Picker>,
     cron_schedules: cron_schedules::State,
     history_label_request: Option<chat::HistoryLabelRequest>,
-    page: Page,
+    pub(crate) page: Page,
     assistants: assistants::List,
     board: board::Board,
     tasks: tasks::Center,
@@ -211,7 +211,9 @@ pub(crate) fn account_changed(app: &mut App) -> Task<Message> {
     } else {
         Task::none()
     };
-    if app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == TAB_ID) {
+    if crate::app::resource_tabs::apps::content_screen(app) == Screen::DigitalEmployees
+        || app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == TAB_ID)
+    {
         return Task::batch([scope, employee_schedules, refresh_visible(app)]);
     }
     Task::batch([scope, employee_schedules])
@@ -241,6 +243,11 @@ fn select_page(app: &mut App, page: Page) -> Task<Message> {
     Task::batch([board::scroll_to_top(), load])
 }
 
+pub(crate) fn activate_page(app: &mut App, page: Page) -> Task<Message> {
+    app.digital_employees.page = page;
+    refresh_visible(app)
+}
+
 fn refresh_visible(app: &mut App) -> Task<Message> {
     match app.digital_employees.page {
         Page::Workbench => refresh(app),
@@ -267,7 +274,7 @@ fn refresh(app: &mut App) -> Task<Message> {
     let generation = state.generation;
     Task::perform(
         async move { api::load(credential.expose()).await.map(Box::new) },
-        move |result| Message::DigitalEmployees(Event::Loaded(generation, result)),
+        move |result| Message::DigitalEmployees(Box::new(Event::Loaded(generation, result))),
     )
 }
 

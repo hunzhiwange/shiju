@@ -113,6 +113,38 @@ fn collab_23_evidence_detail_and_terminal_controls() {
 }
 
 #[test]
+fn planning_shows_the_assignments_and_only_authorized_children_offer_navigation() {
+    let mut snapshot = sample(2);
+    let planning = &mut snapshot.attempts[0];
+    planning.phase = Phase::Plan;
+    planning.status = Status::Succeeded;
+    planning.plan.push(vw_api_session::CollaborationPlanStep {
+        key: vw_api_session::CollaborationDependency {
+            step_id: "step1".into(),
+            attempt: 1,
+            version: 1,
+        },
+        phase: Phase::Review,
+        agent_key: "Astra".into(),
+        dependencies: vec![],
+        input: "hidden handoff".into(),
+        return_to: None,
+    });
+    let zh = I18n::new(DesktopLocale::SimplifiedChinese);
+    assert_eq!(plan_summary(zh, planning).unwrap(), "主会话规划\n1. 审查 · Astra");
+    snapshot.attempts[1].child_session_id = Some("child".into());
+    let denied = graph(snapshot.clone(), 300., false);
+    assert!(!denied.parts[1].label.contains("打开子会话"));
+    snapshot.attempts[1].actions.push(Action::OpenSession);
+    let allowed = graph(snapshot, 300., false);
+    assert!(allowed.parts[1].label.contains("打开子会话"));
+    assert_eq!(
+        allowed.hit(allowed.parts[1].bounds.center()),
+        Some(&Target::Details(NodeId { step: "step1".into(), attempt: 1 }))
+    );
+}
+
+#[test]
 fn collab_23_focus_identity_survives_reflow_and_is_scoped() {
     let mut s = sample(2);
     let narrow = graph(s.clone(), 200., false);

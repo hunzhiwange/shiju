@@ -44,7 +44,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 let path = gateway_config::GatewayConfigClient::new(client.transport().clone())
                     .audit_log_path().await?;
                 desktop_config::config_file_manager::open_gateway_text_file(&endpoint, &path).await
-            }, |result| Message::Settings(SettingsMessage::SecurityAuditLogOpened(result)));
+            }, |result| Message::Settings(Box::new(SettingsMessage::SecurityAuditLogOpened(result))));
         }
         SettingsMessage::SecurityAuditLogOpened(result) => return match result {
             Ok(()) => Task::none(),

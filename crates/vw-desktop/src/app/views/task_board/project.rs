@@ -45,7 +45,7 @@ pub(super) const PROJECT_LIST: ProjectList = ProjectList::Page(Screen::TaskBoard
 
 pub(super) fn selected_project_path(app: &App) -> Option<&str> {
     let board = &app.task_board;
-    let path = app.navigation_tabs.project_path.as_deref()?;
+    let path = app.board_project().as_deref()?;
     if board.work_project.is_some() {
         return Some(path);
     }
@@ -456,7 +456,7 @@ pub(super) fn managed_list<'a>(
     use iced::widget::tooltip::Position;
 
     let refresh = (!app.workbench_projects.catalog_loading)
-        .then_some(Message::WorkbenchProjects(Event::RefreshTaskBoard));
+        .then_some(Message::WorkbenchProjects(Box::new(Event::RefreshTaskBoard)));
     let header = project_header(app, list, refresh);
     let projects = ordered_projects(app, list, true);
     let mut rows = column![].spacing(3).width(Length::Fill);
@@ -546,7 +546,7 @@ fn project_settings(i18n: I18n, path: &str) -> Element<'static, Message> {
     )
     .padding([7, 10])
     .style(rounded_action_btn_style)
-    .on_press(Message::Project(ProjectMessage::ProjectEditOpened(path.to_owned())))
+    .on_press(Message::Project(Box::new(ProjectMessage::ProjectEditOpened(path.to_owned()))))
     .into()
 }
 
@@ -566,7 +566,7 @@ fn project_resources<'a>(app: &App, i18n: I18n, path: &'a str) -> Element<'a, Me
             button(text(i18n.__("打开文件夹")).size(13))
                 .padding([7, 10])
                 .style(rounded_action_btn_style)
-                .on_press(Message::View(ViewMessage::OpenPathInFinder(path.to_owned()))),
+                .on_press(Message::View(Box::new(ViewMessage::OpenPathInFinder(path.to_owned())))),
         ]
         .spacing(8),
     )

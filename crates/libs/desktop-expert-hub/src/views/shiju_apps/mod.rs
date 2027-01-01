@@ -293,7 +293,22 @@ pub fn view<'a, M: Clone + 'static>(
     map: impl Fn(Message) -> M + Copy + 'static,
     layout: impl FnOnce(Element<'a, M>) -> Element<'a, M>,
 ) -> Element<'a, M> {
-    let state = app.shiju_apps.clone();
+    view_at(app, app.shiju_apps.tab, tabs, map, layout)
+}
+
+pub(super) fn view_at<'a, M: Clone + 'static>(
+    app: &ViewInput<'a>,
+    selected: ShijuAppsTab,
+    tabs: Element<'a, M>,
+    map: impl Fn(Message) -> M + Copy + 'static,
+    layout: impl FnOnce(Element<'a, M>) -> Element<'a, M>,
+) -> Element<'a, M> {
+    let mut state = app.shiju_apps.clone();
+    let current = state.tab == selected;
+    if !current {
+        state.tab = selected;
+        state.detail = None;
+    }
     let animation_frame = app.status_animation_frame;
     let i18n = I18n::new(app.desktop_locale);
     let content = responsive(move |size| {
@@ -321,6 +336,8 @@ pub fn view<'a, M: Clone + 'static>(
         .height(Length::Fill)
         .style(styles::page_style)
         .into();
-    let base = copy::with_overlay(app, layout(base), map);
+    let base = layout(base);
+    if !current { return base; }
+    let base = copy::with_overlay(app, base, map);
     api_key_binding::with_overlay(app, base, map)
 }

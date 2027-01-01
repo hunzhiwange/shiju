@@ -1,5 +1,4 @@
 use crate::app::App;
-use iced_code_editor::theme;
 
 impl App {
     pub(crate) fn apply_bootstrap_system_settings(
@@ -125,19 +124,38 @@ impl App {
             }
         }
         let theme_store = crate::app::theme_catalog::theme_store_from_home();
+        if !edited(self, "visual_quality_mode")
+            && !self.system_settings_edited(SystemSettingsSection::Theme)
+        {
+            self.appearance.visual_quality_mode = system.visual_quality_mode;
+        }
+        if !edited(self, "window_backdrop_mode")
+            && !self.system_settings_edited(SystemSettingsSection::Theme)
+        {
+            self.appearance.window_backdrop_mode = system.window_backdrop_mode;
+        }
+        if !edited(self, "ambient_glow_enabled")
+            && !self.system_settings_edited(SystemSettingsSection::Theme)
+        {
+            self.appearance.ambient_glow_enabled = system.ambient_glow_enabled;
+        }
         if !self.system_settings_edited(SystemSettingsSection::Theme) {
-            if self.appearance.apply_app_theme(&system.app_theme, theme_store.as_ref()) {
-                crate::app::theme_catalog::sync_active_theme_skin(self);
-            }
+            self.appearance.apply_app_theme(
+                &system.app_theme,
+                system.app_color_scheme,
+                theme_store.as_ref(),
+            );
+        }
+        let _ = self.appearance.refresh_appearance_runtime(
+            desktop_platform::window_backdrop::supports_native_backdrop(),
+        );
+        if !self.should_animate_ambient_glow() {
+            self.ambient_glow_phase = 0.0;
         }
         if !edited(self, "editor_theme") {
             self.appearance.apply_editor_theme(&system.editor_theme, theme_store.as_ref());
         }
-        let editor_theme = self.effective_editor_theme();
-        for tab in crate::app::message::preview::tab::all_documents_mut(&mut self.navigation_tabs) {
-            tab.editor.set_theme(editor_theme.clone());
-        }
-        self.git.git_copy_modal_code_editor.set_theme(theme::from_iced_theme(&editor_theme));
+        crate::app::message::view::theme::sync_followers(true, self);
         if apply_gateway_client
             && !self.system_settings_edited(SystemSettingsSection::GatewayClient)
             && !self.gateway_client_settings.has_unsaved_changes()
@@ -147,10 +165,6 @@ impl App {
                 &mut self.gateway_client_settings,
                 system.gateway_client,
             );
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.terminal.theme == crate::app::TerminalTheme::System {
-            self.terminal.apply_app_theme(&self.appearance.app_theme);
         }
     }
 }

@@ -15,6 +15,7 @@ pub mod views {
         pub mod composition;
         pub mod components {
             pub mod custom_sections;
+            pub mod session_actions;
             pub mod session_row;
             pub mod sessions_panel;
             pub mod task_status_group;

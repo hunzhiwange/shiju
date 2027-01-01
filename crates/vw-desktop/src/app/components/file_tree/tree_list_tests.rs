@@ -232,11 +232,11 @@ async fn tree_rows_preserve_selection_open_and_toggle_messages() {
                 panic!("project row must emit one event");
             };
             assert!(matches!(
-                event,
+                event.as_ref(),
                 ProjectMessage::FileTreeSelected { project_path, path, directory: true, .. }
                     if project_path == "/tree-fixture" && path == project_path
             ));
-            let _ = crate::app::message::project::update(&mut app, event.clone());
+            let _ = crate::app::message::project::update(&mut app, event.as_ref().clone());
             let scene = RowScene::new(build_file_tree_list(&app), &mut renderer, &theme);
             assert_eq!(scene.labels.iter().any(|(name, _)| name == "原始视频.mov"), !collapsed);
             assert!(app.is_file_tree_dir_expanded("sp6"));
@@ -244,15 +244,29 @@ async fn tree_rows_preserve_selection_open_and_toggle_messages() {
         for modifiers in [Modifiers::NONE, Modifiers::CTRL, Modifiers::SHIFT, Modifiers::LOGO] {
             let mut scene = RowScene::new(build_file_tree_list(&app), &mut renderer, &theme);
             let messages = scene.click(&mut renderer, "原始视频.mov", modifiers);
-            assert!(messages.iter().any(|message| matches!(message,
-                Message::Project(ProjectMessage::FileTreeSelected { path, directory: false, modifiers: actual, .. })
-                    if path == "/tree-fixture/sp6/原始视频.mov" && *actual == modifiers
+            assert!(messages.iter().any(|message| matches!(
+                message,
+                Message::Project(project)
+                    if matches!(
+                        project.as_ref(),
+                        ProjectMessage::FileTreeSelected {
+                            path,
+                            directory: false,
+                            modifiers: actual,
+                            ..
+                        } if path == "/tree-fixture/sp6/原始视频.mov" && *actual == modifiers
+                    )
             )));
         }
         let mut scene = RowScene::new(build_changes_list(&app), &mut renderer, &theme);
         let messages = scene.click(&mut renderer, "原始视频.mov", Modifiers::NONE);
-        assert!(messages.iter().any(|message| matches!(message,
-            Message::Project(ProjectMessage::OpenChangedFile(path)) if path == "sp6/原始视频.mov"
+        assert!(messages.iter().any(|message| matches!(
+            message,
+            Message::Project(project)
+                if matches!(
+                    project.as_ref(),
+                    ProjectMessage::OpenChangedFile(path) if path == "sp6/原始视频.mov"
+                )
         )));
         drop(scene);
         for changes in [false, true] {
@@ -262,12 +276,24 @@ async fn tree_rows_preserve_selection_open_and_toggle_messages() {
             let messages = scene.click(&mut renderer, "sp6", Modifiers::NONE);
             drop(scene);
             let toggle = messages.into_iter().find(|message| if changes {
-                matches!(message, Message::Project(ProjectMessage::ToggleTreeDir(key)) if key == "chg:sp6")
+                matches!(
+                    message,
+                    Message::Project(project)
+                        if matches!(project.as_ref(), ProjectMessage::ToggleTreeDir(key) if key == "chg:sp6")
+                )
             } else {
-                matches!(message, Message::Project(ProjectMessage::FileTreeSelected { path, directory: true, .. }) if path == "/tree-fixture/sp6")
+                matches!(
+                    message,
+                    Message::Project(project)
+                        if matches!(
+                            project.as_ref(),
+                            ProjectMessage::FileTreeSelected { path, directory: true, .. }
+                                if path == "/tree-fixture/sp6"
+                        )
+                )
             }).expect("directory toggle message");
             let Message::Project(toggle) = toggle else { unreachable!() };
-            let _ = crate::app::message::project::update(&mut app, toggle);
+            let _ = crate::app::message::project::update(&mut app, *toggle);
             let key = if changes { "chg:sp6" } else { "sp6" };
             assert!(!app.is_file_tree_dir_expanded(key));
             let _ = crate::app::message::project::update(

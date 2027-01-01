@@ -40,6 +40,22 @@ fn step(model: &str, input_tokens: i64) -> ChatSessionStep {
 }
 
 #[test]
+fn draft_ignores_previous_usage_without_erasing_history() {
+    let (mut app, _) = App::new();
+    app.session_state.active_session_id = None;
+    app.chat_view.active_session_view_state.steps = vec![step("openai/gpt-6.2-sol", 24_128)];
+    app.chat_view.usage.input_tokens = 30_000;
+
+    let (tokens, _, cost, total) = domain::get_usage_details(input(&app));
+    assert_eq!((tokens, cost, total), (0, 0.0, 0));
+    assert_eq!(domain::get_usage_rate_percent(input(&app)), 0.0);
+
+    app.session_state.active_session_id = Some("usage-test".into());
+    let (tokens, _, _, total) = domain::get_usage_details(input(&app));
+    assert_eq!((tokens, total), (24_128, 30_000));
+}
+
+#[test]
 fn composer_usage_tracks_the_selected_model_and_last_automatic_step() {
     let (mut app, _) = App::new();
     app.session_state.active_session_id = Some("usage-test".into());

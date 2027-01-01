@@ -9,12 +9,12 @@ use desktop_settings_providers::managed_shiju::save_token;
 
 pub(crate) fn sync(app: &mut App) -> Task<Message> {
     let generation = app.account.begin_model_sync();
-    Task::done(Message::Account(AccountMessage::ResetModels { generation }))
+    Task::done(Message::Account(Box::new(AccountMessage::ResetModels { generation })))
 }
 
 fn retry_task(generation: u64) -> Task<Message> {
     desktop_settings_providers::managed_shiju::retry_task(generation)
-        .map(|generation| Message::Account(AccountMessage::ResetModels { generation }))
+        .map(|generation| Message::Account(Box::new(AccountMessage::ResetModels { generation })))
 }
 
 pub(crate) fn reset(app: &mut App, generation: u64) -> Task<Message> {
@@ -40,11 +40,11 @@ pub(crate) fn reset(app: &mut App, generation: u64) -> Task<Message> {
     Task::perform(
         async move { gateway_shiju_account::GatewayShijuAccountClient::new(config::gateway_client()?.transport().clone()).shiju_model_token(&credential).await },
         move |result| {
-            Message::Account(AccountMessage::ModelTokenLoaded {
+            Message::Account(Box::new(AccountMessage::ModelTokenLoaded {
                 generation,
                 account_id: account_id.clone(),
                 result,
-            })
+            }))
         },
     )
 }
@@ -69,7 +69,7 @@ pub(crate) fn token_loaded(
     }
     Task::perform(
         desktop_settings_providers::managed_shiju::configure(super::models::access(), token),
-        move |result| Message::Account(AccountMessage::ModelsConfigured { generation, result }),
+        move |result| Message::Account(Box::new(AccountMessage::ModelsConfigured { generation, result })),
     )
 }
 

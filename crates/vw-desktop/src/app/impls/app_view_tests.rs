@@ -111,12 +111,7 @@ async fn dark_desktop_tools_keep_bright_wallpaper_out_of_gutters_and_status_bar(
         );
         assert!(render(wallpaper)[gutter] > 200, "the bright wallpaper must render");
 
-        for screen in [
-            Screen::CliWorkbench,
-            Screen::GitWorkbench,
-            Screen::Preview,
-            Screen::Usage,
-        ] {
+        for screen in [Screen::CliWorkbench, Screen::GitWorkbench, Screen::Preview, Screen::Usage] {
             app.navigation_tabs.screen = screen;
             app.appearance.active_theme_skin = Some(skin.clone());
             let with_wallpaper = render(app.view());
@@ -127,10 +122,7 @@ async fn dark_desktop_tools_keep_bright_wallpaper_out_of_gutters_and_status_bar(
                 &without_wallpaper[status..status + 4],
                 "{screen:?} status bar at width {width}"
             );
-            if matches!(
-                screen,
-                Screen::CliWorkbench | Screen::Usage
-            ) {
+            if matches!(screen, Screen::CliWorkbench | Screen::Usage) {
                 assert_eq!(
                     &with_wallpaper[gutter..gutter + 4],
                     &without_wallpaper[gutter..gutter + 4],
@@ -199,9 +191,8 @@ async fn toast_show_replace_and_dismiss_preserve_acp_scroll_offsets_and_viewport
     }
 
     let mut app = test_app();
-    app.navigation_tabs.screen = Screen::AgentManagement(
-        desktop_ui_controls::settings_navigation::AgentManagementPage::Acp,
-    );
+    app.navigation_tabs.screen =
+        Screen::AgentManagement(desktop_ui_controls::settings_navigation::AgentManagementPage::Acp);
     for agent in ["claude", "gemini", "opencode", "codex", "openclaw", "copilot"] {
         app.acp_settings.catalog.insert(agent.into(), Default::default());
     }
@@ -294,15 +285,16 @@ fn view_builds_with_project_edit_and_permission_modals_together() {
     let mut app = test_app();
     app.project_editor.project_edit_path = Some("/workspace/project".to_string());
     app.project_editor.project_edit_name = "Project".to_string();
-    app.session_state.permission_modal_request = Some(gateway_interaction::PendingPermissionRequestDto {
-        id: "permission-1".to_string(),
-        session_id: "session-1".to_string(),
-        permission: "shell".to_string(),
-        patterns: Vec::new(),
-        metadata: Map::new(),
-        always: Vec::new(),
-        tool: None,
-    });
+    app.session_state.permission_modal_request =
+        Some(gateway_interaction::PendingPermissionRequestDto {
+            id: "permission-1".to_string(),
+            session_id: "session-1".to_string(),
+            permission: "shell".to_string(),
+            patterns: Vec::new(),
+            metadata: Map::new(),
+            always: Vec::new(),
+            tool: None,
+        });
 
     let element: iced::Element<'_, Message> = app.view();
 
@@ -384,8 +376,14 @@ fn view_window_renders_multiple_main_windows_independently() {
 fn cascade_window_position_offsets_secondary_windows_without_overlap() {
     use iced::{Point, window};
 
-    assert!(matches!(App::next_main_window_position(true, (120.0, 80.0)), window::Position::Centered));
-    assert!(matches!(App::next_main_window_position(false, (0.0, 0.0)), window::Position::Centered));
+    assert!(matches!(
+        App::next_main_window_position(true, (120.0, 80.0)),
+        window::Position::Centered
+    ));
+    assert!(matches!(
+        App::next_main_window_position(false, (0.0, 0.0)),
+        window::Position::Centered
+    ));
     assert!(matches!(
         App::next_main_window_position(false, (120.0, 80.0)),
         window::Position::Specific(Point { x, y }) if (x - 148.0).abs() < f32::EPSILON && (y - 108.0).abs() < f32::EPSILON
@@ -394,4 +392,105 @@ fn cascade_window_position_offsets_secondary_windows_without_overlap() {
         App::next_main_window_position(false, (148.0, 108.0)),
         window::Position::Specific(Point { x, y }) if (x - 176.0).abs() < f32::EPSILON && (y - 136.0).abs() < f32::EPSILON
     ));
+}
+
+#[test]
+fn view_builds_with_frosted_wallpaper_and_glass_tokens_across_skeletons() {
+    use config_ui::{VisualQualityMode, WindowBackdropMode};
+    use desktop_theme::{
+        ActiveThemeSkin, AmbientGlowStyle, FrostedCacheKey, GlassStyle, ThemeChrome,
+        WindowBackdropPreference,
+    };
+
+    let mut app = test_app();
+    let background = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../libs/desktop-theme/assets/presets/obsidian-glass/background.webp");
+    app.appearance.visual_quality_mode = VisualQualityMode::Ultra;
+    app.appearance.window_backdrop_mode = WindowBackdropMode::FollowTheme;
+    app.appearance.ambient_glow_enabled = true;
+    app.appearance.active_theme_skin = Some(ActiveThemeSkin {
+        theme_id: "obsidian-glass".to_string(),
+        background_path: Some(background.clone()),
+        sidebar_bg_path: Some(background.clone()),
+        composer_rim_texture_path: Some(background),
+        chrome: ThemeChrome {
+            glass_style: Some(GlassStyle::Obsidian),
+            blur_radius_px: Some(24),
+            ambient_glow: Some(AmbientGlowStyle::FrostStardust),
+            window_backdrop: Some(WindowBackdropPreference::Vibrancy),
+            ..ThemeChrome::default()
+        },
+        ..Default::default()
+    });
+    let expected_key = app
+        .appearance
+        .refresh_appearance_runtime(desktop_platform::window_backdrop::supports_native_backdrop())
+        .or_else(|| app.appearance.expected_frosted_wallpaper_key())
+        .expect("obsidian-glass with blur_radius_px > 0 expects a frosted wallpaper key");
+
+    app.appearance.frosted_wallpaper = None;
+    let stale_key = FrostedCacheKey {
+        blur_radius: expected_key.blur_radius.saturating_add(1),
+        ..expected_key.clone()
+    };
+    let stale_handle = iced::widget::image::Handle::from_rgba(1, 1, vec![1, 2, 3, 255]);
+    let _ = app.update(Message::FrostedWallpaperReady {
+        key: Box::new(stale_key),
+        handle: Box::new(stale_handle),
+    });
+    assert!(app.appearance.frosted_wallpaper_handle().is_none());
+
+    let ready_handle = iced::widget::image::Handle::from_rgba(1, 1, vec![16, 24, 48, 255]);
+    let _ = app.update(Message::FrostedWallpaperReady {
+        key: Box::new(expected_key),
+        handle: Box::new(ready_handle),
+    });
+    assert!(app.appearance.frosted_wallpaper_handle().is_some());
+
+    for screen in [Screen::Home, Screen::Project, Screen::Preview] {
+        app.navigation_tabs.screen = screen;
+        std::hint::black_box(app.view());
+    }
+
+    app.navigation_panels.show_system_settings = true;
+    app.navigation_panels.system_settings_tab =
+        crate::app::components::system_settings::SystemTab::General;
+    app.general_settings.general_settings_tab = crate::app::state::GeneralSettingsTab::Interface;
+    app.navigation_panels.show_about_modal = true;
+    app.notification_state.notifications_expanded = true;
+    app.input_feedback.error_message = Some("glass error check".to_string());
+    let _ = app.show_success_toast("glass toast check");
+    std::hint::black_box(app.view());
+}
+
+#[test]
+fn general_appearance_settings_update_runtime_tokens_and_ambient_glow() {
+    use crate::app::message::{GeneralSettingsMessage, SettingsMessage};
+    use config_ui::{VisualQualityMode, WindowBackdropMode};
+
+    let mut app = test_app();
+    let _ = app.update(Message::Settings(Box::new(SettingsMessage::General(
+        GeneralSettingsMessage::VisualQualityModeSelected(VisualQualityMode::Ultra),
+    ))));
+    assert_eq!(app.appearance.visual_quality_mode, VisualQualityMode::Ultra);
+    assert_eq!(app.appearance.glass_tokens.quality_mode, VisualQualityMode::Ultra);
+
+    let _ = app.update(Message::Settings(Box::new(SettingsMessage::General(
+        GeneralSettingsMessage::WindowBackdropModeSelected(WindowBackdropMode::Off),
+    ))));
+    assert_eq!(app.appearance.window_backdrop_mode, WindowBackdropMode::Off);
+    assert!(!app.appearance.native_backdrop_active);
+
+    let _ = app.update(Message::Settings(Box::new(SettingsMessage::General(
+        GeneralSettingsMessage::AmbientGlowToggled(false),
+    ))));
+    assert!(!app.appearance.ambient_glow_enabled);
+    assert!(!app.should_animate_ambient_glow());
+
+    let _ = app.update(Message::Settings(Box::new(SettingsMessage::General(
+        GeneralSettingsMessage::VisualQualityModeSelected(VisualQualityMode::ReducedTransparency),
+    ))));
+    assert_eq!(app.appearance.visual_quality_mode, VisualQualityMode::ReducedTransparency);
+    assert_eq!(app.appearance.glass_tokens.effective_blur_radius_px, 0);
+    assert!(!app.should_animate_ambient_glow());
 }

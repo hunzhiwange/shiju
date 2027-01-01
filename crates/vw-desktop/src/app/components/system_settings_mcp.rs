@@ -6,7 +6,7 @@ use desktop_settings_mcp::page;
 use desktop_ui_controls::system_settings_common::settings_modal_overlay;
 use iced::Element;
 fn event(value: page::McpMessage) -> Message {
-    Message::Settings(SettingsMessage::Mcp(match value {
+    Message::Settings(Box::new(SettingsMessage::Mcp(match value {
         page::McpMessage::TabSelected(v0) => McpMessage::TabSelected(v0),
         page::McpMessage::ServerSearchChanged(query) => McpMessage::ServerSearchChanged(query),
         page::McpMessage::GlobalSyncMenu(menu) => McpMessage::GlobalSyncMenu(menu),
@@ -44,7 +44,7 @@ fn event(value: page::McpMessage) -> Message {
         page::McpMessage::ConfirmDelete(v0) => McpMessage::ConfirmDelete(v0),
         page::McpMessage::CancelDelete => McpMessage::CancelDelete,
         page::McpMessage::Save => McpMessage::Save,
-    }))
+    })))
 }
 fn help<'a>(
     i18n: desktop_i18n::I18n,
@@ -221,9 +221,9 @@ fn extension_row(
     if is_browse {
         summary = summary.push(toolbar_button(
             tr(locale, "安装浏览器扩展"),
-            Some(Message::View(crate::app::message::ViewMessage::OpenUrlExternal(
+            Some(Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(
                 "https://chromewebstore.google.com/detail/mfnicocicmmlkpjnaffgihfjhdgjkdjg".into(),
-            ))),
+            )))),
         ));
     }
     if let Some(current) = installed {
@@ -258,9 +258,9 @@ fn extension_row(
                 muted(tr(locale, "安装 MCP 和浏览器扩展后，用全局 MCP 配置中的 Browse 命令路径运行 pair，再在扩展选项中输入配对码并连接。").to_owned()),
                 toolbar_button(
                     tr(locale, "配对指南"),
-                    Some(Message::View(crate::app::message::ViewMessage::OpenUrlExternal(
+                    Some(Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(
                         "https://github.com/anomalyco/browse#pairing".into(),
-                    ))),
+                    )))),
                 ),
             ]
             .spacing(8)

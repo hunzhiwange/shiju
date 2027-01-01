@@ -1,5 +1,4 @@
 use crate::draft::{normalize_task_model, set_task_executor_selection};
-use desktop_task_model::TaskImportRecord;
 use desktop_task_model::{Task, TaskDraft, TaskStatus};
 
 pub fn duplicate_task(source_task: Task, initial_status: TaskStatus) -> Task {
@@ -51,30 +50,6 @@ pub fn apply_task_draft(task: &mut Task, draft: &TaskDraft, now_ms: u64) {
     task.priority = draft.priority.parse().unwrap_or(task.priority);
     task.prompt = draft.prompt.clone();
     task.updated_at_ms = now_ms;
-}
-
-fn tasks_from_import(
-    imported: Vec<TaskImportRecord>,
-    default_priority: u32,
-    draft: &TaskDraft,
-    initial_status: TaskStatus,
-) -> Vec<Task> {
-    let mut tasks_to_create = Vec::new();
-    for record in imported {
-        let mut task = Task::new(record.priority.unwrap_or(default_priority));
-        task.task_type = draft.task_type;
-        task.status = initial_status;
-        task.prompt = record.prompt;
-        if record.model.as_deref() == Some(desktop_task_model::TASK_MODEL_ACP_NATIVE) {
-            task.model = desktop_task_model::TASK_MODEL_ACP_NATIVE.to_owned();
-            task.agent = record.agent;
-            task.acp_agent = record.acp_agent;
-            task.apply_native_selection(record.acp_native_selection);
-        }
-        tasks_to_create.push(task);
-    }
-
-    tasks_to_create
 }
 
 pub fn draft_from_task(draft: &mut TaskDraft, task: &Task) {
@@ -153,17 +128,4 @@ pub fn task_from_input(
         set_task_executor_selection(&mut task, None);
     }
     Some(task)
-}
-
-pub fn tasks_from_import_content(
-    content: &str,
-    default_priority: u32,
-    draft: &TaskDraft,
-    initial_status: TaskStatus,
-) -> Result<Vec<Task>, String> {
-    if content.trim().is_empty() {
-        return Ok(Vec::new());
-    }
-    let imported = desktop_task_model::parse_task_import_content(content)?;
-    Ok(tasks_from_import(imported, default_priority, draft, initial_status))
 }

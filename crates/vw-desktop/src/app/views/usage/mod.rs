@@ -11,12 +11,12 @@ mod raw_modal;
 mod tests;
 
 pub fn view(app: &App) -> Element<'_, Message> {
-    let content: Element<'_, Message> = if app.usage_center.open {
-        center::view(app)
-    } else {
-        let usage_data = data::from_app(app);
-        layout::build_usage_view(app, &usage_data)
-    };
+    if app.usage_center.open { center::view(app) } else { session_view(app) }
+}
+
+pub(crate) fn session_view(app: &App) -> Element<'_, Message> {
+    let usage_data = data::from_app(app);
+    let content = layout::build_usage_view(app, &usage_data);
     if let Some(modal) = raw_modal::view(app) {
         iced::widget::stack![content, modal].into()
     } else {
@@ -47,16 +47,16 @@ fn map_message(event: desktop_usage::view_types::Message) -> Message {
     use desktop_usage::view_types::Message as E;
     use crate::app::message::{ProjectMessage as P, ViewMessage as V};
     match event {
-        E::SessionRightClicked(id, x, y) => Message::Project(P::SessionRightClicked(id, x, y)),
-        E::SessionRenamePressed(id) => Message::Project(P::SessionRenamePressed(id)),
-        E::SessionArchivePressed(id) => Message::Project(P::SessionArchivePressed(id)),
-        E::SessionDeletePressed(id) => Message::Project(P::SessionDeletePressed(id)),
-        E::SessionMenuClose => Message::Project(P::SessionMenuClose),
+        E::SessionRightClicked(id, x, y) => Message::Project(Box::new(P::SessionRightClicked(id, x, y))),
+        E::SessionRenamePressed(id) => Message::Project(Box::new(P::SessionRenamePressed(id))),
+        E::SessionArchivePressed(id) => Message::Project(Box::new(P::SessionArchivePressed(id))),
+        E::SessionDeletePressed(id) => Message::Project(Box::new(P::SessionDeletePressed(id))),
+        E::SessionMenuClose => Message::Project(Box::new(P::SessionMenuClose)),
         E::CopyCode(value) => Message::CopyCode(value),
-        E::UsageTurnStepRawOpen(turn, index) => Message::View(V::UsageTurnStepRawOpen(turn, index)),
-        E::UsageTurnStepToggled(turn, index) => Message::View(V::UsageTurnStepToggled(turn, index)),
-        E::ReplaySessionFromSnapshot(path) => Message::View(V::ReplaySessionFromSnapshot(path)),
-        E::OpenPathInFinder(path) => Message::View(V::OpenPathInFinder(path)),
-        E::UsageStepRawClose => Message::View(V::UsageStepRawClose),
+        E::UsageTurnStepRawOpen(turn, index) => Message::View(Box::new(V::UsageTurnStepRawOpen(turn, index))),
+        E::UsageTurnStepToggled(turn, index) => Message::View(Box::new(V::UsageTurnStepToggled(turn, index))),
+        E::ReplaySessionFromSnapshot(path) => Message::View(Box::new(V::ReplaySessionFromSnapshot(path))),
+        E::OpenPathInFinder(path) => Message::View(Box::new(V::OpenPathInFinder(path))),
+        E::UsageStepRawClose => Message::View(Box::new(V::UsageStepRawClose)),
     }
 }

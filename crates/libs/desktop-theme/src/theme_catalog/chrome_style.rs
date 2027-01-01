@@ -27,7 +27,7 @@ fn parse_optional_color(value: Option<&str>) -> Option<Color> {
 
 fn with_alpha(color: Color, alpha: Option<f32>) -> Color {
     match alpha {
-        Some(a) => Color { a: a.clamp(0.0, 1.0), ..color },
+        Some(a) => color.scale_alpha(a.clamp(0.0, 1.0)),
         None => color,
     }
 }
@@ -58,7 +58,7 @@ fn soft_panel_base(background: Color) -> Color {
         r: background.r * 0.40 + LIGHT_SOFT_PANEL.r * 0.60,
         g: background.g * 0.40 + LIGHT_SOFT_PANEL.g * 0.60,
         b: background.b * 0.40 + LIGHT_SOFT_PANEL.b * 0.60,
-        a: 1.0,
+        a: background.a,
     }
 }
 
@@ -161,13 +161,11 @@ pub fn resolve_chrome_style_from_skin(
     theme: &Theme,
 ) -> ChromeStyleOverrides {
     match skin {
-        Some(skin) => {
-            let has_wallpaper = skin.background_path.is_some()
-                || skin.chat_header_path.is_some()
-                || skin.chat_body_path.is_some()
-                || skin.chat_input_path.is_some();
-            resolve_chrome_style_with_wallpaper(&skin.chrome, &theme.palette(), has_wallpaper)
-        }
+        Some(skin) => resolve_chrome_style_with_wallpaper(
+            &skin.chrome,
+            &theme.palette(),
+            skin.has_wallpaper_assets(),
+        ),
         None => ChromeStyleOverrides::default(),
     }
 }

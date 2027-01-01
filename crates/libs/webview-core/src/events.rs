@@ -24,6 +24,8 @@ pub enum DownloadsEvent {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum UserEvent {
+    #[cfg(target_os = "macos")]
+    BrowserVault(String),
     Resize(u32, u32),
     Move(i32, i32),
     OpenUrl(String),
@@ -37,6 +39,8 @@ pub enum UserEvent {
     ContentLoaded,
     #[cfg(target_os = "macos")]
     FrontmostApplicationChanged,
+    #[cfg(target_os = "macos")]
+    SetBrowserGroup(Vec<i32>),
     #[cfg(target_os = "macos")]
     ContentPointerEntered,
     ToolbarReady,

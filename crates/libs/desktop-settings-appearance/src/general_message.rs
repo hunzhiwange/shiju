@@ -15,6 +15,9 @@ pub enum GeneralSettingsMessage {
     LaunchAtLoginSaved(Result<bool, String>),
     LaunchAtLoginRefreshed(Result<bool, String>),
     CloseToTrayToggled(bool),
+    VisualQualityModeSelected(config_ui::VisualQualityMode),
+    WindowBackdropModeSelected(config_ui::WindowBackdropMode),
+    AmbientGlowToggled(bool),
     #[cfg(target_os = "macos")]
     ProviderLinkRejected(u64),
     #[cfg(target_os = "macos")]

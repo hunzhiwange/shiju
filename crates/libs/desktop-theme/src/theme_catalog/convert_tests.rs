@@ -1,7 +1,9 @@
 use iced::theme::Palette;
 use iced::{Color, Theme};
 
-use super::{ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex, to_iced_theme};
+use super::{
+    ThemeAssets, ThemeChrome, ThemeDefinition, ThemeIcons, ThemePaletteHex, to_iced_theme,
+};
 
 #[test]
 fn theme_definition_to_iced_theme_uses_custom_palette() {
@@ -19,6 +21,7 @@ fn theme_definition_to_iced_theme_uses_custom_palette() {
         },
         assets: ThemeAssets::default(),
         chrome: ThemeChrome::default(),
+        icons: ThemeIcons::default(),
     };
 
     let theme = to_iced_theme(&definition).expect("convert");
@@ -36,5 +39,63 @@ fn theme_definition_to_iced_theme_uses_custom_palette() {
             warning: Color::from_rgb8(0xf5, 0x9e, 0x0b),
             danger: Color::from_rgb8(0xef, 0x44, 0x44),
         }
+    );
+}
+
+#[test]
+fn generated_variants_keep_readable_text_and_accents_in_both_directions() {
+    use super::{ThemeStore, ensure_bundled_presets, palette_for_mode};
+    use iced::theme::palette::is_dark;
+
+    let root = tempfile::tempdir().unwrap();
+    ensure_bundled_presets(root.path()).unwrap();
+    let mut themes = Theme::ALL.to_vec();
+    for definition in ThemeStore::new(root.path()).list().unwrap() {
+        themes.push(to_iced_theme(&definition).unwrap());
+    }
+    for theme in themes {
+        let source = theme.palette();
+        let dark = is_dark(source.background);
+        assert_eq!(palette_for_mode(source, dark), source);
+        let other = palette_for_mode(source, !dark);
+        assert_ne!(is_dark(other.background), dark, "{theme}");
+        for color in [other.text, other.primary, other.success, other.warning, other.danger] {
+            assert!(color.relative_contrast(other.background) >= 4.5, "{theme} {color:?}");
+            if theme.to_string() == "Monochrome" {
+                assert_eq!(color.r, color.g);
+                assert_eq!(color.g, color.b);
+            }
+        }
+    }
+}
+
+#[test]
+fn adapt_theme_uses_obsidian_dark_ladder_and_soft_hairline_borders() {
+    use super::{ActiveThemeSkin, adapt_theme};
+
+    let mut theme = Theme::Light;
+    let mut skin = ActiveThemeSkin {
+        theme_id: "light-source".to_string(),
+        chrome: ThemeChrome {
+            panel_bg: Some("#ffffff".to_string()),
+            panel_border: Some("#cbd5e1".to_string()),
+            input_bg: Some("#f8fafc".to_string()),
+            input_border: Some("#cbd5e1".to_string()),
+            ..ThemeChrome::default()
+        },
+        ..ActiveThemeSkin::default()
+    };
+
+    adapt_theme(&mut theme, Some(&mut skin), true);
+    let dark_bg = theme.palette().background;
+    assert!(
+        dark_bg.r < 0.12 && dark_bg.g < 0.12 && dark_bg.b < 0.14,
+        "adapted dark background should stay deep obsidian, got {dark_bg:?}"
+    );
+    let border_hex = skin.chrome.panel_border.as_deref().expect("panel_border");
+    let border = super::model::parse_rrggbb(border_hex).expect("valid border hex");
+    assert!(
+        (border.r - dark_bg.r).abs() < 0.12,
+        "adapted dark hairline border should be subtle rather than harsh bright gray: bg={dark_bg:?}, border={border:?}"
     );
 }

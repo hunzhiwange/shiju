@@ -104,7 +104,11 @@ async fn tree_gutter_preserves_alignment_and_ignores_pointer_events() {
         for changes in [false, true] {
             let app = alignment_app();
             let build = if changes { build_changes_list } else { build_file_tree_list };
-            let mut scene = RowScene::new(build(app.inputs()), &mut renderer, &theme);
+            let tree = desktop_ui_controls::right_click_area::RightClickArea::new(
+                build(app.inputs()),
+                Box::new(|_| Message::Project(ProjectMessage::FileTreeMenuClose)),
+            );
+            let mut scene = RowScene::new(tree.into(), &mut renderer, &theme);
             assert_eq!(scene.label("原始视频.mov").x - scene.label("sp6").x, 20.0);
             let point = iced::Point::new(
                 scene.icon("sp6").1.center_x(),
@@ -136,6 +140,13 @@ async fn tree_gutter_preserves_alignment_and_ignores_pointer_events() {
                 &mut renderer,
                 &mut iced::advanced::clipboard::Null,
                 &mut messages,
+            );
+            assert!(
+                !messages.iter().any(|message| matches!(
+                    message,
+                    Message::Project(ProjectMessage::FileTreeMenuClose)
+                )),
+                "the row must consume the click before the pane"
             );
             assert!(
                 messages.iter().any(|message| matches!(message,

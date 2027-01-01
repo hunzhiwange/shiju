@@ -51,6 +51,13 @@ fn apply(app: &mut App, messages: Vec<Message>) {
         SettingsMessage::CustomProviderModelModalOutputLimitChanged(v0) => {
             Local::CustomProviderModelModalOutputLimitChanged(v0)
         }
+        SettingsMessage::CustomProviderModelContextTargetChanged(v0) => {
+            Local::CustomProviderModelContextTargetChanged(v0)
+        }
+        SettingsMessage::CustomProviderModelShrinkContext => {
+            Local::CustomProviderModelShrinkContext
+        }
+        SettingsMessage::CustomProviderModelResetLimits => Local::CustomProviderModelResetLimits,
         SettingsMessage::CustomProviderModelTabSelected(v0) => {
             Local::CustomProviderModelTabSelected(v0)
         }
@@ -236,9 +243,10 @@ async fn ui_refresh_09_preserves_values_and_disabled_states() {
     screenshot(&app, &mut renderer, &Theme::Light, Size::new(420, 620), "provider-models-empty");
     provider_update(
         &mut app,
-        crate::provider_message::SettingsMessage::CustomProviderSaveDone(None, Err(
-            "Fixture save failed".into(),
-        )),
+        crate::provider_message::SettingsMessage::CustomProviderSaveDone(
+            None,
+            Err("Fixture save failed".into()),
+        ),
     );
     let mut scene = narrow(&app, &mut renderer);
     let save = scene.bounds(&modal(&[2, 1]));
@@ -389,4 +397,91 @@ async fn settings_help_gap_03_preserves_masks_and_validation() {
     apply(&mut app, messages);
     assert!(app.provider_settings.custom_model_modal.is_none());
     assert_eq!(app.provider_settings.custom.models[0].output_limit, "0");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn model_limits_scale_and_reset_icon_buttons_match_input_height_and_show_bottom_tooltips() {
+    use crate::state::ModelLimitDefaults;
+    use desktop_ui_controls::system_settings_common::SETTINGS_CONTROL_HEIGHT;
+    use iced::Event;
+
+    let mut renderer = renderer().await;
+    let mut app = fixture();
+    app.provider_settings.custom.models[0].context_limit = "50".into();
+    app.provider_settings.custom.models[0].input_limit = "9".into();
+    app.provider_settings.custom.models[0].output_limit = "18".into();
+    app.provider_settings.custom.models[0].default_limits = Some(ModelLimitDefaults {
+        context_limit: "200000".into(),
+        input_limit: "190000".into(),
+        output_limit: "10000".into(),
+    });
+    apply(&mut app, vec![Message::Settings(SettingsMessage::CustomProviderModelOpen(Some(0)))]);
+    apply(
+        &mut app,
+        vec![Message::Settings(SettingsMessage::CustomProviderModelTabSelected(
+            CustomProviderModelTab::Limits,
+        ))],
+    );
+
+    let size = Size::new(620, 680);
+    let mut scene = Scene::new(view(&app), &mut renderer, size);
+    let target_input = scene.bounds(&scalar_control(6, &[0]));
+    let scale_btn = scene.bounds(&scalar_control(6, &[1]));
+    let reset_btn = scene.bounds(&scalar_control(6, &[2]));
+    assert_eq!(target_input.height, SETTINGS_CONTROL_HEIGHT);
+    assert_eq!(scale_btn.height, SETTINGS_CONTROL_HEIGHT);
+    assert_eq!(scale_btn.width, SETTINGS_CONTROL_HEIGHT);
+    assert_eq!(reset_btn.height, SETTINGS_CONTROL_HEIGHT);
+    assert_eq!(reset_btn.width, SETTINGS_CONTROL_HEIGHT);
+
+    // Hovering each icon button draws a dark tooltip below the button.
+    let idle = scene.capture(&mut renderer, &Theme::Light, mouse::Cursor::Unavailable, "");
+    for btn in [scale_btn, reset_btn] {
+        let hover = cursor(btn);
+        assert!(
+            scene
+                .send(
+                    &mut renderer,
+                    &[Event::Mouse(mouse::Event::CursorMoved { position: btn.center() })],
+                    hover,
+                )
+                .is_empty()
+        );
+        let hovered = scene.capture(&mut renderer, &Theme::Light, hover, "");
+        assert_ne!(hovered, idle);
+    }
+
+    // Scale UP from 50 -> 500
+    let edited = scene.edit(&mut renderer, target_input, "500");
+    drop(scene);
+    apply(&mut app, edited);
+
+    let mut scene = Scene::new(view(&app), &mut renderer, size);
+    let scale_btn = scene.bounds(&scalar_control(6, &[1]));
+    let scaled = scene.click(&mut renderer, scale_btn.center());
+    assert!(matches!(
+        scaled.as_slice(),
+        [Message::Settings(SettingsMessage::CustomProviderModelShrinkContext)]
+    ));
+    drop(scene);
+    apply(&mut app, scaled);
+    let modal_state = app.provider_settings.custom_model_modal.as_ref().unwrap();
+    assert_eq!(modal_state.context_limit, "500");
+    assert_eq!(modal_state.input_limit, "90");
+    assert_eq!(modal_state.output_limit, "180");
+
+    // Reset back to baseline 200000 / 190000 / 10000
+    let mut scene = Scene::new(view(&app), &mut renderer, size);
+    let reset_btn = scene.bounds(&scalar_control(6, &[2]));
+    let reset = scene.click(&mut renderer, reset_btn.center());
+    assert!(matches!(
+        reset.as_slice(),
+        [Message::Settings(SettingsMessage::CustomProviderModelResetLimits)]
+    ));
+    drop(scene);
+    apply(&mut app, reset);
+    let modal_state = app.provider_settings.custom_model_modal.as_ref().unwrap();
+    assert_eq!(modal_state.context_limit, "200000");
+    assert_eq!(modal_state.input_limit, "190000");
+    assert_eq!(modal_state.output_limit, "10000");
 }

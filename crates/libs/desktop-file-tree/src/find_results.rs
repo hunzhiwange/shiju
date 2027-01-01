@@ -301,7 +301,7 @@ pub fn build_find_results_tabs(app: FileTreeView<'_>) -> Element<'_, Message> {
                 .show(true)
                 .anchor(app.find_results_tab_menu_pos.unwrap_or(iced::Point::ORIGIN))
                 .on_close(Message::Project(ProjectMessage::FileTreeFindTabMenuClose))
-                .capture_outside_click(true)
+                .context_menu()
                 .into()
         } else {
             trigger
@@ -510,7 +510,10 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             .height(76)
             .style(editor_style);
 
-        (query_input.into(), replace_input.into())
+        (
+            desktop_ui_controls::selectable_text::with_text_area_menu(i18n, &tab.query_editor, query_input),
+            desktop_ui_controls::selectable_text::with_text_area_menu(i18n, &tab.replace_editor, replace_input),
+        )
     } else {
         let input = |placeholder: &str, value: &str| {
             settings_text_input(placeholder, value)

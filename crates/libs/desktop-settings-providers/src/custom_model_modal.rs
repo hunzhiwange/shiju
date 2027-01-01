@@ -1,10 +1,12 @@
-use desktop_ui_controls::system_settings_common::*;
-use desktop_i18n::settings_models::connection_text::text as connection_text;
-use crate::view_message::{Message, SettingsMessage};
-use crate::view_message as message;
 use crate::state::CustomProviderModelTab;
+use crate::view_message as message;
+use crate::view_message::{Message, SettingsMessage};
 use crate::view_style::ViewStyle;
-use iced::widget::{button, checkbox, column, container, responsive, row, text};
+use desktop_assets::assets::Icon;
+use desktop_i18n::settings_models::connection_text::text as connection_text;
+use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::tooltip::tooltip_dark_style;
+use iced::widget::{button, checkbox, column, container, responsive, row, text, tooltip};
 use iced::{Alignment, Background, Element, Length, Theme};
 use std::borrow::Cow;
 const MODALITIES: [&str; 5] = ["text", "image", "audio", "video", "pdf"];
@@ -48,45 +50,119 @@ pub fn stacked_field_row<'a, M: 'a>(
         .into()
 }
 
-pub(crate) fn shrink_context_row<'a>(
+fn control_icon_button<'a>(
+    icon: Icon,
+    tip: &'a str,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let enabled = on_press.is_some();
+    let svg_icon = icon_svg(icon, 16.0).style(move |theme: &Theme, _| iced::widget::svg::Style {
+        color: Some(if enabled {
+            theme.palette().text
+        } else {
+            theme.palette().text.scale_alpha(0.48)
+        }),
+    });
+    let btn = button(container(svg_icon).center_x(Length::Fill).center_y(Length::Fill))
+        .width(Length::Fixed(SETTINGS_CONTROL_HEIGHT))
+        .height(Length::Fixed(SETTINGS_CONTROL_HEIGHT))
+        .padding(0)
+        .style(rounded_action_btn_style)
+        .on_press_maybe(on_press);
+
+    tooltip(btn, container(text(tip).size(12)).padding([6, 10]), tooltip::Position::Bottom)
+        .gap(6)
+        .padding(0)
+        .style(tooltip_dark_style)
+        .snap_within_viewport(true)
+        .into()
+}
+
+fn model_context_scale_row<'a>(
+    style: ViewStyle<'a>,
+    mm: &'a crate::state::CustomProviderModelModalState,
+) -> Element<'a, Message> {
+    let locale = style.locale;
+    let can_scale = mm.scaled_limits().is_some();
+    let can_reset = mm.can_reset_limits();
+    let controls = row![
+        settings_text_input(connection_text(locale, "目标上下文（token）"), &mm.context_target)
+            .width(Length::Fixed(210.0))
+            .on_input(|value| {
+                Message::Settings(SettingsMessage::CustomProviderModelContextTargetChanged(value))
+            })
+            .on_submit_maybe(
+                can_scale.then_some(Message::Settings(
+                    SettingsMessage::CustomProviderModelShrinkContext
+                )),
+            ),
+        control_icon_button(
+            Icon::Sliders,
+            connection_text(locale, "同步调整"),
+            can_scale
+                .then_some(Message::Settings(SettingsMessage::CustomProviderModelShrinkContext)),
+        ),
+        control_icon_button(
+            Icon::ArrowCounterClockwise,
+            connection_text(locale, "重置"),
+            can_reset.then_some(Message::Settings(SettingsMessage::CustomProviderModelResetLimits)),
+        ),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .wrap();
+    stacked_field_row(
+        text(connection_text(
+            locale,
+            "输入目标上下文值（至少 2 token），按比例同步调整最大输入和输出。",
+        ))
+        .size(12)
+        .style(settings_muted_text_style),
+        controls,
+    )
+}
+
+pub(crate) fn batch_shrink_context_row<'a>(
     style: ViewStyle<'a>,
     target: &str,
     affected: usize,
-    batch: bool,
 ) -> Element<'a, Message> {
     let locale = style.locale;
-    let (label, hint, change, apply): (_, _, fn(String) -> SettingsMessage, _) = if batch {
-        (
-            "批量缩小上下文",
-            "对当前提供商的所有模型生效，含已禁用模型。仅缩小超过目标的已知窗口，按比例调整输入和输出。",
-            SettingsMessage::CustomProviderModelsContextTargetChanged,
-            SettingsMessage::CustomProviderModelsShrinkContext,
-        )
-    } else {
-        (
-            "同步缩小",
-            "输入比当前上下文更小的目标值（至少 2 token），按比例缩小最大输入和输出。",
-            SettingsMessage::CustomProviderModelContextTargetChanged,
-            SettingsMessage::CustomProviderModelShrinkContext,
-        )
-    };
-    let mut caption = connection_text(locale, label).to_owned();
-    if batch && !target.is_empty() {
-        caption.push_str(&format!(" ({})", desktop_i18n::settings_models::model_count(locale, affected)));
+    let mut caption = connection_text(locale, "批量缩小上下文").to_owned();
+    if !target.is_empty() {
+        caption.push_str(&format!(
+            " ({})",
+            desktop_i18n::settings_models::model_count(locale, affected)
+        ));
     }
     let controls = row![
         settings_text_input(connection_text(locale, "目标上下文（token）"), target)
             .width(Length::Fixed(210.0))
-            .on_input(move |value| Message::Settings(change(value))),
-        button(text(caption).size(14))
-            .on_press_maybe((affected > 0).then_some(Message::Settings(apply)))
-            .padding([7, 12])
+            .on_input(|value| {
+                Message::Settings(SettingsMessage::CustomProviderModelsContextTargetChanged(value))
+            }),
+        button(container(text(caption).size(14)).center_y(Length::Fill))
+            .height(Length::Fixed(SETTINGS_CONTROL_HEIGHT))
+            .on_press_maybe(
+                (affected > 0).then_some(Message::Settings(
+                    SettingsMessage::CustomProviderModelsShrinkContext
+                )),
+            )
+            .padding([0, 12])
             .style(rounded_action_btn_style),
     ]
     .spacing(8)
     .align_y(Alignment::Center)
     .wrap();
-    stacked_field_row(text(connection_text(locale, hint)).size(12).style(settings_muted_text_style), controls)
+    stacked_field_row(
+        text(connection_text(
+            locale,
+            "对当前提供商的所有模型生效，含已禁用模型。仅缩小超过目标的已知窗口，按比例调整输入和输出。",
+        ))
+        .size(12)
+        .style(settings_muted_text_style),
+        controls,
+    )
 }
 
 fn text_row_with_help<'a>(
@@ -104,29 +180,44 @@ fn text_row_with_help<'a>(
     })
 }
 
-pub(crate) fn responsive_field_with_help<'a, Control>(style: ViewStyle<'a>, label: &'a str, description: impl Into<Cow<'a,str>>, control: impl Fn() -> Control + 'a) -> Element<'a,Message>
-where Control: Into<Element<'a,Message>> {
+pub(crate) fn responsive_field_with_help<'a, Control>(
+    style: ViewStyle<'a>,
+    label: &'a str,
+    description: impl Into<Cow<'a, str>>,
+    control: impl Fn() -> Control + 'a,
+) -> Element<'a, Message>
+where
+    Control: Into<Element<'a, Message>>,
+{
     responsive_field(description, control, move |description, wide| {
         let label = style.field_label(label, description);
         if wide { label.width(Length::Fill).wrap().into() } else { label.wrap().into() }
     })
 }
 pub fn responsive_field<'a, M: Clone + 'a, Control>(
-    description: impl Into<Cow<'a,str>>,
+    description: impl Into<Cow<'a, str>>,
     control: impl Fn() -> Control + 'a,
-    help_label: impl Fn(Cow<'a,str>, bool) -> Element<'a,M> + 'a,
-) -> Element<'a,M>
-where Control: Into<Element<'a,M>> {
+    help_label: impl Fn(Cow<'a, str>, bool) -> Element<'a, M> + 'a,
+) -> Element<'a, M>
+where
+    Control: Into<Element<'a, M>>,
+{
     let description = description.into();
     responsive(move |size| {
         let control = control().into();
         if size.width >= 600.0 {
             settings_flexible_row_with_label(help_label(description.clone(), true), 460.0, control)
-                .padding([6, 0]).into()
+                .padding([6, 0])
+                .into()
         } else {
-            column![help_label(description.clone(), false), control].spacing(6).width(Length::Fill).into()
+            column![help_label(description.clone(), false), control]
+                .spacing(6)
+                .width(Length::Fill)
+                .into()
         }
-    }).height(Length::Shrink).into()
+    })
+    .height(Length::Shrink)
+    .into()
 }
 
 fn modality_checked(values: Option<&Vec<String>>, modality: &str) -> bool {
@@ -163,7 +254,11 @@ fn model_tab_button(
     .into()
 }
 
-pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error: Option<&'a desktop_i18n::settings_models::messages::Feedback>, style: ViewStyle<'a>) -> (Message, Element<'a, Message>) {
+pub fn modal_card<'a>(
+    mm: &'a crate::state::CustomProviderModelModalState,
+    error: Option<&'a desktop_i18n::settings_models::messages::Feedback>,
+    style: ViewStyle<'a>,
+) -> (Message, Element<'a, Message>) {
     let close_message = Message::Settings(message::SettingsMessage::CustomProviderModelClose);
     let close_btn = settings_close_button(close_message.clone());
 
@@ -173,7 +268,7 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
         connection_text(style.locale, "添加模型")
     };
 
-            let id_row = text_row_with_help(
+    let id_row = text_row_with_help(
         style,
         connection_text(style.locale, "模型 ID"),
         connection_text(style.locale, "用于请求 provider 的真实 model_id。"),
@@ -240,15 +335,12 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
         |capabilities| capabilities.reasoning,
         false,
     );
-    let reasoning = capability_checkbox(
-        reasoning_enabled,
-        connection_text(style.locale, "推理"),
-        |value| {
-            Message::Settings(
-                message::SettingsMessage::CustomProviderModelModalReasoningChanged(value),
-            )
-        },
-    );
+    let reasoning =
+        capability_checkbox(reasoning_enabled, connection_text(style.locale, "推理"), |value| {
+            Message::Settings(message::SettingsMessage::CustomProviderModelModalReasoningChanged(
+                value,
+            ))
+        });
     let tool_call = capability_checkbox(
         effective_capability(
             mm.tool_call,
@@ -258,9 +350,9 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
         ),
         connection_text(style.locale, "工具调用"),
         |value| {
-            Message::Settings(
-                message::SettingsMessage::CustomProviderModelModalToolCallChanged(value),
-            )
+            Message::Settings(message::SettingsMessage::CustomProviderModelModalToolCallChanged(
+                value,
+            ))
         },
     );
     let temperature = capability_checkbox(
@@ -272,9 +364,9 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
         ),
         connection_text(style.locale, "温度"),
         |value| {
-            Message::Settings(
-                message::SettingsMessage::CustomProviderModelModalTemperatureChanged(value),
-            )
+            Message::Settings(message::SettingsMessage::CustomProviderModelModalTemperatureChanged(
+                value,
+            ))
         },
     );
     let attachment = capability_checkbox(
@@ -286,9 +378,9 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
         ),
         connection_text(style.locale, "附件"),
         |value| {
-            Message::Settings(
-                message::SettingsMessage::CustomProviderModelModalAttachmentChanged(value),
-            )
+            Message::Settings(message::SettingsMessage::CustomProviderModelModalAttachmentChanged(
+                value,
+            ))
         },
     );
     let interleaved = capability_checkbox(
@@ -300,18 +392,14 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
         ),
         connection_text(style.locale, "交错输入输出"),
         |value| {
-            Message::Settings(
-                message::SettingsMessage::CustomProviderModelModalInterleavedChanged(value),
-            )
+            Message::Settings(message::SettingsMessage::CustomProviderModelModalInterleavedChanged(
+                value,
+            ))
         },
     );
     let field_help = |label, description| {
         let label = connection_text(style.locale, label);
-        style.field_label(
-            label,
-            connection_text(style.locale, description),
-        )
-        .wrap()
+        style.field_label(label, connection_text(style.locale, description)).wrap()
     };
     let capabilities_row = stacked_field_row(
         field_help("能力", "未显式设置时沿用基线；新模型默认支持文本和工具调用。"),
@@ -322,19 +410,13 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
     );
 
     let input_modality_checks = MODALITIES.into_iter().map(|modality| {
-        let inherited = mm
-            .inherited_capabilities
-            .as_ref()
-            .map(|capabilities| &capabilities.input_modalities);
+        let inherited =
+            mm.inherited_capabilities.as_ref().map(|capabilities| &capabilities.input_modalities);
         let checked = modality_checked(mm.input_modalities.as_ref().or(inherited), modality);
         let modality = modality.to_string();
         checkbox(checked)
             .label(
-                desktop_i18n::settings_models::modality_label(
-                    style.locale,
-                    &modality,
-                )
-                .to_string(),
+                desktop_i18n::settings_models::modality_label(style.locale, &modality).to_string(),
             )
             .on_toggle(move |value| {
                 Message::Settings(
@@ -348,19 +430,13 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
             .into()
     });
     let output_modality_checks = MODALITIES.into_iter().map(|modality| {
-        let inherited = mm
-            .inherited_capabilities
-            .as_ref()
-            .map(|capabilities| &capabilities.output_modalities);
+        let inherited =
+            mm.inherited_capabilities.as_ref().map(|capabilities| &capabilities.output_modalities);
         let checked = modality_checked(mm.output_modalities.as_ref().or(inherited), modality);
         let modality = modality.to_string();
         checkbox(checked)
             .label(
-                desktop_i18n::settings_models::modality_label(
-                    style.locale,
-                    &modality,
-                )
-                .to_string(),
+                desktop_i18n::settings_models::modality_label(style.locale, &modality).to_string(),
             )
             .on_toggle(move |value| {
                 Message::Settings(
@@ -375,18 +451,12 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
     });
     let modalities_row = column![
         stacked_field_row(
-            field_help(
-                "输入模态",
-                "选择 provider 接受的输入类型；留空时按文本模型默认值处理。"
-            ),
+            field_help("输入模态", "选择 provider 接受的输入类型；留空时按文本模型默认值处理。"),
             row(input_modality_checks).spacing(12).align_y(Alignment::Center).wrap(),
         ),
         settings_divider(),
         stacked_field_row(
-            field_help(
-                "输出模态",
-                "选择 provider 返回的输出类型；留空时按文本模型默认值处理。"
-            ),
+            field_help("输出模态", "选择 provider 返回的输出类型；留空时按文本模型默认值处理。"),
             row(output_modality_checks).spacing(12).align_y(Alignment::Center).wrap(),
         ),
     ]
@@ -395,10 +465,7 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
     let info_tab = column![
         style.group_heading(
             connection_text(style.locale, "模型信息"),
-            connection_text(
-                style.locale,
-                "模型 ID 会直接用于请求；显示名称和家族仅用于元数据。"
-            )
+            connection_text(style.locale, "模型 ID 会直接用于请求；显示名称和家族仅用于元数据。")
         ),
         settings_group_card(
             column![id_row, settings_divider(), name_row, settings_divider(), family_row]
@@ -422,17 +489,15 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
                 settings_divider(),
                 output_limit_row,
                 settings_divider(),
-                shrink_context_row(style, &mm.context_target, usize::from(mm.reduced_limits().is_some()), false),
+                model_context_scale_row(style, mm),
             ]
             .spacing(0),
         ),
     ]
     .spacing(16);
     let effort_checks = REASONING_EFFORTS.into_iter().map(|(effort, label)| {
-        let inherited = mm
-            .inherited_capabilities
-            .as_ref()
-            .map(|capabilities| &capabilities.reasoning_efforts);
+        let inherited =
+            mm.inherited_capabilities.as_ref().map(|capabilities| &capabilities.reasoning_efforts);
         let checked = mm
             .reasoning_efforts
             .as_ref()
@@ -457,7 +522,7 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
         let reasoning_efforts_row = stacked_field_row(
             field_help(
                 "推理档位",
-                "选择模型支持的推理强度档位；留空时按内置规则或默认档位处理。",
+                "选择模型支持的推理强度档位；留空时按内置规则识别。未指定强度时使用最低档。",
             ),
             row(effort_checks).spacing(12).align_y(Alignment::Center).wrap(),
         );
@@ -469,10 +534,7 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
     let capabilities_tab = column![
         style.group_heading(
             connection_text(style.locale, "能力与模态"),
-            connection_text(
-                style.locale,
-                "只保存用户显式设置的覆盖，保持自动发现模型的其它配置。"
-            )
+            connection_text(style.locale, "只保存用户显式设置的覆盖，保持自动发现模型的其它配置。")
         ),
         settings_group_card(column(capabilities_items).spacing(0)),
     ]
@@ -505,12 +567,13 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
 
     let mut header = column![
         settings_modal_header(
-            style.help_label(
-                title,
-                text(title).size(20),
-                connection_text(style.locale, "填写模型 ID 和展示名称。"),
-            )
-            .wrap(),
+            style
+                .help_label(
+                    title,
+                    text(title).size(20),
+                    connection_text(style.locale, "填写模型 ID 和展示名称。"),
+                )
+                .wrap(),
             close_btn,
         ),
         tabs,
@@ -550,7 +613,9 @@ pub fn view_overlays<'a, M: Clone + 'a>(
     dialog: Element<'a, M>,
     map_message: impl Fn(Message) -> M + Clone + 'a,
 ) -> Element<'a, M> {
-    let Some(modal) = modal else { return dialog; };
+    let Some(modal) = modal else {
+        return dialog;
+    };
     let (close, card) = modal_card(modal, error, style);
     settings_modal_overlay(Some(dialog), map_message(close), card.map(map_message))
 }

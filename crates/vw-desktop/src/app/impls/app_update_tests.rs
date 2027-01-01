@@ -8,6 +8,70 @@ fn test_app() -> App {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn idle_polls_can_preserve_the_focused_frame_but_not_live_progress() {
+    let mut app = test_app();
+    assert!(app.can_preserve_idle_frame(&Message::PreviewLspTick));
+    assert!(
+        !app.can_preserve_idle_frame(&Message::View(Box::new(message::ViewMessage::ActivityAnimationTick)))
+    );
+    app.preview_state.lsp_progress.insert("rust".into(), Default::default());
+    assert!(!app.can_preserve_idle_frame(&Message::PreviewLspTick));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn empty_polls_do_not_invalidate_background_windows() {
+    use message::{ChatMessage, GeneralSettingsMessage, SettingsMessage, ViewMessage};
+
+    let mut app = test_app();
+    let id = iced::window::Id::unique();
+    app.register_primary_window(id);
+    app.work_browser.window_focused = false;
+    for message in [
+        Message::None,
+        Message::PreviewLspTick,
+        Message::GatewayHealthTick,
+        Message::Voice(Box::new(message::voice::Event::HotkeyTick)),
+        Message::View(Box::new(ViewMessage::ActivityAnimationTick)),
+        Message::View(Box::new(ViewMessage::WorkBrowserRuntimeTick)),
+        Message::Settings(Box::new(SettingsMessage::General(GeneralSettingsMessage::TrayTick))),
+        #[cfg(any(unix, windows))]
+        Message::Settings(Box::new(SettingsMessage::General(GeneralSettingsMessage::InstanceTick))),
+        Message::Chat(Box::new(ChatMessage::PermissionListLoaded(Ok(Vec::new())))),
+        Message::Chat(Box::new(ChatMessage::QuestionListLoaded(Ok(Vec::new())))),
+        Message::CliWorkbench(Box::new(crate::app::cli_workbench::Event::TerminalTick)),
+    ] {
+        redraw::record(&mut app, &message);
+    }
+    assert!(app.main_windows.take_redraw_requests().is_empty());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn routed_updates_coalesce_without_waking_other_windows() {
+    use crate::app::state::window_state::MainWindowState;
+
+    let mut app = test_app();
+    let first = iced::window::Id::unique();
+    let second = iced::window::Id::unique();
+    app.register_primary_window(first);
+    app.insert_secondary_window(second, MainWindowState::for_new_window(&app));
+    let change =
+        || wrap_for_window(second, Message::View(Box::new(message::ViewMessage::ToggleSettingsPanel)));
+    let _ = app.update(Message::Batch(vec![change(), Message::None, change()]));
+    assert_eq!(app.main_windows.take_redraw_requests(), vec![second]);
+    assert_eq!(app.main_windows.active_id(), Some(first));
+
+    app.gateway_client_settings.health.insert("gateway".into(), true);
+    let health = |healthy| Message::GatewayHealthChecked(vec![("gateway".into(), healthy)]);
+    redraw::record(&mut app, &health(true));
+    assert!(app.main_windows.take_redraw_requests().is_empty());
+    redraw::record(&mut app, &health(false));
+    assert_eq!(app.main_windows.take_redraw_requests(), vec![first, second]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn startup_cli_service_result_controls_main_interface_gate() {
     let mut app = test_app();
     assert_eq!(app.startup_state, crate::app::state::NativeStartupState::Starting);
@@ -69,7 +133,7 @@ fn bootstrap_app_config_updates_known_fields_and_clamps_file_manager_width() {
     let mut app = test_app();
     app.navigation_sidebar.work_sidebar_collapsed = true;
 
-    let _ = app.update(Message::BootstrapAppConfig(Ok(json!({
+    let _ = app.update(Message::BootstrapAppConfig(Ok(Box::new(json!({
         "model": "gpt-next",
         "acp_agent": "codex",
         "show_settings": true,
@@ -79,7 +143,7 @@ fn bootstrap_app_config_updates_known_fields_and_clamps_file_manager_width() {
         "file_manager_width": 9999.0,
         "open_external_app": "cursor",
         "file_tree_expanded": ["src", 7, "crates"]
-    }))));
+    })))));
 
     assert_eq!(app.session_state.model, "gpt-next");
 
@@ -99,9 +163,9 @@ fn workspace_mode_bootstrap_preserves_current_mode_for_invalid_values() {
     let mut app = test_app();
     app.navigation_mode.workspace_mode = crate::app::state::WorkspaceMode::Work;
 
-    let _ = app.update(Message::BootstrapAppConfig(Ok(json!({
+    let _ = app.update(Message::BootstrapAppConfig(Ok(Box::new(json!({
         "workspace_mode": "unsupported"
-    }))));
+    })))));
 
     assert_eq!(app.navigation_mode.workspace_mode, crate::app::state::WorkspaceMode::Work);
 }
@@ -110,9 +174,9 @@ fn workspace_mode_bootstrap_preserves_current_mode_for_invalid_values() {
 fn workspace_mode_bootstrap_accepts_work_mode() {
     let mut app = test_app();
 
-    let _ = app.update(Message::BootstrapAppConfig(Ok(json!({
+    let _ = app.update(Message::BootstrapAppConfig(Ok(Box::new(json!({
         "workspace_mode": "work"
-    }))));
+    })))));
 
     assert_eq!(app.navigation_mode.workspace_mode, crate::app::state::WorkspaceMode::Work);
 }
@@ -122,12 +186,12 @@ fn startup_app_config_loaded_uses_same_bootstrap_path() {
     let mut app = test_app();
     app.navigation_sidebar.work_sidebar_collapsed = false;
 
-    let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({
+    let _ = app.update(Message::StartupAppConfigLoaded(Ok(Box::new(json!({
         "model": "startup-model",
         "work_sidebar_collapsed": true,
         "file_manager_width": 200.0,
         "open_external_app": "zed"
-    }))));
+    })))));
 
     assert_eq!(app.session_state.model, "startup-model");
 
@@ -144,7 +208,7 @@ fn bootstrap_app_config_preserves_invalid_values_and_clamps_minimum_width() {
     app.session_state.acp_agent = Some("existing-agent".to_string());
     app.external_navigation.open_external_app = ExternalOpenApp::VSCode;
 
-    let _ = app.update(Message::BootstrapAppConfig(Ok(json!({
+    let _ = app.update(Message::BootstrapAppConfig(Ok(Box::new(json!({
         "model": 7,
         "acp_agent": null,
         "auto_max_mode": true,
@@ -155,7 +219,7 @@ fn bootstrap_app_config_preserves_invalid_values_and_clamps_minimum_width() {
         "file_manager_width": -50.0,
         "open_external_app": "unsupported",
         "file_tree_expanded": ["src", false, "src"]
-    }))));
+    })))));
 
     assert_eq!(app.session_state.model, "existing-model");
 
@@ -186,7 +250,7 @@ fn bootstrap_browser_config_normalizes_invalid_options() {
     browser.computer_use.max_coordinate_x = Some(1440);
     browser.computer_use.max_coordinate_y = Some(900);
 
-    let _ = app.update(Message::BootstrapBrowserConfig(Ok(browser)));
+    let _ = app.update(Message::BootstrapBrowserConfig(Ok(Box::new(browser))));
 
     assert!(app.browser_settings.enabled);
     assert_eq!(app.browser_settings.allowed_domains_input, "example.com\ndocs.example.com");
@@ -215,7 +279,7 @@ fn bootstrap_browser_config_accepts_supported_case_insensitive_options() {
     browser.computer_use.timeout_ms = 4_500;
     browser.computer_use.allow_remote_endpoint = true;
 
-    let _ = app.update(Message::BootstrapBrowserConfig(Ok(browser)));
+    let _ = app.update(Message::BootstrapBrowserConfig(Ok(Box::new(browser))));
 
     assert_eq!(app.browser_settings.browser_open, "new_tab");
     assert_eq!(app.browser_settings.backend, "agent_browser");
@@ -234,7 +298,7 @@ fn bootstrap_browser_config_accepts_remaining_supported_modes() {
     browser.browser_open = " new_window ".to_string();
     browser.backend = " computer-use ".to_string();
 
-    let _ = app.update(Message::BootstrapBrowserConfig(Ok(browser)));
+    let _ = app.update(Message::BootstrapBrowserConfig(Ok(Box::new(browser))));
 
     assert_eq!(app.browser_settings.browser_open, "new_window");
     assert_eq!(app.browser_settings.backend, "computer_use");
@@ -243,7 +307,7 @@ fn bootstrap_browser_config_accepts_remaining_supported_modes() {
     browser.browser_open = " default ".to_string();
     browser.backend = " auto ".to_string();
 
-    let _ = app.update(Message::StartupBrowserConfigLoaded(Ok(browser)));
+    let _ = app.update(Message::StartupBrowserConfigLoaded(Ok(Box::new(browser))));
 
     assert_eq!(app.browser_settings.browser_open, "default");
     assert_eq!(app.browser_settings.backend, "auto");
@@ -284,7 +348,7 @@ fn bootstrap_system_settings_updates_runtime_timezone_and_normalizes_active_gate
     }];
     let original_theme = app.appearance.app_theme.clone();
 
-    let _ = app.update(Message::BootstrapSystemSettings(Ok(system)));
+    let _ = app.update(Message::BootstrapSystemSettings(Ok(Box::new(system))));
 
     assert_eq!(app.terminal.font_family, "Test Mono");
     assert_eq!(app.terminal.font_size, 15.0);
@@ -335,7 +399,7 @@ fn app_bootstrap_preserves_custom_items_and_adds_missing_builtin_git_actions() {
         kind: config_ui::QuickMessageKind::Message,
     }];
 
-    let _ = app.update(Message::BootstrapSystemSettings(Ok(system.clone())));
+    let _ = app.update(Message::BootstrapSystemSettings(Ok(Box::new(system.clone()))));
 
     let mut expected = config_ui::builtin_general_quick_messages();
     expected.extend(system.quick_messages.clone());
@@ -343,7 +407,7 @@ fn app_bootstrap_preserves_custom_items_and_adds_missing_builtin_git_actions() {
     assert_eq!(app.general_settings.quick_messages, expected);
 
     system.quick_messages.clear();
-    let _ = app.update(Message::BootstrapSystemSettings(Ok(system)));
+    let _ = app.update(Message::BootstrapSystemSettings(Ok(Box::new(system))));
 
     assert!(app.general_settings.quick_messages.is_empty());
 }
@@ -386,7 +450,7 @@ fn update_loads_acp_agents_and_archived_sessions() {
     assert_eq!(app.session_state.acp_agents, ["codex", "alpha", "zeta"]);
 
     let archived = std::collections::HashSet::from(["session-1".to_string()]);
-    let _ = app.update(Message::BootstrapArchivedSessions(Ok(archived.clone())));
+    let _ = app.update(Message::BootstrapArchivedSessions(Ok(Box::new(archived.clone()))));
     assert_eq!(app.session_state.archived_session_ids, archived);
 }
 
@@ -396,12 +460,12 @@ fn update_handles_external_apps_and_session_preview_errors() {
     app.session_state.session_previews =
         std::collections::HashMap::from([("session".to_string(), "preview".to_string())]);
 
-    let _ = app.update(Message::ExternalAppsLoaded(Ok(
+    let _ = app.update(Message::ExternalAppsLoaded(Ok(Box::new(
         gateway_desktop_settings::ExternalAppsStateDto {
             platform: Some("windows".to_string()),
             apps: vec![("powershell".to_string(), true)],
         },
-    )));
+    ))));
     assert_eq!(app.open_external_platform, Some(RuntimePlatform::Windows));
     assert_eq!(app.external_navigation.open_external_app, ExternalOpenApp::PowerShell);
 
@@ -648,12 +712,12 @@ fn native_startup_rejects_an_old_snapshot_after_switching_tenants_and_back() {
         let original_company = app.gateway_client_settings.company_id_input.clone();
         assert!(into_stream(app.update(Message::StartupCliServiceBootstrapped(Ok(())))).is_some());
         for company in ["100000001".to_string(), original_company] {
-            let _ = app.update(Message::Settings(SettingsMessage::GatewayClient(
+            let _ = app.update(Message::Settings(Box::new(SettingsMessage::GatewayClient(
                 GatewayClientMessage::CompanyIdChanged(company),
-            )));
-            let _ = app.update(Message::Settings(SettingsMessage::GatewayClient(
+            ))));
+            let _ = app.update(Message::Settings(Box::new(SettingsMessage::GatewayClient(
                 GatewayClientMessage::Save,
-            )));
+            ))));
         }
         let stale = StartupGatewaySnapshot {
             preferences: Some(Ok(json!({"model": "stale"}))),
@@ -684,12 +748,12 @@ fn startup_model_backfills_an_open_project_until_the_project_has_its_own_choice(
     let mut app = test_app();
     app.navigation_tabs.project_path = Some("/workspace/project".into());
     let _ = app.reload_project_chat_preferences(true);
-    let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({"model": "restored"}))));
+    let _ = app.update(Message::StartupAppConfigLoaded(Ok(Box::new(json!({"model": "restored"})))));
     assert_eq!(app.session_state.model, "restored");
 
     app.invalidate_project_chat_preferences_read();
     app.apply_project_chat_preferences("local".into(), None);
-    let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({"model": "older"}))));
+    let _ = app.update(Message::StartupAppConfigLoaded(Ok(Box::new(json!({"model": "older"})))));
     assert_eq!(app.session_state.model, "local");
 }
 
@@ -699,10 +763,10 @@ fn startup_chat_defaults_preserve_an_unsubmitted_home_selection() {
     app.invalidate_project_chat_preferences_read();
     app.apply_project_chat_preferences("local".into(), Some("local-agent".into()));
 
-    let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({
+    let _ = app.update(Message::StartupAppConfigLoaded(Ok(Box::new(json!({
         "model": "remote",
         "acp_agent": "remote-agent",
-    }))));
+    })))));
 
     assert_eq!(app.session_state.model, "local");
     assert_eq!(app.session_state.acp_agent.as_deref(), Some("local-agent"));
@@ -713,23 +777,23 @@ fn input_model_provider_collapse_restores_and_preserves_local_edits() {
     use crate::app::message::ViewMessage;
 
     let mut app = test_app();
-    let _ = app.update(Message::StartupAppConfigLoaded(Ok(json!({
+    let _ = app.update(Message::StartupAppConfigLoaded(Ok(Box::new(json!({
         "input_model_collapsed_provider_ids": ["openai", "custom"]
-    }))));
+    })))));
     assert!(app.model_settings.input_collapsed_provider_ids.contains("openai"));
     assert!(app.model_settings.input_collapsed_provider_ids.contains("custom"));
     assert!(app.model_settings.expanded_provider_ids.is_empty());
 
-    let _ = app.update(Message::View(ViewMessage::ToggleInputModelProvider("openai".into())));
-    let _ = app.update(Message::View(ViewMessage::ToggleInputModelProvider("anthropic".into())));
+    let _ = app.update(Message::View(Box::new(ViewMessage::ToggleInputModelProvider("openai".into()))));
+    let _ = app.update(Message::View(Box::new(ViewMessage::ToggleInputModelProvider("anthropic".into()))));
     let expected = app.model_settings.input_collapsed_provider_ids.clone();
     assert!(!expected.contains("openai"));
     assert!(expected.contains("anthropic"));
-    let _ = app.update(Message::View(ViewMessage::CloseModelPopover));
-    let _ = app.update(Message::View(ViewMessage::ToggleModelPopover));
-    let _ = app.update(Message::BootstrapAppConfig(Ok(json!({
+    let _ = app.update(Message::View(Box::new(ViewMessage::CloseModelPopover)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::ToggleModelPopover)));
+    let _ = app.update(Message::BootstrapAppConfig(Ok(Box::new(json!({
         "input_model_collapsed_provider_ids": ["openai"]
-    }))));
+    })))));
     assert_eq!(app.model_settings.input_collapsed_provider_ids, expected);
 }
 
@@ -744,68 +808,68 @@ fn wrap_for_window_only_wraps_window_scoped_messages_and_splits_batches() {
 
     // 1. Global / process-shared messages pass through unwrapped
     assert!(!matches!(
-        wrap_for_window(win_b, Message::Chat(ChatMessage::AgentStreamDelta(1, "delta".into()))),
+        wrap_for_window(win_b, Message::Chat(Box::new(ChatMessage::AgentStreamDelta(1, "delta".into())))),
         Message::ForWindow(..)
     ));
     assert!(!matches!(
-        wrap_for_window(win_b, Message::Chat(ChatMessage::QuestionPollTick)),
+        wrap_for_window(win_b, Message::Chat(Box::new(ChatMessage::QuestionPollTick))),
         Message::ForWindow(..)
     ));
     assert!(!matches!(
-        wrap_for_window(win_b, Message::Chat(ChatMessage::PermissionPollTick)),
+        wrap_for_window(win_b, Message::Chat(Box::new(ChatMessage::PermissionPollTick))),
         Message::ForWindow(..)
     ));
     assert!(!matches!(
-        wrap_for_window(win_b, Message::Chat(ChatMessage::TodoPollTick)),
+        wrap_for_window(win_b, Message::Chat(Box::new(ChatMessage::TodoPollTick))),
         Message::ForWindow(..)
     ));
     assert!(!matches!(
-        wrap_for_window(win_b, Message::Chat(ChatMessage::McpAppPanelTick)),
+        wrap_for_window(win_b, Message::Chat(Box::new(ChatMessage::McpAppPanelTick))),
         Message::ForWindow(..)
     ));
     assert!(!matches!(
-        wrap_for_window(win_b, Message::TaskBoard(TaskBoardMessage::ContextMenuClosed)),
+        wrap_for_window(win_b, Message::TaskBoard(Box::new(TaskBoardMessage::ContextMenuClosed))),
         Message::ForWindow(..)
     ));
     assert!(!matches!(
-        wrap_for_window(win_b, Message::View(ViewMessage::WindowFocused(win_b))),
+        wrap_for_window(win_b, Message::View(Box::new(ViewMessage::WindowFocused(win_b)))),
         Message::ForWindow(..)
     ));
     assert!(!matches!(
-        wrap_for_window(win_b, Message::View(ViewMessage::CreateProjectTaskShortcut(win_b))),
+        wrap_for_window(win_b, Message::View(Box::new(ViewMessage::CreateProjectTaskShortcut(win_b)))),
         Message::ForWindow(..)
     ));
     assert!(!matches!(
-        wrap_for_window(win_b, Message::View(ViewMessage::TraverseFormFocus(win_b, false))),
+        wrap_for_window(win_b, Message::View(Box::new(ViewMessage::TraverseFormFocus(win_b, false)))),
         Message::ForWindow(..)
     ));
     assert!(!matches!(
         wrap_for_window(
             win_b,
-            Message::View(ViewMessage::NavigateHistory(
+            Message::View(Box::new(ViewMessage::NavigateHistory(
                 crate::app::page_history::HistoryDirection::Back,
                 Some(win_b),
-            )),
+            ))),
         ),
         Message::ForWindow(..)
     ));
     #[cfg(not(target_arch = "wasm32"))]
     {
         assert!(!matches!(
-            wrap_for_window(win_b, Message::Voice(crate::app::message::voice::Event::ChatInterrupt)),
+            wrap_for_window(win_b, Message::Voice(Box::new(crate::app::message::voice::Event::ChatInterrupt))),
             Message::ForWindow(..)
         ));
         assert!(!matches!(
             wrap_for_window(
                 win_b,
-                Message::WorkbenchProjects(
+                Message::WorkbenchProjects(Box::new(
                     crate::app::workbench_projects::Event::CatalogLoaded(
                         1,
                         "scope".into(),
                         false,
                         Ok(Vec::new()),
                     ),
-                ),
+                )),
             ),
             Message::ForWindow(..)
         ));
@@ -813,24 +877,24 @@ fn wrap_for_window_only_wraps_window_scoped_messages_and_splits_batches() {
 
     // 2. Window-scoped messages are wrapped with ForWindow(win_b, ...)
     assert!(matches!(
-        wrap_for_window(win_b, Message::Project(ProjectMessage::FileTreeDragCancel)),
+        wrap_for_window(win_b, Message::Project(Box::new(ProjectMessage::FileTreeDragCancel))),
         Message::ForWindow(id, inner)
-            if id == win_b && matches!(*inner, Message::Project(ProjectMessage::FileTreeDragCancel))
+            if id == win_b && matches!(inner.as_ref(), Message::Project(__inner) if matches!(__inner.as_ref(), ProjectMessage::FileTreeDragCancel))
     ));
     assert!(matches!(
-        wrap_for_window(win_b, Message::Editor(EditorMessage::CloseSearch)),
+        wrap_for_window(win_b, Message::Editor(Box::new(EditorMessage::CloseSearch))),
         Message::ForWindow(id, inner)
-            if id == win_b && matches!(*inner, Message::Editor(EditorMessage::CloseSearch))
+            if id == win_b && matches!(inner.as_ref(), Message::Editor(__inner) if matches!(__inner.as_ref(), EditorMessage::CloseSearch))
     ));
     assert!(matches!(
-        wrap_for_window(win_b, Message::View(ViewMessage::ToggleModelPopover)),
+        wrap_for_window(win_b, Message::View(Box::new(ViewMessage::ToggleModelPopover))),
         Message::ForWindow(id, inner)
-            if id == win_b && matches!(*inner, Message::View(ViewMessage::ToggleModelPopover))
+            if id == win_b && matches!(inner.as_ref(), Message::View(__inner) if matches!(__inner.as_ref(), ViewMessage::ToggleModelPopover))
     ));
     assert!(matches!(
-        wrap_for_window(win_b, Message::Chat(ChatMessage::InputChanged("hello".into()))),
+        wrap_for_window(win_b, Message::Chat(Box::new(ChatMessage::InputChanged("hello".into())))),
         Message::ForWindow(id, inner)
-            if id == win_b && matches!(*inner, Message::Chat(ChatMessage::InputChanged(_)))
+            if id == win_b && matches!(inner.as_ref(), Message::Chat(__inner) if matches!(__inner.as_ref(), ChatMessage::InputChanged(_)))
     ));
     assert!(matches!(
         wrap_for_window(win_b, Message::CopyShortcut),
@@ -840,42 +904,40 @@ fn wrap_for_window_only_wraps_window_scoped_messages_and_splits_batches() {
     assert!(matches!(
         wrap_for_window(
             win_b,
-            Message::WorkbenchProjects(
+            Message::WorkbenchProjects(Box::new(
                 crate::app::workbench_projects::Event::WorkspacePickerChanged(true),
-            ),
+            )),
         ),
         Message::ForWindow(id, inner)
             if id == win_b
                 && matches!(
-                    *inner,
-                    Message::WorkbenchProjects(
-                        crate::app::workbench_projects::Event::WorkspacePickerChanged(true),
-                    )
-                )
+                    inner.as_ref(),
+                    Message::WorkbenchProjects(__inner)
+                 if matches!(__inner.as_ref(), crate::app::workbench_projects::Event::WorkspacePickerChanged(true),))
     ));
 
     // 3. Message::Batch is split and mapped item-by-item rather than wrapped as one ForWindow
     let wrapped_batch = wrap_for_window(
         win_b,
         Message::Batch(vec![
-            Message::TaskBoard(TaskBoardMessage::ContextMenuClosed),
-            Message::Editor(EditorMessage::CloseSearch),
-            Message::Chat(ChatMessage::AgentStreamDelta(2, "chunk".into())),
+            Message::TaskBoard(Box::new(TaskBoardMessage::ContextMenuClosed)),
+            Message::Editor(Box::new(EditorMessage::CloseSearch)),
+            Message::Chat(Box::new(ChatMessage::AgentStreamDelta(2, "chunk".into()))),
         ]),
     );
     match wrapped_batch {
         Message::Batch(items) => {
             assert_eq!(items.len(), 3);
-            assert!(matches!(items[0], Message::TaskBoard(TaskBoardMessage::ContextMenuClosed)));
+            assert!(matches!(&items[0], Message::TaskBoard(__inner) if matches!(__inner.as_ref(), TaskBoardMessage::ContextMenuClosed)));
             assert!(matches!(
                 &items[1],
                 Message::ForWindow(id, inner)
-                    if *id == win_b && matches!(**inner, Message::Editor(EditorMessage::CloseSearch))
+                    if *id == win_b && matches!(inner.as_ref(), Message::Editor(__inner) if matches!(__inner.as_ref(), EditorMessage::CloseSearch))
             ));
             assert!(matches!(
-                items[2],
-                Message::Chat(ChatMessage::AgentStreamDelta(2, _))
-            ));
+                &items[2],
+                Message::Chat(__inner)
+             if matches!(__inner.as_ref(), ChatMessage::AgentStreamDelta(2, _))));
         }
         other => panic!("expected split Message::Batch, got {other:?}"),
     }
@@ -890,12 +952,80 @@ fn wrap_for_window_only_wraps_window_scoped_messages_and_splits_batches() {
     let bg_task = app.update(Message::ForWindow(
         win_b,
         Box::new(Message::Batch(vec![
-            Message::ForWindow(win_b, Box::new(Message::View(ViewMessage::CloseModelPopover))),
-            Message::View(ViewMessage::CloseModelPopover),
+            Message::ForWindow(win_b, Box::new(Message::View(Box::new(ViewMessage::CloseModelPopover)))),
+            Message::View(Box::new(ViewMessage::CloseModelPopover)),
         ])),
     ));
     assert!(into_stream(bg_task).is_none());
     assert_eq!(app.main_windows.active_id(), Some(win_a));
     assert!(!app.main_windows.is_background_update());
     assert_eq!(app.navigation_tabs.screen, Screen::Home);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn idle_frame_preservation_ignores_configured_voice_endpoint_and_covers_stream_cli_and_idle_pointer() {
+    use message::{
+        ChatMessage, GeneralSettingsMessage, SettingsMessage, TaskBoardMessage, TerminalMessage,
+        ViewMessage,
+    };
+
+    let mut app = test_app();
+    let win = iced::window::Id::unique();
+    app.register_primary_window(win);
+
+    // Configuring a voice endpoint must NOT disable idle frame preservation.
+    app.navigation_panels.show_system_settings = true;
+    app.navigation_panels.system_settings_tab =
+        crate::app::components::system_settings::SystemTab::Voice;
+    let _ = crate::app::message::settings::voice::update(
+        &mut app,
+        crate::app::message::settings::voice::Event::Open,
+    );
+    assert!(app.voice.settings.has_endpoint());
+
+    for message in [
+        Message::Voice(Box::new(message::voice::Event::HotkeyTick)),
+        #[cfg(any(unix, windows))]
+        Message::Settings(Box::new(SettingsMessage::General(GeneralSettingsMessage::InstanceTick))),
+        Message::Settings(Box::new(SettingsMessage::General(GeneralSettingsMessage::TrayTick))),
+        Message::Chat(Box::new(ChatMessage::AgentStreamDelta(1, "chunk".into()))),
+        Message::Chat(Box::new(ChatMessage::AgentStreamDeltaFlush("s1".into()))),
+        Message::Chat(Box::new(ChatMessage::McpAppPanelTick)),
+        Message::CliWorkbench(Box::new(crate::app::cli_workbench::Event::TerminalTick)),
+        Message::GatewayHealthTick,
+        Message::TaskBoard(Box::new(TaskBoardMessage::UiTick)),
+        Message::Terminal(Box::new(TerminalMessage::CheckpointWorkspace)),
+        Message::View(Box::new(ViewMessage::PointerMoved(32.0, 64.0))),
+        Message::ForWindow(win, Box::new(Message::View(Box::new(ViewMessage::PointerMoved(32.0, 64.0))))),
+    ] {
+        assert!(
+            app.can_preserve_idle_frame(&message),
+            "expected idle frame preservation for {message:?}"
+        );
+    }
+
+    // Idle PointerMoved updates cursor_position without scheduling any redraw.
+    let _ = app.main_windows.take_redraw_requests();
+    let task = app.update(Message::View(Box::new(ViewMessage::PointerMoved(88.0, 99.0))));
+    assert_eq!(task.units(), 0);
+    assert_eq!(app.cursor_position, iced::Point::new(88.0, 99.0));
+    assert!(app.main_windows.take_redraw_requests().is_empty());
+
+    // Once dragging starts, PointerMoved is no longer an idle frame-preserving event.
+    app.layout_drag.dragging_settings = true;
+    assert!(!app.can_preserve_idle_frame(&Message::View(Box::new(ViewMessage::PointerMoved(90.0, 99.0)))));
+}
+
+#[test]
+fn copy_file_loaded_updates_or_preserves_clipboard_state() {
+    let mut app = test_app();
+    app.clipboard_state.last_copied_code_hash = Some(77);
+
+    let _ = app.update(Message::CopyFileLoaded(Err(())));
+    assert_eq!(app.clipboard_state.last_copied_code_hash, Some(77));
+
+    let _ = app.update(Message::CopyFileLoaded(Ok("copied file body".into())));
+    assert_ne!(app.clipboard_state.last_copied_code_hash, Some(77));
+    assert!(app.clipboard_state.last_copied_code_hash.is_some());
 }

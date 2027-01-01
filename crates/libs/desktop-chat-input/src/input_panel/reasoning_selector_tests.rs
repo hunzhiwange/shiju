@@ -27,7 +27,7 @@ fn reasoning_effort_options_accept_cli_aliases_case_insensitively() {
 #[test]
 fn reasoning_effort_label_displays_every_supported_value() {
     let cases = [
-        (None, "默认"),
+        (None, "最低"),
         (Some(ReasoningEffortDto::None), "None"),
         (Some(ReasoningEffortDto::Minimal), "Minimal"),
         (Some(ReasoningEffortDto::Low), "Low"),
@@ -48,25 +48,21 @@ fn reasoning_items_preserve_selection_and_messages() {
         reasoning_effort_items(reasoning_effort_options("codex"), Some(ReasoningEffortDto::High));
     assert_eq!(
         codex.iter().map(|item| reasoning_effort_label(item.value)).collect::<Vec<_>>(),
-        ["默认", "None", "Low", "Medium", "High", "Xhigh"]
+        ["None", "Low", "Medium", "High", "Xhigh"]
     );
     assert_eq!(codex.iter().filter(|item| item.selected).count(), 1);
-    assert!(codex[4].selected);
+    assert!(codex[3].selected);
 
     let claude = reasoning_effort_items(reasoning_effort_options("claude"), None);
     assert_eq!(
         claude.iter().map(|item| reasoning_effort_label(item.value)).collect::<Vec<_>>(),
-        ["默认", "High", "Max"]
+        ["High", "Max"]
     );
     assert!(claude[0].selected);
 
     let other =
         reasoning_effort_items(reasoning_effort_options("gemini"), Some(ReasoningEffortDto::High));
-    assert_eq!(
-        other.iter().map(|item| reasoning_effort_label(item.value)).collect::<Vec<_>>(),
-        ["默认"]
-    );
-    assert_eq!(other.iter().filter(|item| item.selected).count(), 0);
+    assert!(other.is_empty());
 
     assert!(matches!(
         reasoning_effort_message(None),
@@ -86,13 +82,13 @@ fn custom_provider_options_use_api_model_real_levels() {
 
     use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
     for (provider, id, expected) in [
-        ("shiju", "deepseek-v4-flash", vec!["默认", "None", "High", "Max"]),
-        ("token-plan", "deepseek-v4-flash-0731", vec!["默认", "None", "Low", "High", "Max"]),
-        ("token-plan", "glm-5.2", vec!["默认", "None", "High", "Max"]),
-        ("token-plan", "qwen3.8-max", vec!["默认", "None", "Low", "Medium", "Xhigh"]),
-        ("token-plan", "qwen3.7-plus", vec!["默认"]),
-        ("token-plan", "qwen3.6-flash", vec!["默认"]),
-        ("shiju", "unknown", vec!["默认"]),
+        ("shiju", "deepseek-v4-flash", vec!["None", "High", "Max"]),
+        ("token-plan", "deepseek-v4-flash-0731", vec!["None", "Low", "High", "Max"]),
+        ("token-plan", "glm-5.2", vec!["None", "High", "Max"]),
+        ("token-plan", "qwen3.8-max", vec!["None", "Low", "Medium", "Xhigh"]),
+        ("token-plan", "qwen3.7-plus", vec![]),
+        ("token-plan", "qwen3.6-flash", vec![]),
+        ("shiju", "unknown", vec![]),
     ] {
         let providers = vec![ProviderModelsSummary {
             id: provider.into(),
@@ -109,7 +105,10 @@ fn custom_provider_options_use_api_model_real_levels() {
         }];
         let options = model_reasoning_effort_options(&providers, &format!("{provider}/alias"));
         assert_eq!(
-            options.into_iter().map(reasoning_effort_label).collect::<Vec<_>>(),
+            reasoning_effort_items(&options, None)
+                .iter()
+                .map(|item| reasoning_effort_label(item.value))
+                .collect::<Vec<_>>(),
             expected,
             "{provider}/{id}"
         );

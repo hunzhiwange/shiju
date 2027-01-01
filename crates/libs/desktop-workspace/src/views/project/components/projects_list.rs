@@ -1,24 +1,22 @@
 use iced::widget::image::Handle as ImageHandle;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
-use iced::widget::{Image, Space, button, column, container, mouse_area, scrollable, text};
+use iced::widget::{Image, Space, button, column, container, mouse_area, scrollable, svg, text};
 use iced::{Background, Color, ContentFit, Element, Length, Theme};
 
-use desktop_ui_controls::tooltip::tooltip_dark_style;
+use desktop_assets::assets::{Icon, get_icon};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
-use desktop_ui_controls::system_settings_common::icons::{icon_btn_svg_style, icon_svg};
+use desktop_ui_controls::tooltip::tooltip_dark_style;
 
-
-
-use super::super::badge_styles::project_item_button_style;
 use super::super::utils::{
     contrast_text_color, lighten_color, mix_color, project_accent_color, project_badge_label,
 };
 
 mod overflow;
+pub use overflow::SEARCH_INPUT_ID;
 #[derive(Debug, Clone)]
 pub enum Message {
- OpenRecentPressed(String), RecentHovered(Option<String>), CodeProjectsMenuChanged(bool), OpenFolderPressed,
+ OpenRecentPressed(String), RecentHovered(Option<String>), CodeProjectsMenuChanged(bool), CodeProjectsSearchToggled, CodeProjectsSearchChanged(String), OpenFolderPressed,
  #[cfg(not(target_arch = "wasm32"))]
  ExpertHub,
  #[cfg(not(target_arch = "wasm32"))]
@@ -39,14 +37,22 @@ pub struct Input<'a> {
  pub project_path: &'a Option<String>,
  pub hovered_recent_project: &'a Option<String>,
  pub code_projects_menu_open: bool,
+ pub code_projects_menu_search: Option<&'a str>,
  pub selected_action: Option<ProjectListAction>,
  pub desktop_locale: config_ui::DesktopLocale,
  pub project_attention: Vec<(&'a str, bool)>,
 }
 
 
+pub const CODE_LEFT_RAIL_WIDTH: f32 = 48.0;
 const VISIBLE_PROJECTS: usize = 6;
 const PROJECT_SCROLLBAR_GUTTER: u16 = 7;
+const RAIL_BUTTON_SIZE: f32 = 32.0;
+const RAIL_ICON_SIZE: f32 = 16.0;
+const RAIL_COMPACT_ICON_SIZE: f32 = 15.0;
+const RAIL_PROJECT_BADGE_SIZE: f32 = 20.0;
+const PROJECT_BADGE_RADIUS: f32 = 999.0;
+const RAIL_ITEM_SPACING: f32 = 5.0;
 
 fn project_scroll_direction() -> Direction {
     Direction::Vertical(Scrollbar::new().width(4).scroller_width(4))
@@ -106,6 +112,53 @@ struct ProjectBadge {
     custom_color: Option<Color>,
 }
 
+fn rail_button_style(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
+    let palette = theme.extended_palette();
+    let background = if matches!(status, button::Status::Pressed) {
+        Some(palette.primary.weak.color.scale_alpha(0.42))
+    } else if selected || matches!(status, button::Status::Hovered) {
+        Some(palette.background.strong.color.scale_alpha(0.68))
+    } else {
+        None
+    };
+    button::Style {
+        background: background.map(Background::Color),
+        text_color: palette.background.base.text,
+        border: iced::Border { radius: 8.0.into(), ..Default::default() },
+        ..Default::default()
+    }
+}
+
+pub(super) fn rail_icon(icon: Icon, selected: bool) -> svg::Svg<'static> {
+    let size = match icon {
+        Icon::Plus | Icon::Grid1x2 => RAIL_COMPACT_ICON_SIZE,
+        _ => RAIL_ICON_SIZE,
+    };
+    let alpha = if selected { 0.96 } else { 0.78 };
+    svg::Svg::new(get_icon(icon))
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .style(move |theme: &Theme, _status| svg::Style {
+            color: Some(if super::super::layout::styles::is_wechat(theme) {
+                if selected { iced::color!(0x07c160) } else { iced::color!(0xb6b6b6) }
+            } else {
+                theme.palette().text.scale_alpha(alpha)
+            }),
+        })
+}
+
+fn rail_divider<'a>() -> Element<'a, Message> {
+    container(Space::new().height(Length::Fixed(1.0)))
+        .width(Length::Fixed(20.0))
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(
+                theme.extended_palette().background.strong.color.scale_alpha(0.52),
+            )),
+            ..Default::default()
+        })
+        .into()
+}
+
 fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'a, Message> {
     let ProjectBadge {
         path,
@@ -123,9 +176,8 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
     let label = text_icon.unwrap_or_else(|| project_badge_label(&title));
     let accent = custom_color.unwrap_or_else(|| project_accent_color(&path));
     let light_bg = lighten_color(accent);
-    let badge_size = 36.0;
-    let button_size = 42.0;
-    let badge_radius = 16.0;
+    let badge_size = RAIL_PROJECT_BADGE_SIZE;
+    let label_size: f32 = 11.0;
 
     let has_image_icon = custom_icon.as_deref().and_then(icon_image_handle).is_some();
     let use_custom_bg = custom_color.is_some() && custom_icon_trimmed.is_none() && !has_image_icon;
@@ -141,13 +193,14 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
     let badge_content: Element<'a, Message> =
         if let Some(handle) = custom_icon.as_deref().and_then(icon_image_handle) {
             Image::new(handle)
+                .border_radius(badge_size / 2.0)
                 .content_fit(ContentFit::Fill)
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into()
         } else {
             container(
-                text(label).size(17).font(badge_font).style(move |_theme: &Theme| {
+                text(label).size(label_size).font(badge_font).style(move |_theme: &Theme| {
                     iced::widget::text::Style { color: Some(badge_text) }
                 }),
             )
@@ -164,90 +217,45 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
         .clip(has_image_icon)
         .align_x(iced::alignment::Horizontal::Center)
         .align_y(iced::alignment::Vertical::Center)
-        .style(move |theme: &Theme| {
-            let p = theme.extended_palette();
-            let is_dark = super::super::badge_styles::is_dark_theme(theme);
-            let border_accent = selected || is_hovered;
-            let border_width = if selected {
-                2.0
-            } else if is_hovered {
-                1.5
-            } else {
-                0.0
-            };
+        .style(move |_theme: &Theme| {
             let background = if has_image_icon {
                 None
             } else if use_custom_bg {
                 let highlighted_bg = if selected {
-                    mix_color(accent, Color::WHITE, 0.18)
+                    mix_color(accent, Color::WHITE, 0.14)
                 } else if is_hovered {
-                    mix_color(accent, Color::WHITE, 0.10)
+                    mix_color(accent, Color::WHITE, 0.08)
                 } else {
                     badge_bg
                 };
                 Some(Background::Color(highlighted_bg))
             } else {
                 let highlighted_bg = if selected {
-                    mix_color(badge_bg, accent, 0.26)
+                    mix_color(badge_bg, accent, 0.18)
                 } else if is_hovered {
-                    mix_color(badge_bg, accent, 0.16)
+                    mix_color(badge_bg, accent, 0.10)
                 } else {
                     badge_bg
                 };
                 Some(Background::Color(highlighted_bg))
             };
-            let border_color = if has_image_icon {
-                if selected {
-                    mix_color(accent, p.background.base.color, 0.22)
-                } else if is_hovered {
-                    mix_color(accent, p.background.base.color, 0.32)
-                } else {
-                    mix_color(p.background.strong.color, p.background.base.color, 0.55)
-                }
-            } else {
-                if selected {
-                    mix_color(accent, Color::WHITE, 0.12)
-                } else if is_hovered {
-                    mix_color(accent, Color::WHITE, 0.22)
-                } else {
-                    lighten_color(p.background.strong.color)
-                }
-            };
             iced::widget::container::Style {
                 background,
                 border: iced::Border {
-                    width: border_width,
-                    color: border_color,
-                    radius: badge_radius.into(),
+                    width: 0.0,
+                    color: Color::TRANSPARENT,
+                    radius: PROJECT_BADGE_RADIUS.into(),
                 },
                 text_color: Some(badge_text),
-                shadow: if border_accent {
-                    iced::Shadow {
-                        color: if has_image_icon {
-                            Color::BLACK.scale_alpha(if is_dark { 0.24 } else { 0.10 })
-                        } else {
-                            accent.scale_alpha(if selected {
-                                if is_dark { 0.28 } else { 0.16 }
-                            } else if is_dark {
-                                0.20
-                            } else {
-                                0.10
-                            })
-                        },
-                        offset: iced::Vector::new(0.0, if selected { 8.0 } else { 6.0 }),
-                        blur_radius: if selected { 18.0 } else { 14.0 },
-                    }
-                } else {
-                    iced::Shadow::default()
-                },
                 ..Default::default()
             }
         });
 
     let badge_content: Element<'a, Message> = if has_attention {
+        let dot_size = if show_name { 8.0 } else { 6.0 };
         let dot = container(Space::new())
-            .width(Length::Fixed(8.0))
-            .height(Length::Fixed(8.0))
+            .width(Length::Fixed(dot_size))
+            .height(Length::Fixed(dot_size))
             .style(|theme: &Theme| {
                 let bg = theme.extended_palette().background.base.color;
                 container::Style {
@@ -263,139 +271,93 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
             .align_x(iced::alignment::Horizontal::Right)
             .align_y(iced::alignment::Vertical::Top);
 
-        iced::widget::stack![badge, dot_layer].into()
+        if show_name {
+            iced::widget::stack![badge, dot_layer].into()
+        } else {
+            let stack_size = badge_size + 4.0;
+            let centered = container(badge)
+                .width(Length::Fixed(stack_size))
+                .height(Length::Fixed(stack_size))
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Center);
+            iced::widget::stack![centered, dot_layer].into()
+        }
     } else {
         badge.into()
     };
 
-    let content = if show_name {
+    let content: Element<'a, Message> = if show_name {
         column![badge_content, SingleLineLabel::new(title, 12.0).centered()]
             .align_x(iced::Alignment::Center)
             .spacing(6)
             .into()
     } else {
-        badge_content
+        container(badge_content)
+            .width(Length::Fixed(RAIL_BUTTON_SIZE))
+            .height(Length::Fixed(RAIL_BUTTON_SIZE))
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Center)
+            .into()
     };
-    let button = button(content)
-        .on_press(Message::OpenRecentPressed(path));
+    let button = button(content).on_press(Message::OpenRecentPressed(path));
     let button = if show_name {
         button.padding(8).width(Length::FillPortion(1))
     } else {
-        button.padding(0).width(button_size).height(button_size)
+        button.padding(0)
     };
     button
         .style(move |theme: &Theme, status| {
             let effective_status =
                 if is_hovered { iced::widget::button::Status::Hovered } else { status };
-            project_item_button_style(theme, selected, accent, effective_status)
+            rail_button_style(theme, effective_status, selected)
         })
         .into()
 }
 
-fn navigation_badge_button<'a>(
-    label: &'static str,
-    tooltip: &'static str,
-    message: Message,
-    selected: bool,
-) -> Element<'a, Message> {
-    let badge = container(
-        text(label)
-            .size(20)
-            .font(iced::Font { weight: iced::font::Weight::Bold, ..Default::default() }),
-    )
-    .width(36)
-    .height(36)
-    .align_x(iced::alignment::Horizontal::Center)
-    .align_y(iced::alignment::Vertical::Center);
-    title_tooltip(navigation_badge(badge, message, selected), tooltip, TooltipPosition::Right)
-}
-
-fn navigation_badge<'a>(
+pub(super) fn navigation_badge<'a>(
     badge: impl Into<Element<'a, Message>>,
     message: Message,
     selected: bool,
 ) -> Element<'a, Message> {
-    button(badge)
-        .on_press(message)
-        .padding(0)
-        .width(42)
-        .height(42)
-        .style(move |theme: &Theme, status| {
-            let p = theme.extended_palette();
-            let is_dark = super::super::badge_styles::is_dark_theme(theme);
-            let hover_bg = if is_dark {
-                p.background.weak.color
-            } else {
-                mix_color(p.background.base.color, p.background.weak.color, 0.35)
-            };
-            if selected {
-                return iced::widget::button::Style {
-                    background: Some(Background::Color(hover_bg)),
-                    text_color: p.background.base.text,
-                    border: iced::Border { radius: 16.0.into(), ..Default::default() },
-                    ..Default::default()
-                };
-            }
-            let hover_text =
-                if is_dark { p.primary.base.color } else { Color::from_rgb8(20, 20, 20) };
-            let (bg, btn_border_color, btn_text_color) = match status {
-                iced::widget::button::Status::Hovered => {
-                    let border =
-                        if is_dark { p.primary.base.color } else { p.background.strong.color };
-                    (Some(hover_bg), border, hover_text)
-                }
-                iced::widget::button::Status::Pressed => {
-                    (
-                        Some(p.background.strong.color.scale_alpha(0.5)),
-                        p.background.strong.color.scale_alpha(0.85),
-                        p.background.strong.color.scale_alpha(0.85),
-                    )
-                }
-                _ => {
-                    (
-                        Some(if is_dark {
-                            p.background.base.color.scale_alpha(0.48)
-                        } else {
-                            Color::WHITE.scale_alpha(0.66)
-                        }),
-                        lighten_color(p.background.strong.color),
-                        if is_dark {
-                            lighten_color(p.background.strong.color)
-                        } else {
-                            Color::from_rgb8(20, 20, 20)
-                        },
-                    )
-                }
-            };
-            iced::widget::button::Style {
-                background: bg.map(Background::Color),
-                text_color: btn_text_color,
-                border: iced::Border { width: 1.0, color: btn_border_color, radius: 16.0.into() },
-                shadow: iced::Shadow {
-                    color: Color::BLACK.scale_alpha(if is_dark { 0.16 } else { 0.08 }),
-                    offset: iced::Vector::new(0.0, 10.0),
-                    blur_radius: 20.0,
-                },
-                ..Default::default()
-            }
-        })
-        .into()
+    button(
+        container(badge)
+            .width(Length::Fixed(RAIL_BUTTON_SIZE))
+            .height(Length::Fixed(RAIL_BUTTON_SIZE))
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Center),
+    )
+    .on_press(message)
+    .padding(0)
+    .style(move |theme: &Theme, status| rail_button_style(theme, status, selected))
+    .into()
+}
+
+fn rail_icon_button<'a>(
+    icon: Icon,
+    tooltip: &'static str,
+    message: Message,
+    selected: bool,
+) -> Element<'a, Message> {
+    title_tooltip(
+        navigation_badge(rail_icon(icon, selected), message, selected),
+        tooltip,
+        TooltipPosition::Right,
+    )
 }
 
 pub fn open_project_badge_button<'a>(i18n: desktop_i18n::I18n) -> Element<'a, Message> {
-    navigation_badge_button(
-        "+",
-        i18n.__("打开项目"),
-        Message::OpenFolderPressed,
-        false,
-    )
+    rail_icon_button(Icon::Plus, i18n.__("打开项目"), Message::OpenFolderPressed, false)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn expert_hub_badge_button<'a>(i18n: desktop_i18n::I18n, selected: bool) -> Element<'a, Message> {
-    navigation_badge_button(
-        i18n.__("技"),
-        i18n.__(if desktop_ui_controls::shiju_cloud_enabled() { "专家 · 技能 · 连接器" } else { "专家 · 技能" }),
+    rail_icon_button(
+        Icon::GearWideConnected,
+        i18n.__(if desktop_ui_controls::shiju_cloud_enabled() {
+            "专家 · 技能 · 连接器"
+        } else {
+            "专家 · 技能"
+        }),
         Message::ExpertHub,
         selected,
     )
@@ -403,83 +365,29 @@ pub fn expert_hub_badge_button<'a>(i18n: desktop_i18n::I18n, selected: bool) -> 
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn shiju_skills_badge_button<'a>(i18n: desktop_i18n::I18n, selected: bool) -> Element<'a, Message> {
-    navigation_badge_button(
-        i18n.__("识"),
-        i18n.__("识矩技能"),
-        Message::ShijuSkills,
-        selected,
-    )
+    rail_icon_button(Icon::Star, i18n.__("识矩技能"), Message::ShijuSkills, selected)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn shiju_apps_badge_button<'a>(i18n: desktop_i18n::I18n, selected: bool) -> Element<'a, Message> {
-    navigation_badge_button(
-        i18n.__("应"),
-        i18n.__("识矩应用"),
-        Message::ShijuApps,
-        selected,
-    )
+    rail_icon_button(Icon::Grid1x2, i18n.__("识矩应用"), Message::ShijuApps, selected)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn digital_employees_badge_button(i18n: desktop_i18n::I18n, selected: bool) -> Element<'static, Message> {
-    use desktop_assets::assets::{Icon, get_icon};
-    use iced::widget::svg;
-
-    let badge = container(
-        svg(get_icon(Icon::Person))
-            .width(20)
-            .height(20)
-            .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) }),
-    )
-    .center_x(36)
-    .center_y(36);
-    title_tooltip(
-        navigation_badge(badge, Message::DigitalEmployees, selected),
-        i18n.__("数字员工"),
-        TooltipPosition::Right,
-    )
+    rail_icon_button(Icon::Person, i18n.__("数字员工"), Message::DigitalEmployees, selected)
 }
 
 fn agent_settings_badge_button(i18n: desktop_i18n::I18n, selected: bool) -> Element<'static, Message> {
-    use iced::widget::svg;
-
-    let badge = container(
-        desktop_ui_controls::system_settings_common::icon_svg(
-            desktop_assets::assets::Icon::Robot,
-            20.0,
-        )
-        .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) }),
-    )
-    .center_x(36)
-    .center_y(36);
-    title_tooltip(
-        navigation_badge(badge, Message::OpenAgentManagement, selected),
-        i18n.__("智能体"),
-        TooltipPosition::Right,
-    )
+    rail_icon_button(Icon::Robot, i18n.__("智能体"), Message::OpenAgentManagement, selected)
 }
 
 fn cron_badge_button(i18n: desktop_i18n::I18n, selected: bool) -> Element<'static, Message> {
-    let badge = container(
-        icon_svg(desktop_assets::assets::Icon::Clock, 20.0).style(icon_btn_svg_style),
-    )
-    .center_x(36)
-    .center_y(36);
-    title_tooltip(navigation_badge(badge, Message::OpenCron, selected), i18n.__("定时任务"), TooltipPosition::Right)
+    rail_icon_button(Icon::Clock, i18n.__("定时任务"), Message::OpenCron, selected)
 }
 
 fn projects_badge_button(i18n: desktop_i18n::I18n, selected: bool) -> Element<'static, Message> {
-    let badge = container(
-        icon_svg(desktop_assets::assets::Icon::FolderOpen, 20.0).style(icon_btn_svg_style),
-    )
-    .center_x(36)
-    .center_y(36);
-    title_tooltip(
-        navigation_badge(badge, Message::OpenProjects, selected),
-        i18n.__("项目管理"),
-        TooltipPosition::Right,
-    )
+    rail_icon_button(Icon::FolderOpen, i18n.__("项目管理"), Message::OpenProjects, selected)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -544,6 +452,17 @@ fn recent_project_badge(app: &Input<'_>, path: &str, name: &str) -> ProjectBadge
 }
 
 pub fn projects_list<'a>(app: &Input<'_>, collapsed_hover_mode: bool) -> Element<'a, Message> {
+    projects_list_with_picker(app, collapsed_hover_mode, std::convert::identity, |trigger, entries, open| {
+        overflow::view(app, trigger, entries, open)
+    })
+}
+
+pub fn projects_list_with_picker<'a, M: 'a>(
+    app: &Input<'_>,
+    collapsed_hover_mode: bool,
+    map: fn(Message) -> M,
+    picker: impl FnOnce(Element<'a, M>, &[(&str, &str)], bool) -> Element<'a, M>,
+) -> Element<'a, M> {
     let mut projects: Vec<_> = app
         .recent_projects
         .iter()
@@ -554,7 +473,7 @@ pub fn projects_list<'a>(app: &Input<'_>, collapsed_hover_mode: bool) -> Element
         order.sort(&mut projects, |(path, _)| path);
     }
     let menu_open = app.code_projects_menu_open && projects.len() > VISIBLE_PROJECTS;
-    let mut projects_col = column![].spacing(8).align_x(iced::Alignment::Center);
+    let mut projects_col = column![].spacing(RAIL_ITEM_SPACING).align_x(iced::Alignment::Center);
     for &(path, name) in projects.iter().take(VISIBLE_PROJECTS) {
         let project = recent_project_badge(app, path, name);
         let title = project.title.clone();
@@ -562,7 +481,7 @@ pub fn projects_list<'a>(app: &Input<'_>, collapsed_hover_mode: bool) -> Element
         let button =
             title_tooltip(project_badge_button(project, false), title, TooltipPosition::Right);
         if menu_open {
-            projects_col = projects_col.push(button);
+            projects_col = projects_col.push(button.map(map));
             continue;
         }
 
@@ -570,14 +489,14 @@ pub fn projects_list<'a>(app: &Input<'_>, collapsed_hover_mode: bool) -> Element
             .on_enter(Message::RecentHovered(Some(path.clone())))
             .on_move(move |_| Message::RecentHovered(Some(path.clone())));
         projects_col = if collapsed_hover_mode {
-            projects_col.push(hover)
+            projects_col.push(Element::from(hover).map(map))
         } else {
-            projects_col.push(hover.on_exit(Message::RecentHovered(None)))
+            projects_col.push(Element::from(hover.on_exit(Message::RecentHovered(None))).map(map))
         };
     }
 
     if projects.len() > VISIBLE_PROJECTS {
-        projects_col = projects_col.push(overflow::view(app, &projects, menu_open));
+        projects_col = projects_col.push(picker(overflow::trigger(menu_open).map(map), &projects, menu_open));
     }
 
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
@@ -598,15 +517,19 @@ pub fn projects_list<'a>(app: &Input<'_>, collapsed_hover_mode: bool) -> Element
             ProjectListAction::AgentSettings => agent_settings_badge_button(i18n, selected),
             ProjectListAction::DigitalEmployees => digital_employees_badge_button(i18n, selected),
             ProjectListAction::Cron => cron_badge_button(i18n, selected),
-        });
+        }.map(map));
+        if action == ProjectListAction::OpenProject {
+            projects_col = projects_col.push(rail_divider().map(map));
+        }
     }
     #[cfg(target_arch = "wasm32")]
     {
         projects_col = projects_col
-            .push(open_project_badge_button(i18n))
-            .push(projects_badge_button(i18n, app.selected_action == Some(ProjectListAction::Projects)))
-            .push(agent_settings_badge_button(i18n, app.selected_action == Some(ProjectListAction::AgentSettings)))
-            .push(cron_badge_button(i18n, app.selected_action == Some(ProjectListAction::Cron)));
+            .push(open_project_badge_button(i18n).map(map))
+            .push(rail_divider().map(map))
+            .push(projects_badge_button(i18n, app.selected_action == Some(ProjectListAction::Projects)).map(map))
+            .push(agent_settings_badge_button(i18n, app.selected_action == Some(ProjectListAction::AgentSettings)).map(map))
+            .push(cron_badge_button(i18n, app.selected_action == Some(ProjectListAction::Cron)).map(map));
     }
 
     scrollable(

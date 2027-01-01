@@ -18,7 +18,11 @@ fn resolved_clipboard_message_wraps_payload_for_chat_update() {
 
     assert!(matches!(
         message,
-        Message::Chat(ChatMessage::ClipboardPasteResolved(ClipboardPastePayload::Text(text)))
-            if text == "paste me"
+        Message::Chat(chat)
+            if matches!(
+                chat.as_ref(),
+                ChatMessage::ClipboardPasteResolved(ClipboardPastePayload::Text(text))
+                    if text == "paste me"
+            )
     ));
 }

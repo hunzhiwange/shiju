@@ -6,14 +6,14 @@ pub fn view(
     desktop_workflow_ui::page::view(i18n, state).map(|message| {
         use desktop_workflow_ui::page::{PageMessage, ViewMessage};
         match message {
-            PageMessage::WorkflowTool(message) => Message::WorkflowTool(message),
+            PageMessage::WorkflowTool(message) => Message::WorkflowTool(Box::new(message)),
             PageMessage::None => Message::None,
             PageMessage::CopyCode(text) => Message::CopyCode(text),
             PageMessage::TextContext(effect) => {
                 crate::app::components::text_editor_context_menu::text_context_message(effect)
             }
             PageMessage::View(ViewMessage::OpenUrlExternal(url)) => {
-                Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url))
+                Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(url)))
             }
         }
     })

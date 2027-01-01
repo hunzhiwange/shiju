@@ -16,7 +16,13 @@ fn test_module_is_wired() {
 
 #[test]
 fn project_sessions_panel_container_uses_scaled_available_width() {
-    let element = project_sessions_panel_container::<()>(iced::widget::text("sessions").into(), 320.0, 80.0, 0.5, 12.0);
+    let element = project_sessions_panel_container::<()>(
+        iced::widget::text("sessions").into(),
+        320.0,
+        80.0,
+        0.5,
+        12.0,
+    );
     let size = element.as_widget().size();
 
     assert_eq!(size.width, Length::Fixed(120.0));
@@ -44,7 +50,13 @@ async fn project_sessions_panel_container_draws_captured_style() {
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
             .expect("tiny-skia headless renderer should be available");
-    let mut element = project_sessions_panel_container::<()>(iced::widget::text("sessions").into(), 320.0, 80.0, 0.5, 12.0);
+    let mut element = project_sessions_panel_container::<()>(
+        iced::widget::text("sessions").into(),
+        320.0,
+        80.0,
+        0.5,
+        12.0,
+    );
 
     draw_element(&mut element, &mut renderer, &Theme::Dark);
 }
@@ -79,18 +91,16 @@ fn project_sessions_panel_container_style_uses_corner_radius() {
 }
 
 #[test]
-fn project_sessions_panel_container_style_keeps_light_theme_shadow() {
+fn project_sessions_panel_container_style_uses_hairline_without_outer_shadow() {
     let style = project_sessions_panel_container_style(&Theme::Light, 8.0);
 
     assert_eq!(style.border.radius.top_left, 12.0);
-    assert_eq!(style.shadow.color, iced::Color::BLACK.scale_alpha(0.05));
+    assert_eq!(style.border.width, 1.0);
+    assert!(style.border.color.a > 0.04 && style.border.color.a <= 0.12);
+    assert_eq!(style.shadow, iced::Shadow::default());
 }
 
-fn draw_element(
-    element: &mut iced::Element<'_, ()>,
-    renderer: &mut iced::Renderer,
-    theme: &Theme,
-) {
+fn draw_element(element: &mut iced::Element<'_, ()>, renderer: &mut iced::Renderer, theme: &Theme) {
     let bounds = Size::new(320.0, 600.0);
     let limits = layout::Limits::new(Size::ZERO, bounds);
     let mut tree = Tree::new(element.as_widget());

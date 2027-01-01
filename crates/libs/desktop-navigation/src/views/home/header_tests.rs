@@ -23,20 +23,27 @@ fn test_module_is_wired() {
 
 #[test]
 fn render_builds_home_header_from_default_state() {
+    keep_element(header());
+}
 
-
-    keep_element(super::render(desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese), iced::widget::Id::unique()));
+fn header() -> Element<'static, Message> {
+    super::render(
+        desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
+        iced::widget::Id::unique(),
+        iced::widget::Space::new().into(),
+        std::convert::identity,
+    )
 }
 
 #[test]
 fn render_keeps_three_header_sections_and_three_project_actions() {
-
-    let header = super::render(desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese), iced::widget::Id::unique());
+    let header = header();
 
     assert_eq!(header.as_widget().size().width, iced::Length::Fill);
 
     let root_children = header.as_widget().children();
     assert_eq!(root_children.len(), 3);
+    assert_eq!(root_children[1].children.len(), 2);
     assert_eq!(root_children[2].children.len(), 3);
 }
 
@@ -75,13 +82,18 @@ fn home_apps_bar_scroll_changed_forwards_out_of_range_offsets_without_clamping()
 }
 
 #[test]
-fn header_container_style_removes_border_and_rounds_panel() {
+fn header_container_style_uses_glass_card_hairline_and_radius() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+
     for theme in [Theme::Light, Theme::Dark] {
+        let tokens = resolve_glass_tokens(&theme, None, VisualQualityMode::Balanced, false, false);
         let style = super::header_container_style(&theme);
 
-        assert_eq!(style.border.width, 0.0);
-        assert_eq!(style.border.color, Color::TRANSPARENT);
+        assert_eq!(style.border.width, 1.0);
+        assert_eq!(style.border.color, tokens.hairline);
         assert_eq!(style.border.radius.top_left, 20.0);
+        assert!(matches!(style.background, Some(Background::Gradient(_))));
+        assert_eq!(style.shadow, tokens.shadow_card);
     }
 }
 
@@ -94,8 +106,10 @@ fn app_chip_icon_style_uses_accent_color() {
 
 #[test]
 fn app_chip_button_style_covers_light_interaction_states() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+
     let theme = Theme::Light;
-    let palette = theme.extended_palette();
+    let tokens = resolve_glass_tokens(&theme, None, VisualQualityMode::Balanced, false, false);
     let accent = Color::from_rgb8(0x35, 0x85, 0xD6);
     let active = super::app_chip_button_style(&theme, button::Status::Active, accent);
     let hovered = super::app_chip_button_style(&theme, button::Status::Hovered, accent);
@@ -107,15 +121,18 @@ fn app_chip_button_style_covers_light_interaction_states() {
     assert_eq!(background_color(pressed.background), accent.scale_alpha(0.30));
     assert_eq!(background_color(disabled.background), accent.scale_alpha(0.14));
     assert_eq!(hovered.border.color, accent.scale_alpha(0.34));
-    assert_eq!(active.border.color, palette.background.strong.color.scale_alpha(0.72));
+    assert_eq!(active.border.color, tokens.hairline);
     assert_eq!(active.border.radius.top_left, 999.0);
     assert_eq!(active.shadow.color, Color::BLACK.scale_alpha(0.05));
-    assert_eq!(active.text_color, theme.palette().text);
+    assert_eq!(active.text_color, tokens.text_primary);
 }
 
 #[test]
 fn app_chip_button_style_covers_dark_interaction_states() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+
     let theme = Theme::Dark;
+    let tokens = resolve_glass_tokens(&theme, None, VisualQualityMode::Balanced, false, false);
     let accent = Color::from_rgb8(0x35, 0x85, 0xD6);
     let active = super::app_chip_button_style(&theme, button::Status::Active, accent);
     let hovered = super::app_chip_button_style(&theme, button::Status::Hovered, accent);
@@ -124,22 +141,49 @@ fn app_chip_button_style_covers_dark_interaction_states() {
     assert_eq!(background_color(active.background), accent.scale_alpha(0.14));
     assert_eq!(background_color(hovered.background), accent.scale_alpha(0.22));
     assert_eq!(background_color(pressed.background), accent.scale_alpha(0.30));
+    assert_eq!(active.border.color, tokens.hairline);
+    assert_eq!(hovered.border.color, accent.scale_alpha(0.38));
     assert_eq!(active.shadow.color, Color::BLACK.scale_alpha(0.14));
-    assert_eq!(active.shadow.offset, Vector::new(0.0, 8.0));
-    assert_eq!(active.shadow.blur_radius, 16.0);
+    assert_eq!(active.shadow.offset, Vector::new(0.0, 4.0));
+    assert_eq!(active.shadow.blur_radius, 12.0);
+    assert_eq!(hovered.shadow.blur_radius, 16.0);
 }
 
 #[test]
-fn app_chip_tooltip_style_keeps_high_contrast_surface() {
-    let style = super::app_chip_tooltip_style();
+fn app_chip_tooltip_style_uses_elevated_glass_surface_across_themes() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
 
-    assert_eq!(background_color(style.background), Color::from_rgba8(24, 24, 24, 0.96));
-    assert_eq!(style.text_color, Some(Color::WHITE));
-    assert_eq!(style.border.width, 0.0);
-    assert_eq!(style.border.color, Color::TRANSPARENT);
-    assert_eq!(style.border.radius.top_left, 8.0);
-    assert_eq!(style.shadow.color, Color::BLACK.scale_alpha(0.40));
-    assert_eq!(style.shadow.offset, Vector::new(0.0, 6.0));
-    assert_eq!(style.shadow.blur_radius, 18.0);
-    assert!(!style.snap);
+    for theme in [Theme::Dark, Theme::Light] {
+        let tokens = resolve_glass_tokens(&theme, None, VisualQualityMode::Balanced, false, false);
+        let style = super::app_chip_tooltip_style(&theme);
+
+        assert!(style.background.is_some());
+        assert_eq!(style.text_color, Some(tokens.text_primary));
+        assert_eq!(style.border.width, 1.0);
+        assert!(style.border.radius.top_left >= 8.0);
+        assert!(style.shadow.blur_radius >= 12.0);
+        assert!(!style.snap);
+    }
+}
+
+#[test]
+fn render_with_glass_builds_dark_light_and_reduced_transparency_headers() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+
+    for theme in [Theme::Dark, Theme::Light] {
+        for mode in [
+            VisualQualityMode::Ultra,
+            VisualQualityMode::Balanced,
+            VisualQualityMode::ReducedTransparency,
+        ] {
+            let tokens = resolve_glass_tokens(&theme, None, mode, false, false);
+            keep_element(super::render_with_glass(
+                desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
+                iced::widget::Id::unique(),
+                iced::widget::Space::new().into(),
+                Some(&tokens),
+                std::convert::identity,
+            ));
+        }
+    }
 }

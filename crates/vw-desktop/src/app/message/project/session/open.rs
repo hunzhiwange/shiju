@@ -18,7 +18,9 @@ pub(crate) fn open_session_draft(
     project_path: String,
     directory: String,
 ) -> iced::Task<Message> {
-    app.session_state.parked_project_tab_sessions.remove(&project_path);
+    if app.main_tabs.active_chat.is_none() {
+        app.session_state.parked_project_tab_sessions.remove(&project_path);
+    }
     let terminal = restore_chat_terminal(app, &project_path);
     app.input_suggestions.clear_files();
     app.session_state.session_view_cache.navigation_generation += 1;
@@ -63,7 +65,7 @@ pub(crate) fn open_employee_session_draft(
     project_task
 }
 
-fn reset_draft_view(app: &mut App) {
+pub(crate) fn reset_draft_view(app: &mut App) {
     app.chat_view.chat_scroll_id = iced::widget::Id::unique();
     super::lifecycle::history_state(app).blank_draft();
     app.session_state.paged_chat_timeline = None;
@@ -88,7 +90,12 @@ pub(crate) fn open_project_session(
         return app.show_localized_toast(crate::app::state::ToastKind::Error, "请登录识矩并连接本机网关后重开会话", vec![]);
     }
     app.navigation_sidebar.pending_new_session_placement = None;
-    app.session_state.parked_project_tab_sessions.remove(&project_path);
+    if app.navigation_tabs.project_path.as_ref() != Some(&project_path) {
+        crate::app::resource_tabs::chat::leave(app);
+    }
+    if app.main_tabs.active_chat.is_none() {
+        app.session_state.parked_project_tab_sessions.remove(&project_path);
+    }
     app.input_suggestions.clear_files();
     app.session_state.session_view_cache.navigation_generation += 1;
     app.session_state.agent_stream_id = app.session_state.agent_stream_id.wrapping_add(1);
@@ -121,6 +128,9 @@ pub(crate) fn open_project_session(
         app.get_session_runtime_mut(&id).apply_open_execution_state(started);
     }
     app.session_state.chat_fork_dialog = None;
+    if app.navigation_sidebar.session_find.as_ref().is_some_and(|find| find.session_id != id) {
+        app.navigation_sidebar.session_find = None;
+    }
     app.session_state.active_session_id = Some(id.clone());
     crate::app::message::chat::stream::focus_pending_confirmation_for_session(app, &id);
     app.session_state.files = app
@@ -172,7 +182,7 @@ pub(crate) fn open_project_session(
             queued,
             media,
             publication,
-            iced::Task::done(Message::Chat(crate::app::message::ChatMessage::LoadInputPanelTodos)),
+            iced::Task::done(Message::Chat(Box::new(crate::app::message::ChatMessage::LoadInputPanelTodos))),
         ]);
     }
 
@@ -237,7 +247,7 @@ pub(crate) fn open_project_session(
         history_load_task,
         media,
         publication,
-        iced::Task::done(Message::Chat(crate::app::message::ChatMessage::LoadInputPanelTodos)),
+        iced::Task::done(Message::Chat(Box::new(crate::app::message::ChatMessage::LoadInputPanelTodos))),
     ])
 }
 
@@ -290,12 +300,12 @@ fn request_session_navigation(app: &mut App, path: String, id: String) -> iced::
             session_open::resolve_navigation(&client, id, cached, path).await
         },
         move |result| {
-            Message::Project(ProjectMessage::SessionNavigationResolved {
+            Message::Project(Box::new(ProjectMessage::SessionNavigationResolved {
                 generation,
                 from_project: from_project.clone(),
                 from_session: from_session.clone(),
                 result,
-            })
+            }))
         },
     )
 }
@@ -363,6 +373,25 @@ fn take_project_tab_session(
 }
 
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
+    match message {
+        ProjectMessage::CodeProjectsSearchToggled => {
+            let search = &mut app.navigation_mode.code_projects_menu_search;
+            if search.take().is_some() {
+                return Some(iced::Task::none());
+            }
+            *search = Some(String::new());
+            return Some(iced::widget::operation::focus(
+                desktop_workspace::views::project::components::projects_list::SEARCH_INPUT_ID,
+            ));
+        }
+        ProjectMessage::CodeProjectsSearchChanged(query) => {
+            if let Some(search) = &mut app.navigation_mode.code_projects_menu_search {
+                *search = query;
+            }
+            return Some(iced::Task::none());
+        }
+        _ => {}
+    }
     use desktop_workspace::project_message::session::overlay;
     let overlay_event = match &message {
         ProjectMessage::OpenRecentPressed(path) => Some(overlay::Event::Open(path.clone())),
@@ -380,9 +409,12 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         #[cfg(not(target_arch = "wasm32"))]
         let picker_open = picker_open
             || crate::app::workbench_projects::workspace_picker_open_at(app, false);
+        #[cfg(not(target_arch = "wasm32"))]
+        let rail_was_open = app.navigation_mode.code_projects_menu_open;
         let effects = overlay::update(
             &mut overlay::State {
                 code_menu: &mut app.navigation_mode.code_projects_menu_open,
+                code_menu_search: &mut app.navigation_mode.code_projects_menu_search,
                 hovered: &mut app.workspace_state.hovered_recent_project,
                 menu_id: &mut app.workspace_state.session_menu_id,
                 menu_anchor: &mut app.workspace_state.session_menu_anchor,
@@ -393,6 +425,10 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             event,
         );
         let mut tasks = Vec::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        if rail_was_open != app.navigation_mode.code_projects_menu_open {
+            tasks.push(crate::app::workbench_projects::rail_picker_changed(app));
+        }
         for effect in effects {
             match effect {
                 overlay::Effect::ResetPicker => reset_new_session_picker_state(app),
@@ -509,6 +545,16 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             });
             Some(iced::Task::batch([lists, reopen]))
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        ProjectMessage::ProjectModifiedTimeLoaded { project_path, modified_ms } => {
+            if app.navigation_tabs.project_path.as_deref() == Some(project_path.as_str())
+                && app.workspace_state.project_is_git_repo
+                && app.workspace_state.project_updated_at_ms.is_none()
+            {
+                app.workspace_state.project_updated_at_ms = Some(modified_ms);
+            }
+            Some(iced::Task::none())
+        }
         ProjectMessage::ProjectInfoLoaded(res) => {
             if let Ok(loaded) = res {
                 let Some(completed) = session_open::complete_project(
@@ -530,10 +576,20 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 app.workspace_state.project_is_git_repo = completed.is_git_repo;
                 app.workspace_state.project_id = Some(completed.id);
                 #[cfg(not(target_arch = "wasm32"))]
-                if !app.workbench_projects.catalog()
-                    .is_some_and(|projects| projects.contains_key(&loaded.project_path))
                 {
-                    return Some(crate::app::workbench_projects::refresh_catalog(app, false));
+                    let modified =
+                        crate::app::message::project::helpers::load_missing_project_time(app);
+                    if !app
+                        .workbench_projects
+                        .catalog()
+                        .is_some_and(|projects| projects.contains_key(&loaded.project_path))
+                    {
+                        return Some(iced::Task::batch([
+                            modified,
+                            crate::app::workbench_projects::refresh_catalog(app, false),
+                        ]));
+                    }
+                    return Some(modified);
                 }
             }
             Some(iced::Task::none())
@@ -578,10 +634,10 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 iced::Task::perform(
                     async move { load_project_worktree_picker_options(&project_path_clone).await },
                     move |res| {
-                        Message::Project(ProjectMessage::ProjectCreateSessionPickerLoaded {
+                        Message::Project(Box::new(ProjectMessage::ProjectCreateSessionPickerLoaded {
                             project_path,
                             options: res,
-                        })
+                        }))
                     },
                 ),
             ]))
@@ -659,7 +715,7 @@ fn update_lists(app: &mut App, event: ListEvent) -> iced::Task<Message> {
                     async move {
                         list_gateway_project_sessions(&client?, &project_path).await
                     },
-                    move |result| Message::Project(ProjectMessage::ProjectSessionsLoaded(generation, path, result)),
+                    move |result| Message::Project(Box::new(ProjectMessage::ProjectSessionsLoaded(generation, path, result))),
                 ));
             }
         }

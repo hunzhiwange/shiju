@@ -93,10 +93,7 @@ pub fn sync_lsp_for_path(
         let Some(manager) = lsp_manager.as_mut() else {
             return false;
         };
-        if let Some(project_path) = project_path.as_deref() {
-            manager.prestart_for_project(project_path);
-        }
-
+        // Only start the language service required by this editor.
         match manager.get_or_create(language.server_key, &root_uri) {
             Ok(client) => {
                 tab.editor.attach_lsp(client, LspDocument::new(uri.clone(), language.language_id));
@@ -163,11 +160,6 @@ pub fn enable_lsp(
 ) {
     (*lsp_disabled) = false;
     set_lsp_status(lsp_status, lsp_status_message, "LSP 已启用", vec![]);
-    if let (Some(manager), Some(project_path)) =
-        (lsp_manager.as_mut(), project_path.as_deref())
-    {
-        manager.prestart_for_project(project_path);
-    }
     if let Some(path) = active_preview_path.clone() {
         let _ = sync_lsp_for_path(lsp_disabled, lsp_manager, lsp_status, lsp_status_message, notifications, preview_tabs, project_path, &path);
     }
@@ -261,6 +253,7 @@ pub fn file_uri_to_path(uri: &str) -> Option<String> {
     uri.strip_prefix("file://").map(|path| path.replace("%20", " "))
 }
 
+/// Return deferred file jumps and whether the overlay or status changed.
 pub fn drain_lsp_events(
     active_preview_path: &mut Option<String>,
     lsp_events: &mut Option<std::sync::mpsc::Receiver<LspEvent>>,
@@ -275,12 +268,13 @@ pub fn drain_lsp_events(
     notifications: &mut Notifications,
     pending_preview_goto: &mut Option<(String, usize, usize)>,
     preview_tabs: &mut Vec<PreviewTab>,
-) -> Vec<String> {
+) -> (Vec<String>, bool) {
     let Some(receiver) = lsp_events.take() else {
-        return Vec::new();
+        return (Vec::new(), false);
     };
 
     let mut jump_tasks = Vec::new();
+    let mut changed = false;
 
     loop {
         match receiver.try_recv() {
@@ -292,8 +286,12 @@ pub fn drain_lsp_events(
                         lsp_overlay.hover_visible
                     );
                     if text.trim().is_empty() {
+                        changed |= lsp_overlay.hover_visible;
                         clear_lsp_hover(lsp_hover_anchor, lsp_hover_hide_deadline, lsp_hover_pending, lsp_overlay, lsp_overlay_path);
                     } else {
+                        changed |= !lsp_overlay.hover_visible
+                            || lsp_overlay.hover_text.as_ref() != Some(&text)
+                            || lsp_overlay_path.as_deref() != active_preview_path.as_deref();
                         lsp_overlay.show_hover(text);
                         (*lsp_hover_hide_deadline) = None;
                         (*lsp_overlay_path) = active_preview_path.clone();
@@ -315,7 +313,11 @@ pub fn drain_lsp_events(
                         })
                         .unwrap_or(iced::Point::new(4.0, 4.0));
 
+                    // A visible replacement may change server-supplied icons or details
+                    // even when all displayed labels match.
+                    let was_visible = lsp_overlay.completion_visible;
                     lsp_overlay.set_completion_items(items, position);
+                    changed |= was_visible || lsp_overlay.completion_visible;
 
                     if let Some(path) = active_preview_path.clone()
                         && let Some(tab) =
@@ -346,23 +348,30 @@ pub fn drain_lsp_events(
                 LspEvent::Progress { token, server_key, title, message, percentage, done } => {
                     if done {
                         if let Some(map) = lsp_progress.get_mut(&server_key) {
-                            map.remove(&token);
+                            changed |= map.remove(&token).is_some();
                             if map.is_empty() {
                                 lsp_progress.remove(&server_key);
                             }
                         }
+                        let previous_status = lsp_status.take();
                         set_lsp_status(
                             lsp_status, lsp_status_message,
                             "%s 就绪",
                             vec![server_key.into()],
                         );
+                        changed |= *lsp_status != previous_status;
                     } else {
+                        let status = format!("{} {}", server_key, title);
+                        let entries = lsp_progress.entry(server_key).or_default();
+                        changed |= lsp_status.as_ref() != Some(&status)
+                            || entries.get(&token).is_none_or(|old| {
+                                old.title != title
+                                    || old.message != message
+                                    || old.percentage != percentage
+                            });
                         (*lsp_status_message) = None;
-                        (*lsp_status) = Some(format!("{} {}", server_key, title));
-                        (*lsp_progress)
-                            .entry(server_key)
-                            .or_default()
-                            .insert(token, super::LspProgress { title, message, percentage });
+                        (*lsp_status) = Some(status);
+                        entries.insert(token, super::LspProgress { title, message, percentage });
                     }
                 }
                 LspEvent::Log { server_key: _, message } => {
@@ -380,7 +389,7 @@ pub fn drain_lsp_events(
         }
     }
 
-    jump_tasks
+    (jump_tasks, changed)
 }
 
 pub fn focus_hover_overlay<Message: Send + 'static>() -> Task<Message> {

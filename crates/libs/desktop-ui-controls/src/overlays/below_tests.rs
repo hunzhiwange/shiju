@@ -42,6 +42,7 @@ fn below_overlay_new_sets_hidden_defaults() {
     assert!(overlay.snap_within_viewport);
     assert!(overlay.on_close.is_none());
     assert!(overlay.capture_outside_click);
+    assert!(!overlay.pass_through_hover);
 }
 
 #[test]
@@ -51,9 +52,11 @@ fn below_overlay_builder_updates_all_flags() {
         .gap(9.0)
         .snap_within_viewport(false)
         .capture_outside_click(false)
+        .pass_through_hover()
         .on_close(TestMessage::Close);
 
     assert!(overlay.show);
+    assert!(overlay.pass_through_hover);
     assert_eq!(overlay.gap, 9.0);
     assert!(!overlay.snap_within_viewport);
     assert_eq!(overlay.on_close, Some(TestMessage::Close));
@@ -705,9 +708,8 @@ fn overlay_element_update_non_mouse_event_does_not_close() {
 fn below_overlay_blocks_hover_through_empty_menu_space_with_a_submenu_open() {
     let viewport = Rectangle::with_size(Size::new(300.0, 200.0));
     for capture_outside_click in [true, false] {
-        let menu = SideOverlay::new(fixed_el(100.0, 60.0), fixed_el(70.0, 40.0))
-            .show(true)
-            .gap(4.0);
+        let menu =
+            SideOverlay::new(fixed_el(100.0, 60.0), fixed_el(70.0, 40.0)).show(true).gap(4.0);
         let mut overlay = BelowOverlay::new(fixed_el(64.0, 24.0), menu)
             .show(true)
             .gap(4.0)
@@ -719,9 +721,15 @@ fn below_overlay_blocks_hover_through_empty_menu_space_with_a_submenu_open() {
             &(),
             &layout::Limits::new(Size::ZERO, viewport.size()),
         );
-        let mut popup =
-            Widget::overlay(&mut overlay, &mut tree, Layout::new(&node), &(), &viewport, Vector::ZERO)
-                .expect("shown popup");
+        let mut popup = Widget::overlay(
+            &mut overlay,
+            &mut tree,
+            Layout::new(&node),
+            &(),
+            &viewport,
+            Vector::ZERO,
+        )
+        .expect("shown popup");
         let popup_node = popup.as_overlay_mut().layout(&(), viewport.size());
         let interaction = |position| {
             popup.as_overlay().mouse_interaction(
@@ -771,7 +779,6 @@ fn overlay_element_draw_works() {
     let style = renderer::Style::default();
 
     oe.as_overlay().draw(&mut renderer, &theme, &style, overlay_layout, mouse::Cursor::Unavailable);
-
 }
 
 #[test]

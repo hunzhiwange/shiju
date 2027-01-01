@@ -18,7 +18,7 @@ pub(crate) fn update(app: &mut App, message: ShijuAppsMessage) -> Task<Message> 
         client: crate::app::config::gateway_client(),
         effects: Vec::new(),
     };
-    let task = desktop_apps_ui::shiju_apps::update(&mut input, message).map(Message::ShijuApps);
+    let task = desktop_apps_ui::shiju_apps::update(&mut input, message).map(|msg| Message::ShijuApps(Box::new(msg)));
     let effects = input.effects;
     let mut tasks = vec![task];
     for effect in effects {

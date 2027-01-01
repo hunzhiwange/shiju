@@ -19,7 +19,8 @@ mod work_view_prefs;
 
 pub(crate) use helpers::{
     next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope,
-    resolve_task_board_scheduler_scope_with_client, sync_task_logs_editor,
+    resolve_task_board_scheduler_scope_with_client, sync_task_board_gateway_snapshot,
+    sync_task_logs_editor,
 };
 pub use message::TaskBoardMessage;
 pub(crate) use message::WorktreePoolMaintenanceOutcome;
@@ -29,6 +30,8 @@ pub(crate) use update::{
 };
 pub(in crate::app) use work_view_prefs::filter as work_filter_draft;
 pub use update::update;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use update::home_project;
 pub(crate) use update::accepts_task_mode_selection;
 pub(in crate::app) use update::project_lead_member;
 #[cfg(not(target_arch = "wasm32"))]
@@ -52,6 +55,12 @@ pub(in crate::app) async fn fetch_task_attachment(
 }
 
 pub(crate) const TAB_ID: &str = "task_board";
+
+impl crate::app::App {
+    pub(crate) fn task_board_active(&self) -> bool {
+        crate::app::resource_tabs::apps::content_screen(self) == crate::app::Screen::TaskBoard
+    }
+}
 
 pub(in crate::app) fn attachment_link(input: &str) -> Option<String> {
     let value = input.trim();

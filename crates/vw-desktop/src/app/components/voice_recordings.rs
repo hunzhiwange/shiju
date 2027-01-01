@@ -17,5 +17,5 @@ fn map(event: desktop_voice_ui::components::voice_recordings::Event) -> Message 
         Ui::Retry(id) => Event::Retry(id), Ui::Delete(id) => Event::Delete(id), Ui::Stop => Event::Stop,
         Ui::Apply => Event::Apply, Ui::Dismiss => Event::Dismiss,
     };
-    Message::Voice(crate::app::message::voice::Event::Recordings(event))
+    Message::Voice(Box::new(crate::app::message::voice::Event::Recordings(event)))
 }

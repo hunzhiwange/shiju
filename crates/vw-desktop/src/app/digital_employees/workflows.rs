@@ -217,7 +217,7 @@ impl List {
 }
 
 pub(super) fn message(event: ListEvent) -> Message {
-    Message::DigitalEmployees(Event::Workflows(event))
+    Message::DigitalEmployees(Box::new(Event::Workflows(event)))
 }
 
 pub(super) fn update(app: &mut App, event: ListEvent) -> Task<Message> {

@@ -7,7 +7,7 @@ pub(crate) use desktop_settings_security::computer_control_update::Event;
 #[path = "computer_control_permission_guide.rs"]
 mod permission_guide;
 
-pub(crate) fn message(event: Event) -> Message { Message::Settings(SettingsMessage::ComputerControl(event)) }
+pub(crate) fn message(event: Event) -> Message { Message::Settings(Box::new(SettingsMessage::ComputerControl(event))) }
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     let endpoint = crate::app::config::gateway_client_endpoint();
     #[cfg(target_os = "macos")]

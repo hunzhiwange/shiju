@@ -152,7 +152,7 @@ fn save(path: &Path, project: &str, mut prefs: ProjectPrefs) -> Result<(), deskt
 }
 
 pub(super) fn save_work_display(app: &mut App) -> iced::Task<Message> {
-    let Some(project) = app.navigation_tabs.project_path.as_deref() else {
+    let Some(project) = app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() else {
         return iced::Task::none();
     };
     let Some(display) = app.task_board.remember_work_display() else {
@@ -232,7 +232,7 @@ pub(super) fn set_task_viewer(
 }
 
 pub(super) fn record_task_view(app: &mut App, id: &str) -> iced::Task<Message> {
-    let Some(project) = app.navigation_tabs.project_path.as_deref() else {
+    let Some(project) = app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() else {
         return iced::Task::none();
     };
     let board = &app.task_board;
@@ -442,7 +442,7 @@ pub(in crate::app) fn filter(app: &App) -> Result<WorkViewFilter, desktop_i18n::
 }
 
 pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::Task<Message>> {
-    let project = app.navigation_tabs.project_path.clone()?;
+    let project = app.resource_tabs.boards.project(&app.navigation_tabs).clone()?;
     let path = match crate::app::project_dirs() {
         Some(dirs) => dirs.config_dir().join("work_views.json"),
         None => return Some(app.show_localized_toast(crate::app::state::ToastKind::Error, "无法定位工作视图配置目录", vec![])),

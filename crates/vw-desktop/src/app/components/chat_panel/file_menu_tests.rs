@@ -49,7 +49,7 @@ async fn open_item_appears_above_default_app_and_emits_open_editor_in_all_locale
         (DesktopLocale::English, "View", "Open", "Open in default app"),
     ] {
         app.general_settings.desktop_locale = locale;
-        let element = view(&app, |action| Message::Chat(ChatMessage::FileMenuAction(action)), None);
+        let element = view(&app, |action| Message::Chat(Box::new(ChatMessage::FileMenuAction(action))), None);
         let mut ui: UserInterface<'_, Message, Theme, Renderer> =
             UserInterface::build(element, Size::new(400.0, 480.0), Cache::new(), &mut renderer);
         let mut positions = Geometry::default();
@@ -74,7 +74,7 @@ async fn open_item_appears_above_default_app_and_emits_open_editor_in_all_locale
         );
         assert!(matches!(
             messages.as_slice(),
-            [Message::Chat(ChatMessage::FileMenuAction(Action::OpenEditor))]
-        ));
+            [Message::Chat(__inner)]
+         if matches!(__inner.as_ref(), ChatMessage::FileMenuAction(Action::OpenEditor))));
     }
 }

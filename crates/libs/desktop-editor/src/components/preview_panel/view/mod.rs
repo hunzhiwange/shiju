@@ -28,6 +28,7 @@ pub mod menus;
 #[derive(Debug, Clone)]
 pub enum MenuMessage {
     ContextMenuCopy, ContextMenuCut, ContextMenuPaste, ContextMenuDelete,
+    AddNote(desktop_ui_controls::text_editor_context_menu::NoteTarget),
     InsertSelected, InsertSelectionPositions, Navigate { full_path: String, is_dir: bool },
 }
 pub mod content;

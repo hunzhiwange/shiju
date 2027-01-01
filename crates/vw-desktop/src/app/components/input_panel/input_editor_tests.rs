@@ -35,8 +35,9 @@ async fn terminal_focus_composer_does_not_capture_terminal_paste_or_enter() {
             .await
             .expect("renderer");
     let mut element: Element<'_, Message> = iced::widget::column![
-        iced::widget::container(build_input_editor(&app, &app.session_state.input_editor, false, false))
-            .height(100),
+        iced::widget::container(build_input_editor(
+            &app, super::ComposerPane::active(&app), false, Vec::new(),
+        )).height(100),
         iced::widget::container(crate::app::components::terminal_panel::view(&app)).height(300),
     ]
     .into();
@@ -91,9 +92,12 @@ async fn terminal_focus_composer_does_not_capture_terminal_paste_or_enter() {
         messages
             .into_iter()
             .filter_map(|message| match message {
-                Message::Terminal(message::TerminalMessage::Event(
-                    iced_term::Event::BackendCall(_, command),
-                )) => Some(command),
+                Message::Terminal(terminal) => match *terminal {
+                    message::TerminalMessage::Event(iced_term::Event::BackendCall(_, command)) => {
+                        Some(command)
+                    }
+                    _ => None,
+                },
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -120,6 +124,6 @@ async fn terminal_focus_composer_does_not_capture_terminal_paste_or_enter() {
     assert!(
         messages
             .iter()
-            .any(|message| matches!(message, Message::Chat(message::ChatMessage::SendPressed)))
+            .any(|message| matches!(message, Message::Chat(__inner) if matches!(__inner.as_ref(), message::ChatMessage::SendPressed)))
     );
 }

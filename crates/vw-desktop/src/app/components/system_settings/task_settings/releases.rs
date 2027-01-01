@@ -196,7 +196,7 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
         let board = &mut app.task_board;
         let generation =
             if changed { next_agent_scheduler_status_generation() } else { request_id };
-        if app.navigation_tabs.project_path.as_ref() == Some(&project_path)
+        if app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() == Some(&project_path)
             && generation >= board.task_releases_generation
         {
             board.task_releases.clone_from(&catalog.releases);
@@ -442,7 +442,7 @@ fn valid(draft: &Draft) -> bool {
 }
 
 fn message(event: Event) -> Message {
-    Message::TaskReleaseSettings(event)
+    Message::TaskReleaseSettings(Box::new(event))
 }
 
 pub(super) fn view(app: &App) -> Element<'_, Message> {
@@ -669,7 +669,7 @@ pub(in crate::app) fn overlay<'a>(
         Target::Task(_, _) => &board.task_board_tasks,
         Target::Settings => &[],
     };
-    if app.navigation_tabs.project_path.as_deref() == state.project_path.as_deref() {
+    if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == state.project_path.as_deref() {
         owners.extend(board.work_viewer_id.iter().cloned());
     }
     owners.extend(tasks.iter().filter_map(|task| optional_input(&task.assignee)));
@@ -735,11 +735,12 @@ pub(in crate::app) fn overlay<'a>(
         }),
         settings_responsive_row(i18n.__("描述"), "", move || {
             let input = settings_text_editor(&draft.description).height(82);
-            if enabled {
+            let input = if enabled {
                 input.on_action(|action| message(Event::Description(action)))
             } else {
                 input
-            }
+            };
+            desktop_ui_controls::selectable_text::with_text_area_menu(i18n, &draft.description, input)
         }),
     ]
     .spacing(8);

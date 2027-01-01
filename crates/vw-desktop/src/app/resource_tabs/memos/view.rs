@@ -200,12 +200,12 @@ fn batch(command: BatchCommand) -> Message {
     send(Action::Batch(command))
 }
 
-fn actions(state: &State, single: Option<usize>) -> Vec<note_batch::Item> {
+fn actions(state: &State, pane: &Editor, single: Option<usize>) -> Vec<note_batch::Item> {
     let pinned = single.map_or_else(
-        || state.batch.selected.iter().all(|&i| state.book.notes[i].placement.pinned),
+        || pane.batch.selected.iter().all(|&i| state.book.notes[i].placement.pinned),
         |i| state.book.notes[i].placement.pinned,
     );
-    let mut items = if state.trash {
+    let mut items = if pane.trash {
         vec![(
             Icon::ArrowCounterClockwise,
             "恢复",
@@ -219,21 +219,21 @@ fn actions(state: &State, single: Option<usize>) -> Vec<note_batch::Item> {
                 send(single.map_or(Action::BatchPin(!pinned), Action::ListPin)),
             ),
             (
-                if state.archive { Icon::ArrowCounterClockwise } else { Icon::Archive },
-                if state.archive { "取消归档" } else { "归档" },
+                if pane.archive { Icon::ArrowCounterClockwise } else { Icon::Archive },
+                if pane.archive { "取消归档" } else { "归档" },
                 send(single.map_or(Action::BatchArchive, Action::Archive)),
             ),
         ]
     };
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(index) = single.filter(|_| !state.trash) {
+    if let Some(index) = single.filter(|_| !pane.trash) {
         let label =
             if state.window_id(index).is_some() { "从桌面隐藏" } else { "显示在桌面" };
         items.push((Icon::Monitor, label, send(Action::DesktopRow(index))));
     }
     items.push((
         Icon::Trash,
-        if state.trash { "永久删除" } else { "移到回收站" },
+        if pane.trash { "永久删除" } else { "移到回收站" },
         send(single.map_or(Action::Batch(BatchCommand::Delete), Action::DeleteRow)),
     ));
     if let Some(index) = single {
@@ -242,11 +242,11 @@ fn actions(state: &State, single: Option<usize>) -> Vec<note_batch::Item> {
     items
 }
 
-fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
+fn sidebar(state: &State, pane: &Editor, i18n: I18n, compact: bool, width: f32) -> View<'static> {
     let mut header = row![
-        text(i18n.__(if state.trash {
+        text(i18n.__(if pane.trash {
             "回收站"
-        } else if state.archive {
+        } else if pane.archive {
             "已归档"
         } else {
             "备忘录"
@@ -270,7 +270,7 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
         header = header.push(tool(Icon::X, i18n.__("关闭"), Action::ToggleList(true), false));
     }
     let mut search = stack![
-        settings_text_input(i18n.__("搜索备忘录"), &state.query)
+        settings_text_input(i18n.__("搜索备忘录"), &pane.query)
             .padding(Padding::from(SETTINGS_CONTROL_PADDING).left(34).right(32))
             .on_input(|value| send(Action::Search(value)))
             .style(|theme, status| {
@@ -280,22 +280,22 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
             }),
         container(icon(Icon::Search, false)).padding([0, 10]).center_y(Length::Fill)
     ];
-    if !state.query.is_empty() {
+    if !pane.query.is_empty() {
         search = search.push(
             container(tool(Icon::X, i18n.__("清空搜索"), Action::Search(String::new()), false))
                 .align_right(Length::Fill)
                 .center_y(Length::Fill),
         );
     }
-    let query = state.query.trim().to_lowercase();
+    let query = pane.query.trim().to_lowercase();
     let mut list = column![].spacing(3).padding([0, 7]);
-    let visible = state.visible();
+    let visible = state.visible_in(pane);
     for &index in &visible {
         let note = &state.book.notes[index];
-        let selected = if state.batch.active {
-            state.batch.selected.contains(&index)
+        let selected = if pane.batch.active {
+            pane.batch.selected.contains(&index)
         } else {
-            state.main.selected == index
+            pane.selected == index
         };
         let doc = state.document(index);
         let (title, preview) = summary(note, doc, i18n);
@@ -305,7 +305,7 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
         };
         let item = column![
             row![
-                state.batch.active.then(|| icon(
+                pane.batch.active.then(|| icon(
                     if selected { Icon::CheckSquare } else { Icon::Square },
                     selected
                 )),
@@ -325,14 +325,14 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
         ]
         .spacing(5);
         let item = container(item).padding([10, 11]).width(Length::Fill);
-        let item = if state.batch.active {
+        let item = if pane.batch.active {
             button(item).on_press(batch(BatchCommand::Toggle(index)))
         } else {
             button(
                 iced::widget::mouse_area(item)
                     .on_press(send(Action::PressRow(index)))
                     .on_release(send(Action::ReleaseRow(index)))
-                    .interaction(if state.pressed.is_some() {
+                    .interaction(if pane.pressed.is_some() {
                         iced::mouse::Interaction::Grabbing
                     } else {
                         iced::mouse::Interaction::Pointer
@@ -345,12 +345,12 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
         .style(move |theme, status| quiet(theme, status, selected));
         list = list.push(note_batch::menu(
             item.into(),
-            state.menu.filter(|(row, _)| *row == index).map(|(_, point)| point),
+            pane.menu.filter(|(row, _)| *row == index).map(|(_, point)| point),
             move |point| send(Action::ListMenu(Some((index, point)))),
             send(Action::ListMenu(None)),
             i18n,
             batch,
-            || actions(state, (!state.batch.active).then_some(index)),
+            || actions(state, pane, (!pane.batch.active).then_some(index)),
         ));
     }
     if visible.is_empty() {
@@ -358,7 +358,7 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
             container(
                 text(i18n.__(if !query.is_empty() {
                     "没有匹配项"
-                } else if state.trash {
+                } else if pane.trash {
                     "回收站是空的"
                 } else {
                     "没有备忘录"
@@ -376,34 +376,37 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
     let list = iced::widget::mouse_area(list)
         .on_exit(send(Action::CancelRowDrag))
         .on_release(send(Action::CancelRowDrag));
-    let folder = |kind, label: &'static str, action, selected| {
+    let folder = |kind, label: &'static str, action, selected| -> View<'static> {
+        let label = i18n.__(label);
+        if width < 256.0 {
+            return tool(kind, label, action, selected);
+        }
         button(
-            row![icon(kind, selected), text(i18n.__(label)).size(12)]
+            row![icon(kind, selected), text(label).size(12)]
                 .spacing(4)
                 .align_y(Alignment::Center),
         )
         .padding([5, 6])
         .style(move |theme, status| quiet(theme, status, selected))
         .on_press(send(action))
+        .into()
     };
     container(column![
         container(header).padding([0, 7]),
         row![
-            folder(Icon::FileText, "备忘录", Action::BrowseMain, !state.archive && !state.trash),
-            folder(Icon::Archive, "已归档", Action::BrowseArchive, state.archive),
-            folder(Icon::Trash, "回收站", Action::BrowseTrash, state.trash),
+            folder(Icon::FileText, "备忘录", Action::BrowseMain, !pane.archive && !pane.trash),
+            folder(Icon::Archive, "已归档", Action::BrowseArchive, pane.archive),
+            folder(Icon::Trash, "回收站", Action::BrowseTrash, pane.trash),
         ]
         .spacing(4)
-        .padding([4, 12])
-        .wrap()
-        .vertical_spacing(4),
+        .padding([4, 12]),
         container(search).padding([0, 12]),
-        (!state.batch.confirming).then(|| {
-            container(state.batch.toolbar(
+        (!pane.batch.confirming).then(|| {
+            container(pane.batch.toolbar(
                 i18n,
                 batch,
-                actions(state, None),
-                state.trash,
+                actions(state, pane, None),
+                pane.trash,
                 visible.len(),
             ))
             .padding([4, 10])
@@ -563,7 +566,7 @@ fn editor<'a>(
     .align_y(Alignment::Center)
     .padding([0, 10])
     .height(50);
-    if !floating && (compact || state.collapsed) && width >= 375.0 {
+    if !floating && (compact || pane.collapsed) && width >= 375.0 {
         header = header
             .push(tool(Icon::PencilSquare, i18n.__("新建文字备忘录"), Action::Create(false), false))
             .push(tool(Icon::Table, i18n.__("新建表格备忘录"), Action::Create(true), false));
@@ -607,8 +610,8 @@ fn editor<'a>(
                 };
                 preview.into()
             } else {
-                let anchor = pane.selection_anchor.filter(|_| pane.confirmation.is_none());
-                let toolbar = markdown::memo_bar(&pane.toolbar, i18n, anchor.is_none());
+                let anchor = pane.toolbar.selection_anchor.filter(|_| pane.confirmation.is_none());
+                let toolbar = markdown::fixed_bar(&pane.toolbar, markdown::Target::Memo, i18n);
                 let count = if width >= 335.0 { progress(doc) } else { None };
                 let tools = row![toolbar, count].align_y(Alignment::Center).spacing(8);
                 second = Some(container(tools).padding([4, 18]).width(Length::Fill));
@@ -632,43 +635,21 @@ fn editor<'a>(
                     &pane.editor,
                     pane.selected,
                 );
-                let observer = shortcuts::Shortcuts::TextSelection { visible: anchor.is_some() };
-                let field = stack![field, Element::new(observer)];
                 let context = pane.toolbar.menu == markdown::Menu::SelectionContext;
-                let panel: View<'_> = if anchor.is_some() {
-                    let formats = markdown::format_bar(&pane.toolbar, markdown::Target::Memo, i18n);
-                    let mut items = column![formats].spacing(4);
-                    if context {
-                        items = items.push(rule::horizontal(1)).push(selection_actions(pane, i18n));
-                    }
-                    container(items)
-                        .width(236)
-                        .padding(6)
-                        .style(crate::app::components::system_settings_common::settings_modal_card_style)
-                        .into()
-                } else {
-                    Space::new().into()
-                };
-                let mut point = anchor.unwrap_or(iced::Point::ORIGIN);
-                // Eight 28px controls with 6px padding. Leave room for the selected line.
-                point.x -= 118.0;
-                let above = if context { 135.0 } else { 66.0 };
-                point.y += if point.y >= above { -above } else { 26.0 };
-                desktop_ui_controls::overlays::PointBelowOverlay::new(field, panel)
-                    .show(anchor.is_some())
-                    .anchor(point)
-                    .snap_within_target_bounds(true)
-                    .close_on_target_click(true)
-                    .capture_outside_click(false)
-                    .on_close(send(Action::SelectionBar(None)))
-                    .on_key_press(|key, _| {
-                        matches!(
-                            key,
-                            iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
-                        )
-                        .then(|| send(Action::SelectionBar(None)))
-                    })
-                    .into()
+                crate::app::components::markdown_editor::selection_bar(
+                    field,
+                    anchor,
+                    context,
+                    || {
+                        let formats = markdown::format_bar(&pane.toolbar, markdown::Target::Memo, i18n);
+                        let mut items = column![formats].spacing(4);
+                        if context {
+                            items = items.push(rule::horizontal(1)).push(selection_actions(pane, i18n));
+                        }
+                        items.into()
+                    },
+                    |point| send(Action::Format(markdown::Command::SelectionBar(point))),
+                )
             }
         }
         Body::Sheet(sheet) => {
@@ -737,8 +718,9 @@ fn editor<'a>(
         .into()
 }
 
-pub(in crate::app::resource_tabs) fn view(app: &App) -> View<'_> {
+pub(in crate::app::resource_tabs) fn view(app: &App, id: u64) -> View<'_> {
     let state = &app.resource_tabs.memos;
+    let pane = state.tabs.get(&state.main, id);
     let i18n = I18n::new(app.general_settings.desktop_locale);
     match state.status {
         Status::LoadFailed => {
@@ -767,20 +749,20 @@ pub(in crate::app::resource_tabs) fn view(app: &App) -> View<'_> {
     }
     let base = responsive(move |size| {
         let compact = size.width < 650.0;
-        let empty = !state.in_folder(state.main.selected);
-        if compact && (state.show_list || empty) {
-            return sidebar(state, i18n, true);
+        let empty = !state.in_pane_folder(pane, pane.selected);
+        if compact && (pane.show_list || empty) {
+            return sidebar(state, pane, i18n, true, size.width);
         }
-        if !empty && (compact || state.collapsed) {
-            return editor(state, &state.main, i18n, compact, size, &app.appearance.app_theme);
+        if !empty && (compact || pane.collapsed) {
+            return editor(state, pane, i18n, compact, size, &app.appearance.app_theme);
         }
         let side = (size.width * 0.215).clamp(215.0, 290.0);
         row![
-            container(sidebar(state, i18n, false)).width(side),
+            container(sidebar(state, pane, i18n, false, side)).width(side),
             rule::vertical(1),
             if empty {
                 container(
-                    text(i18n.__(if state.trash {
+                    text(i18n.__(if pane.trash {
                         "回收站是空的"
                     } else {
                         "没有备忘录"
@@ -792,7 +774,7 @@ pub(in crate::app::resource_tabs) fn view(app: &App) -> View<'_> {
             } else {
                 editor(
                     state,
-                    &state.main,
+                    pane,
                     i18n,
                     false,
                     Size::new(size.width - side - 1.0, size.height),
@@ -804,8 +786,8 @@ pub(in crate::app::resource_tabs) fn view(app: &App) -> View<'_> {
         .into()
     })
     .into();
-    if state.batch.confirming {
-        let (prompt, label) = if state.trash {
+    if pane.batch.confirming {
+        let (prompt, label) = if pane.trash {
             ("永久删除所选备忘录？", "永久删除")
         } else {
             ("将所选备忘录移到回收站？", "移到回收站")
@@ -819,8 +801,8 @@ pub(in crate::app::resource_tabs) fn view(app: &App) -> View<'_> {
             batch(BatchCommand::Confirm),
         );
     }
-    if !state.in_folder(state.main.selected) {
+    if !state.in_pane_folder(pane, pane.selected) {
         return base;
     }
-    panels::overlay(base, &state.main, &state.book.notes[state.main.selected], i18n)
+    panels::overlay(base, pane, &state.book.notes[pane.selected], i18n)
 }

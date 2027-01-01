@@ -146,7 +146,7 @@ fn project_tab_restores_its_chat_and_ignores_a_previous_visit() {
         });
     }
     let select = |app: &mut crate::app::App, id: &str| {
-        let _ = app.update(Message::View(ViewMessage::TabSelected(id.into())));
+        let _ = app.update(Message::View(Box::new(ViewMessage::TabSelected(id.into()))));
         app.session_state.session_view_cache.navigation_generation
     };
     let session = session_info("session-a", 0, 0);
@@ -165,18 +165,18 @@ fn project_tab_restores_its_chat_and_ignores_a_previous_visit() {
     let _ = select(&mut app, "b");
     assert!(app.session_state.active_session_id.is_none());
     let first_return = select(&mut app, "a");
-    let _ = app.update(Message::View(ViewMessage::GoHome));
+    let _ = app.update(Message::View(Box::new(ViewMessage::GoHome)));
     let second_return = select(&mut app, "a");
 
     let gateway_user_generation = app.session_state.gateway_user_generation;
-    let bootstrap = |generation| Message::Project(ProjectMessage::SessionBootstrapLoaded {
+    let bootstrap = |generation| Message::Project(Box::new(ProjectMessage::SessionBootstrapLoaded {
         gateway_user_generation,
         restore_tab_at_generation: Some(generation),
         project_path: Some(a.into()),
         result: Ok(vec![session.clone()]),
         previews: Default::default(),
         archived_session_ids: Default::default(),
-    });
+    }));
     let _ = app.update(bootstrap(first_return));
     assert!(app.session_state.active_session_id.is_none());
 
@@ -299,16 +299,14 @@ async fn open_requesting_session_prepares_restored_cached_state() {
         .find(|message| {
             matches!(
                 message,
-                crate::app::Message::Project(
-                    crate::app::message::project::ProjectMessage::SessionUiPrepared { .. }
-                )
-            )
+                crate::app::Message::Project(__inner)
+             if matches!(__inner.as_ref(), crate::app::message::project::ProjectMessage::SessionUiPrepared { .. }))
         })
         .expect("requesting cache should schedule local UI preparation");
     let crate::app::Message::Project(prepared) = prepared else {
         unreachable!("matched project message above");
     };
-    super::super::lifecycle::handle(&mut app, prepared);
+    super::super::lifecycle::handle(&mut app, *prepared);
 
     assert!(!app.chat_view.active_session_view_state.ui_preparing);
     assert!(app.chat_view.active_session_view_state.base_ready);
@@ -874,13 +872,13 @@ fn digital_employees_sidebar_opens_cached_chat_in_another_project_immediately() 
     app.workspace_state.project_sessions.insert(project.clone(), vec![target]);
     app.navigation_tabs.project_path = Some(home.path().join("other").to_string_lossy().into_owned());
 
-    let _ = app.update(Message::DigitalEmployees(Event::Open));
+    let _ = app.update(Message::DigitalEmployees(Box::new(Event::Open)));
     assert_eq!(app.navigation_tabs.screen, Screen::DigitalEmployees);
 
-    let _ = app.update(Message::Project(ProjectMessage::OpenProjectSessionPressed(
+    let _ = app.update(Message::Project(Box::new(ProjectMessage::OpenProjectSessionPressed(
         project.clone(),
         id.clone(),
-    )));
+    ))));
 
     let (project_tab, _) = desktop_workspace::projects::project_tab(&project);
     assert_eq!(app.navigation_tabs.screen, Screen::Project);
@@ -1188,6 +1186,26 @@ fn project_info_loaded_ignores_error_and_stale_project_result() {
     assert_eq!(app.workspace_state.project_id.as_deref(), Some("original-id"));
     assert_eq!(app.git.selected_branch.as_deref(), Some("original-branch"));
     assert_eq!(app.workspace_state.project_updated_at_ms, Some(7));
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn local_project_time_only_fills_missing_data_for_the_current_git_project() {
+    let mut app = app();
+    let loaded =
+        |path: &str, modified_ms| crate::app::message::ProjectMessage::ProjectModifiedTimeLoaded {
+            project_path: path.into(),
+            modified_ms,
+        };
+    app.navigation_tabs.project_path = Some("/current".into());
+    app.workspace_state.project_is_git_repo = true;
+    let _ = super::handle(&mut app, loaded("/old", 123));
+    assert_eq!(app.workspace_state.project_updated_at_ms, None);
+    let _ = super::handle(&mut app, loaded("/current", 234));
+    assert_eq!(app.workspace_state.project_updated_at_ms, Some(234));
+    app.workspace_state.project_updated_at_ms = Some(456);
+    let _ = super::handle(&mut app, loaded("/current", 345));
+    assert_eq!(app.workspace_state.project_updated_at_ms, Some(456));
 }
 
 #[test]
@@ -1569,7 +1587,7 @@ fn mobile_session_selection_restores_cached_history_through_desktop_entry() {
         crate::app::session::shared_chat_messages(vec![chat_message("历史会话正文")]),
         vec![Some("history-message".into())],
     );
-    let _ = app.update(crate::app::Message::View(ViewMessage::MobileSessionSelected(target.directory, target.id.clone())));
+    let _ = app.update(crate::app::Message::View(Box::new(ViewMessage::MobileSessionSelected(target.directory, target.id.clone()))));
     assert_eq!(app.session_state.active_session_id.as_deref(), Some(target.id.as_str()));
     assert_eq!(app.chat_view.chat.len(), 1);
     assert_eq!(app.chat_view.chat[0].content, "历史会话正文");

@@ -26,9 +26,30 @@ pub fn read_clipboard_for_input(
     }
 }
 
+fn contains_input_reference(text: &str) -> bool {
+    use desktop_chat_tools::state::ManualContextItem;
+    use desktop_editor::components::input_mention_highlighter::mention_ranges;
+
+    if text.contains("[[") && !ManualContextItem::parse_paste(text, |_| true).1.is_empty() {
+        return true;
+    }
+    text.contains('@') && mention_ranges(text).into_iter().any(|range| {
+        let path = &text[range.start + 1..range.end];
+        !text[..range.start].ends_with(|c: char| c.is_ascii_alphanumeric())
+            || path.contains(['/', '\\'])
+    })
+}
+
 fn clipboard_text_payload(content: Option<String>) -> ClipboardPastePayload {
     match content {
         Some(content) if !content.is_empty() => {
+            // Converting a copied chat message into a document loses its inline selections.
+            if content.len() > pasted_text_cache::PASTED_TEXT_FILE_REFERENCE_THRESHOLD_CHARS
+                && desktop_chat_tools::text_safety::is_safe_for_text_editor(&content)
+                && contains_input_reference(&content)
+            {
+                return ClipboardPastePayload::Text(content);
+            }
             match pasted_text_cache::cache_large_pasted_text(&content) {
                 Ok(Some(path)) => {
                     ClipboardPastePayload::AttachmentPath(path.to_string_lossy().into_owned())

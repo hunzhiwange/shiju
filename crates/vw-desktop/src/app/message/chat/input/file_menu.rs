@@ -48,9 +48,9 @@ pub(crate) fn execute(
     let (absolute, reference) = file_paths(&file.directory, &file.path);
     match action {
         Action::Preview => {
-            return Task::done(Message::Preview(crate::app::message::PreviewMessage::Open(
+            return Task::done(Message::Preview(Box::new(crate::app::message::PreviewMessage::Open(
                 absolute,
-            )));
+            ))));
         }
         Action::OpenEditor => {
             if file.directory.is_empty() && !Path::new(&absolute).is_absolute() {
@@ -85,7 +85,7 @@ pub(crate) fn execute(
             };
             ChatMessage::FileMenuFinished(generation, result)
         },
-        Message::Chat,
+        |msg| Message::Chat(Box::new(msg)),
     )
 }
 
@@ -166,7 +166,7 @@ pub(crate) fn save_snapshot(app: &App, path: String, content: String) -> Task<Me
     let generation = app.session_state.gateway_user_generation;
     Task::perform(
         async move { save(&path, content.as_bytes()).await.unwrap_or_else(Outcome::Failed) },
-        move |result| Message::Chat(ChatMessage::FileMenuFinished(generation, result)),
+        move |result| Message::Chat(Box::new(ChatMessage::FileMenuFinished(generation, result))),
     )
 }
 
@@ -177,7 +177,7 @@ pub(super) fn finish(app: &mut App, generation: u64, result: Outcome) -> Task<Me
     match result {
         Outcome::Text(text) => iced::clipboard::write(text),
         Outcome::GitHub(url) if url.starts_with("https://github.com/") => {
-            Task::done(Message::View(ViewMessage::OpenUrlExternal(url)))
+            Task::done(Message::View(Box::new(ViewMessage::OpenUrlExternal(url))))
         }
         Outcome::GitHub(_) => app.show_localized_toast(ToastKind::Error, "无法打开文件", vec![]),
         Outcome::Saved => app.show_localized_toast(ToastKind::Success, "文件已保存", vec![]),

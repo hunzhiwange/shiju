@@ -11,6 +11,7 @@ doctest = false
 test-support = []
 
 [dependencies]
+csv = "1.4"
 tracing = "0.1"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

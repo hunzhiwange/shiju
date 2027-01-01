@@ -21,18 +21,18 @@ pub(super) fn map(message: domain::Message) -> Message {
  use crate::app::message::ProjectMessage;
  match message {
  domain::Message::None => Message::None,
- domain::Message::ProjectCreateSession(value) => Message::Project(ProjectMessage::ProjectCreateSession(value)),
- domain::Message::ProjectCreateSessionDeleteWorktree(value) => Message::Project(ProjectMessage::ProjectCreateSessionDeleteWorktree(value)),
- domain::Message::ProjectCreateSessionDeleteWorktreeCancel => Message::Project(ProjectMessage::ProjectCreateSessionDeleteWorktreeCancel),
- domain::Message::ProjectCreateSessionDeleteWorktreeConfirmed => Message::Project(ProjectMessage::ProjectCreateSessionDeleteWorktreeConfirmed),
- domain::Message::ProjectCreateSessionDeleteWorktreeForceConfirmed => Message::Project(ProjectMessage::ProjectCreateSessionDeleteWorktreeForceConfirmed),
- domain::Message::ProjectCreateSessionPicked{ project_path, directory } => Message::Project(ProjectMessage::ProjectCreateSessionPicked{ project_path, directory }),
- domain::Message::ProjectCreateSessionPickerClose => Message::Project(ProjectMessage::ProjectCreateSessionPickerClose),
- domain::Message::ProjectCreateSessionResetWorktree(value) => Message::Project(ProjectMessage::ProjectCreateSessionResetWorktree(value)),
- domain::Message::ProjectCreateSessionResetWorktreeCancel => Message::Project(ProjectMessage::ProjectCreateSessionResetWorktreeCancel),
- domain::Message::ProjectCreateSessionResetWorktreeConfirmed => Message::Project(ProjectMessage::ProjectCreateSessionResetWorktreeConfirmed),
- domain::Message::ProjectCreateSessionWorktree(value) => Message::Project(ProjectMessage::ProjectCreateSessionWorktree(value)),
- domain::Message::ProjectCreateSessionWorktreeNameChanged(value) => Message::Project(ProjectMessage::ProjectCreateSessionWorktreeNameChanged(value)),
+ domain::Message::ProjectCreateSession(value) => Message::Project(Box::new(ProjectMessage::ProjectCreateSession(value))),
+ domain::Message::ProjectCreateSessionDeleteWorktree(value) => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionDeleteWorktree(value))),
+ domain::Message::ProjectCreateSessionDeleteWorktreeCancel => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionDeleteWorktreeCancel)),
+ domain::Message::ProjectCreateSessionDeleteWorktreeConfirmed => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionDeleteWorktreeConfirmed)),
+ domain::Message::ProjectCreateSessionDeleteWorktreeForceConfirmed => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionDeleteWorktreeForceConfirmed)),
+ domain::Message::ProjectCreateSessionPicked{ project_path, directory } => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionPicked{ project_path, directory })),
+ domain::Message::ProjectCreateSessionPickerClose => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionPickerClose)),
+ domain::Message::ProjectCreateSessionResetWorktree(value) => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionResetWorktree(value))),
+ domain::Message::ProjectCreateSessionResetWorktreeCancel => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionResetWorktreeCancel)),
+ domain::Message::ProjectCreateSessionResetWorktreeConfirmed => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionResetWorktreeConfirmed)),
+ domain::Message::ProjectCreateSessionWorktree(value) => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionWorktree(value))),
+ domain::Message::ProjectCreateSessionWorktreeNameChanged(value) => Message::Project(Box::new(ProjectMessage::ProjectCreateSessionWorktreeNameChanged(value))),
  }
 }
 #[cfg(test)]

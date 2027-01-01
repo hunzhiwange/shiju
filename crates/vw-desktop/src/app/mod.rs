@@ -1,6 +1,8 @@
 pub(crate) mod account;
 #[cfg(not(target_arch = "wasm32"))]
 mod chat_image_preview;
+#[cfg(target_os = "macos")]
+mod chat_video;
 pub mod assets;
 pub mod components;
 pub mod config;
@@ -49,6 +51,7 @@ pub mod provider;
 pub(crate) mod resource_tabs;
 pub mod session;
 pub mod session_gateway;
+pub(crate) mod session_actions;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod digital_employees;
 #[cfg(not(target_arch = "wasm32"))]
@@ -155,6 +158,8 @@ pub use runtime_time as time;
 mod tests;
 #[cfg(test)]
 mod multi_window_integration_tests;
+#[cfg(test)]
+mod glass_perf_tests;
 
 pub(crate) mod mcp_form;
 

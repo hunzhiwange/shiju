@@ -11,9 +11,9 @@ impl selection::SelectionMessage for Message {
         crate::app::components::text_editor_context_menu::text_context_message(effect)
     }
     fn file_menu(path: String, point: iced::Point) -> Option<Self> {
-        Some(Self::Chat(crate::app::message::ChatMessage::OpenFileMenu(
+        Some(Self::Chat(Box::new(crate::app::message::ChatMessage::OpenFileMenu(
             desktop_chat_tools::card_input::FileMenuRequest { path, point },
-        )))
+        ))))
     }
     fn selection(
         session_id: String,
@@ -21,7 +21,12 @@ impl selection::SelectionMessage for Message {
         text_idx: usize,
         text: Option<String>,
     ) -> Self {
-        Self::ChatMarkdownSelectionChanged { session_id, message_idx, text_idx, text }
+        Self::ChatMarkdownSelectionChanged {
+            session_id: Box::new(session_id),
+            message_idx,
+            text_idx,
+            text: text.map(Box::new),
+        }
     }
 }
 pub(in crate::app::components) use self::selection::selectable_titled_text;

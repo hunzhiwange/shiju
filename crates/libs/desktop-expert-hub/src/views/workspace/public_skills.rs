@@ -6,12 +6,17 @@ pub(super) fn view<'a, M: Clone + 'static>(
     host_map: fn(Message) -> M,
     local_skills: impl FnOnce() -> Element<'a, M>,
 ) -> Element<'a, M> {
-    domain::view(
+    let selected = match app.screen {
+        super::Screen::Public(tab) => tab,
+        _ => app.expert_hub.public_market.tab,
+    };
+    domain::view_at(
         &ViewInput {
             expert_hub: app.expert_hub,
             desktop_locale: app.desktop_locale,
             app_theme: app.app_theme,
         },
+        selected,
         move |message| host_map(map(message)),
         local_skills,
     )

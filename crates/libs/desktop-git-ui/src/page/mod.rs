@@ -168,7 +168,7 @@ fn view_input<'a>(app: &ViewContext<'a>) -> domain::ViewInput<'a> {
     }
 }
 pub fn view<'a>(app: &ViewContext<'a>) -> Element<'a, Message> {
-    view_layout(app, None, false, std::convert::identity).1
+    view_layout(app, None, None, std::convert::identity).1
 }
 
 pub fn view_with_project_picker<'a, E: Clone + 'static>(
@@ -176,21 +176,32 @@ pub fn view_with_project_picker<'a, E: Clone + 'static>(
     picker: Element<'a, E>,
     map: fn(Message) -> E,
 ) -> Element<'a, E> {
-    view_layout(app, Some(picker), false, map).1
+    view_layout(app, Some(picker), None, map).1
+}
+
+#[derive(Clone, Copy)]
+pub struct WorkbenchView<'a> {
+    pub history: bool,
+    pub show_summary: bool,
+    pub focused_file: &'a Option<String>,
 }
 
 pub fn workbench_view<'a>(
     app: &ViewContext<'a>,
+    view: WorkbenchView<'a>,
 ) -> (Option<Element<'a, Message>>, Element<'a, Message>) {
-    view_layout(app, None, true, std::convert::identity)
+    view_layout(app, None, Some(view), std::convert::identity)
 }
 
 fn view_layout<'a, E: Clone + 'static>(
     app: &ViewContext<'a>,
     project_picker: Option<Element<'a, E>>,
-    workbench: bool,
+    pane: Option<WorkbenchView<'a>>,
     map: fn(Message) -> E,
 ) -> (Option<Element<'a, E>>, Element<'a, E>) {
+    let workbench = pane.is_some();
+    let history = pane.map_or(app.git.git_repository.history, |view| view.history);
+    let show_summary = pane.map_or(app.git.show_git_diff_summary, |view| view.show_summary);
     if !workbench && app.git.switching_branch {
         let label = desktop_i18n::I18n::new(app.desktop_locale).__("正在切换分支…");
         let status = iced::widget::container(
@@ -205,10 +216,10 @@ fn view_layout<'a, E: Clone + 'static>(
             .height(Length::Fill);
         return (None, with_git_overlays(app, body.into(), map));
     }
-    if app.git.git_repository.history && git_repo_path_for_app(app).is_some() {
+    if history && git_repo_path_for_app(app).is_some() {
         let body = column![
             (!workbench).then(|| header::view(app, None, project_picker, map)),
-            repository::toolbar(app).map(map),
+            repository::toolbar(app, history).map(map),
             repository::view(app).map(map),
         ]
         .spacing(10)
@@ -216,10 +227,13 @@ fn view_layout<'a, E: Clone + 'static>(
         return (None, with_git_overlays(app, body.into(), map));
     }
     use domain::ViewMessage as Local;
-    let input = view_input(app);
+    let mut input = view_input(app);
+    if let Some(view) = pane {
+        input.git_focused_file = view.focused_file;
+    }
     let mut projection = domain::project_files(&input);
     if workbench
-        && let Some(focused) = app.git.git_focused_file.as_deref()
+        && let Some(focused) = input.git_focused_file.as_deref()
         && let Some(index) = projection.diff_files.iter().position(|file| file.path == focused)
     {
         projection.diff_files[..=index].rotate_right(1);
@@ -261,7 +275,7 @@ fn view_layout<'a, E: Clone + 'static>(
         (state, paths)
     });
     let (actions, header) = if workbench {
-        let actions = header::workbench_actions(app, selection).map(map);
+        let actions = header::workbench_actions(app, selection, show_summary).map(map);
         let actions = if app.git.show_git_filter_help_modal || app.git.show_git_copy_modal {
             desktop_ui_controls::system_settings_common::settings_inactive_view(actions)
         } else {
@@ -285,10 +299,8 @@ fn view_layout<'a, E: Clone + 'static>(
             .map(map)
             .map(Local::External)
         }),
-        toolbar: repository::toolbar(app).map(map).map(Local::External),
-        commit_panel: app
-            .git
-            .show_git_diff_summary
+        toolbar: repository::toolbar(app, history).map(map).map(Local::External),
+        commit_panel: show_summary
             .then(|| left_panel::view(app).map(map).map(Local::External)),
         custom_diff,
         chat_diff,

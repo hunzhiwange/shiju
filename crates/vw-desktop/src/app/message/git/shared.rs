@@ -6,7 +6,7 @@ use std::time::Duration;
 pub(super) fn schedule_commit_button_animation_tick() -> iced::Task<Message> {
     crate::app::message::after(
         Duration::from_millis(90),
-        Message::Project(ProjectMessage::FileManagerRefreshAnimationTick),
+        Message::Project(Box::new(ProjectMessage::FileManagerRefreshAnimationTick)),
     )
 }
 

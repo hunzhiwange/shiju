@@ -169,7 +169,9 @@ pub(in crate::app) fn paste_detail(app: &crate::app::App) -> iced::Task<Message>
     }
     widget::operate(FindPasteTarget {
         editors,
-        default_to_body: !board.work_detail_inline
+        default_to_body: (app.navigation_tabs.screen == crate::app::Screen::TaskBoard
+            || crate::app::resource_tabs::active_promoted(app).is_some())
+            && !board.work_detail_inline
             && !editing
             && board.detail.comment_edit.is_none(),
         ..Default::default()

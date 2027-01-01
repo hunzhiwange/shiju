@@ -128,26 +128,16 @@ mod task_board_execution_worktree_gateway_runner {
                     let (mut stream, _) = listener.accept().expect("accept");
                     let request = read_request(&mut stream);
                     let response = match request.path.as_str() {
-                        "/v1/projects/resolve" => json!({
-                            "project": {
-                                "id": "project-runner",
-                                "name": "Runner Project",
-                                "directory": project_path,
-                                "display_path": project_path,
-                                "status": "ready",
-                                "created_at_ms": 1,
-                                "updated_at_ms": 2,
-                                "git": {
-                                    "is_repo": true,
-                                    "has_uncommitted_changes": false
-                                }
-                            }
-                        }),
+                        "/v1/git/resolve" => {
+                            assert_eq!(request.body["directory"], project_path);
+                            assert_eq!(request.body["create_if_missing"], false);
+                            json!({"project_id": "project-runner"})
+                        }
                         "/v1/task-pool/worktrees/merge-lock" => json!({"locked": true}),
                         "/v1/task-pool/worktrees/merge-unlock" => json!({"released": true}),
                         _ => json!({}),
                     };
-                    if request.path == "/v1/projects/resolve"
+                    if request.path == "/v1/git/resolve"
                         || request.path.starts_with("/v1/task-pool/worktrees/")
                     {
                         scenario_requests = scenario_requests.saturating_add(1);
@@ -246,14 +236,14 @@ mod task_board_execution_worktree_gateway_runner {
             .take_requests()
             .into_iter()
             .filter(|request| {
-                request.path == "/v1/projects/resolve"
+                request.path == "/v1/git/resolve"
                     || request.path.starts_with("/v1/task-pool/worktrees/")
             })
             .collect::<Vec<_>>();
         assert_eq!(
             requests.iter().map(|request| request.path.as_str()).collect::<Vec<_>>(),
             vec![
-                "/v1/projects/resolve",
+                "/v1/git/resolve",
                 "/v1/task-pool/worktrees/merge-lock",
                 "/v1/task-pool/worktrees/merge-unlock",
             ]
@@ -746,14 +736,6 @@ fn gateway_stream_requires_done_before_success() {
 
 
 
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn normalize_gateway_path_is_stable() {
-    assert_eq!(super::normalize_gateway_path("C:\\repo\\worktree\\"), "C:/repo/worktree");
-    assert_eq!(super::normalize_gateway_path("/repo/worktree///"), "/repo/worktree");
-    assert_eq!(super::normalize_gateway_path(""), "");
-}
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]

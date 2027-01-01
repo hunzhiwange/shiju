@@ -97,6 +97,7 @@ pub fn card<'a>(
         if editing {
             draft = draft.on_action(|action| message(Event::Edit(action)));
         }
+        let draft = desktop_ui_controls::selectable_text::with_config_editor_menu(i18n, &form.draft, draft);
         body = body.push(settings_panel(
             column![
                 text(if editor.current {

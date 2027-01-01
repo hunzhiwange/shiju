@@ -17,7 +17,12 @@ pub(crate) struct SessionReasoning {
 }
 
 pub(crate) fn session_reasoning(app: &App, model: &str) -> Option<SessionReasoning> {
-    let runtime = app.current_session_runtime_ref();
+    reasoning_for_runtime(app, model, app.current_session_runtime_ref())
+}
+
+pub(super) fn reasoning_for_runtime(
+    app: &App, model: &str, runtime: Option<&crate::app::state::SessionRuntimeState>,
+) -> Option<SessionReasoning> {
     // Codex may not know a new OpenAI model yet. Prefer an advertised ACP
     // selector, including one saved by the gateway between turns.
     if let Some(runtime) = runtime.filter(|runtime| runtime.acp_agent.is_some())

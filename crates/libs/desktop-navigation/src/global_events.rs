@@ -1,3 +1,30 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+const MAX_TRACKED_WINDOW_CURSORS: usize = 64;
+
+fn cursor_positions() -> &'static Mutex<HashMap<iced::window::Id, iced::Point>> {
+    static POSITIONS: OnceLock<Mutex<HashMap<iced::window::Id, iced::Point>>> = OnceLock::new();
+    POSITIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn record_cursor_position(id: iced::window::Id, position: iced::Point) {
+    let mut map = cursor_positions().lock().unwrap_or_else(|e| e.into_inner());
+    if !map.contains_key(&id) && map.len() >= MAX_TRACKED_WINDOW_CURSORS {
+        map.clear();
+    }
+    map.insert(id, position);
+}
+
+fn clear_cursor_position(id: iced::window::Id) {
+    let mut map = cursor_positions().lock().unwrap_or_else(|e| e.into_inner());
+    map.remove(&id);
+}
+
+pub fn last_cursor_position(id: iced::window::Id) -> Option<iced::Point> {
+    cursor_positions().lock().unwrap_or_else(|e| e.into_inner()).get(&id).copied()
+}
+
 #[derive(Debug, Clone)]
 pub enum Message {
     PointerMoved(f32, f32),
@@ -34,9 +61,19 @@ pub fn map_global_event(
     status: iced::event::Status,
     id: iced::window::Id,
 ) -> Option<Message> {
+    map_global_event_with_options(event, status, id, true)
+}
+
+pub fn map_global_event_with_options(
+    event: iced::Event,
+    status: iced::event::Status,
+    id: iced::window::Id,
+    track_pointer_move: bool,
+) -> Option<Message> {
     match event {
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
-            Some(Message::PointerMoved(position.x, position.y))
+            record_cursor_position(id, position);
+            track_pointer_move.then(|| Message::PointerMoved(position.x, position.y))
         }
         iced::Event::Window(iced::window::Event::FileHovered(path)) => {
             Some(Message::HoveredFilePath(path.to_string_lossy().to_string()))
@@ -64,13 +101,22 @@ pub fn map_global_event(
         iced::Event::Window(iced::window::Event::CloseRequested) => {
             Some(Message::CloseRequested(id))
         }
-        iced::Event::Window(iced::window::Event::Closed) => Some(Message::WindowClosed(id)),
+        iced::Event::Window(iced::window::Event::Closed) => {
+            clear_cursor_position(id);
+            Some(Message::WindowClosed(id))
+        }
         iced::Event::Window(iced::window::Event::Focused) => Some(Message::WindowFocused(id)),
         iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::Batch(vec![
             Message::FileTreeDragCancel,
             Message::WindowUnfocused(id),
         ])),
-        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, repeat, .. }) => {
+            if repeat
+                && !cfg!(target_arch = "wasm32")
+                && crate::panel::tabs::TabShortcut::from_key(&key, modifiers).is_some()
+            {
+                return None;
+            }
             if matches!(key, iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)) {
                 let escape_key_message = Message::GlobalKeyPressed(key.clone(), modifiers);
                 #[cfg(not(target_arch = "wasm32"))]

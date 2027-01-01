@@ -19,8 +19,8 @@ pub(super) fn control<'a>(
     enabled: bool,
     open: Message,
     close: Message,
-    change: impl Fn(String) -> Message + Clone + 'a,
-    save: impl Fn(Option<[u8; 3]>) -> Message + Clone + 'a,
+    change: impl Fn(String) -> Message + Clone + Send + Sync + 'static,
+    save: impl Fn(Option<[u8; 3]>) -> Message + Clone + Send + Sync + 'static,
 ) -> Element<'a, Message> {
     let expanded = value.is_some();
     let trigger = palette_button(
@@ -39,8 +39,8 @@ pub(super) fn popover<'a>(
     trigger: Element<'a, Message>,
     value: &'a str,
     close: Message,
-    change: impl Fn(String) -> Message + Clone + 'a,
-    save: impl Fn(Option<[u8; 3]>) -> Message + Clone + 'a,
+    change: impl Fn(String) -> Message + Clone + Send + Sync + 'static,
+    save: impl Fn(Option<[u8; 3]>) -> Message + Clone + Send + Sync + 'static,
     pending: bool,
 ) -> Element<'a, Message> {
     let reset = button(text(i18n.__("恢复默认颜色")).size(13))

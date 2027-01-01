@@ -112,6 +112,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             }
             if app.main_windows.active_id().or(app.main_window_id) == Some(window_id) {
                 app.work_browser.window_focused = true;
+                app.main_window_focused = true;
                 let prefs = if switched
                     && app.session_state.model.is_empty()
                     && app.navigation_tabs.project_path.is_some()
@@ -122,11 +123,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 };
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    let sync_browser = if switched {
-                        super::panel::sync_work_browser(app)
-                    } else {
-                        Task::none()
-                    };
+                    let sync_browser =
+                        if switched { super::panel::sync_work_browser(app) } else { Task::none() };
                     let refresh = crate::app::message::settings::voice::update(
                         app,
                         crate::app::message::settings::voice::Event::RefreshLocal,
@@ -156,6 +154,10 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WindowUnfocused(window_id) => {
             let is_active = app.main_windows.active_id() == Some(window_id)
                 || (app.main_windows.is_empty() && app.main_window_id == Some(window_id));
+            if is_active {
+                app.main_window_focused = false;
+                app.ambient_glow_phase = 0.0;
+            }
             let unfocus = |app: &mut App| {
                 app.work_browser.window_focused = false;
                 app.layout_drag.horizontal_pane_drag = None;
@@ -203,7 +205,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 ViewMessage::HorizontalPaneDragStarted { pane, width, min_width, max_width } => {
                     domain::Message::HorizontalPaneDragStarted {
                         pane,
-                        cursor_x: app.cursor_position.x,
+                        cursor_x: if app.needs_global_pointer_move() {
+                            app.cursor_position.x
+                        } else {
+                            f32::NAN
+                        },
                         width,
                         min_width,
                         max_width,
@@ -334,18 +340,24 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 app.finish_task_pet_drag();
             }
             #[cfg(not(target_arch = "wasm32"))]
-            if app.terminal.is_dragging && !app.shutdown_requested {
-                crate::app::message::terminal::workspace::checkpoint(app);
-            }
+            let terminal_checkpoint = if app.terminal.is_dragging && !app.shutdown_requested {
+                crate::app::message::terminal::workspace::checkpoint_task(app)
+            } else {
+                Task::none()
+            };
             app.terminal.finish_pointer_resize();
             #[cfg(not(target_arch = "wasm32"))]
-            let save = Task::batch([save, crate::app::git_workbench::finish_diff_drag(app)]);
+            let save = Task::batch([
+                save,
+                terminal_checkpoint,
+                crate::app::git_workbench::finish_diff_drag(app),
+            ]);
             if app.git.git_diff_dragging {
                 return Task::batch([
                     save,
-                    Task::done(Message::Git(
+                    Task::done(Message::Git(Box::new(
                         crate::app::message::git::GitMessage::DiffDragSelectEnd,
-                    )),
+                    ))),
                 ]);
             }
             if app.file_tree_interaction.file_tree_drag_source.is_some()
@@ -360,9 +372,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 app.focus_area = FocusArea::None;
                 return Task::batch([
                     save,
-                    Task::done(Message::Chat(
+                    Task::done(Message::Chat(Box::new(
                         crate::app::message::chat::ChatMessage::InputAreaDragDrop,
-                    )),
+                    ))),
                 ]);
             }
 
@@ -460,9 +472,9 @@ fn update_mobile(
                 app,
                 crate::app::message::ProjectMessage::OpenRecentPressed(path.clone()),
             ),
-            Task::done(Message::Project(crate::app::message::ProjectMessage::ProjectLoadSessions(
+            Task::done(Message::Project(Box::new(crate::app::message::ProjectMessage::ProjectLoadSessions(
                 path,
-            ))),
+            )))),
         ]),
         Some(domain::Effect::OpenSession(path, id)) => crate::app::message::project::update(
             app,

@@ -1272,6 +1272,7 @@ fn with_task_menu<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         .show(true)
         .anchor(iced::Point::new(*x, *y))
         .gap(2.0)
+        .context_menu()
         .on_close(M::from(TaskBoardMessage::ContextMenuClosed))
         .into();
     }

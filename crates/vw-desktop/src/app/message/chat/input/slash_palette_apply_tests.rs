@@ -83,3 +83,25 @@ fn slash_palette_select_skill_toggles_manual_skill_and_clears_token() {
     );
     assert!(app.current_session_runtime().input_editor.text().trim().is_empty());
 }
+
+#[test]
+fn picking_a_tool_in_the_middle_preserves_the_suffix_and_caret() {
+    use desktop_chat_tools::state::ManualContextItem;
+    let mut app = test_app();
+    let _ = paste(&mut app, "开始\n请 后文".into());
+    let position = text_editor::Position { line: 1, column: "请 ".len() };
+    app.current_session_runtime_mut().input_editor.move_to(text_editor::Cursor {
+        position,
+        selection: None,
+    });
+    let _ = paste(&mut app, "/read".into());
+    assert!(app.input_suggestions.show_slash_palette);
+    let _ = handle_slash_palette_select(&mut app, SlashPaletteKind::Tool, "read".into());
+    let runtime = app.current_session_runtime_ref().unwrap();
+    assert_eq!(runtime.input_editor.text(), "开始\n请 后文");
+    assert_eq!(runtime.input_editor.cursor().position, position);
+    assert_eq!(
+        runtime.tool_selector.context_position(&ManualContextItem::Tool("read".into())),
+        Some(("开始\n请 ".len(), 0)),
+    );
+}

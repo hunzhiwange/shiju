@@ -1,0 +1,52 @@
+{
+  "id": "honor-of-kings",
+  "name": "王者荣耀 王者峡谷",
+  "tagline": "2025 KPL 年度总决赛 · 鸟巢现场，成都 AG 对阵重庆狼队，第六局关键团战回顾。",
+  "palette": {
+    "background": "#f6f3eb",
+    "text": "#1c1810",
+    "primary": "#966312",
+    "success": "#1c8760",
+    "warning": "#c47a10",
+    "danger": "#c7352c"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_body": "cover.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#fcfaf5",
+    "panel_border": "#c9b386",
+    "input_bg": "#ffffff",
+    "input_border": "#c4ac7c",
+    "input_text": "#1c1810",
+    "button_bg": "#966312",
+    "button_text": "#ffffff",
+    "radius_px": 8,
+    "panel_alpha": 214,
+    "chat_header_alpha": 76,
+    "chat_body_alpha": 236,
+    "chat_body_image_fit": "cover",
+    "chat_input_alpha": 228,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 82,
+    "hairline_alpha": 13,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 158,
+    "topbar_alpha": 210,
+    "modal_alpha": 244,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

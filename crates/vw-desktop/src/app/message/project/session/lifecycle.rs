@@ -68,6 +68,7 @@ pub(crate) fn archive_sessions_batch(app: &mut App, ids: Vec<String>) -> iced::T
     app.popover_visibility.session_actions = false;
 
     let mut persist_tasks = Vec::with_capacity(ids.len() + 1);
+    persist_tasks.push(crate::app::session_actions::forget(app, &ids));
     let mut active_archived = None;
     for id in ids {
         app.session_state.parked_project_tab_sessions.retain(|_, session| session != &id);
@@ -129,7 +130,7 @@ pub(crate) fn archive_sessions_batch(app: &mut App, ids: Vec<String>) -> iced::T
                     )
                     .await
                 },
-                |res| Message::Project(ProjectMessage::SessionMessagesLoaded(res)),
+                |res| Message::Project(Box::new(ProjectMessage::SessionMessagesLoaded(res))),
             );
             persist_tasks.push(iced::Task::batch([load_messages, load_permissions]));
         } else {
@@ -310,6 +311,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             Some(archive_sessions_batch(app, vec![id]))
         }
         ProjectMessage::SessionDeletePressed(id) => {
+            let forget = crate::app::session_actions::forget(app, std::slice::from_ref(&id));
             let unsection_task =
                 if app.navigation_sidebar.custom_sections.assign_session(&id, None) {
                     app.save_desktop_preference(
@@ -319,6 +321,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 } else {
                     iced::Task::none()
                 };
+            let unsection_task = iced::Task::batch([unsection_task, forget]);
             app.session_state.parked_project_tab_sessions.retain(|_, session| session != &id);
             app.workspace_state.session_menu_id = None;
             app.workspace_state.session_menu_anchor = None;
@@ -375,7 +378,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                             )
                             .await
                         },
-                        |res| Message::Project(ProjectMessage::SessionMessagesLoaded(res)),
+                        |res| Message::Project(Box::new(ProjectMessage::SessionMessagesLoaded(res))),
                     );
                     switch_task = iced::Task::batch([load_messages, load_permissions]);
                 } else {
@@ -412,7 +415,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         .await
                 },
                 |res| match res {
-                    Ok(info) => Message::Project(ProjectMessage::SessionCopied(info)),
+                    Ok(info) => Message::Project(Box::new(ProjectMessage::SessionCopied(info))),
                     Err(e) => {
                         eprintln!("Fork failed: {}", e);
                         Message::None
@@ -626,9 +629,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     app,
                     &target_session_id,
                 ),
-                iced::Task::done(crate::app::Message::Chat(
+                iced::Task::done(crate::app::Message::Chat(Box::new(
                     crate::app::message::ChatMessage::AcpSourceRefresh,
-                )),
+                ))),
             ]);
             let finalize = source == PreparedSessionOpenSource::RemoteHistory;
             if let Some(summary) = app.session_state.session_view_cache.record_open_commit(
@@ -641,8 +644,10 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             ) {
                 summary.emit();
             }
+            let find = crate::app::session_actions::find::refreshed(app);
             if source == PreparedSessionOpenSource::UiStore {
                 return Some(iced::Task::batch([
+                    find,
                     load_prepared_session_open_from_gateway_task(
                         project_path,
                         target_session_id,
@@ -653,7 +658,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 ]));
             }
             let queued = crate::app::message::chat::stream::start_next(app, &target_session_id);
-            Some(iced::Task::batch([trajectory_refresh_task, queued]))
+            Some(iced::Task::batch([trajectory_refresh_task, queued, find]))
         }
         ProjectMessage::SessionHistoryPageLoaded {
             session_id,
@@ -664,6 +669,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             let current_generation =
                 app.session_state.session_view_cache.open_generation() == open_generation;
             let active_session = app.session_state.active_session_id.clone();
+            let search_page = current_generation && active_session.as_ref() == Some(&session_id)
+                && app.session_state.paged_chat_timeline.as_ref().is_some_and(|timeline|
+                    timeline.in_flight_before() == Some(requested_cursor.as_str()));
             let commit = history_state(app).prepend(
                 active_session.as_deref(),
                 &session_id,
@@ -677,6 +685,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 seq_base,
             }) = commit
             else {
+                if search_page {
+                    crate::app::session_actions::find::failed_page(app);
+                }
                 return Some(iced::Task::none());
             };
             app.get_session_runtime_mut(&session_id).stream_save.seq_base = seq_base;
@@ -688,6 +699,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             app.sync_chat_virtualizer_compat_fields();
             Some(iced::Task::batch([
                 changes::history(app, false),
+                crate::app::session_actions::find::prepended(app, inserted),
                 crate::app::message::project::prepare_session_ui_chunks_task(
                     session_id,
                     app.active_shared_chat_messages(),

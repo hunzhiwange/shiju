@@ -128,7 +128,7 @@ impl Shared {
 }
 
 pub(super) fn message(event: ListEvent) -> Message {
-    Message::DigitalEmployees(Event::Shared(event))
+    Message::DigitalEmployees(Box::new(Event::Shared(event)))
 }
 
 pub(super) fn update(app: &mut App, event: ListEvent) -> Task<Message> {

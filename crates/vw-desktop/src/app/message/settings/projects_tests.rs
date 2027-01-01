@@ -79,7 +79,7 @@ fn worktree_toggles_patch_one_project_in_click_order() {
             else {
                 panic!("expected worktree save completion");
             };
-            assert!(matches!(saved, SettingsMessage::ProjectWorktreeSaved(Ok(()))));
+            assert!(matches!(saved.as_ref(), SettingsMessage::ProjectWorktreeSaved(Ok(()))));
             let request = requests.recv_timeout(Duration::from_secs(1)).unwrap();
             assert!(request.starts_with("PATCH "));
             let (_, body) = request.split_once("\r\n\r\n").unwrap();
@@ -87,7 +87,7 @@ fn worktree_toggles_patch_one_project_in_click_order() {
                 serde_json::from_str::<Value>(body).unwrap(),
                 json!({"app_ui": {"system_settings": {"project_worktree_enabled": {path: value}}}})
             );
-            task = update(&mut app, saved);
+            task = update(&mut app, *saved);
         }
         assert_eq!(task.units(), 0);
         assert!(!app.workspace_state.project_worktree_save_running);

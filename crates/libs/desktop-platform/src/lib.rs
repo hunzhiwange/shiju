@@ -14,6 +14,7 @@ pub mod native_crash;
 
 #[cfg(target_os = "macos")]
 pub mod window;
+pub mod window_backdrop;
 #[cfg(windows)]
 pub mod windows_title_bar;
 
@@ -28,3 +29,12 @@ mod host_module_41_tests;
 pub mod acceptance;
 
 pub mod lifecycle;
+
+/// Session links carry an opaque ID only. Routing and access belong to the active gateway.
+pub fn session_link_id(url: &str) -> Option<&str> {
+    let id = url.strip_prefix("shiju://session/")?;
+    (!id.is_empty()
+        && id.len() <= 256
+        && id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')))
+    .then_some(id)
+}

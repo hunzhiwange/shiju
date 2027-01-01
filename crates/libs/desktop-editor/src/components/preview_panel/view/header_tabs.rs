@@ -461,8 +461,7 @@ pub fn build_header_tabs<'a>(
                     .show(true)
                     .anchor(tab_menu_anchor(menu_pos))
                     .on_close(Message::MenuClose)
-                    .close_on_target_click(true)
-                    .capture_keyboard()
+                    .context_menu()
                     .into()
             } else {
                 tab.into()

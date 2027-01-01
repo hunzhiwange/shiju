@@ -91,8 +91,8 @@ impl Outcome {
         &mut self,
         source: &mut String,
         editor: Option<&mut text_editor::Content>,
-    ) -> bool {
-        let Some(change) = self.change.take() else { return false };
+    ) {
+        let Some(change) = self.change.take() else { return };
         let mut temporary;
         let editor = match editor {
             Some(editor) => editor,
@@ -101,10 +101,8 @@ impl Outcome {
                 &mut temporary
             }
         };
-        let mut preview = false;
         match change {
             Change::Images(anchor, files) => {
-                preview = *source == anchor.source;
                 anchor.restore(editor);
                 for file in files {
                     MarkdownFormat::insert_image(
@@ -123,7 +121,7 @@ impl Outcome {
                     .filter_map(|(range, found)| (found == id).then_some(range))
                     .collect();
                 if ranges.is_empty() {
-                    return false;
+                    return;
                 }
                 for range in ranges.into_iter().rev() {
                     source.replace_range(range, "");
@@ -132,7 +130,6 @@ impl Outcome {
             }
         }
         *source = editor.text();
-        preview
     }
 }
 

@@ -37,7 +37,7 @@ fn session_row(label: &str, message: ViewMessage, selected: bool) -> Element<'st
     )
     .padding([12, 14])
     .width(Length::Fill)
-    .on_press(Message::View(message))
+    .on_press(Message::View(Box::new(message)))
     .style(move |theme, status| list_style(theme, status, selected))
     .into()
 }
@@ -77,7 +77,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         )
         .padding([12, 14])
         .width(Length::Fill)
-        .on_press(Message::View(ViewMessage::MobileNewSession(path.clone())))
+        .on_press(Message::View(Box::new(ViewMessage::MobileNewSession(path.clone()))))
         .style(|theme, status| {
             let mut style = list_style(theme, status, false);
             style.border.width = 1.0;
@@ -116,11 +116,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .padding([12, 14])
         .width(Length::Fill)
         .style(move |theme, status| list_style(theme, status, project_selected))
-        .on_press(Message::View(ViewMessage::MobileProjectSelected(path.clone())));
+        .on_press(Message::View(Box::new(ViewMessage::MobileProjectSelected(path.clone()))));
         let add = button(container(icon(Icon::Plus)).center_x(32).center_y(32))
             .padding(0)
             .style(|theme, status| list_style(theme, status, false))
-            .on_press(Message::View(ViewMessage::MobileNewSession(path.clone())));
+            .on_press(Message::View(Box::new(ViewMessage::MobileNewSession(path.clone()))));
         let add = tooltip(
             add,
             container(text(i18n.__("新建会话")).size(12))

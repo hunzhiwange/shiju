@@ -62,7 +62,9 @@ pub(in crate::app) fn active_tab(app: &App) -> Option<SystemTab> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) fn on_board(app: &App) -> bool {
-    app.navigation_tabs.screen == crate::app::Screen::TaskBoard && active_tab(app).is_some()
+    active_tab(app).is_some()
+        && (app.navigation_tabs.screen == crate::app::Screen::TaskBoard
+            || crate::app::resource_tabs::board::selected_behind_settings(app))
 }
 
 pub(super) fn contains_tab(tab: SystemTab) -> bool {
@@ -74,6 +76,7 @@ pub(in crate::app) fn project_path(app: &App) -> Option<&str> {
         app.task_settings_project
             .as_deref()
             .filter(|selected| projects(app).any(|path| path == *selected))
+            .or_else(|| app.resource_tabs.boards.mounted().and_then(|_| app.board_project().as_deref()))
             .or_else(|| projects(app).next())
     } else if app.task_board.task_board_create_modal_open
         && matches!(app.task_board.create.editor,
@@ -86,9 +89,9 @@ pub(in crate::app) fn project_path(app: &App) -> Option<&str> {
         Some(desktop_task_board::detail::Field::ReleaseDefinition(_)
             | desktop_task_board::detail::Field::LabelDefinition
             | desktop_task_board::detail::Field::ModuleDefinition)
-    ) && app.navigation_tabs.project_path.as_deref() == Some(app.task_board.detail.project.as_str())
+    ) && app.board_project().as_deref() == Some(app.task_board.detail.project.as_str())
     {
-        app.navigation_tabs.project_path.as_deref()
+        app.board_project().as_deref()
     } else {
         workspace_project(app)
     }
@@ -217,7 +220,7 @@ pub(super) fn shell<'a>(
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let tabs = settings_tab_row(SystemTab::TASK_TABS.map(|tab| {
         let label = i18n.__(tab.label());
-        let select = Message::Settings(message::SettingsMessage::SystemTabSelected(tab));
+        let select = Message::Settings(Box::new(message::SettingsMessage::SystemTabSelected(tab)));
         if tab == active_tab && let Some(help) = help.take() {
             return settings_tab_button_with_trailing(label, help, true, select).into();
         }
@@ -231,7 +234,7 @@ pub(super) fn shell<'a>(
     let actions = row![].spacing(6).align_y(Alignment::Center);
     #[cfg(not(target_arch = "wasm32"))]
     let actions = actions.extend(sidebar::header_control(app));
-    let actions = actions.push(settings_close_button(Message::View(close)));
+    let actions = actions.push(settings_close_button(Message::View(Box::new(close))));
     let tabs = container(tabs.wrap().vertical_spacing(4)).width(Length::Fill);
     let header: Element<'_, Message> = if width < 550.0 {
         column![container(actions).align_right(Length::Fill), tabs].spacing(4).into()
@@ -305,7 +308,7 @@ fn workflow(app: &App) -> Element<'_, Message> {
         let retry = button(text(i18n.__("重试")).size(13))
             .padding([8, 12])
             .style(rounded_action_btn_style)
-            .on_press(Message::WorkflowManager(WorkflowManagerMessage::RefreshLifecycles));
+            .on_press(Message::WorkflowManager(Box::new(WorkflowManagerMessage::RefreshLifecycles)));
         column![
             settings_page_heading(title, i18n.__("工作流加载失败")),
             settings_error_banner(i18n.__(error)),

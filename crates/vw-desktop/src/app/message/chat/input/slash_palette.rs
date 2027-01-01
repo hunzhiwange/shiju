@@ -12,7 +12,7 @@ pub(crate) fn collect_slash_palette_candidates(app: &App) -> SlashPaletteCandida
     let skills = app.skills_settings.catalog.iter().map(|skill| SlashPaletteCandidate {
         id: skill.id.clone(), label: skill.title.clone(), description: Some(skill.description.clone()),
     }).collect();
-    let tools = if runtime.acp_agent.is_none() { app.session_tool_inventory(&runtime).base_tools.into_iter().map(|id| {
+    let tools = if runtime.acp_agent.is_none() { app.session_selectable_tools(&runtime).into_iter().map(|id| {
         let label = tool_display_name(&id);
         SlashPaletteCandidate { id, label, description: None }
     }).collect() } else { Vec::new() };
@@ -111,16 +111,47 @@ pub(super) fn handle_slash_palette_select(
     apply_slash_palette_entry(app, entry)
 }
 
-fn clear_slash_token_from_input(app: &mut App) {
-    let mut state = std::mem::take(&mut app.input_suggestions);
-    state.clear_slash_token(&mut app.current_session_runtime_mut().input_editor);
-    app.input_suggestions = state;
+pub(super) fn slash_token(
+    draft: &session_ui_types::CollaborationDraft,
+) -> Option<std::ops::Range<usize>> {
+    let selection = draft.selection_chars();
+    if !selection.is_empty() {
+        return None;
+    }
+    let end = draft.char_to_byte(selection.start)?;
+    let query = active_slash_query(&draft.body()[..end])?;
+    let start = end - query.len() - 1;
+    (!draft.mentions().iter().any(|m| m.start < end && start < m.end)).then_some(start..end)
+}
+
+fn clear_slash_token_from_input(app: &mut App) -> bool {
+    let query = app.input_suggestions.slash_palette_query.clone();
+    app.input_suggestions.clear_slash();
+    let runtime = app.current_session_runtime_mut();
+    runtime.sync_collaboration();
+    let draft = &mut runtime.collaboration;
+    let Some(range) = slash_token(draft) else { return false };
+    if draft.body()[range.start + 1..range.end] != query {
+        return false;
+    }
+    let Some(start) = draft.byte_to_char(range.start) else { return false };
+    let end = draft.selection_chars().start;
+    if draft.select_chars(start..end).is_err() {
+        return false;
+    }
+    let cleared = draft.paste("").is_ok();
+    desktop_chat_input::input_panel::input_editor::agent_tags::sync_content(
+        draft, &mut runtime.input_editor,
+    );
     sync_global_input_editor_if_needed(app);
     app.focus_area = FocusArea::None;
+    cleared
 }
 
 fn apply_slash_palette_entry(app: &mut App, entry: SlashPaletteEntry) -> Task<Message> {
-    clear_slash_token_from_input(app);
+    if !clear_slash_token_from_input(app) {
+        return focus_input_editor(app);
+    }
     let focus = focus_input_editor(app);
     use desktop_chat_input::input_panel::suggestions::{selection_effect, SelectionEffect};
     let apply = match selection_effect(entry) {
@@ -156,9 +187,9 @@ fn apply_mcp_toggle(app: &mut App, server_name: &str) -> Task<Message> {
         );
         return Task::none();
     };
-    Task::done(Message::Settings(message::SettingsMessage::Mcp(
+    Task::done(Message::Settings(Box::new(message::SettingsMessage::Mcp(
         message::settings::McpMessage::ServerEnabledToggled(index, enabled),
-    )))
+    ))))
 }
 
 pub(crate) use desktop_session::message::chat::input::slash_palette::*;

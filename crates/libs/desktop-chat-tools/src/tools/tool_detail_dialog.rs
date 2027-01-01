@@ -130,6 +130,7 @@ pub(crate) fn build_editor_panel<'a>(app: DetailInput<'a>, size: Size) -> Elemen
             }
         },
         TextEditorContextMenuMessages {
+            editor: dialog.editor,
             undo: Some(Message::ToolDetailUndo),
             redo: Some(Message::ToolDetailRedo),
             close: Message::ToolDetailCloseContextMenu,

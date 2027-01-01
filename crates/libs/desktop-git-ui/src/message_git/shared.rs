@@ -32,14 +32,20 @@ pub fn configure_git_code_editor(
     theme: iced::Theme,
     font_size: f32,
     line_height: f32,
-    language: iced_code_editor::i18n::Language,
+    locale: config_ui::DesktopLocale,
     editor: &mut iced_code_editor::CodeEditor,
 ) {
     editor.set_font(Font::with_name("JetBrains Mono"));
     editor.set_theme(theme::from_iced_theme(&theme));
     editor.set_font_size(font_size, true);
     editor.set_line_height(line_height);
-    editor.set_language(language);
+    editor.set_language(desktop_i18n::editor::language(locale));
+    let i18n = desktop_i18n::I18n::new(locale);
+    editor.set_custom_context_menu_entries(
+        desktop_ui_controls::text_editor_context_menu::NoteTarget::ALL
+            .map(|target| iced_code_editor::ContextMenuEntry::item(target.editor_action(), target.label(i18n)))
+            .into(),
+    );
     editor.set_line_numbers_enabled(false);
     editor.set_search_replace_enabled(true);
     editor.set_wrap_enabled(false);

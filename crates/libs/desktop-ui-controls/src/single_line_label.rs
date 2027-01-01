@@ -1,6 +1,6 @@
 use crate::selectable_text::markdown_selection::{FragmentId, Geometry, Selection};
 use iced::advanced::text::{self, Paragraph as _, Renderer as _};
-use iced::advanced::{Layout, Widget, layout, mouse, renderer, widget};
+use iced::advanced::{Layout, Widget, layout, mouse, overlay, renderer, widget};
 use iced::{Color, Element, Font, Length, Pixels, Rectangle, Renderer, Size, Theme, alignment};
 
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
@@ -16,6 +16,7 @@ pub struct EllipsizedLabel<const LINES: usize> {
     color: Option<Color>,
     width: Length,
     centered: bool,
+    overflow_tooltip: bool,
     selection: Option<(Selection, FragmentId)>,
 }
 
@@ -35,6 +36,7 @@ impl<const LINES: usize> EllipsizedLabel<LINES> {
             color: None,
             width: Length::Fill,
             centered: false,
+            overflow_tooltip: false,
             selection: None,
         }
     }
@@ -59,6 +61,11 @@ impl<const LINES: usize> EllipsizedLabel<LINES> {
         self
     }
 
+    pub fn overflow_tooltip(mut self, enabled: bool) -> Self {
+        self.overflow_tooltip = enabled;
+        self
+    }
+
     pub fn selectable(mut self, selection: Selection, id: FragmentId) -> Self {
         self.selection = Some((selection, id));
         self
@@ -71,6 +78,8 @@ struct State {
     size: Pixels,
     font: Font,
     paragraph: Paragraph,
+    truncated: bool,
+    hovered: bool,
     geometry: Option<Geometry>,
 }
 
@@ -86,6 +95,8 @@ impl<Message, const LINES: usize> Widget<Message, Theme, Renderer> for Ellipsize
             size: Pixels(0.0),
             font: Font::DEFAULT,
             paragraph: Paragraph::default(),
+            truncated: false,
+            hovered: false,
             geometry: None,
         })
     }
@@ -134,7 +145,8 @@ impl<Message, const LINES: usize> Widget<Message, Theme, Renderer> for Ellipsize
             };
             let full = Paragraph::with_text(format);
             let mut visible = std::borrow::Cow::Borrowed(self.value.as_str());
-            state.paragraph = if fits(&full) {
+            state.truncated = !fits(&full);
+            state.paragraph = if !state.truncated {
                 full
             } else {
                 let cuts: Vec<_> = self.value.char_indices().map(|(index, _)| index).collect();
@@ -234,6 +246,64 @@ impl<Message, const LINES: usize> Widget<Message, Theme, Renderer> for Ellipsize
         }
     }
 
+    fn update(
+        &mut self,
+        tree: &mut widget::Tree,
+        event: &iced::Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if !self.overflow_tooltip
+            || !matches!(
+                event,
+                iced::Event::Mouse(_)
+                    | iced::Event::Window(iced::window::Event::RedrawRequested(_))
+            )
+        {
+            return;
+        }
+        let state = tree.state.downcast_mut::<State>();
+        let hovered =
+            state.truncated && cursor.is_over(*viewport) && cursor.is_over(layout.bounds());
+        if state.hovered != hovered {
+            state.hovered = hovered;
+            shell.invalidate_layout();
+            shell.request_redraw();
+        }
+    }
+
+    fn overlay<'a>(
+        &'a mut self,
+        tree: &'a mut widget::Tree,
+        layout: Layout<'a>,
+        _renderer: &Renderer,
+        _viewport: &Rectangle,
+        translation: iced::Vector,
+    ) -> Option<overlay::Element<'a, Message, Theme, Renderer>> {
+        let state = tree.state.downcast_ref::<State>();
+        if !self.overflow_tooltip || !state.truncated || !state.hovered {
+            return None;
+        }
+        let content: Element<'_, ()> = iced::widget::container(
+            iced::widget::text(self.value.as_str())
+                .size(12)
+                .shaping(text::Shaping::Advanced)
+                .wrapping(text::Wrapping::WordOrGlyph),
+        )
+        .padding([6, 10])
+        .style(crate::tooltip::tooltip_dark_style)
+        .into();
+        Some(overlay::Element::new(Box::new(OverflowTooltip {
+            anchor: layout.bounds() + translation,
+            tree: widget::Tree::new(&content),
+            content,
+        })))
+    }
+
     fn mouse_interaction(
         &self,
         tree: &widget::Tree,
@@ -254,6 +324,43 @@ impl<Message, const LINES: usize> Widget<Message, Theme, Renderer> for Ellipsize
             }
         }
         mouse::Interaction::None
+    }
+}
+
+struct OverflowTooltip<'a> {
+    anchor: Rectangle,
+    tree: widget::Tree,
+    content: Element<'a, ()>,
+}
+
+impl<Message> overlay::Overlay<Message, Theme, Renderer> for OverflowTooltip<'_> {
+    fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
+        let bottom = (self.anchor.y - 8.0).max(0.0);
+        let limits = layout::Limits::new(Size::ZERO, Size::new(bounds.width, bottom));
+        let node = self.content.as_widget_mut().layout(&mut self.tree, renderer, &limits);
+        let size = node.size();
+        let x = (self.anchor.center_x() - size.width / 2.0)
+            .clamp(0.0, (bounds.width - size.width).max(0.0));
+        node.move_to(iced::Point::new(x, bottom - size.height))
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
+        self.content.as_widget().draw(
+            &self.tree,
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            &layout.bounds(),
+        );
     }
 }
 

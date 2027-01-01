@@ -182,7 +182,7 @@ fn manual_guidance(i18n: I18n, status: &NativeCliStatus) -> Column<'_, Message> 
             button(text(i18n.__("官方文档与发行版")).size(13))
                 .padding([7, 12])
                 .style(rounded_action_btn_style)
-                .on_press(Message::View(ViewMessage::OpenUrlExternal(url.into()))),
+                .on_press(Message::View(Box::new(ViewMessage::OpenUrlExternal(url.into())))),
         );
     }
     body

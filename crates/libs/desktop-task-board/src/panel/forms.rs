@@ -1,8 +1,5 @@
 use super::*;
-use desktop_chat_input::input_panel::{
-    input_editor::composer_editor,
-    layout::{COMPOSER_TOOLBAR_PADDING, composer_card, composer_toolbar},
-};
+use desktop_chat_input::input_panel::layout::composer_toolbar;
 use iced::widget::column;
 use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor;
 
@@ -34,8 +31,11 @@ pub(super) fn build_prompt_field<'a>(app: PanelView<'a>) -> iced::Element<'a, Me
         .padding(SETTINGS_CONTROL_PADDING)
         .height(Length::Fixed(150.0))
         .style(editor_style);
+    let prompt_editor = desktop_ui_controls::selectable_text::with_text_area_menu(
+        I18n::new(app.desktop_locale), app.task_board_prompt_editor, prompt_editor,
+    );
 
-    label_prompt_field(I18n::new(app.desktop_locale).__("大模型提示词"), prompt_editor.into())
+    label_prompt_field(I18n::new(app.desktop_locale).__("大模型提示词"), prompt_editor)
 }
 
 pub(super) fn label_prompt_field<'a, M: 'a>(
@@ -67,7 +67,7 @@ pub(super) fn build_create_form<'a, M: Clone + 'a>(
             .line_height(1.5)
             .on_action(|action| Message::TaskBoard(TaskBoardMessage::PromptEditorAction(action)))
             .into();
-        editor.map(map)
+        desktop_ui_controls::selectable_text::with_text_area_menu(i18n, app.task_board_prompt_editor, editor).map(map)
     });
     let fields = column![
         title.map(map),
@@ -105,13 +105,13 @@ pub(super) fn build_create_footer(app: PanelView<'_>) -> Element<'_, Message> {
 pub(super) fn build_mode_toggle(app: PanelView<'_>) -> iced::Element<'_, Message> {
     row![
         button(text(desktop_i18n::I18n::new(app.desktop_locale).__("单个任务")).size(13))
-            .on_press(Message::TaskBoard(TaskBoardMessage::ToggleImportMode(false)))
+            .on_press_maybe(app.import.pending.is_none().then_some(Message::TaskBoard(TaskBoardMessage::ToggleImportMode(false))))
             .padding([6, 12])
             .style(move |theme: &Theme, status| {
                 settings_segment_button_style(theme, status, !app.task_board_is_import_mode)
             }),
         button(text(desktop_i18n::I18n::new(app.desktop_locale).__("批量导入")).size(13))
-            .on_press(Message::TaskBoard(TaskBoardMessage::ToggleImportMode(true)))
+            .on_press_maybe(app.import.pending.is_none().then_some(Message::TaskBoard(TaskBoardMessage::ToggleImportMode(true))))
             .padding([6, 12])
             .style(move |theme: &Theme, status| {
                 settings_segment_button_style(theme, status, app.task_board_is_import_mode)
@@ -119,78 +119,6 @@ pub(super) fn build_mode_toggle(app: PanelView<'_>) -> iced::Element<'_, Message
     ]
     .spacing(8)
     .wrap()
-    .into()
-}
-
-pub(super) fn build_import_field<'a>(app: PanelView<'a>) -> iced::Element<'a, Message> {
-    let i18n = I18n::new(app.desktop_locale);
-    let kind = app.task_board_draft.task_type;
-    let task_type = settings_select(desktop_task_model::TaskType::ALL, Some(kind), |kind| {
-        Message::TaskBoard(TaskBoardMessage::UpdateImportTaskType(kind))
-    })
-    .format_labels(|kind| crate::task_type::label(i18n, *kind).to_owned())
-    .width(180);
-    let import_tools = row![
-        button(text(desktop_i18n::I18n::new(app.desktop_locale).__("上传文件")).size(13))
-            .on_press(Message::TaskBoard(TaskBoardMessage::ImportFilePick))
-            .padding([6, 12])
-            .style(rounded_action_btn_style),
-        button(text(desktop_i18n::I18n::new(app.desktop_locale).__("清空")).size(13))
-            .on_press(Message::TaskBoard(TaskBoardMessage::ClearImportEditor))
-            .padding([6, 12])
-            .style(rounded_action_btn_style)
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-
-    let examples = settings_select(
-        ["JSON 示例", "CSV 示例", "TSV 示例"]
-            .map(|key| desktop_i18n::I18n::new(app.desktop_locale).__(key))
-            .to_vec(),
-        None::<&str>,
-        move |selected| {
-            let selected = ["JSON 示例", "CSV 示例", "TSV 示例"]
-                .into_iter()
-                .find(|key| desktop_i18n::I18n::new(app.desktop_locale).__(key) == selected)
-                .expect("known example option");
-            Message::TaskBoard(TaskBoardMessage::InsertDemoData(selected.to_string()))
-        },
-    )
-    .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("插入示例到表单"))
-    .width(Length::Fill);
-
-    let (import_editor, _) = composer_editor(app.task_board_import_editor);
-    let import_editor = import_editor
-        .placeholder(
-            desktop_i18n::I18n::new(app.desktop_locale)
-                .__("粘贴 JSON 数组或 CSV 内容...")
-                .to_owned(),
-        )
-        .on_action(|a| Message::TaskBoard(TaskBoardMessage::ImportEditorAction(a)))
-        .height(200);
-    let import_composer = composer_card(
-        column![import_editor, container(import_tools).padding(COMPOSER_TOOLBAR_PADDING)],
-        false,
-        None,
-    )
-    .padding(iced::Padding { top: 8.0, ..iced::Padding::ZERO });
-
-    let help_text = text(desktop_i18n::I18n::new(app.desktop_locale).__("支持包含 priority 和 prompt 的 JSON 数组，或包含这两列的 CSV/TSV。"))
-    .size(12)
-    .style(|theme: &Theme| iced::widget::text::Style {
-        color: Some(theme.extended_palette().background.base.text.scale_alpha(0.8)),
-    });
-
-    column![
-        input_label(desktop_i18n::I18n::new(app.desktop_locale).__("批量导入内容")),
-        row![input_label(i18n.__("任务类型")), crate::task_type::icon(kind), task_type, examples]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        import_composer,
-        help_text,
-    ]
-    .spacing(6)
-    .width(Length::Fill)
     .into()
 }
 
@@ -255,7 +183,7 @@ fn build_submit_button(app: PanelView<'_>, is_edit_mode: bool) -> iced::widget::
             ("保存修改", TaskBoardMessage::SaveEditingTask)
         }
     } else if app.task_board_is_import_mode {
-        ("导入任务", TaskBoardMessage::ImportTasksSubmitted)
+        (if app.import.pending.is_some() { "正在导入…" } else { "导入任务" }, TaskBoardMessage::ImportTasksSubmitted)
     } else if app.task_board_create_submit_success {
         ("保存成功", TaskBoardMessage::CreateTaskSubmitted)
     } else {
@@ -267,10 +195,13 @@ fn build_submit_button(app: PanelView<'_>, is_edit_mode: bool) -> iced::widget::
         app.task_board_create_submit_success
     };
     let submit_style = if succeeded { button_style_success } else { primary_action_btn_style };
-    let enabled = is_edit_mode
-        || app.task_board_is_import_mode
-        || !app.task_board_draft.description.trim().is_empty()
-        || !app.task_board_draft.prompt.trim().is_empty();
+    let enabled = if !is_edit_mode && app.task_board_is_import_mode {
+        app.import.pending.is_none() && !app.catalog.loading && !app.catalog.failed
+            && !app.task_board_import_editor.is_empty()
+    } else {
+        is_edit_mode || !app.task_board_draft.description.trim().is_empty()
+            || !app.task_board_draft.prompt.trim().is_empty()
+    };
     button(text(I18n::new(app.desktop_locale).__(submit_text)).size(14))
         .on_press_maybe(enabled.then_some(Message::TaskBoard(submit_msg)))
         .padding([8, 14])
@@ -280,17 +211,22 @@ fn build_submit_button(app: PanelView<'_>, is_edit_mode: bool) -> iced::widget::
 pub(super) fn build_action_buttons(app: PanelView<'_>, is_edit_mode: bool) -> iced::Element<'static, Message> {
     row![
         button(text(desktop_i18n::I18n::new(app.desktop_locale).__("取消")).size(14))
-            .on_press(Message::TaskBoard(if is_edit_mode {
+            .on_press_maybe(app.import.pending.is_none().then_some(Message::TaskBoard(if is_edit_mode {
                 TaskBoardMessage::CloseTaskLogs
             } else {
                 TaskBoardMessage::CreateTaskCancelled
-            }))
+            })))
             .padding([8, 14])
             .style(rounded_action_btn_style),
-        Space::new().width(Length::Fill),
+        if !is_edit_mode && app.task_board_is_import_mode {
+            super::import::import_feedback(app)
+        } else {
+            Space::new().width(Length::Fill).into()
+        },
         build_submit_button(app, is_edit_mode),
     ]
     .spacing(8)
+    .align_y(Alignment::Center)
     .width(Length::Fill)
     .into()
 }

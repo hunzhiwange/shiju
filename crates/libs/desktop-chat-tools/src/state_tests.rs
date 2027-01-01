@@ -641,3 +641,46 @@ fn local_knowledge_suggestions_do_not_change_selection() {
     state.toggle("manual");
     assert_eq!(state.suggested("住宿费如何报销？"), None);
 }
+
+#[test]
+fn manual_tags_stay_in_insertion_order_and_follow_edits_on_either_side() {
+    let mut selector = SessionToolSelectorState::default();
+    let skill = ManualContextItem::Skill("review".into());
+    let tool = ManualContextItem::Tool("read".into());
+    let at = "前".len();
+    selector.select_manual_skill("review");
+    selector.sync_context_positions("前后", at);
+    selector.toggle_manual_tool("read");
+    selector.sync_context_positions("前后", at);
+    assert_eq!(selector.context_position(&skill), Some((at, 0)));
+    assert_eq!(selector.context_position(&tool), Some((at, 1)));
+    selector.set_context_after_cursor(Some(tool.clone()));
+    selector.sync_context_positions("前中后", "前中".len());
+    assert_eq!(selector.context_position(&skill), Some((at, 0)));
+    assert_eq!(selector.context_position(&tool), Some(("前中".len(), 1)));
+    selector.sync_context_positions("新前中后", "新".len());
+    assert_eq!(selector.context_position(&skill), Some(("新前".len(), 0)));
+    assert_eq!(selector.context_position(&tool), Some(("新前中".len(), 1)));
+    selector.toggle_manual_tool("read");
+    selector.toggle_manual_tool("read");
+    selector.sync_context_positions("新前中后", 0);
+    assert_eq!(selector.context_position(&tool), Some((0, 0)));
+    selector.clear_manual_context_selection();
+    assert_eq!(selector.context_position(&tool), None);
+}
+
+#[test]
+fn clipboard_preserves_source_tokens_offsets_and_unavailable_text() {
+    use ManualContextItem::{Skill, Tool};
+    let text = "[[skill:bundled:review]]审查[[tool:read]] @\"目录/a b.rs:4\"\n[[skill:missing]]";
+    let (body, entries) =
+        ManualContextItem::parse_paste(text, |item| !matches!(item, Skill(id) if id == "missing"));
+    assert_eq!(body, "审查 @\"目录/a b.rs:4\"\n[[skill:missing]]");
+    assert_eq!(entries, [(Skill("bundled:review".into()), 0), (Tool("read".into()), "审查".len())]);
+    assert_eq!(
+        ManualContextItem::marked_text(&body, entries.iter().map(|(item, at)| (item, *at))),
+        text,
+    );
+    let plain = "shiju workbench list [[tool:]] [[skill:unfinished";
+    assert_eq!(ManualContextItem::parse_paste(plain, |_| true), (plain.to_owned(), vec![]));
+}

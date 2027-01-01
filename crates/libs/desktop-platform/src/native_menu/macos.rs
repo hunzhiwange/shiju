@@ -1,7 +1,8 @@
+use std::cell::RefCell;
 use std::sync::Mutex;
 
 use iced::Subscription;
-use iced::futures::SinkExt;
+use iced::futures::{StreamExt, channel::mpsc, stream};
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{AboutMetadata, CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use once_cell::sync::Lazy;
@@ -11,7 +12,21 @@ use crate::menu_actions::NativeMenuAction;
 
 const QUIT_MENU_ID: &str = "shiju.quit";
 
-static INSTALLED_SNAPSHOT: Lazy<Mutex<Option<NativeMenuSnapshot>>> = Lazy::new(|| Mutex::new(None));
+thread_local! {
+    static INSTALLED_MENU: RefCell<Option<(NativeMenuSnapshot, Menu)>> = const { RefCell::new(None) };
+}
+
+// muda installs its callback once per process. Keep the queue across Iced
+// subscription restarts so the callback never targets a dropped stream.
+static MENU_EVENTS: Lazy<Mutex<mpsc::UnboundedReceiver<Event>>> = Lazy::new(|| {
+    let (sender, events) = mpsc::unbounded();
+    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        if let Some(message) = menu_event(event.id.as_ref()) {
+            let _ = sender.unbounded_send(message);
+        }
+    }));
+    Mutex::new(events)
+});
 
 pub fn install_or_sync(snapshot: NativeMenuSnapshot) {
     #[cfg(test)]
@@ -19,13 +34,13 @@ pub fn install_or_sync(snapshot: NativeMenuSnapshot) {
         return;
     }
 
-    let Ok(mut installed) = INSTALLED_SNAPSHOT.lock() else {
-        return;
-    };
-    if installed.as_ref() == Some(&snapshot) {
+    if INSTALLED_MENU
+        .with_borrow(|menu| menu.as_ref().is_some_and(|(installed, _)| installed == &snapshot))
+    {
         return;
     }
 
+    Lazy::force(&MENU_EVENTS);
     crate::deep_links::set_dock_menu_locale(snapshot.locale);
 
     let Some((menu, window_menu, help_menu)) = build_menu(&snapshot) else {
@@ -34,8 +49,8 @@ pub fn install_or_sync(snapshot: NativeMenuSnapshot) {
     menu.init_for_nsapp();
     window_menu.set_as_windows_menu_for_nsapp();
     help_menu.set_as_help_menu_for_nsapp();
-    std::mem::forget(menu);
-    *installed = Some(snapshot);
+    // Drop the previous menu on the main thread only after AppKit has switched.
+    let _ = INSTALLED_MENU.replace(Some((snapshot, menu)));
 }
 
 pub fn subscription() -> Subscription<Event> {
@@ -43,34 +58,19 @@ pub fn subscription() -> Subscription<Event> {
 }
 
 fn native_menu_events() -> impl iced::futures::Stream<Item = Event> {
-    iced::stream::channel(
-        32,
-        |mut output: iced::futures::channel::mpsc::Sender<Event>| async move {
-            loop {
-                let received = tokio::task::spawn_blocking(|| {
-                    MenuEvent::receiver().recv_timeout(std::time::Duration::from_millis(100))
-                })
-                .await;
-                let event = match received {
-                    Ok(Ok(event)) => event,
-                    Ok(Err(error)) if error.is_timeout() => continue,
-                    _ => break,
-                };
-                let message = if event.id.as_ref() == QUIT_MENU_ID {
-                    Event::Quit
-                } else if let Some(tab_id) = parse_window_tab_menu_id(event.id.as_ref()) {
-                    Event::TabSelected(tab_id.to_string())
-                } else if let Some(action) = NativeMenuAction::from_id(event.id.as_ref()) {
-                    Event::Action(action)
-                } else {
-                    continue;
-                };
-                if output.try_send(message.clone()).is_err() {
-                    let _ = output.send(message).await;
-                }
-            }
-        },
-    )
+    stream::poll_fn(|cx| {
+        MENU_EVENTS.lock().unwrap_or_else(|error| error.into_inner()).poll_next_unpin(cx)
+    })
+}
+
+fn menu_event(id: &str) -> Option<Event> {
+    if id == QUIT_MENU_ID {
+        Some(Event::Quit)
+    } else if let Some(tab_id) = parse_window_tab_menu_id(id) {
+        Some(Event::TabSelected(tab_id.to_owned()))
+    } else {
+        NativeMenuAction::from_id(id).map(Event::Action)
+    }
 }
 
 fn build_menu(snapshot: &NativeMenuSnapshot) -> Option<(Menu, Submenu, Submenu)> {

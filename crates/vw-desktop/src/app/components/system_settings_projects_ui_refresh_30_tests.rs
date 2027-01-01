@@ -80,13 +80,13 @@ async fn ui_refresh_30_preserves_values_and_disabled_states() {
     }
     let mut app = fixture();
     set_project_draft(&mut app);
-    let messages = [Message::Project(ProjectMessage::ProjectEditCanceled)];
+    let messages = [Message::Project(Box::new(ProjectMessage::ProjectEditCanceled))];
     let update = crate::app::message::project::update;
     let [Message::Project(cancel)] = messages.as_slice() else { unreachable!() };
     let dirs = crate::app::project_dirs().unwrap();
     let disk = dirs.data_local_dir().join("recent_projects_meta.json");
     let before = std::fs::read(&disk).ok();
-    assert!(update(&mut app, cancel.clone()).units() == 0);
+    assert!(update(&mut app, cancel.as_ref().clone()).units() == 0);
     assert!(app.project_editor.project_edit_path.is_none());
     assert_eq!(std::fs::read(&disk).ok(), before);
     assert!(!std::path::Path::new("start-command-ran").exists());
@@ -145,11 +145,11 @@ async fn settings_tabs_peripheral_appearance_project() {
             scene.save_preview(app, overlay(app), "project-edit");
             let message = scene.check_message(app, overlay(app), &tabs, 3, 14);
             assert!(matches!(
-                message,
-                Message::Project(ProjectMessage::ProjectEditTabSelected(
+                &message,
+                Message::Project(__inner)
+             if matches!(__inner.as_ref(), ProjectMessage::ProjectEditTabSelected(
                     ProjectEditTab::Scheduling
-                ))
-            ));
+                ))));
             let _ = app.update(message);
             assert_eq!(app.project_editor.project_edit_tab, ProjectEditTab::Scheduling);
             assert_eq!(app.project_editor.project_edit_start_script, SCRIPT);

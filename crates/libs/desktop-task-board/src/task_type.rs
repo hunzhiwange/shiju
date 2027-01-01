@@ -8,32 +8,32 @@ use vw_api_agent_scheduler::AgentSchedulerTaskType;
 fn appearance(task_type: AgentSchedulerTaskType) -> (&'static str, Icon, Color) {
     use AgentSchedulerTaskType as Type;
 
-    let (label, icon, rgb) = match task_type {
-        Type::Task => ("任务", Icon::Check, [34, 108, 191]),
-        Type::Requirement => ("需求", Icon::ListTask, [104, 67, 183]),
-        Type::Story => ("故事", Icon::Journals, [31, 124, 76]),
-        Type::ProductionBug => ("线上缺陷", Icon::XCircle, [194, 45, 57]),
-        Type::DevelopmentBug => ("开发缺陷", Icon::Triangle, [180, 69, 42]),
-        Type::Architecture => ("架构", Icon::Bezier, [86, 72, 150]),
-        Type::Design => ("设计", Icon::Palette, [174, 53, 127]),
-        Type::Backend => ("后端", Icon::Terminal, [32, 95, 136]),
-        Type::Frontend => ("前端", Icon::LayoutTextWindow, [45, 100, 176]),
-        Type::Database => ("数据库", Icon::HddNetwork, [38, 114, 109]),
-        Type::Refactor => ("重构", Icon::Braces, [117, 76, 155]),
-        Type::CodeReview => ("代码审核", Icon::Eye, [24, 123, 138]),
-        Type::Testing => ("测试", Icon::ClipboardCheck, [39, 119, 93]),
-        Type::Implementation => ("实施", Icon::Wrench, [148, 89, 35]),
-        Type::Release => ("上线", Icon::CloudUpload, [16, 121, 128]),
-        Type::Rollback => ("回滚", Icon::ArrowCounterClockwise, [159, 72, 40]),
-        Type::Operations => ("运维", Icon::Gear, [65, 101, 123]),
-        Type::Documentation => ("文档", Icon::FileText, [52, 108, 154]),
-        Type::Meeting => ("会议", Icon::Calendar, [116, 69, 145]),
-        Type::Sharing => ("分享", Icon::Link45Deg, [45, 120, 79]),
-        Type::Announcement => ("公告", Icon::Signpost, [158, 93, 22]),
-        Type::Notification => ("通知", Icon::Bell, [151, 73, 112]),
-        Type::Blog => ("博客", Icon::Pen, [138, 66, 146]),
+    let (icon, rgb) = match task_type {
+        Type::Task => (Icon::Check, [34, 108, 191]),
+        Type::Requirement => (Icon::ListTask, [104, 67, 183]),
+        Type::Story => (Icon::Journals, [31, 124, 76]),
+        Type::ProductionBug => (Icon::XCircle, [194, 45, 57]),
+        Type::DevelopmentBug => (Icon::Triangle, [180, 69, 42]),
+        Type::Architecture => (Icon::Bezier, [86, 72, 150]),
+        Type::Design => (Icon::Palette, [174, 53, 127]),
+        Type::Backend => (Icon::Terminal, [32, 95, 136]),
+        Type::Frontend => (Icon::LayoutTextWindow, [45, 100, 176]),
+        Type::Database => (Icon::HddNetwork, [38, 114, 109]),
+        Type::Refactor => (Icon::Braces, [117, 76, 155]),
+        Type::CodeReview => (Icon::Eye, [24, 123, 138]),
+        Type::Testing => (Icon::ClipboardCheck, [39, 119, 93]),
+        Type::Implementation => (Icon::Wrench, [148, 89, 35]),
+        Type::Release => (Icon::CloudUpload, [16, 121, 128]),
+        Type::Rollback => (Icon::ArrowCounterClockwise, [159, 72, 40]),
+        Type::Operations => (Icon::Gear, [65, 101, 123]),
+        Type::Documentation => (Icon::FileText, [52, 108, 154]),
+        Type::Meeting => (Icon::Calendar, [116, 69, 145]),
+        Type::Sharing => (Icon::Link45Deg, [45, 120, 79]),
+        Type::Announcement => (Icon::Signpost, [158, 93, 22]),
+        Type::Notification => (Icon::Bell, [151, 73, 112]),
+        Type::Blog => (Icon::Pen, [138, 66, 146]),
     };
-    (label, icon, Color::from_rgb8(rgb[0], rgb[1], rgb[2]))
+    (desktop_task_model::task_type_source(task_type), icon, Color::from_rgb8(rgb[0], rgb[1], rgb[2]))
 }
 
 pub fn label(i18n: I18n, task_type: AgentSchedulerTaskType) -> &'static str {

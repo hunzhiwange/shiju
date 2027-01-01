@@ -526,11 +526,7 @@ fn collect_tool_texts(
                             .and_then(|item| item.as_str())
                             .unwrap_or_else(|| i18n.__("（无内容）"))
                             .trim();
-                        let symbol = match status {
-                            "completed" => "✓",
-                            "in_progress" => "·",
-                            _ => "○",
-                        };
+                        let symbol = super::cache_tools::todo_status_symbol(status);
                         format!("{} {}", symbol, content)
                     })
                     .collect::<Vec<_>>()

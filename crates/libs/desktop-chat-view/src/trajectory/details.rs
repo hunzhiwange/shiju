@@ -290,6 +290,7 @@ fn selectable_value<'a>(
             }
         },
         CopyTextContextMenuMessages {
+            note_text: position.and_then(|_| state.context_menu_copy_text()),
             close: Message::TrajectoryDetailsContextMenuClosed,
             copy: Message::TrajectoryDetailsContextMenuCopy,
         },

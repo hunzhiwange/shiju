@@ -33,6 +33,8 @@ pub struct App {
     pub(crate) media_jobs: crate::app::message::chat::media_jobs::State,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) chat_image_preview: crate::app::chat_image_preview::State,
+    #[cfg(target_os = "macos")]
+    pub(crate) chat_video: crate::app::chat_video::State,
     pub(crate) session_ui_projection: crate::app::session::ui_projection::SessionUiProjection,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) startup_state: NativeStartupState,
@@ -66,7 +68,10 @@ pub struct App {
 
     pub(crate) project_input: desktop_workspace::basic::InputState,
     pub(crate) project_find: desktop_workspace::project_message::find::FindState,
-    pub(crate) session_state: desktop_session::session::state::State<desktop_chat_view::stream_render::StreamRenderState, crate::app::session::view_cache::SessionViewSnapshot>,
+    pub(crate) session_state: desktop_session::session::state::State<
+        desktop_chat_view::stream_render::StreamRenderState,
+        crate::app::session::view_cache::SessionViewSnapshot,
+    >,
 
     pub(crate) acp_settings: AcpSettingsState,
     pub(crate) native_cli: crate::app::components::system_settings_acp::cli::State,
@@ -129,6 +134,8 @@ pub struct App {
         crate::app::message::terminal::config::ConfigPersistence,
     pub(crate) terminals_by_project: HashMap<String, TerminalState>,
     pub(crate) appearance: desktop_settings_appearance::theme_state::State,
+    pub(crate) ambient_glow_phase: f32,
+    pub(crate) main_window_focused: bool,
     pub(crate) input_feedback: desktop_i18n::input::State,
 
     pub(crate) lifecycle: desktop_platform::lifecycle::State,
@@ -189,7 +196,6 @@ pub struct App {
     pub knowledge: KnowledgeUiState,
     pub workflow_state: crate::apps::workflow::state::WorkflowState,
 
-
     pub cursor_position: Point,
 
     pub spinner_frame: usize,
@@ -206,13 +212,18 @@ pub struct App {
     pub(crate) shiju_apps: crate::app::shiju_apps::ShijuAppsState,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) shiju_app_preview: Option<crate::app::shiju_apps::preview::Preview>,
-    pub(in crate::app) task_property_settings: crate::app::components::system_settings::task_settings::properties::State,
-    pub(in crate::app) task_label_settings: crate::app::components::system_settings::task_settings::labels::State,
-    pub(in crate::app) task_release_settings: crate::app::components::system_settings::task_settings::releases::State,
-    pub(in crate::app) task_module_settings: crate::app::components::system_settings::task_settings::modules::State,
+    pub(in crate::app) task_property_settings:
+        crate::app::components::system_settings::task_settings::properties::State,
+    pub(in crate::app) task_label_settings:
+        crate::app::components::system_settings::task_settings::labels::State,
+    pub(in crate::app) task_release_settings:
+        crate::app::components::system_settings::task_settings::releases::State,
+    pub(in crate::app) task_module_settings:
+        crate::app::components::system_settings::task_settings::modules::State,
     pub(in crate::app) task_settings_project: Option<String>,
     #[cfg(not(target_arch = "wasm32"))]
-    pub(in crate::app) task_settings_sidebar: crate::app::components::system_settings::task_settings::sidebar::Layout,
+    pub(in crate::app) task_settings_sidebar:
+        crate::app::components::system_settings::task_settings::sidebar::Layout,
     pub workflow_manager: crate::app::views::workflow_manager::WorkflowManagerState,
     pub task_board: desktop_task_board::state::State,
     #[cfg(not(target_arch = "wasm32"))]

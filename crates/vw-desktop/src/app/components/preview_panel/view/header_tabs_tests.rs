@@ -55,27 +55,36 @@ fn header_tabs_keep_open_file_entry_last_for_empty_and_multiple_tabs() {
 
 #[test]
 fn tab_messages_preserve_paths_and_pointer_position() {
-    let Message::Project(ProjectMessage::FileTreeDragStart(path, None)) =
-        tab_drag_start_message("/tmp/a.rs")
-    else {
+    let Message::Project(project) = tab_drag_start_message("/tmp/a.rs") else {
+        panic!("expected drag start message");
+    };
+    let ProjectMessage::FileTreeDragStart(path, None) = *project else {
         panic!("expected drag start message");
     };
     assert_eq!(path, "/tmp/a.rs");
-    assert!(matches!(tab_drag_end_message(), Message::Project(ProjectMessage::FileTreeDragEnd)));
+    assert!(matches!(tab_drag_end_message(), Message::Project(__inner) if matches!(__inner.as_ref(), ProjectMessage::FileTreeDragEnd)));
 
-    let Message::Preview(PreviewMessage::Close(path)) = tab_close_message("/tmp/a.rs") else {
+    let Message::Preview(preview) = tab_close_message("/tmp/a.rs") else {
+        panic!("expected close message");
+    };
+    let PreviewMessage::Close(path) = *preview else {
         panic!("expected close message");
     };
     assert_eq!(path, "/tmp/a.rs");
 
-    let Message::Preview(PreviewMessage::Select(path)) = tab_select_message("/tmp/b.rs") else {
+    let Message::Preview(preview) = tab_select_message("/tmp/b.rs") else {
+        panic!("expected select message");
+    };
+    let PreviewMessage::Select(path) = *preview else {
         panic!("expected select message");
     };
     assert_eq!(path, "/tmp/b.rs");
 
-    let Message::Preview(PreviewMessage::TabRightClicked(path, x, y)) =
-        tab_right_click_message("/tmp/c.rs", Point::new(8.0, 13.0))
+    let Message::Preview(preview) = tab_right_click_message("/tmp/c.rs", Point::new(8.0, 13.0))
     else {
+        panic!("expected tab right-click message");
+    };
+    let PreviewMessage::TabRightClicked(path, x, y) = *preview else {
         panic!("expected tab right-click message");
     };
     assert_eq!(path, "/tmp/c.rs");

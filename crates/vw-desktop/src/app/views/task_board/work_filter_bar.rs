@@ -56,7 +56,7 @@ pub(super) fn with_controls<'a>(
         );
     }
     if (active || has_changes)
-        && app.navigation_tabs.project_path.is_some()
+        && app.board_project().is_some()
         && !board.work_view_name_editing
     {
         toolbar = toolbar.push(

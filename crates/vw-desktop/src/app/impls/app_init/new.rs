@@ -11,10 +11,7 @@ use desktop_settings_runtime::app_init::settings::build_multimodal_settings;
 mod settings_tests;
 
 impl App {
-    pub(crate) fn apply_bootstrap_agent_config(
-        &mut self,
-        config: &config_aggregate::Config,
-    ) {
+    pub(crate) fn apply_bootstrap_agent_config(&mut self, config: &config_aggregate::Config) {
         settings::apply_bootstrap_agent_config(self, config, &config.gateway);
         self.session_state.acp_agents = sort_acp_agents(&config.acp);
     }
@@ -77,10 +74,8 @@ impl App {
         let gateway_cfg_result: Result<_, String> = Ok(full_agent_cfg.gateway.clone());
         let channels_cfg = full_agent_cfg.channels_config.clone();
 
-
         let (open_external_platform, open_external_exists, open_external_app) =
-            external_apps::resolve_external_apps(&cfg);
-
+            external_apps::default_external_apps(&cfg);
 
         let recent_meta = load_recent_projects_meta();
 
@@ -97,7 +92,12 @@ impl App {
         let mut app = Self {
             #[cfg(not(target_arch = "wasm32"))]
             chat_image_preview: Default::default(),
-            git: desktop_git_ui::state::State::new(cfg_show_git_diff_summary, cfg_show_git_diff_highlight),
+            #[cfg(target_os = "macos")]
+            chat_video: Default::default(),
+            git: desktop_git_ui::state::State::new(
+                cfg_show_git_diff_summary,
+                cfg_show_git_diff_highlight,
+            ),
             #[cfg(not(target_arch = "wasm32"))]
             startup_state: state::NativeStartupState::Starting,
             #[cfg(not(target_arch = "wasm32"))]
@@ -117,7 +117,10 @@ impl App {
             resource_tabs: Default::default(),
             page_history: Default::default(),
             companion_navigation: Default::default(),
-            web_navigation: desktop_apps_ui::web::State { web_bookmarks: cfg_web_bookmarks, ..Default::default() },
+            web_navigation: desktop_apps_ui::web::State {
+                web_bookmarks: cfg_web_bookmarks,
+                ..Default::default()
+            },
             #[cfg(not(target_arch = "wasm32"))]
             webview_downloads: Default::default(),
             external_navigation: desktop_navigation::panel::external::State {
@@ -129,7 +132,12 @@ impl App {
             work_browser: state::WorkBrowserState::default(),
             #[cfg(not(target_arch = "wasm32"))]
             work_browser_controller: crate::app::webview_runtime::WorkBrowserController::default(),
-            workspace_state: desktop_workspace::project_state::State::new(&cfg, Vec::new(), recent_meta, cfg_project_worktree_enabled),
+            workspace_state: desktop_workspace::project_state::State::new(
+                &cfg,
+                Vec::new(),
+                recent_meta,
+                cfg_project_worktree_enabled,
+            ),
             project_order: Default::default(),
 
             project_input: Default::default(),
@@ -139,7 +147,11 @@ impl App {
             voice: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             media_jobs: Default::default(),
-            session_state: desktop_session::session::state::State::new(&cfg, cfg_acp_agent.clone(), acp_agents),
+            session_state: desktop_session::session::state::State::new(
+                &cfg,
+                cfg_acp_agent.clone(),
+                acp_agents,
+            ),
 
             acp_settings: super::state::AcpSettingsState::default(),
             native_cli: Default::default(),
@@ -167,7 +179,9 @@ impl App {
             fullscreen_layout_settling: false,
             startup_resize_checked: false,
 
-            general_settings: desktop_settings_appearance::general_state::State::new(&system_settings_cfg),
+            general_settings: desktop_settings_appearance::general_state::State::new(
+                &system_settings_cfg,
+            ),
             #[cfg(not(target_arch = "wasm32"))]
             web_install: Default::default(),
             desktop_update: crate::app::desktop_update::DesktopUpdate::from_config(&cfg),
@@ -224,6 +238,8 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             terminal_projects_layout: crate::app::state::window_state::terminal_projects_layout(),
             appearance: desktop_settings_appearance::theme_state::State::new(&system_settings_cfg),
+            ambient_glow_phase: 0.0,
+            main_window_focused: true,
             input_feedback: Default::default(),
 
             lifecycle: desktop_platform::lifecycle::State {
@@ -244,8 +260,9 @@ impl App {
 
             hooks_settings: settings::build_hooks_settings(&full_agent_cfg),
 
-
-            skills_settings: desktop_settings_skills::update::state::build_skills_settings(&full_agent_cfg.skills),
+            skills_settings: desktop_settings_skills::update::state::build_skills_settings(
+                &full_agent_cfg.skills,
+            ),
 
             web_search_settings: settings::build_web_search_settings(&full_agent_cfg),
 
@@ -272,9 +289,7 @@ impl App {
 
             cost_settings: super::state::CostSettingsState::default(),
 
-
             channels_settings,
-
 
             multimodal_settings: build_multimodal_settings(&full_agent_cfg),
 
@@ -285,7 +300,6 @@ impl App {
             autonomy_save_pending: false,
 
             observability_settings: settings::build_observability_settings(&full_agent_cfg),
-
 
             proxy_settings: settings::build_proxy_settings(&full_agent_cfg),
 
@@ -346,23 +360,22 @@ impl App {
             task_board: desktop_task_board::state::State::new(&cfg, init_ms as u64),
             #[cfg(not(target_arch = "wasm32"))]
             task_quick_actions: Default::default(),
-
         };
 
         if let Some(runtime) = app.session_state.session_runtime_states.get_mut("__empty__") {
             runtime.acp_agent = app.session_state.acp_agent.clone();
         }
 
-        crate::app::theme_catalog::sync_active_theme_skin(&mut app);
-
         #[cfg(not(target_arch = "wasm32"))]
         {
             app.terminal.apply_app_theme(&app.appearance.app_theme);
         }
 
+        let appearance_task = app.refresh_appearance_runtime_only();
         let startup_task = Task::batch(vec![
             startup::build_startup_task(&mut app),
             crate::app::views::workflow_manager::preload(&mut app),
+            appearance_task,
         ]);
 
         (app, startup_task)

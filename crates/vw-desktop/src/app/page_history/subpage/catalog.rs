@@ -295,7 +295,7 @@ impl AppDetail {
 
 pub(super) fn blocked(app: &App) -> bool {
     let hub = &app.expert_hub;
-    match app.navigation_tabs.screen {
+    match crate::app::resource_tabs::apps::content_screen(app) {
         Screen::ExpertHub => {
             hub.public_market.delete_confirmation_open
                 || hub.public_market.batch_action.is_some()

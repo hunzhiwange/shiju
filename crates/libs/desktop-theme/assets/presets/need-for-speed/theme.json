@@ -1,0 +1,50 @@
+{
+  "id": "need-for-speed",
+  "name": "极品飞车 热力追踪 · 白昼",
+  "tagline": "沿红杉海岸追击橙色跑车，顶栏警车每分钟完成一轮追踪。",
+  "palette": {
+    "background": "#f1f4f8",
+    "text": "#121a24",
+    "primary": "#c74312",
+    "success": "#1f854f",
+    "warning": "#cf7d0e",
+    "danger": "#c92822"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#f7f9fc",
+    "panel_border": "#94a6bd",
+    "input_bg": "#ffffff",
+    "input_border": "#8ea2bc",
+    "input_text": "#121a24",
+    "button_bg": "#c74312",
+    "button_text": "#ffffff",
+    "radius_px": 6,
+    "panel_alpha": 216,
+    "chat_header_alpha": 76,
+    "chat_body_alpha": 184,
+    "chat_input_alpha": 230,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 80,
+    "hairline_alpha": 14,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 160,
+    "topbar_alpha": 212,
+    "modal_alpha": 244,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

@@ -34,7 +34,7 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
         .align_y(Alignment::Center)
         .padding(Padding::ZERO.left(inset).right(inset));
 
-        let office = if app.navigation_tabs.project_path.is_some() {
+        let office = if app.board_project().is_some() {
             build_employee_office(
                 &ControlView {
                     desktop_locale: locale,
@@ -57,7 +57,7 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
                 board.task_board_worktree_snapshot.as_ref(),
                 board.task_board_worktree_snapshot_loading,
             )
-            .map(Message::TaskBoard)
+            .map(|msg| Message::TaskBoard(Box::new(msg)))
         } else {
             container(text(i18n.__("请先打开项目")).size(13).style(settings_muted_text_style))
                 .center_x(Length::Fill)

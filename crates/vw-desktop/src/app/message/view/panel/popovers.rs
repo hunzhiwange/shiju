@@ -20,7 +20,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             return if app.current_session_is_requesting() {
                 Task::batch([
                     save_task,
-                    Task::done(Message::Chat(crate::app::message::ChatMessage::SendPressed)),
+                    Task::done(Message::Chat(Box::new(crate::app::message::ChatMessage::SendPressed))),
                 ])
             } else {
                 save_task
@@ -108,8 +108,16 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         Some(domain::Effect::RefreshModelSources { load_models }) => {
             let source =
-                Task::done(Message::Chat(crate::app::message::ChatMessage::AcpSourceRefresh));
-            if load_models { Task::batch([source, models_refresh_task(app)]) } else { source }
+                Task::done(Message::Chat(Box::new(crate::app::message::ChatMessage::AcpSourceRefresh)));
+            app.current_session_runtime_mut().tool_selector.set_query(String::new());
+            let agents = crate::app::message::chat::update(
+                app,
+                crate::app::message::ChatMessage::SessionToolSelectorTabSelected(
+                    desktop_chat_tools::state::SessionToolSelectorTab::Agent,
+                ),
+            );
+            let models = if load_models { models_refresh_task(app) } else { Task::none() };
+            Task::batch([source, agents, models])
         }
         Some(domain::Effect::LoadAcpAgents) => Task::perform(
             async {

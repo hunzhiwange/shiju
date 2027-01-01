@@ -68,8 +68,20 @@ pub(super) struct State {
     files: note_files::State,
     sync: Sync,
     board: Board,
-    board_offset: (f64, f64),
+    main: Pane,
+    tabs: super::note_tabs::Tabs<Pane>,
     documents: Vec<OnceCell<markdown::Document>>,
+    windows: HashMap<window::Id, windows::Floating>,
+    closing: Vec<window::Id>,
+    sent_closes: usize,
+    #[cfg(not(target_arch = "wasm32"))]
+    importing: bool,
+    confirm_reload: bool,
+}
+
+#[derive(Default)]
+struct Pane {
+    board_offset: (f64, f64),
     folder: Folder,
     batch: Batch,
     query: String,
@@ -83,13 +95,7 @@ pub(super) struct State {
     list: bool,
     sort: Sort,
     all: bool,
-    windows: HashMap<window::Id, windows::Floating>,
-    closing: Vec<window::Id>,
-    sent_closes: usize,
-    #[cfg(not(target_arch = "wasm32"))]
-    importing: bool,
     confirm_delete: bool,
-    confirm_reload: bool,
 }
 
 #[derive(Clone)]
@@ -128,7 +134,7 @@ pub enum Action {
     #[cfg(not(target_arch = "wasm32"))]
     Import,
     #[cfg(not(target_arch = "wasm32"))]
-    Imported(u64, Result<Option<String>, ()>),
+    Imported(u64, Option<u64>, Result<Option<String>, ()>),
     #[cfg(not(target_arch = "wasm32"))]
     Export,
     #[cfg(not(target_arch = "wasm32"))]
@@ -162,15 +168,47 @@ fn file_message(action: note_files::Action) -> Message {
     send(Action::Files(action))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn floating_ids(app: &App) -> impl Iterator<Item = window::Id> + '_ {
+    app.resource_tabs.stickies.windows.keys().copied()
+}
+
 fn current(app: &App) -> bool {
     active(app).and_then(|id| find(app, id)).is_some_and(|tab| matches!(tab.kind, Kind::Stickies))
 }
 
+fn visible_ids(app: &App) -> impl Iterator<Item = u64> + '_ {
+    super::visible::resources(app)
+        .filter(move |&id| find(app, id).is_some_and(|tab| matches!(tab.kind, Kind::Stickies)))
+}
+
 pub(super) fn activate(app: &mut App) -> Task<Message> {
-    let visible = current(app);
+    let ids: Vec<_> = visible_ids(app).collect();
+    let task = activate_store(app, !ids.is_empty());
+    let selected = active(app).filter(|id| ids.contains(id));
+    let state = &mut app.resource_tabs.stickies;
+    if ids.is_empty() || matches!(state.sync, Sync::Loading | Sync::Idle | Sync::LoadFailed) {
+        return task;
+    }
+    if let Some(id) = selected
+        && state.tabs.mount(&mut state.main, id)
+    {
+        let first = state.visible().first().copied();
+        state.select(first, false);
+    }
+    for id in ids {
+        if let Some(pane) = state.tabs.ensure(id) {
+            let first = pane.visible(&state.board).first().copied();
+            pane.select(&state.board, first, false);
+        }
+    }
+    task
+}
+
+fn activate_store(app: &mut App, visible: bool) -> Task<Message> {
     let state = &mut app.resource_tabs.stickies;
     if !visible {
-        state.card_menu = None;
+        state.main.card_menu = None;
     }
     if state.sent_closes < state.closing.len() {
         let pending = &state.closing[state.sent_closes..];
@@ -250,7 +288,71 @@ pub(crate) fn quick_add(app: &mut App, text: String) -> Task<Message> {
     )
 }
 
+impl Pane {
+    fn visible(&self, board: &Board) -> Vec<usize> {
+        let query = self.query.trim().to_lowercase();
+        let mut indices: Vec<_> = board
+            .notes
+            .iter()
+            .enumerate()
+            .filter(|(_, note)| {
+                (if self.all { note.folder != Folder::Trash } else { note.folder == self.folder })
+                    && (query.is_empty() || note.text.to_lowercase().contains(&query))
+            })
+            .map(|(index, _)| index)
+            .collect();
+        match self.sort {
+            Sort::Newest => {
+                indices.sort_by_key(|&i| std::cmp::Reverse(board.notes[i].created))
+            }
+            Sort::Modified => {
+                indices.sort_by_key(|&i| std::cmp::Reverse(board.notes[i].modified))
+            }
+            Sort::Title => indices.sort_by_cached_key(|&i| {
+                board.notes[i]
+                    .text
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim_start_matches(['#', ' '])
+                    .to_lowercase()
+            }),
+        }
+        indices.sort_by_key(|&index| !board.notes[index].pinned);
+        indices
+    }
+
+    fn free_layout(&self) -> bool {
+        self.folder == Folder::Board && !self.all && !self.list && self.query.trim().is_empty()
+    }
+
+    fn select(&mut self, board: &Board, index: Option<usize>, detail: bool) {
+        self.selected = index;
+        self.toolbar.close();
+        self.toolbar.history = Default::default();
+        self.detail = detail;
+        self.panel = Panel::Note;
+        self.preview = index.is_some_and(|i| !board.notes[i].text.is_empty());
+        self.confirm_delete = false;
+        self.editor = index
+            .map(|i| text_editor::Content::with_text(&board.notes[i].text))
+            .unwrap_or_default();
+    }
+
+    fn prepend(&mut self) {
+        if let Some(index) = &mut self.selected {
+            *index += 1;
+        }
+        self.batch.shifted();
+        self.card_menu = None;
+    }
+}
+
 impl State {
+    pub(super) fn close_tab(&mut self, id: u64) {
+        self.tabs.close(&mut self.main, id);
+    }
+
     pub(super) fn reset(&mut self) {
         self.close_windows();
         *self = Self {
@@ -273,8 +375,8 @@ impl State {
     }
 
     fn load(&mut self) -> Task<Message> {
-        self.batch.reset();
-        self.card_menu = None;
+        self.main.batch.reset();
+        self.main.card_menu = None;
         let endpoint = gateway_client_endpoint();
         self.scope = Some(preferences_scope(&endpoint));
         self.generation += 1;
@@ -302,10 +404,10 @@ impl State {
     }
 
     fn edited(&mut self, index: usize) -> Task<Message> {
-        if self.batch.active && !self.query.trim().is_empty() && !self.visible().contains(&index) {
-            self.batch.selected.remove(&index);
-            if self.card_menu.is_some_and(|(target, _)| target == index) {
-                self.card_menu = None;
+        if self.main.batch.active && !self.main.query.trim().is_empty() && !self.visible().contains(&index) {
+            self.main.batch.selected.remove(&index);
+            if self.main.card_menu.is_some_and(|(target, _)| target == index) {
+                self.main.card_menu = None;
             }
         }
         self.record_update(index);
@@ -353,65 +455,22 @@ impl State {
     }
 
     fn visible(&self) -> Vec<usize> {
-        let query = self.query.trim().to_lowercase();
-        let mut indices: Vec<_> = self
-            .board
-            .notes
-            .iter()
-            .enumerate()
-            .filter(|(_, note)| {
-                (if self.all { note.folder != Folder::Trash } else { note.folder == self.folder })
-                    && (query.is_empty() || note.text.to_lowercase().contains(&query))
-            })
-            .map(|(index, _)| index)
-            .collect();
-        match self.sort {
-            Sort::Newest => {
-                indices.sort_by_key(|&i| std::cmp::Reverse(self.board.notes[i].created))
-            }
-            Sort::Modified => {
-                indices.sort_by_key(|&i| std::cmp::Reverse(self.board.notes[i].modified))
-            }
-            Sort::Title => indices.sort_by_cached_key(|&i| {
-                self.board.notes[i]
-                    .text
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .trim_start_matches(['#', ' '])
-                    .to_lowercase()
-            }),
-        }
-        indices.sort_by_key(|&index| !self.board.notes[index].pinned);
-        indices
-    }
-
-    fn free_layout(&self) -> bool {
-        self.folder == Folder::Board && !self.all && !self.list && self.query.trim().is_empty()
+        self.main.visible(&self.board)
     }
 
     fn select(&mut self, index: Option<usize>, detail: bool) {
-        self.selected = index;
-        self.toolbar.menu = markdown::Menu::Closed;
-        self.toolbar.history = Default::default();
-        self.detail = detail;
-        self.panel = Panel::Note;
-        self.preview = index.is_some_and(|i| !self.board.notes[i].text.is_empty());
-        self.confirm_delete = false;
-        self.editor = index
-            .map(|i| text_editor::Content::with_text(&self.board.notes[i].text))
-            .unwrap_or_default();
+        self.main.select(&self.board, index, detail);
     }
 
     fn first(&mut self) -> Task<Message> {
-        self.batch.reset();
+        self.main.batch.reset();
         self.select(self.visible().first().copied(), false);
         operation::snap_to(GRID, scrollable::RelativeOffset::START)
     }
 
-    fn add(&mut self, mut note: Note, edit: bool) -> Task<Message> {
-        self.batch.reset();
-        self.card_menu = None;
+    fn add(&mut self, mut note: Note, edit: bool, scroll: bool) -> Task<Message> {
+        self.main.batch.reset();
+        self.main.card_menu = None;
         let now = chrono::Utc::now().timestamp_millis();
         note.created = now;
         note.modified = now;
@@ -419,10 +478,13 @@ impl State {
         note.pinned = false;
         note.folder = Folder::Board;
         note.position = None;
-        self.board_offset = (0.0, 0.0);
-        self.all = false;
-        self.folder = Folder::Board;
-        self.query.clear();
+        self.main.board_offset = (0.0, 0.0);
+        self.main.all = false;
+        self.main.folder = Folder::Board;
+        self.main.query.clear();
+        for pane in self.tabs.parked.values_mut() {
+            pane.prepend();
+        }
         for floating in self.windows.values_mut() {
             floating.index += 1;
         }
@@ -431,14 +493,14 @@ impl State {
         self.board.notes.insert(0, note);
         self.documents.insert(0, OnceCell::new());
         self.select(Some(0), true);
-        self.preview = !edit;
+        self.main.preview = !edit;
         if edit {
-            self.editor.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+            self.main.editor.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
         }
         Task::batch([
             self.changed(),
             if edit { operation::focus(EDITOR) } else { Task::none() },
-            operation::snap_to(GRID, scrollable::RelativeOffset::START),
+            if scroll { operation::snap_to(GRID, scrollable::RelativeOffset::START) } else { Task::none() },
         ])
     }
 
@@ -446,6 +508,16 @@ impl State {
         self.edits.push(Edit::Delete(index));
         self.files.removed(index);
         self.board.notes.remove(index);
+        for pane in self.tabs.parked.values_mut() {
+            pane.batch.reset();
+            pane.card_menu = None;
+            if pane.selected == Some(index) {
+                let first = pane.visible(&self.board).first().copied();
+                pane.select(&self.board, first, false);
+            } else if let Some(i) = &mut pane.selected && *i > index {
+                *i -= 1;
+            }
+        }
         self.documents.remove(index);
         for window in self.windows.values_mut() {
             if window.index > index {
@@ -455,20 +527,23 @@ impl State {
     }
 
     fn prepend_committed_note(&mut self, note: Note) {
-        if let Some(selected) = &mut self.selected {
+        if let Some(selected) = &mut self.main.selected {
             *selected += 1;
+        }
+        for pane in self.tabs.parked.values_mut() {
+            pane.prepend();
         }
         for floating in self.windows.values_mut() {
             floating.index += 1;
         }
-        self.batch.shifted();
-        if let Some((index, _)) = &mut self.card_menu {
+        self.main.batch.shifted();
+        if let Some((index, _)) = &mut self.main.card_menu {
             *index += 1;
         }
         self.files.front(None);
         self.board.notes.insert(0, note);
         self.documents.insert(0, OnceCell::new());
-        if self.selected.is_none() {
+        if self.main.selected.is_none() {
             self.select(self.visible().first().copied(), false);
         }
     }
@@ -490,18 +565,26 @@ impl State {
         if self.edits.len() == before {
             return Task::none();
         }
+        for pane in self.tabs.parked.values_mut() {
+            pane.batch.reset();
+            pane.card_menu = None;
+            if pane.selected.is_some_and(|index| indices.contains(&index)) {
+                let first = pane.visible(&self.board).first().copied();
+                pane.select(&self.board, first, false);
+            }
+        }
         Task::batch([self.first(), self.changed()])
     }
 
     fn edit(&mut self, action: Action) -> Task<Message> {
-        let card_menu = self.card_menu.take();
+        let card_menu = self.main.card_menu.take();
         match action {
             Action::Batch(command) => {
-                self.detail = false;
-                self.confirm_delete = false;
+                self.main.detail = false;
+                self.main.confirm_delete = false;
                 let visible = self.visible();
-                let targets = self.batch.update(command, &visible);
-                if targets.is_empty() || self.folder != Folder::Trash || self.all {
+                let targets = self.main.batch.update(command, &visible);
+                if targets.is_empty() || self.main.folder != Folder::Trash || self.main.all {
                     return Task::none();
                 }
                 for index in targets {
@@ -511,13 +594,13 @@ impl State {
             }
             Action::BatchMove(folder) => {
                 let visible = self.visible();
-                let indices = self.batch.take(&visible);
+                let indices = self.main.batch.take(&visible);
                 return self.move_notes(&indices, folder);
             }
             Action::CardMenu(menu) => {
-                self.card_menu = menu.filter(|(index, _)| self.visible().contains(index));
-                if let Some((index, _)) = self.card_menu {
-                    self.batch.right_click(index);
+                self.main.card_menu = menu.filter(|(index, _)| self.visible().contains(index));
+                if let Some((index, _)) = self.main.card_menu {
+                    self.main.batch.right_click(index);
                 }
                 return Task::none();
             }
@@ -528,19 +611,19 @@ impl State {
                     Task::none()
                 };
             }
-            Action::PanBoard(delta) if self.free_layout() => {
-                self.board_offset.0 += f64::from(delta.x);
-                self.board_offset.1 += f64::from(delta.y);
-                self.card_menu = None;
+            Action::PanBoard(delta) if self.main.free_layout() => {
+                self.main.board_offset.0 += f64::from(delta.x);
+                self.main.board_offset.1 += f64::from(delta.y);
+                self.main.card_menu = None;
                 return Task::none();
             }
             Action::ResetBoardView => {
-                self.board_offset = (0.0, 0.0);
-                self.card_menu = None;
+                self.main.board_offset = (0.0, 0.0);
+                self.main.card_menu = None;
                 return Task::none();
             }
             Action::Place(index, generation, x, y)
-                if generation == self.generation && self.free_layout() =>
+                if generation == self.generation && self.main.free_layout() =>
             {
                 let Some(note) = self.board.notes.get(index) else { return Task::none() };
                 if note.folder != Folder::Board {
@@ -558,11 +641,11 @@ impl State {
                 return self.edited(index);
             }
             Action::ToggleList => {
-                self.list = !self.list;
+                self.main.list = !self.main.list;
                 return Task::none();
             }
             Action::Sort => {
-                self.sort = match self.sort {
+                self.main.sort = match self.main.sort {
                     Sort::Newest => Sort::Modified,
                     Sort::Modified => Sort::Title,
                     Sort::Title => Sort::Newest,
@@ -570,30 +653,30 @@ impl State {
                 return operation::snap_to(GRID, scrollable::RelativeOffset::START);
             }
             Action::ShowAll => {
-                self.folder = Folder::Board;
-                self.all = true;
-                self.query.clear();
+                self.main.folder = Folder::Board;
+                self.main.all = true;
+                self.main.query.clear();
                 return self.first();
             }
             Action::Browse(folder) => {
-                self.all = false;
-                self.folder = folder;
-                self.query.clear();
+                self.main.all = false;
+                self.main.folder = folder;
+                self.main.query.clear();
                 return self.first();
             }
             Action::Search(query) => {
-                self.query = query;
+                self.main.query = query;
                 return self.first();
             }
             Action::Back => {
-                self.detail = false;
-                self.confirm_delete = false;
+                self.main.detail = false;
+                self.main.confirm_delete = false;
                 return Task::none();
             }
             Action::Select(index) if self.visible().contains(&index) => {
                 self.select(Some(index), true);
                 if self.board.notes[index].folder != Folder::Trash {
-                    self.preview = false;
+                    self.main.preview = false;
                     return operation::focus(EDITOR);
                 }
                 return Task::none();
@@ -606,7 +689,7 @@ impl State {
                 } else {
                     PAPERS[self.board.notes.len() % PAPERS.len()]
                 };
-                return self.add(Note { text, paper, ..Note::default() }, true);
+                return self.add(Note { text, paper, ..Note::default() }, true, true);
             }
             Action::ToggleTask(index, task) => {
                 let Some(note) = self.board.notes.get_mut(index) else { return Task::none() };
@@ -614,8 +697,8 @@ impl State {
                     return Task::none();
                 }
                 note.modified = chrono::Utc::now().timestamp_millis();
-                if self.selected == Some(index) {
-                    self.toolbar.replace(&mut self.editor, &note.text);
+                if self.main.selected == Some(index) {
+                    self.main.toolbar.replace(&mut self.main.editor, &note.text);
                 }
                 self.sync_editors(index, None);
                 return self.edited(index);
@@ -626,42 +709,42 @@ impl State {
                 return Task::none();
             }
             Action::Panel(panel) => {
-                self.panel = if self.panel == panel { Panel::Note } else { panel };
+                self.main.panel = if self.main.panel == panel { Panel::Note } else { panel };
                 return Task::none();
             }
-            Action::Preview if self.folder != Folder::Trash => {
-                self.toolbar.menu = markdown::Menu::Closed;
-                self.preview = !self.preview;
-                self.panel = Panel::Note;
-                return if self.preview { Task::none() } else { operation::focus(EDITOR) };
+            Action::Preview if self.main.folder != Folder::Trash => {
+                self.main.toolbar.close();
+                self.main.preview = !self.main.preview;
+                self.main.panel = Panel::Note;
+                return if self.main.preview { Task::none() } else { operation::focus(EDITOR) };
             }
             #[cfg(not(target_arch = "wasm32"))]
             Action::Import if !self.importing => {
                 self.importing = true;
                 let generation = self.generation;
+                let owner = self.tabs.owner;
                 return Task::perform(markdown::pick_file(), move |result| {
-                    send(Action::Imported(generation, result))
+                    send(Action::Imported(generation, owner, result))
                 });
             }
             #[cfg(not(target_arch = "wasm32"))]
             Action::Export => {
-                return self
-                    .selected
+                return self.main.selected
                     .map(|i| transfer::export(self.board.notes[i].text.clone()))
                     .unwrap_or_else(Task::none);
             }
             _ => {}
         }
 
-        let Some(index) = self.selected else { return Task::none() };
-        if matches!(action, Action::Duplicate) && self.folder != Folder::Trash {
-            return self.add(self.board.notes[index].clone(), false);
+        let Some(index) = self.main.selected else { return Task::none() };
+        if matches!(action, Action::Duplicate) && self.main.folder != Folder::Trash {
+            return self.add(self.board.notes[index].clone(), false, true);
         }
         let note = &mut self.board.notes[index];
         match action {
-            Action::Delete(confirm) if self.folder == Folder::Trash => {
-                if !confirm || !self.confirm_delete {
-                    self.confirm_delete = confirm;
+            Action::Delete(confirm) if self.main.folder == Folder::Trash => {
+                if !confirm || !self.main.confirm_delete {
+                    self.main.confirm_delete = confirm;
                     return Task::none();
                 }
                 self.remove_note(index);
@@ -669,31 +752,31 @@ impl State {
             }
             Action::Move(folder) => return self.move_notes(&[index], folder),
             Action::Edit(action) if !action.is_edit() => {
-                self.editor.perform(action);
+                self.main.toolbar.edit(&mut self.main.editor, action);
                 return Task::none();
             }
-            _ if self.folder == Folder::Trash => return Task::none(),
-            Action::Format(None, command) if !self.preview => {
-                let (changed, task) = self.toolbar.update(command, &mut self.editor, EDITOR.into());
+            _ if self.main.folder == Folder::Trash => return Task::none(),
+            Action::Format(None, command) if !self.main.preview => {
+                let (changed, task) = self.main.toolbar.update(command, &mut self.main.editor, EDITOR.into());
                 if !changed {
                     return task;
                 }
-                note.text = self.editor.text();
-                self.preview = false;
+                note.text = self.main.editor.text();
+                self.main.preview = false;
                 note.modified = chrono::Utc::now().timestamp_millis();
                 self.sync_editors(index, None);
                 return Task::batch([self.edited(index), task]);
             }
             Action::Edit(action) => {
-                self.toolbar.edit(&mut self.editor, action);
-                note.text = self.editor.text();
+                self.main.toolbar.edit(&mut self.main.editor, action);
+                note.text = self.main.editor.text();
                 self.sync_editors(index, None);
                 let note = &mut self.board.notes[index];
                 note.modified = chrono::Utc::now().timestamp_millis();
-                if !self.query.is_empty()
-                    && !note.text.to_lowercase().contains(&self.query.trim().to_lowercase())
+                if !self.main.query.is_empty()
+                    && !note.text.to_lowercase().contains(&self.main.query.trim().to_lowercase())
                 {
-                    self.query.clear();
+                    self.main.query.clear();
                 }
                 return self.edited(index);
             }
@@ -703,7 +786,7 @@ impl State {
             Action::Remind(minutes) if note.folder == Folder::Board => {
                 note.reminder =
                     minutes.map(|m| chrono::Utc::now().timestamp_millis() + i64::from(m) * 60_000);
-                self.panel = Panel::Note;
+                self.main.panel = Panel::Note;
             }
             Action::Pin => return self.pin(index),
             _ => return Task::none(),
@@ -713,18 +796,59 @@ impl State {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn replace_image(
+    state: &mut State,
+    target: u64,
+    old: &gateway_desktop_settings::note_files::Attachment,
+    replacement: gateway_desktop_settings::note_files::Attachment,
+) -> Option<Task<Message>> {
+    if state.scope.as_ref() != Some(&preferences_scope(&gateway_client_endpoint()))
+        || state.sync == Sync::Conflict
+    {
+        return None;
+    }
+    let (link, new_link) = note_files::remap_image_link(&old.id, &replacement.id);
+    let index = state.files.replace_image(&mut state.board.notes, target, old, replacement)?;
+    let note = &mut state.board.notes[index];
+    note.text = note.text.replace(&link, &new_link);
+    note.modified = chrono::Utc::now().timestamp_millis();
+    state.documents[index].take();
+    for pane in std::iter::once(&mut state.main)
+        .chain(state.tabs.parked.values_mut())
+        .filter(|pane| pane.selected == Some(index))
+    {
+        note_files::remap_image_in_editor(
+            Some(&mut pane.editor), &mut pane.toolbar, &link, &new_link,
+        );
+    }
+    if let Some(window) = state.windows.values_mut().find(|window| window.index == index) {
+        note_files::remap_image_in_editor(
+            window.editor.as_mut(), &mut window.toolbar, &link, &new_link,
+        );
+    }
+    Some(state.edited(index))
+}
+
 pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
     let visible = current(app);
+    let reload_visible = visible || (matches!(&action, Action::QuickAdded(..)) && visible_ids(app).next().is_some());
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+    #[cfg(not(target_arch = "wasm32"))]
+    let preview_open = app.chat_image_preview.is_open();
     let state = &mut app.resource_tabs.stickies;
     match action {
         Action::Files(action) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if preview_open && matches!(&action, note_files::Action::Open(_, _, true, _)) {
+                return Task::none();
+            }
             if let note_files::Action::Paste(index, _) = &action {
-                if state.selected == Some(*index) {
-                    state.toolbar.menu = markdown::Menu::Closed;
+                if state.main.selected == Some(*index) {
+                    state.main.toolbar.close();
                 }
                 if let Some(w) = state.windows.values_mut().find(|w| w.index == *index) {
-                    w.toolbar.menu = markdown::Menu::Closed;
+                    w.toolbar.close();
                 }
             }
             if state.scope.as_ref() != Some(&preferences_scope(&gateway_client_endpoint()))
@@ -735,31 +859,22 @@ pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
             let mut result = state.files.handle(&mut state.board.notes, action, i18n, file_message);
             let mut tasks = vec![std::mem::take(&mut result.task)];
             if let Some(index) = result.changed {
-                let selected = state.selected == Some(index);
+                let selected = state.main.selected == Some(index);
                 let floating = state.window_id(index);
                 let target = if selected {
-                    Some((&mut state.editor, &mut state.toolbar.history))
+                    Some((&mut state.main.editor, &mut state.main.toolbar.history))
                 } else {
                     floating
                         .and_then(|id| state.windows.get_mut(&id))
                         .and_then(|w| Some((w.editor.as_mut()?, &mut w.toolbar.history)))
                 };
                 let source = &mut state.board.notes[index].text;
-                let preview = if let Some((editor, history)) = target {
+                if let Some((editor, history)) = target {
                     let before = history.snapshot(editor);
-                    let preview = result.apply(source, Some(editor));
+                    result.apply(source, Some(editor));
                     history.record(before, editor);
-                    preview
                 } else {
-                    result.apply(source, None)
-                };
-                if preview {
-                    if selected {
-                        state.preview = true;
-                    }
-                    if let Some(window) = floating.and_then(|id| state.windows.get_mut(&id)) {
-                        window.editor = None;
-                    }
+                    result.apply(source, None);
                 }
                 state.sync_editors(index, if selected { None } else { floating });
                 if selected
@@ -767,7 +882,7 @@ pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
                         .and_then(|id| state.windows.get_mut(&id))
                         .and_then(|window| window.editor.as_mut())
                 {
-                    editor.move_to(state.editor.cursor());
+                    editor.move_to(state.main.editor.cursor());
                 }
                 state.board.notes[index].modified = chrono::Utc::now().timestamp_millis();
                 tasks.push(state.edited(index));
@@ -777,6 +892,10 @@ pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
             }
             if let Some(error) = result.error {
                 tasks.push(app.show_error_toast(error));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(event) = result.preview {
+                tasks.push(crate::app::chat_image_preview::update(app, event));
             }
             Task::batch(tasks)
         }
@@ -793,10 +912,11 @@ pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
             state.files = Default::default();
             state.edits.clear();
             state.sent = 0;
+            state.tabs.parked.clear();
             state.board = board;
             state.sync = Sync::Ready;
             state.confirm_reload = false;
-            state.query.clear();
+            state.main.query.clear();
             state.first()
         }
         Action::Save(generation)
@@ -845,7 +965,7 @@ pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
                     } else if matches!(state.sync, Sync::Ready | Sync::LoadFailed)
                         && state.edits.is_empty()
                     {
-                        if visible {
+                        if reload_visible {
                             sync_task = state.load();
                         } else if state.windows.is_empty()
                             && !state.board.notes.iter().any(|note| note.reminder.is_some())
@@ -864,7 +984,13 @@ pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
             Err(()) => app.show_localized_toast(ToastKind::Error, "便签保存失败", vec![]),
         },
         _ if state.sync == Sync::Loading => Task::none(),
-        Action::Tick => state.fire_reminders(),
+        Action::Tick => {
+            let (task, fired) = state.fire_reminders();
+            if fired {
+                app.main_windows.request_all_redraws();
+            }
+            task
+        }
         Action::WindowEdit(id, action) => state.window_edit(id, action),
         Action::Format(Some(id), command) => state.window_format(id, command),
         Action::WindowFold(id, size) => state.window_fold(id, size),
@@ -877,11 +1003,17 @@ pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
             state.edit(action)
         }
         #[cfg(not(target_arch = "wasm32"))]
-        Action::Imported(generation, result) if state.importing => {
+        Action::Imported(generation, owner, result) if state.importing => {
             state.importing = false;
             match result {
                 Ok(Some(text)) if state.generation == generation => {
-                    state.add(Note { text, ..Note::default() }, false)
+                    if !state.tabs.swap_for_import(&mut state.main, owner) {
+                        return Task::none();
+                    }
+                    let scroll = visible && state.tabs.owner == owner;
+                    let save = state.add(Note { text, ..Note::default() }, false, scroll);
+                    state.tabs.swap_for_import(&mut state.main, owner);
+                    save
                 }
                 Ok(None) => Task::none(),
                 _ => app.show_localized_toast(ToastKind::Error, "便签导入失败，请重试", vec![]),

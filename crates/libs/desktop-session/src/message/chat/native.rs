@@ -59,11 +59,22 @@ impl Native {
                 selection.values.iter().all(|entry| {
                     catalog.options.iter().any(|option| {
                         option.address == entry.address
-                            && option.state == AcpNativeState::Confirmed
+                            && matches!(
+                                option.state,
+                                AcpNativeState::Confirmed | AcpNativeState::Preset | AcpNativeState::Scheduled
+                            )
                             && option.current.as_ref() == Some(&entry.value)
                     })
                 })
             })
+    }
+
+    pub fn waiting_for_session(&self) -> bool {
+        self.error == Some(AcpNativeError::ConnectionRequired) && self.selection.is_none()
+    }
+
+    pub fn can_confirm_draft(&self, backend: &str) -> bool {
+        self.ready(backend) && (self.error.is_none() || self.waiting_for_session())
     }
 
     /// An automatic live refresh is read-only, even if a previous reset failed.
@@ -99,7 +110,7 @@ impl Native {
                     values.push(entry.clone());
                 }
                 let selection = AcpNativeSelection { backend: backend.clone(), values };
-                if catalog.validate_selection(&selection).is_err() {
+                if catalog.validate_picker_selection(&selection).is_err() {
                     return;
                 }
                 self.selection = Some(selection);
@@ -184,6 +195,16 @@ impl Native {
         if current != &reply.scope || self.generation != reply.generation || self.pending.is_none()
         {
             return false;
+        }
+        // A draft preset can be submitted for validation, but is never a live readback.
+        if current.session.is_some()
+            && let AcpNativeResponse::Catalog(catalog) = &reply.response
+            && catalog.options.iter().any(|option| option.state == AcpNativeState::Preset)
+        {
+            return self.apply_native_response(
+                reply.generation,
+                AcpNativeResponse::Failed(AcpNativeError::Stale),
+            );
         }
         // Draft reset only discards local intent. A live reset must still be
         // acknowledged by the gateway before we forget the saved selection.
@@ -285,7 +306,7 @@ impl Native {
         state.error = if catalog.options.iter().any(|o| o.state == AcpNativeState::Invalidated) {
             Some(AcpNativeError::Stale)
         } else {
-            state.selection.as_ref().and_then(|s| catalog.validate_selection(s).err())
+            state.selection.as_ref().and_then(|s| catalog.validate_picker_selection(s).err())
         };
         state.catalog = Some(catalog);
         if !state.ready(&backend) && state.error.is_none() {
@@ -398,17 +419,10 @@ impl NativeScope {
         let project_id = match (&self.project, directory) {
             (Some(id), _) => id.clone(),
             (None, Some(path)) => {
-                let project =
-                    gateway_project::GatewayProjectClient::new(client.transport().clone())
-                        .project_resolve(
-                            &self.tenant,
-                            &vw_api_project::ResolveProjectRequest {
-                                directory: path.into(),
-                                create_if_missing: false,
-                            },
-                        )
-                        .await?;
-                project.project.id.0
+                let checkout = gateway_project::GatewayProjectClient::new(client.transport().clone())
+                    .git_resolve_existing(&self.tenant, path, None)
+                    .await?;
+                checkout.project_id.0
             }
             _ => return Ok(AcpNativeResponse::Failed(AcpNativeError::MissingDirectory)),
         };

@@ -11,10 +11,10 @@ fn service_command_task(command: String) -> Task<Message> {
             gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_service_command(&request_command).await.map(|response| response.output)
         },
         move |result| {
-            Message::Settings(SettingsMessage::Gateway(GatewayMessage::ServiceCommandCompleted(
+            Message::Settings(Box::new(SettingsMessage::Gateway(GatewayMessage::ServiceCommandCompleted(
                 command.clone(),
                 result,
-            )))
+            ))))
         },
     )
 }
@@ -31,21 +31,21 @@ fn service_recovery_task(command: String) -> Task<Message> {
                 crate::app::config::bootstrap_cli_service_async().await
             },
             move |result| {
-                Message::Settings(SettingsMessage::Gateway(
+                Message::Settings(Box::new(SettingsMessage::Gateway(
                     GatewayMessage::ServiceRecoveryCompleted(command.clone(), result),
-                ))
+                )))
             },
         )
     }
 
     #[cfg(target_arch = "wasm32")]
     {
-        Task::done(Message::Settings(SettingsMessage::Gateway(
+        Task::done(Message::Settings(Box::new(SettingsMessage::Gateway(
             GatewayMessage::ServiceRecoveryCompleted(
                 command,
                 Err("浏览器不支持本机 gateway 自动恢复".to_string()),
             ),
-        )))
+        ))))
     }
 }
 
@@ -58,6 +58,6 @@ Effect::Persist(value) => crate::app::config::update_gateway_config_async(move |
 Effect::ServiceCommand(command) => service_command_task(command),
 Effect::ServiceRecovery(command) => service_recovery_task(command),
 Effect::RefreshHealth => Task::done(Message::GatewayHealthTick),
-Effect::Copy(value, clear) => Task::batch([iced::clipboard::write(value), crate::app::message::after(Duration::from_secs(2), Message::Settings(SettingsMessage::Gateway(clear)))]),
+Effect::Copy(value, clear) => Task::batch([iced::clipboard::write(value), crate::app::message::after(Duration::from_secs(2), Message::Settings(Box::new(SettingsMessage::Gateway(clear))))]),
 }
 }

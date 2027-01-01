@@ -71,9 +71,9 @@ impl Fixture {
         let mut stream = iced_runtime::task::into_stream(task).expect("HTTP task");
         self.runtime.spawn(async move {
             while let Some(action) = stream.next().await {
-                if let iced_runtime::Action::Output(Message::Settings(
-                    SettingsMessage::AppProviders(ListMessage::ModelCatalog(event)),
-                )) = action
+                if let iced_runtime::Action::Output(Message::Settings(settings)) = action
+                    && let SettingsMessage::AppProviders(ListMessage::ModelCatalog(event)) =
+                        *settings
                 {
                     return event;
                 }

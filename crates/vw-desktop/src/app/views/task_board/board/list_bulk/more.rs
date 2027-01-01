@@ -203,28 +203,36 @@ fn apply(action: Action) -> Message {
 
 fn property_message(month: NaiveDate, task_id: Option<&str>, message: Message) -> Message {
     match message {
-        Message::TaskBoard(Board::Detail(action)) => match action {
-            DetailEvent::PickProperty { field_id, value } => {
-                let action = Action::SetProperty { field_id, value };
-                match task_id {
-                    Some(task_id) => {
-                        Board::ApplyListCellAction { task_id: task_id.to_owned(), action }.into()
+        Message::TaskBoard(board_msg) => match *board_msg {
+            Board::Detail(action) => match action {
+                DetailEvent::PickProperty { field_id, value } => {
+                    let action = Action::SetProperty { field_id, value };
+                    match task_id {
+                        Some(task_id) => {
+                            Board::ApplyListCellAction { task_id: task_id.to_owned(), action }
+                                .into()
+                        }
+                        None => apply(action),
                     }
-                    None => apply(action),
                 }
+                DetailEvent::FieldInput(input) => Board::SearchListBulkPicker(input).into(),
+                DetailEvent::ShiftCalendar(step) => {
+                    Board::SetListBulkCalendarMonth(catalog::shift_month(month, step)).into()
+                }
+                DetailEvent::SubmitPropertyInput(_) => Board::SubmitListBulkProperty.into(),
+                DetailEvent::EditPropertyText(action) => {
+                    Board::EditListBulkPropertyText(action).into()
+                }
+                DetailEvent::AppendPropertyItem(item) => {
+                    Board::AppendListBulkPropertyItem(item).into()
+                }
+                _ => Message::None,
+            },
+            Board::EditingTaskPropertyChanged { value, .. } => {
+                Board::DraftListBulkProperty(value).into()
             }
-            DetailEvent::FieldInput(input) => Board::SearchListBulkPicker(input).into(),
-            DetailEvent::ShiftCalendar(step) => {
-                Board::SetListBulkCalendarMonth(catalog::shift_month(month, step)).into()
-            }
-            DetailEvent::SubmitPropertyInput(_) => Board::SubmitListBulkProperty.into(),
-            DetailEvent::EditPropertyText(action) => Board::EditListBulkPropertyText(action).into(),
-            DetailEvent::AppendPropertyItem(item) => Board::AppendListBulkPropertyItem(item).into(),
-            _ => Message::None,
+            other => Message::TaskBoard(Box::new(other)),
         },
-        Message::TaskBoard(Board::EditingTaskPropertyChanged { value, .. }) => {
-            Board::DraftListBulkProperty(value).into()
-        }
         message => message,
     }
 }

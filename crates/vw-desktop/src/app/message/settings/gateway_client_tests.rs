@@ -76,7 +76,7 @@ mod remote_save {
     }
 
     fn edit(app: &mut App, message: GatewayClientMessage) -> Task<Message> {
-        app.update(Message::Settings(SettingsMessage::GatewayClient(message)))
+        app.update(Message::Settings(Box::new(SettingsMessage::GatewayClient(message))))
     }
 
     fn drive(runtime: &tokio::runtime::Runtime, task: Task<Message>) -> mpsc::Receiver<Message> {
@@ -237,12 +237,12 @@ mod remote_save {
         assert!(matches!(saved, Message::SystemSettingsSaved(_, _, Ok(()))));
         let _ = app.update(saved);
 
-        let _ = app.update(Message::BootstrapSystemSettings(Ok(
+        let _ = app.update(Message::BootstrapSystemSettings(Ok(Box::new(
             config_ui::AppSystemSettingsConfig {
                 gateway_client: stale_bootstrap,
                 ..Default::default()
             },
-        )));
+        ))));
         assert_eq!(app.gateway_client_settings.selected_server_id, "second");
 
         release_first.send(500).expect("first PATCH must still be pending");

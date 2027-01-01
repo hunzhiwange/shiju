@@ -6,6 +6,31 @@ fn type_char(ch: char) -> Action {
 }
 
 #[test]
+fn split_stickies_share_text_but_keep_separate_search_and_selection() {
+    let mut state = State { sync: Sync::Ready, ..State::default() };
+    state.tabs.mount(&mut state.main, 1);
+    let _ = state.edit(Action::Create);
+    let _ = state.edit(type_char('A'));
+    let _ = state.edit(Action::Search("A".into()));
+    assert!(state.tabs.mount(&mut state.main, 2));
+    state.select(Some(0), true);
+    state.main.preview = false;
+    let _ = state.edit(type_char('B'));
+    let shared = state.board.notes[0].text.clone();
+    assert!(shared.contains('B'));
+    let _ = state.edit(Action::Create);
+    let _ = state.edit(type_char('C'));
+    assert!(!state.tabs.mount(&mut state.main, 1));
+    assert_eq!(state.main.selected, Some(1));
+    assert_eq!(state.main.query, "A");
+    assert_eq!(state.main.editor.text(), shared);
+    assert_eq!(state.tabs.parked[&2].editor.text(), "C");
+    state.close_tab(1);
+    assert_eq!(state.main.editor.text(), "C");
+    assert!(state.tabs.parked.is_empty());
+}
+
+#[test]
 fn placing_a_note_preserves_edit_time_and_duplication_uses_the_grid() {
     let mut state = State { sync: Sync::Ready, ..State::default() };
     let _ = state.edit(Action::Create);
@@ -37,24 +62,24 @@ fn search_and_pin_keep_the_right_note_selected_across_folders() {
     }
     assert_eq!(state.visible(), [1, 0]);
     let _ = state.edit(Action::Search("a".into()));
-    assert_eq!(state.selected, Some(1));
-    assert_eq!(state.editor.text(), "A");
+    assert_eq!(state.main.selected, Some(1));
+    assert_eq!(state.main.editor.text(), "A");
     let _ = state.edit(Action::Move(Folder::Archive));
     assert!(state.visible().is_empty());
-    assert!(state.selected.is_none());
+    assert!(state.main.selected.is_none());
     let _ = state.edit(Action::Browse(Folder::Archive));
-    assert_eq!(state.editor.text(), "A");
+    assert_eq!(state.main.editor.text(), "A");
     assert!(state.board.notes[1].paper == Paper::Sky);
     let _ = state.edit(Action::Move(Folder::Trash));
     let _ = state.edit(Action::Browse(Folder::Trash));
     let _ = state.edit(type_char('B'));
-    assert_eq!(state.editor.text(), "A");
+    assert_eq!(state.main.editor.text(), "A");
     let _ = state.edit(Action::Delete(true));
     let _ = state.edit(Action::Delete(false));
     let _ = state.edit(Action::Move(Folder::Board));
     let _ = state.edit(Action::Browse(Folder::Board));
     assert_eq!(state.visible(), [1, 0]);
-    assert!(!state.confirm_delete);
+    assert!(!state.main.confirm_delete);
     let _ = state.edit(Action::Move(Folder::Trash));
     let _ = state.edit(Action::Browse(Folder::Trash));
     let _ = state.edit(Action::Delete(true));
@@ -73,7 +98,7 @@ fn card_menu_moves_the_clicked_note_across_folders() {
     let menu = || Action::CardMenu(Some((1, iced::Point::ORIGIN)));
 
     let _ = state.edit(menu());
-    assert_eq!(state.selected, Some(0));
+    assert_eq!(state.main.selected, Some(0));
     let _ = state.edit(Action::CardMenu(None));
     let _ = state.edit(Action::MoveFromCard(1, Folder::Trash));
     assert!(state.board.notes[1].folder == Folder::Board);
@@ -298,12 +323,15 @@ fn sticky_text_color_replaces_the_selected_color_without_changing_the_paper_or_i
     let _ = state.edit(type_char('茶'));
     let _ = state.edit(Action::Edit(text_editor::Action::SelectAll));
     let generation = state.generation;
+    let anchor = Some(iced::Point::new(80.0, 120.0));
+    let _ = state.edit(Action::Format(None, Command::SelectionBar(anchor)));
     let _ = state.edit(Action::Format(None, Command::Menu(Menu::Color)));
+    assert_eq!(state.main.toolbar.selection_anchor, anchor);
     let _ = state.edit(Action::Format(None, Command::Color("#EF4444".into())));
     assert_eq!(state.generation, generation);
     for color in [[239, 68, 68], [20, 184, 166]] {
         let _ = state.edit(Action::Format(None, Command::Apply(Format::TextColor(color))));
-        assert_eq!(state.editor.selection().as_deref(), Some("茶"));
+        assert_eq!(state.main.editor.selection().as_deref(), Some("茶"));
         assert_eq!(state.document(0).first_line().as_deref(), Some("茶"));
         assert_eq!(
             state.document(0).lines[0].spans[0].color,
@@ -313,7 +341,8 @@ fn sticky_text_color_replaces_the_selected_color_without_changing_the_paper_or_i
     let note = &state.board.notes[0];
     assert_eq!(note.text, r#"<span style="color:#14B8A6">茶</span>"#);
     assert!(note.paper == Paper::Lemon && note.ink == Ink::Graphite);
-    assert!(state.toolbar.menu == Menu::Closed);
+    assert!(state.main.toolbar.menu == Menu::Closed);
+    assert!(state.main.toolbar.selection_anchor.is_none());
 }
 
 #[test]
@@ -355,8 +384,13 @@ fn formatting_a_floating_note_updates_the_matching_editor_and_preview() {
     let _ = state.window_edit(id, text_editor::Action::Edit(text_editor::Edit::Insert('猫')));
     assert!(!state.document(0).lines[0].spans[0].underline);
     let _ = state.window_edit(id, text_editor::Action::SelectAll);
+    let anchor = Some(iced::Point::new(90.0, 110.0));
+    let _ = state.window_format(id, Command::SelectionBar(anchor));
+    assert_eq!(state.windows[&id].toolbar.selection_anchor, anchor);
+    assert!(state.main.toolbar.selection_anchor.is_none());
     let _ = state.window_format(id, Command::Apply(Format::Underline));
-    assert_eq!(state.editor.text(), "<u>猫</u>");
+    assert!(state.windows[&id].toolbar.selection_anchor.is_none());
+    assert_eq!(state.main.editor.text(), "<u>猫</u>");
     assert!(state.document(0).lines[0].spans[0].underline);
     let _ = state.window_preview(id);
     let _ = state.window_format(id, Command::Apply(Format::Italic));
@@ -424,13 +458,13 @@ fn batch_right_click_outside_selection_and_mixed_folder_moves() {
     ] {
         let _ = state.edit(event);
     }
-    assert_eq!(state.batch.selected.iter().copied().collect::<Vec<_>>(), [1]);
+    assert_eq!(state.main.batch.selected.iter().copied().collect::<Vec<_>>(), [1]);
     let _ = state.edit(Action::Batch(BatchCommand::Invert));
     let _ = state.edit(Action::BatchMove(Folder::Archive));
     assert!(state.board.notes[0].folder == Folder::Archive);
     assert!(state.board.notes[1].folder == Folder::Board);
     assert!(state.board.notes[2].folder == Folder::Archive);
-    assert!(!state.batch.active);
+    assert!(!state.main.batch.active);
 }
 
 #[test]
@@ -490,8 +524,8 @@ fn quick_add_prepends_sticky_note_and_preserves_open_selection() {
     assert_eq!(state.board.revision, 1);
     assert_eq!(state.board.notes.len(), 2);
     assert_eq!(state.board.notes[0].text, "来自回复的便签");
-    assert_eq!(state.selected, Some(1));
-    assert_eq!(state.editor.text(), "原便签");
+    assert_eq!(state.main.selected, Some(1));
+    assert_eq!(state.main.editor.text(), "原便签");
 
     let _ = app.resource_tabs.stickies.edit(type_char('!'));
     assert!(app.resource_tabs.stickies.sync == Sync::Pending);
@@ -499,5 +533,5 @@ fn quick_add_prepends_sticky_note_and_preserves_open_selection() {
     let state = &app.resource_tabs.stickies;
     assert_eq!(state.board.notes.len(), 3);
     assert_eq!(state.board.notes[0].text, "待保存时新增便签");
-    assert_eq!(state.selected, Some(2));
+    assert_eq!(state.main.selected, Some(2));
 }

@@ -13,9 +13,8 @@ async fn send(app: &mut App, message: Archive) {
     while let Some(task) = tasks.pop() {
         if let Some(mut stream) = iced_runtime::task::into_stream(task) {
             while let Some(action) = stream.next().await {
-                if let iced_runtime::Action::Output(AppMessage::Settings(
-                    SettingsMessage::ArchivedChats(message),
-                )) = action
+                if let iced_runtime::Action::Output(AppMessage::Settings(settings)) = action
+                    && let SettingsMessage::ArchivedChats(message) = *settings
                 {
                     tasks.push(archived_chats::update(app, message));
                 }
@@ -41,10 +40,12 @@ struct Harness {
 impl Harness {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Ui(AppMessage::Settings(SettingsMessage::ArchivedChats(message))) => {
-                let task = archived_chats::update(&mut self.app, message);
-                self.scenarios.state = self.app.archived_chats.clone();
-                return task.map(Message::Ui);
+            Message::Ui(AppMessage::Settings(settings)) => {
+                if let SettingsMessage::ArchivedChats(message) = *settings {
+                    let task = archived_chats::update(&mut self.app, message);
+                    self.scenarios.state = self.app.archived_chats.clone();
+                    return task.map(Message::Ui);
+                }
             }
             Message::Ui(_) => {}
             Message::Opened(id) => self.window = id,
@@ -82,7 +83,7 @@ impl Harness {
     }
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         self.scenarios.view().map(|message| {
-            Message::Ui(AppMessage::Settings(SettingsMessage::ArchivedChats(message)))
+            Message::Ui(AppMessage::Settings(Box::new(SettingsMessage::ArchivedChats(message))))
         })
     }
 }

@@ -77,6 +77,7 @@ pub struct CollaborationSend {
     pub draft: session_ui_types::CollaborationDraftSnapshot,
     pub mode: vw_api_session::CollaborationMode,
     pub attachments: Vec<String>,
+    pub layout: Option<String>,
     pub tools: Vec<String>,
     pub skills: Vec<String>,
     pub shiju_skills: Vec<desktop_chat_tools::state::ShijuSkillSelection>,
@@ -91,6 +92,12 @@ impl std::fmt::Debug for CollaborationSend {
 }
 
 impl CollaborationSend {
+    /// Plain @ mentions are queued as editable drafts and consumed by the main chat turn.
+    pub fn uses_main_session(&self) -> bool {
+        !self.draft.mentions.is_empty()
+            && !super::input::slash_palette::collaboration_command(&self.draft.body)
+    }
+
     pub fn intent(&self) -> vw_api_session::CollaborationIntent {
         vw_api_session::CollaborationIntent {
             body: self.draft.body.clone(),

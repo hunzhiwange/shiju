@@ -52,7 +52,7 @@ pub(crate) fn view_history_diff(
                     | GitMessage::DiffDragSelectHover(file, ..)
                     | GitMessage::OpenDiffContextMenu { file, .. },
                 ) if file == &key => HistoryEvent::Browse(message),
-                Message::Git(GitMessage::CopyDiffSelection | GitMessage::CloseDiffContextMenu) => {
+                Message::Git(GitMessage::CopyDiffSelection | GitMessage::AddDiffToNote(_) | GitMessage::CloseDiffContextMenu) => {
                     HistoryEvent::Browse(message)
                 }
                 _ => project_event(message),

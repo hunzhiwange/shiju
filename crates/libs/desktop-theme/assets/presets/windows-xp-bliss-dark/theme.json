@@ -1,0 +1,50 @@
+{
+  "id": "windows-xp-bliss-dark",
+  "name": "Windows XP 星夜草丘",
+  "tagline": "静谧星夜、月光柔云与深翠草丘，Windows XP Royale Noir 暗黑护眼桌面。",
+  "palette": {
+    "background": "#0d1526",
+    "text": "#edf2fa",
+    "primary": "#2e74e6",
+    "success": "#4db862",
+    "warning": "#e8a849",
+    "danger": "#eb6555"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#0e1628",
+    "panel_border": "#273859",
+    "input_bg": "#111b30",
+    "input_border": "#2d4268",
+    "input_text": "#edf2fa",
+    "button_bg": "#2e74e6",
+    "button_text": "#ffffff",
+    "radius_px": 6,
+    "panel_alpha": 216,
+    "chat_header_alpha": 140,
+    "chat_body_alpha": 216,
+    "chat_input_alpha": 224,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 56,
+    "hairline_alpha": 10,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 174,
+    "topbar_alpha": 212,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

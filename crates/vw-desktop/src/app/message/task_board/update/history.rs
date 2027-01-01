@@ -3,11 +3,13 @@ use super::{
     TaskBoardViewMode, ViewMessage, WorkProjectTab, close_task_detail, detail_mutation_pending,
     open_detailed_task, open_work_project, update,
 };
+use crate::app::resource_tabs::board as resource_board;
 use desktop_task_board::{state::State, work_log::Event, work_views::SidebarWorkView};
 use iced::Task;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct HistoryPage {
+    resource: Option<u64>,
     project: String,
     list: ListPage,
     mode: TaskBoardViewMode,
@@ -66,7 +68,8 @@ impl HistoryPage {
     pub(crate) fn current(app: &App) -> Option<Self> {
         let board = &app.task_board;
         Some(Self {
-            project: app.navigation_tabs.project_path.clone()?,
+            resource: resource_board::active_id(app),
+            project: app.resource_tabs.boards.project(&app.navigation_tabs).clone()?,
             list: ListPage::current(board),
             mode: board.work_display_mode(),
             surface: Surface::current(board),
@@ -75,13 +78,21 @@ impl HistoryPage {
 
     pub(crate) fn can_restore(&self, app: &App) -> bool {
         let tabs = &app.navigation_tabs;
-        let Some(tab) =
-            tabs.open_tabs.iter().find(|tab| tab.id == TAB_ID && tab.screen == Screen::TaskBoard)
-        else {
+        let tab = tabs.open_tabs.iter().find(|tab| tab.id == TAB_ID && tab.screen == Screen::TaskBoard);
+        if let Some(id) = self.resource {
+            if resource_board::owner(app, id, &self.project).is_none() {
+                return false;
+            }
+            if resource_board::active_id(app) != Some(id) || app.board_project().as_ref() != Some(&self.project) {
+                return true;
+            }
+        } else if tab.is_none() {
             return false;
-        };
+        }
         let board = &app.task_board;
-        if tabs.screen == Screen::TaskBoard && tabs.project_path.as_ref() == Some(&self.project) {
+        if self.resource.is_some() || (tabs.screen == Screen::TaskBoard
+            && tabs.project_path.as_ref() == Some(&self.project))
+        {
             if let ListPage::Work(SidebarWorkView::Saved(id)) = &self.list
                 && !board.saved_work_views.iter().any(|view| view.id == *id)
             {
@@ -94,14 +105,19 @@ impl HistoryPage {
                 _ => true,
             };
         }
-        tab.project_path.as_ref() == Some(&self.project)
+        tab.is_some_and(|tab| tab.project_path.as_ref() == Some(&self.project))
             || std::path::Path::new(&self.project).is_dir()
     }
 
     pub(crate) fn restore(&self, app: &mut App) -> Task<Message> {
-        app.task_board.work_sidebar_opening_task = None;
         let tabs = &app.navigation_tabs;
-        let activate = if tabs.screen == Screen::TaskBoard
+        let activate = if let Some(id) = self.resource {
+            let select = resource_board::restore(app, id, &self.project);
+            if resource_board::active_id(app) != Some(id) {
+                return select;
+            }
+            select
+        } else if tabs.screen == Screen::TaskBoard
             && tabs.project_path.as_ref() == Some(&self.project)
         {
             Task::none()
@@ -111,10 +127,13 @@ impl HistoryPage {
             .any(|tab| tab.id == TAB_ID && tab.project_path.as_ref() == Some(&self.project))
         {
             crate::app::message::view::update(app, ViewMessage::TabSelected(TAB_ID.into()))
+        } else if resource_board::active_id(app).is_some() {
+            super::open_tab(app, self.project.clone())
         } else {
             open_work_project(app, &self.project, None)
         };
 
+        app.task_board.work_sidebar_opening_task = None;
         let close_office = if app.task_board.task_board_worktree_pixel_office
             && self.surface != Surface::PixelOffice
         {
@@ -171,7 +190,7 @@ impl HistoryPage {
     }
 
     pub(crate) fn same_project(&self, other: &Self) -> bool {
-        self.project == other.project
+        self.resource == other.resource && self.project == other.project
     }
 
     pub(crate) fn detail_list_visible(&self, current: &Self) -> bool {
@@ -220,7 +239,7 @@ fn task_exists(board: &State, task_id: &str) -> bool {
 
 pub(crate) fn history_navigation_blocked(app: &App) -> bool {
     let board = &app.task_board;
-    app.navigation_tabs.screen == Screen::TaskBoard
+    app.task_board_active()
         && !app.navigation_panels.show_system_settings
         && (board.task_board_create_modal_open
             || board.task_board_settings_modal_open

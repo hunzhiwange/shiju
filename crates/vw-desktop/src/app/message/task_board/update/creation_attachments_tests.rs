@@ -83,6 +83,32 @@ fn encode_clipboard_image_assigns_sequential_png_names_and_checks_capacity() {
 }
 
 #[test]
+fn prompt_selection_bar_formats_only_selected_text_and_preserves_undo() {
+    use desktop_editor::components::markdown_editor::MarkdownFormat;
+    use desktop_task_board::detail::PromptToolbarMenu;
+    use iced::widget::text_editor::{Action, Edit};
+
+    let (mut app, _) = App::new();
+    app.task_board.task_board_create_modal_open = true;
+    let send = |app: &mut App, event| {
+        let _ = task_board::update(app, TaskBoardMessage::FormPrompt(event));
+    };
+    let anchor = Some(PromptToolbarMenu::Selection(iced::Point::new(90.0, 80.0)));
+    send(&mut app, PromptEditorEvent::Edit(Action::Edit(Edit::Insert('茶'))));
+    send(&mut app, PromptEditorEvent::SetMenu(anchor));
+    assert!(app.task_board.form_prompt.toolbar_menu.is_none());
+    send(&mut app, PromptEditorEvent::Edit(Action::SelectAll));
+    send(&mut app, PromptEditorEvent::SetMenu(anchor));
+    assert_eq!(app.task_board.form_prompt.toolbar_menu, anchor);
+    assert_eq!(app.task_board.task_board_draft.prompt, "茶");
+    send(&mut app, PromptEditorEvent::Format(MarkdownFormat::Bold));
+    assert!(app.task_board.form_prompt.toolbar_menu.is_none());
+    assert_eq!(app.task_board.task_board_draft.prompt, "**茶**");
+    send(&mut app, PromptEditorEvent::ContextMenu(PromptContextMenuEvent::Undo));
+    assert_eq!(app.task_board.task_board_draft.prompt, "茶");
+}
+
+#[test]
 fn form_prompt_history_syncs_draft_and_editor_with_or_without_an_open_menu() {
     use iced::widget::text_editor::{Action, Edit};
 

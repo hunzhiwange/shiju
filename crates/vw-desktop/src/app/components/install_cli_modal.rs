@@ -5,7 +5,7 @@ pub(super) fn map(event: domain::Message) -> Message {
     match event {
         domain::Message::None => Message::None,
         domain::Message::CopyCode(text) => Message::CopyCode(text),
-        domain::Message::View(event) => Message::View(match event {
+        domain::Message::View(event) => Message::View(Box::new(match event {
             E::CloseInstallCliModal => ViewMessage::CloseInstallCliModal,
             E::CheckAppUpdate => ViewMessage::CheckAppUpdate,
             E::CheckCliToolUpdate => ViewMessage::CheckCliToolUpdate,
@@ -27,7 +27,7 @@ pub(super) fn map(event: domain::Message) -> Message {
             E::CliCommandsTabSelected(value) => ViewMessage::CliCommandsTabSelected(value),
             #[cfg(not(target_arch="wasm32"))]
             E::WebInstall(event) => ViewMessage::WebInstall(event),
-        }),
+        })),
     }
 }
 pub(super) fn help<'a>(i18n: desktop_i18n::I18n, theme: Option<&iced::Theme>, title: &'a str, body: std::borrow::Cow<'a, str>) -> iced::Element<'a, domain::Message> {

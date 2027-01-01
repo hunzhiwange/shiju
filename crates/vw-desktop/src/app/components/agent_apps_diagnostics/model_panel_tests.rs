@@ -167,9 +167,9 @@ use vw_api_app_provider_base::AppProviderSummary;
             assert!(!app.apps_catalog.model_diagnostics.runs[index].terminal());
             if kind != DiagnosticProbeKind::Model {
                 let handle = app.apps_catalog.model_diagnostics.runs[index].poll.clone().unwrap();
-                drop(app.update(Message::Settings(SettingsMessage::SystemTabSelected(
+                drop(app.update(Message::Settings(Box::new(SettingsMessage::SystemTabSelected(
                     crate::app::components::system_settings::SystemTab::General,
-                ))));
+                )))));
                 assert!(handle.is_aborted());
             }
             assert!(app.apps_catalog.model_diagnostics.open.is_none());
@@ -182,9 +182,9 @@ use vw_api_app_provider_base::AppProviderSummary;
             drop(app.update(reply));
             let serial = app.apps_catalog.model_diagnostics.runs[index].serial;
             let late = snapshot(&expected, DiagnosticJobState::Succeeded {});
-            drop(app.update(Message::Settings(SettingsMessage::AppProviders(
+            drop(app.update(Message::Settings(Box::new(SettingsMessage::AppProviders(
                 ListMessage::ModelDiagnostics(Event::Snapshot(index, serial, Ok(late))),
-            ))));
+            )))));
             assert!(matches!(
                 app.apps_catalog.model_diagnostics.runs[index].snapshot.as_ref().unwrap().state,
                 DiagnosticJobState::Cancelled {}

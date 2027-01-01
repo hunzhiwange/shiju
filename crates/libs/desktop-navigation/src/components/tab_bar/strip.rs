@@ -1,4 +1,7 @@
 use desktop_assets::assets::Icon;
+use desktop_ui_controls::glass::{
+    ChromeDensity, GlassElevation, ResolvedGlassTokens, glass_container_style, specular_rim_overlay,
+};
 use desktop_ui_controls::icons::icon_svg;
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
@@ -9,17 +12,23 @@ use desktop_workspace::views::project::layout::work_resources::{
 };
 use iced::advanced::Renderer as _;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
-use iced::widget::{Row, Space, button, container};
+use iced::widget::{Row, Space, Stack, button, column, container, opaque, scrollable};
 use iced::{
     Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, keyboard, touch,
     window,
 };
 
-use super::super::top_bar::Menu;
-use super::{Message, State, is_closable_main_tab, tab_btn, tab_icon_svg};
+use super::super::top_bar::{Menu, widgets};
+use super::{Message, State, TabIcon, is_closable_main_tab, tab_btn_with_glass};
 
 const TAB_SPACING: f32 = 3.0;
+const TAB_SPACING_MINIMAL: f32 = 2.0;
 const DRAG_THRESHOLD: f32 = 5.0;
+
+#[derive(Default)]
+struct StripState {
+    press: Option<Press>,
+}
 
 struct Press {
     id: String,
@@ -31,7 +40,7 @@ struct Press {
 struct Tab {
     id: String,
     title: String,
-    icon: Option<Icon>,
+    icon: Option<TabIcon>,
     active: bool,
 }
 
@@ -47,11 +56,12 @@ pub(super) struct TabStrip {
     overflow_label: &'static str,
     add_shortcut: Option<&'static str>,
     overflow_open: bool,
+    tokens: Option<ResolvedGlassTokens>,
     content: Element<'static, Message>,
 }
 
 impl TabStrip {
-    pub(super) fn new(app: &State<'_>) -> Self {
+    pub(super) fn new_with_glass(app: &State<'_>, tokens: Option<ResolvedGlassTokens>) -> Self {
         let i18n = desktop_i18n::I18n::new(app.desktop_locale);
         let mut tabs = Vec::new();
         let mut projects = Vec::new();
@@ -99,7 +109,20 @@ impl TabStrip {
                         .is_some()))
             .then_some(NEW_TAB_SHORTCUT),
             overflow_open: app.overflow_open,
+            tokens,
             content: Space::new().into(),
+        }
+    }
+
+    fn spacing(&self) -> f32 {
+        if self
+            .tokens
+            .as_ref()
+            .is_some_and(|tokens| tokens.chrome_density == ChromeDensity::Minimal)
+        {
+            TAB_SPACING_MINIMAL
+        } else {
+            TAB_SPACING
         }
     }
 
@@ -138,17 +161,26 @@ impl TabStrip {
     }
 }
 
+#[cfg(test)]
 pub(super) fn visible_tab_count(widths: impl IntoIterator<Item = f32>, available: f32) -> usize {
-    tab_overflow::visible_tab_count(widths, available, TAB_SPACING, Some(NEW_TAB_SIZE))
+    visible_tab_count_with_spacing(widths, available, TAB_SPACING)
+}
+
+fn visible_tab_count_with_spacing(
+    widths: impl IntoIterator<Item = f32>,
+    available: f32,
+    spacing: f32,
+) -> usize {
+    tab_overflow::visible_tab_count(widths, available, spacing, Some(NEW_TAB_SIZE))
 }
 
 impl Widget<Message, Theme, Renderer> for TabStrip {
     fn tag(&self) -> widget::tree::Tag {
-        widget::tree::Tag::of::<Option<Press>>()
+        widget::tree::Tag::of::<StripState>()
     }
 
     fn state(&self) -> widget::tree::State {
-        widget::tree::State::new(None::<Press>)
+        widget::tree::State::new(StripState::default())
     }
 
     fn size(&self) -> Size<Length> {
@@ -164,6 +196,8 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         limits: &layout::Limits,
     ) -> layout::Node {
         let available = limits.max();
+        let spacing = self.spacing();
+        let tokens = self.tokens.as_ref();
         let measurement_limits =
             layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, available.height));
         let measure = |index: usize, tab: &Tab| {
@@ -173,15 +207,17 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                     self.projects_open,
                     self.projects_label,
                     Menu::ProjectTabs,
+                    tokens,
                 )
             });
-            let mut button = tab_btn(
+            let mut button = tab_btn_with_glass(
                 tab.id.clone(),
                 tab.title.clone(),
                 tab.icon,
                 picker,
                 tab.active,
                 self.hovered_tab_id.as_deref() == Some(tab.id.as_str()),
+                tokens,
             );
             let mut state = widget::Tree::new(button.as_widget());
             let width = button
@@ -199,14 +235,18 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
             buttons.push(button);
             width
         });
-        let mut prefix = visible_tab_count(widths, available.width);
+        let mut prefix = visible_tab_count_with_spacing(widths, available.width, spacing);
         buttons.truncate(prefix);
         self.visible.clear();
         self.visible.extend(0..prefix);
         if let Some(selected) = self.tabs.iter().position(|tab| tab.active).filter(|&i| i >= prefix)
         {
             let (width, button) = measure(selected, &self.tabs[selected]);
-            let keep = visible_tab_count(measured, available.width - width - TAB_SPACING);
+            let keep = visible_tab_count_with_spacing(
+                measured,
+                available.width - width - spacing,
+                spacing,
+            );
             if keep > 0 {
                 prefix = keep;
                 buttons.truncate(keep);
@@ -241,12 +281,13 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 self.overflow_open,
                 self.overflow_label,
                 Menu::TabOverflow,
+                tokens,
             ));
         }
         self.content = Row::with_children(buttons)
             .width(Length::Fill)
             .height(Length::Fill)
-            .spacing(TAB_SPACING)
+            .spacing(spacing)
             .align_y(iced::Alignment::Center)
             .into();
         tree.diff_children(std::slice::from_ref(&self.content));
@@ -265,7 +306,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
     ) {
         let row = self.content.as_widget();
         let state = &tree.children[0];
-        let press = tree.state.downcast_ref::<Option<Press>>();
+        let press = &tree.state.downcast_ref::<StripState>().press;
         let preview = press.as_ref().filter(|p| p.dragging).and_then(|p| {
             let point = cursor.position_over(*viewport)?;
             let (from, to) = self.drag_slots(layout, point, &p.id)?;
@@ -276,7 +317,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         };
         let source = layout.child(from).bounds();
         let target = layout.child(to).bounds();
-        let step = source.width + TAB_SPACING;
+        let step = source.width + self.spacing();
         let accent = theme.extended_palette().primary.base.color;
         let first = self
             .visible
@@ -316,13 +357,18 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 draw(renderer, child.bounds(), offset);
             }
             let bounds = source + Vector::new(dx, 0.0);
+            let drag_bg = self
+                .tokens
+                .as_ref()
+                .map(|tokens| tokens.elevated_bg)
+                .unwrap_or_else(|| theme.extended_palette().background.base.color);
             renderer.fill_quad(
                 renderer::Quad {
                     bounds,
-                    border: iced::Border::default().rounded(6).width(1).color(accent),
+                    border: iced::Border::default().rounded(7).width(1).color(accent),
                     ..Default::default()
                 },
-                theme.extended_palette().background.base.color,
+                drag_bg,
             );
             draw(renderer, source, dx);
             if from != to {
@@ -354,7 +400,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let press = tree.state.downcast_mut::<Option<Press>>();
+        let press = &mut tree.state.downcast_mut::<StripState>().press;
         match event {
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if let Some(pressed) = press {
@@ -450,6 +496,14 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 shell.publish(Message::TabSelected(id.into()));
             }
             shell.capture_event();
+        } else if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event
+            && let Some(origin) = cursor.position_over(layout.bounds())
+            && viewport.contains(origin)
+            && let Some(last) = layout.children().last()
+            && origin.x >= last.bounds().x + last.bounds().width
+        {
+            shell.publish(Message::NewTab);
+            shell.capture_event();
         }
     }
 
@@ -461,7 +515,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        if let Some(press) = tree.state.downcast_ref::<Option<Press>>()
+        if let Some(press) = tree.state.downcast_ref::<StripState>().press.as_ref()
             && press.dragging
         {
             return mouse::Interaction::Grabbing;
@@ -483,7 +537,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'a, Message, Theme, Renderer>> {
-        if tree.state.downcast_ref::<Option<Press>>().as_ref().is_some_and(|p| p.dragging) {
+        if tree.state.downcast_ref::<StripState>().press.as_ref().is_some_and(|p| p.dragging) {
             return None;
         }
         self.content.as_widget_mut().overlay(
@@ -496,11 +550,49 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
     }
 }
 
+pub(super) fn overflow_menu_card_glass_style(tokens: &ResolvedGlassTokens) -> container::Style {
+    glass_container_style(tokens, GlassElevation::Elevated, tokens.radius_md.max(12.0))
+}
+
+pub(super) fn overflow_menu_card_style(theme: &Theme) -> container::Style {
+    overflow_menu_card_glass_style(&widgets::default_glass_tokens(theme))
+}
+
+fn overflow_menu(
+    items: impl Iterator<Item = Element<'static, Message>>,
+    tokens: Option<&ResolvedGlassTokens>,
+) -> Element<'static, Message> {
+    let options = column(items).spacing(2);
+    let list = scrollable(container(options).padding([0, 7]))
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new().width(4).scroller_width(4),
+        ))
+        .height(Length::Shrink);
+    let card = container(list).padding([4, 0]).width(260).max_height(320);
+    if let Some(tokens) = tokens {
+        let radius = tokens.radius_md.max(12.0);
+        let style = overflow_menu_card_glass_style(tokens);
+        let styled = card.style(move |_| style);
+        let surface: Element<'static, Message> = if tokens.specular_top.a > 0.001 {
+            Stack::new()
+                .push(styled)
+                .push(specular_rim_overlay(tokens, GlassElevation::Elevated, radius))
+                .into()
+        } else {
+            styled.into()
+        };
+        opaque(surface)
+    } else {
+        opaque(card.style(overflow_menu_card_style))
+    }
+}
+
 fn menu_button<'a>(
     hidden: impl Iterator<Item = &'a Tab> + Clone,
     open: bool,
     label: &'static str,
     menu: Menu,
+    tokens: Option<&ResolvedGlassTokens>,
 ) -> Element<'static, Message> {
     let (size, icon_size) = match menu {
         Menu::ProjectTabs => (21.0, 12.0),
@@ -517,7 +609,7 @@ fn menu_button<'a>(
     }
     let show_checks = hidden.clone().any(|tab| tab.active);
     let align_right = matches!(menu, Menu::TabOverflow);
-    let menu = tab_overflow::menu(hidden.map(|tab| overflow_item(tab, show_checks)));
+    let menu = overflow_menu(hidden.map(|tab| overflow_item(tab, show_checks)), tokens);
     BelowOverlay::new(trigger, menu)
         .show(true)
         .gap(4.0)
@@ -533,7 +625,7 @@ fn overflow_item(tab: &Tab, show_checks: bool) -> Element<'static, Message> {
         .then(|| Message::MenuAction(Box::new(Message::TabClosed(tab.id.clone()))));
     let item = tab_overflow::menu_item(
         tab.title.clone(),
-        tab.icon.map(tab_icon_svg),
+        tab.icon.map(|icon| icon.svg(14.0)),
         show_checks.then_some(tab.active),
         select,
         close,

@@ -1,6 +1,8 @@
-use iced::Theme;
+use super::{
+    abbreviated_page_title, panel_style, resource_header_icons, work_resources_panel_style,
+};
 use desktop_assets::assets::Icon;
-use super::{abbreviated_page_title, content_panel_style, panel_style, resource_header_icons};
+use iced::Theme;
 
 #[test]
 fn browser_title_keeps_five_characters_and_marks_truncation() {
@@ -10,9 +12,12 @@ fn browser_title_keeps_five_characters_and_marks_truncation() {
 }
 
 #[test]
-fn work_resource_surface_uses_the_shared_panel_border_in_both_themes() {
+fn work_resource_surface_uses_hairline_border_in_both_themes() {
     for theme in [Theme::Dark, Theme::Light] {
-        assert_eq!(panel_style(&theme).border, content_panel_style(&theme).border);
+        let style = panel_style(&theme);
+        assert_eq!(style.border, work_resources_panel_style(&theme).border);
+        assert_eq!(style.border.width, 1.0);
+        assert!(style.border.color.a > 0.04 && style.border.color.a <= 0.12);
     }
 }
 

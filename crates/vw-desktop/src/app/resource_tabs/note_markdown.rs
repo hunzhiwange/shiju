@@ -12,7 +12,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 mod preview;
 mod toolbar;
 pub(super) use preview::rendered;
-pub(super) use toolbar::{memo_bar, view as format_bar};
+pub(super) use toolbar::{fixed_bar, view as format_bar};
 type View<'a> = iced::Element<'a, Message>;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -69,7 +69,7 @@ impl Target {
         field: impl Into<View<'a>>,
         toolbar: &Toolbar,
         i18n: desktop_i18n::I18n,
-        content: &text_editor::Content,
+        content: &'a text_editor::Content,
         index: usize,
     ) -> View<'a> {
         let command = move |cmd| message(self.format(cmd));
@@ -83,6 +83,7 @@ impl Target {
             state,
             move |point| command(Command::Menu(Menu::Context(point))),
             context::TextEditorContextMenuMessages {
+                editor: content,
                 close: command(Command::Menu(Menu::Closed)),
                 undo: Some(command(Command::Undo)),
                 redo: Some(command(Command::Redo)),
@@ -165,6 +166,7 @@ pub enum Menu {
 
 #[derive(Clone)]
 pub enum Command {
+    SelectionBar(Option<iced::Point>),
     Undo,
     Redo,
     Copy,
@@ -178,12 +180,19 @@ pub enum Command {
 #[derive(Default)]
 pub(super) struct Toolbar {
     pub history: context::EditHistory,
+    pub selection_anchor: Option<iced::Point>,
     pub menu: Menu,
     pub color: Option<String>,
 }
 
 impl Toolbar {
+    pub fn close(&mut self) {
+        self.selection_anchor = None;
+        self.menu = Menu::Closed;
+    }
+
     pub fn edit(&mut self, editor: &mut text_editor::Content, action: text_editor::Action) {
+        self.close();
         let before = action.is_edit().then(|| self.history.snapshot(editor));
         perform(editor, action);
         if let Some(before) = before {
@@ -192,6 +201,7 @@ impl Toolbar {
     }
 
     pub fn replace(&mut self, editor: &mut text_editor::Content, text: &str) {
+        self.close();
         let before = self.history.snapshot(editor);
         *editor = text_editor::Content::with_text(text);
         self.history.record(before, editor);
@@ -204,8 +214,15 @@ impl Toolbar {
         id: iced::widget::Id,
     ) -> (bool, iced::Task<Message>) {
         match command {
-            Command::Undo | Command::Redo => {
+            Command::SelectionBar(point) => {
+                let cursor = editor.cursor();
+                self.selection_anchor = point.filter(|_| {
+                    cursor.selection.is_some_and(|end| end != cursor.position)
+                });
                 self.menu = Menu::Closed;
+            }
+            Command::Undo | Command::Redo => {
+                self.close();
                 let changed = if matches!(command, Command::Undo) {
                     self.history.undo(editor)
                 } else {
@@ -214,7 +231,7 @@ impl Toolbar {
                 return (changed, context::focus_editor_task(&id));
             }
             Command::Copy | Command::Cut | Command::Delete => {
-                self.menu = Menu::Closed;
+                self.close();
                 let before =
                     (!matches!(command, Command::Copy)).then(|| self.history.snapshot(editor));
                 let (outcome, task) = match command {
@@ -234,13 +251,18 @@ impl Toolbar {
                     task,
                 );
             }
-            Command::Menu(menu) => self.menu = menu,
+            Command::Menu(menu) => {
+                if matches!(menu, Menu::Context(_)) {
+                    self.selection_anchor = None;
+                }
+                self.menu = menu;
+            }
             Command::Color(value) => self.color = Some(value),
             Command::Apply(format) => {
                 if let Format::TextColor([r, g, b]) = format {
                     self.color = Some(format!("#{r:02X}{g:02X}{b:02X}"));
                 }
-                self.menu = Menu::Closed;
+                self.close();
                 let before = self.history.snapshot(editor);
                 format.apply(editor);
                 self.history.record(before, editor);

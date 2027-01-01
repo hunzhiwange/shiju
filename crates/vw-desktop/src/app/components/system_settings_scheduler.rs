@@ -13,11 +13,11 @@ fn data(app: &App) -> domain::ViewData<'_> {
  domain::ViewData { scheduler_settings: &app.scheduler_settings, desktop_locale: app.general_settings.desktop_locale, app_theme: &app.appearance.app_theme, last_copied_code_hash: app.clipboard_state.last_copied_code_hash, help_content }
 }
 fn map(event: Local) -> Message {
- match event { Local::None => Message::None, Local::CopyCode(v) => Message::CopyCode(v), Local::Settings(event) => Message::Settings(match event { Event::SchedulerHelpOpen => Global::SchedulerHelpOpen,
+ match event { Local::None => Message::None, Local::CopyCode(v) => Message::CopyCode(v), Local::Settings(event) => Message::Settings(Box::new(match event { Event::SchedulerHelpOpen => Global::SchedulerHelpOpen,
 Event::SchedulerHelpClose => Global::SchedulerHelpClose,
 Event::SchedulerEnabledToggled(v) => Global::SchedulerEnabledToggled(v),
 Event::SchedulerMaxTasksChanged(v) => Global::SchedulerMaxTasksChanged(v),
-Event::SchedulerMaxConcurrentChanged(v) => Global::SchedulerMaxConcurrentChanged(v), }) }
+Event::SchedulerMaxConcurrentChanged(v) => Global::SchedulerMaxConcurrentChanged(v), })) }
 }
 pub fn view(app: &App) -> Element<'_,Message> { domain::view(&data(app)).map(map) }
 pub(crate) fn embedded_view(app: &App) -> Element<'_,Message> { domain::embedded_view(&data(app)).map(map) }

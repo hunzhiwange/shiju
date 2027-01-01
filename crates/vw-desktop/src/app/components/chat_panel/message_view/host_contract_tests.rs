@@ -31,10 +31,10 @@ fn markdown_selected_text_routes_to_clipboard() {
     app.navigation_tabs.screen = crate::app::Screen::Project;
     let expected = "文档 和 粗体，这段中文会在窄窗口中换行，继续选择下面的内容。\n\n名称\t值\n数据\t42\n\npnpm install";
     let _ = app.update(Message::ChatMarkdownSelectionChanged {
-        session_id: "markdown-selection".to_owned(),
+        session_id: Box::new("markdown-selection".to_owned()),
         message_idx: 0,
         text_idx: 0,
-        text: Some(expected.to_owned()),
+        text: Some(Box::new(expected.to_owned())),
     });
     let task = app.update(Message::ClipboardShortcutRouted {
         kind: crate::app::ui_types::ClipboardShortcutKind::Copy,

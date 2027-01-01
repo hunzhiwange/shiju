@@ -66,8 +66,7 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
         }
         PromptEditorEvent::SetMenu(menu) => {
             close_menu(&mut form.context_menu.menu);
-            form.toolbar_menu = menu;
-            if menu.is_none() && form.preview.is_none() {
+            if set_menu(&mut form.toolbar_menu, menu, body) && form.preview.is_none() {
                 return operation::focus(FORM_PROMPT_EDITOR_ID);
             }
         }
@@ -101,6 +100,9 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             return task;
         }
         PromptEditorEvent::Edit(action) => {
+            if matches!(form.toolbar_menu, Some(PromptToolbarMenu::Selection(_))) {
+                form.toolbar_menu = None;
+            }
             if edit(&mut form.history, body, action) {
                 board.task_board_draft.prompt = body.text();
             }
@@ -134,7 +136,7 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
                 return operation::focus(FORM_PROMPT_EDITOR_ID);
             }
             if board.task_board_editing_task_id.as_ref() != Some(&board.detail.task_id)
-                || app.navigation_tabs.project_path.as_deref()
+                || app.resource_tabs.boards.project(&app.navigation_tabs).as_deref()
                     != Some(board.detail.project.as_str())
             {
                 return Task::none();
@@ -155,6 +157,25 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
         }
     }
     Task::none()
+}
+
+// Check the selection after all queued drag actions have reached the editor.
+// Closing a passive selection bar must leave focus with the clicked control.
+pub(super) fn set_menu(
+    current: &mut Option<PromptToolbarMenu>,
+    menu: Option<PromptToolbarMenu>,
+    body: &text_editor::Content,
+) -> bool {
+    let refocus = menu.is_none() && !matches!(current, Some(PromptToolbarMenu::Selection(_)));
+    *current = menu.filter(|item| {
+        if matches!(item, PromptToolbarMenu::Selection(_)) {
+            let cursor = body.cursor();
+            cursor.selection.is_some_and(|end| end != cursor.position)
+        } else {
+            true
+        }
+    });
+    refocus
 }
 
 pub(super) fn edit(

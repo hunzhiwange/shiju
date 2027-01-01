@@ -20,7 +20,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             ).await
         },
     );
-    let task = task.map(|event| Message::View(ViewMessage::WebInstall(event)));
+    let task = task.map(|event| Message::View(Box::new(ViewMessage::WebInstall(event))));
     match error {
         Some(error) => Task::batch([task, app.show_message_toast(crate::app::state::ToastKind::Error, error)]),
         None => task,

@@ -1,7 +1,16 @@
 use crate::provider_state::*;
-use crate::state::{CustomProviderModelTab};
+use crate::state::CustomProviderModelTab;
 use desktop_i18n::settings_models::messages::Feedback;
-pub type ProvidersLoaded = Result<(std::collections::HashMap<String, model_types::Info>, Vec<String>, bool, Vec<ModelCatalogEntry>, Vec<model_types::ProviderConnectionSummary>), Feedback>;
+pub type ProvidersLoaded = Result<
+    (
+        std::collections::HashMap<String, model_types::Info>,
+        Vec<String>,
+        bool,
+        Vec<ModelCatalogEntry>,
+        Vec<model_types::ProviderConnectionSummary>,
+    ),
+    Feedback,
+>;
 #[derive(Clone)]
 pub enum ConnectionEvent {
     ChooseMethod(String),
@@ -47,10 +56,7 @@ pub enum SettingsMessage {
     CustomProviderEditOpen(String),
     CustomProviderEditLoaded(
         Option<String>,
-        Result<
-            CustomProviderDraft,
-            desktop_i18n::settings_models::messages::Feedback,
-        >,
+        Result<CustomProviderDraft, desktop_i18n::settings_models::messages::Feedback>,
     ),
     CustomProviderClose,
     CustomProviderTabSelected(CustomProviderTab),
@@ -83,6 +89,7 @@ pub enum SettingsMessage {
     CustomProviderModelModalInputModalityToggled(String, bool),
     CustomProviderModelModalOutputModalityToggled(String, bool),
     CustomProviderModelShrinkContext,
+    CustomProviderModelResetLimits,
     CustomProviderModelsShrinkContext,
     CustomProviderModelModalSave,
     CustomProviderModelRemove(usize),
@@ -107,7 +114,12 @@ pub enum SettingsMessage {
     ProviderCatalogAddToPopular(String),
 }
 #[derive(Clone, Debug)]
-pub enum Message { Settings(SettingsMessage), Warning(Feedback), SyncAccount, OpenBrowser(AuthorizationUrl) }
+pub enum Message {
+    Settings(SettingsMessage),
+    Warning(Feedback),
+    SyncAccount,
+    OpenBrowser(AuthorizationUrl),
+}
 
 #[derive(Clone)]
 pub struct AuthorizationUrl(pub(crate) String);

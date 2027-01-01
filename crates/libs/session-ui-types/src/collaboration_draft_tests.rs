@@ -161,3 +161,57 @@ fn collab_07_whole_selection_paste_is_plain_and_invalidates_candidates() {
     unavailable.unavailable_reason = Some(vw_api_session::CollaborationError::Denied);
     assert!(d.intent(CollaborationMode::Direct, &[unavailable]).is_err());
 }
+
+#[test]
+fn workbench_bindings_follow_edits_and_do_not_alias_native_roles() {
+    let target = WorkbenchTarget {
+        project: "project".into(),
+        directory: "/repo".into(),
+        runtime: WorkbenchRuntime::Tui,
+    };
+    let mut draft = CollaborationDraft::default();
+    let role = agent("same", "Nova");
+    draft.insert_agent(&role).unwrap();
+    draft.paste(" 和 ").unwrap();
+    draft.insert_workbench("same", "Nova", target.clone()).unwrap();
+    draft.select_chars(0..0).unwrap();
+    draft.paste("请").unwrap();
+    let offset = "请@Nova 和 ".len();
+    assert_eq!(draft.workbench().get(&offset), Some(&target));
+    assert!(!draft.file_scan_body().contains('@'));
+    assert!(draft.intent(CollaborationMode::Plan, std::slice::from_ref(&role)).is_err());
+    let saved = serde_json::to_string(&draft.snapshot()).unwrap();
+    let mut restored = CollaborationDraft::restore(serde_json::from_str(&saved).unwrap()).unwrap();
+    let end = restored.body().chars().count();
+    restored.select_chars(end..end).unwrap();
+    restored.backspace().unwrap();
+    assert!(restored.workbench().is_empty());
+    assert!(restored.undo());
+    assert_eq!(restored.workbench().get(&offset), Some(&target));
+    assert!(restored.validate_roles(&[]).is_err());
+    assert!(restored.validate_roles(&[role]).is_ok());
+    assert_eq!(restored.body(), "请@Nova 和 @Nova");
+    assert!(restored.redo());
+    restored.paste("@Nova").unwrap();
+    assert!(restored.workbench().is_empty());
+}
+
+#[test]
+fn send_check_survives_caret_motion_but_not_edits_retries_or_replay() {
+    let mut draft = CollaborationDraft::default();
+    draft.insert_agent(&agent("review", "审查")).unwrap();
+    draft.paste(" 看这里").unwrap();
+    let submitted = draft.snapshot();
+    let first = draft.begin_send_check();
+    draft.select_chars(0..0).unwrap();
+    assert!(!draft.is_current(first));
+    assert!(draft.accept_send_check(first, &submitted));
+    assert!(!draft.accept_send_check(first, &submitted));
+
+    let old = draft.begin_send_check();
+    let current = draft.begin_send_check();
+    assert!(!draft.accept_send_check(old, &submitted));
+    draft.paste("请").unwrap();
+    assert!(draft.undo());
+    assert!(!draft.accept_send_check(current, &submitted));
+}

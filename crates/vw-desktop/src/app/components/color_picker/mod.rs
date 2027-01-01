@@ -43,3 +43,65 @@ where
         controls::Message::Eyedropper => on_eyedropper(),
     })
 }
+
+#[derive(Clone)]
+pub struct ScreenColorAction(std::sync::Arc<dyn Fn(String) -> Message + Send + Sync>);
+
+impl std::fmt::Debug for ScreenColorAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ScreenColorAction")
+    }
+}
+
+impl ScreenColorAction {
+    pub(crate) fn apply(&self, hex: String) -> Message {
+        (self.0)(hex.to_ascii_uppercase())
+    }
+}
+
+pub(crate) fn sample_action(
+    selected: impl Fn(String) -> Message + Send + Sync + 'static,
+) -> Message {
+    Message::SampleScreenColor(ScreenColorAction(std::sync::Arc::new(selected)))
+}
+
+pub(crate) fn sample_screen_color(
+    selected: impl Fn(String) -> Message + Send + 'static,
+) -> iced::Task<Message> {
+    #[cfg(target_os = "macos")]
+    {
+        use block2::RcBlock;
+        use objc2_app_kit::{NSColor, NSColorSampler, NSColorSpace};
+        use std::cell::Cell;
+
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        dispatch2::DispatchQueue::main().exec_async(move || {
+            let sender = Cell::new(Some(sender));
+            let handler = RcBlock::new(move |color: *mut NSColor| {
+                // AppKit supplies a borrowed color for this callback, or nil on Escape.
+                let Some(color) = (unsafe { color.as_ref() }) else { return };
+                let Some(rgb) = color.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace()) else {
+                    return;
+                };
+                let channel = |value: f64| (value * 255.0).round() as u8;
+                let hex = format!(
+                    "#{:02x}{:02x}{:02x}",
+                    channel(rgb.redComponent()),
+                    channel(rgb.greenComponent()),
+                    channel(rgb.blueComponent()),
+                );
+                if let Some(sender) = sender.take() {
+                    let _ = sender.send(hex);
+                }
+            });
+            // AppKit retains the sampler and copies the block until the session ends.
+            unsafe { NSColorSampler::new().showSamplerWithSelectionHandler(&handler) };
+        });
+        iced::Task::perform(receiver, move |result| result.map_or(Message::None, &selected))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = selected;
+        iced::Task::none()
+    }
+}

@@ -1,3 +1,4 @@
+pub mod library;
 use std::time::Duration;
 
 use gateway_desktop_settings::FileManagerAction;
@@ -23,6 +24,7 @@ pub(crate) const TAB_ID: &str = "webview-downloads";
 
 #[derive(Default)]
 pub(crate) struct State {
+    library: library::Library,
     query: String,
     reading: bool,
     editing: bool,
@@ -49,6 +51,10 @@ pub struct DownloadRow {
 
 #[derive(Debug, Clone)]
 pub enum Event {
+    OpenPasswords,
+    OpenBookmarks,
+    Bookmark(String, String),
+    Library(library::Action),
     Refresh,
     Loaded(Result<Vec<DownloadRow>, ()>),
     Search(String),
@@ -66,30 +72,34 @@ pub enum Event {
 }
 
 fn message(event: Event) -> Message {
-    Message::View(ViewMessage::WebviewDownloads(event))
+    Message::View(Box::new(ViewMessage::WebviewDownloads(event)))
 }
 
 pub(crate) fn open(app: &mut App) -> Task<Message> {
-    if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == TAB_ID) {
+    open_tab(app, TAB_ID, "下载记录", Screen::WebviewDownloads)
+}
+
+fn open_tab(app: &mut App, id: &str, title: &str, screen: Screen) -> Task<Message> {
+    if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == id) {
         let i18n = I18n::new(app.general_settings.desktop_locale);
         app.navigation_tabs.open_tabs.push(AppTab {
-            id: TAB_ID.to_owned(),
-            title: i18n.__("下载记录").to_owned(),
-            screen: Screen::WebviewDownloads,
+            id: id.to_owned(),
+            title: i18n.__(title).to_owned(),
+            screen,
             project_path: None,
         });
     }
     app.navigation_panels.show_system_settings = false;
     let select = crate::app::message::view::panel::tabs::update(
         app,
-        ViewMessage::TabSelected(TAB_ID.to_owned()),
+        ViewMessage::TabSelected(id.to_owned()),
     );
     let hide = super::hide_embedded_webviews(app);
-    Task::batch([select, hide, update(app, Event::Refresh)])
+    Task::batch([select, hide])
 }
 
 pub(crate) fn subscription(app: &App) -> Subscription<Message> {
-    if app.navigation_tabs.screen == Screen::WebviewDownloads {
+    if crate::app::resource_tabs::apps::content_screen(app) == Screen::WebviewDownloads {
         iced::time::every(Duration::from_secs(2)).map(|_| message(Event::Refresh))
     } else {
         Subscription::none()
@@ -97,12 +107,17 @@ pub(crate) fn subscription(app: &App) -> Subscription<Message> {
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
+    let visible = crate::app::resource_tabs::apps::content_screen(app) == Screen::WebviewDownloads;
     let state = &mut app.webview_downloads;
     match event {
+        Event::OpenBookmarks => return library::open_page(app, false),
+        Event::OpenPasswords => return library::open_page(app, true),
+        Event::Bookmark(url, name) => return library::bookmark(app, url, name),
+        Event::Library(action) => return library::update(app, action),
         Event::Refresh
             if !state.reading
                 && !state.editing
-                && app.navigation_tabs.screen == Screen::WebviewDownloads =>
+                && visible =>
         {
             state.reading = true;
             return Task::perform(

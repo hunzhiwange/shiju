@@ -11,33 +11,33 @@ use desktop_settings_agents::{
 pub(in crate::app::components) fn event(event: Event) -> Message {
     match event {
         Event::OpenUrlExternal(url) => {
-            Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url))
+            Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(url)))
         }
         Event::AppendText(text) => {
-            Message::Chat(crate::app::message::ChatMessage::AppendText(text))
+            Message::Chat(Box::new(crate::app::message::ChatMessage::AppendText(text)))
         }
         Event::CopyText(text) => Message::CopyCode(text),
         Event::ManageNativeCli(product) => super::super::system_settings_acp::cli::message(
             super::super::system_settings_acp::cli::Event::Open(product),
         ),
         Event::OpenThirdPartyAgents => {
-            Message::View(crate::app::message::ViewMessage::OpenThirdPartyAgents)
+            Message::View(Box::new(crate::app::message::ViewMessage::OpenThirdPartyAgents))
         }
-        Event::OpenGatewaySettings => Message::View(
+        Event::OpenGatewaySettings => Message::View(Box::new(
             crate::app::message::ViewMessage::OpenSystemSettingsTarget(
                 crate::app::components::system_settings_search::SystemSettingsSearchTarget::Gateway(
                     desktop_settings_network::state::GatewaySettingsTab::Config,
                 ),
             ),
-        ),
+        )),
         Event::Selection(session, index, text_index, text) => desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage::selection(session, index, text_index, text),
         Event::None => Message::None,
-        Event::RefreshMcp => Message::Settings(SettingsMessage::Mcp(McpMessage::InspectRefresh)),
-        Event::OpenMcp => Message::Settings(SettingsMessage::AgentConfigTab(
+        Event::RefreshMcp => Message::Settings(Box::new(SettingsMessage::Mcp(McpMessage::InspectRefresh))),
+        Event::OpenMcp => Message::Settings(Box::new(SettingsMessage::AgentConfigTab(
             AgentConfigTabMessage::Selected(AgentConfigTab::Mcp),
-        )),
-        Event::Agents(value) => Message::Settings(SettingsMessage::Agents(value)),
-        Event::Acp(value) => Message::Settings(SettingsMessage::Acp(match value {
+        ))),
+        Event::Agents(value) => Message::Settings(Box::new(SettingsMessage::Agents(value))),
+        Event::Acp(value) => Message::Settings(Box::new(SettingsMessage::Acp(match value {
             LocalAcp::Python(message) => AcpMessage::Python(message),
             LocalAcp::InstallFilterChanged(filter) => AcpMessage::InstallFilterChanged(filter),
             LocalAcp::CatalogQueryChanged(query) => AcpMessage::CatalogQueryChanged(query),
@@ -72,7 +72,7 @@ pub(in crate::app::components) fn event(event: Event) -> Message {
                 AcpMessage::CopyInstallReport { agent, content }
             }
             LocalAcp::SetEnabled { agent, enabled } => AcpMessage::SetEnabled { agent, enabled },
-        })),
+        }))),
     }
 }
 
@@ -139,12 +139,14 @@ pub(in crate::app::components) fn help<'a>(
     .map(|message| match message {
         Message::CopyCode(text) => Event::CopyText(text),
         Message::None => Event::None,
-        Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url)) => {
-            Event::OpenUrlExternal(url)
-        }
-        Message::Chat(crate::app::message::ChatMessage::AppendText(text)) => {
-            Event::AppendText(text)
-        }
+        Message::View(view) => match *view {
+            crate::app::message::ViewMessage::OpenUrlExternal(url) => Event::OpenUrlExternal(url),
+            _ => unreachable!("plain selectable help emitted an unsupported action"),
+        },
+        Message::Chat(chat) => match *chat {
+            crate::app::message::ChatMessage::AppendText(text) => Event::AppendText(text),
+            _ => unreachable!("plain selectable help emitted an unsupported action"),
+        },
         _ => unreachable!("plain selectable help emitted an unsupported action"),
     })
 }

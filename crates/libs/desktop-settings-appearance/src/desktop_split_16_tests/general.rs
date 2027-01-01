@@ -1,35 +1,3 @@
-use desktop_theme::{
-    ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex, ThemeStore, set_test_themes_root,
-};
-#[test]
-fn app_theme_options_include_local_custom_themes() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let store = ThemeStore::new(temp.path());
-    store
-        .save(&ThemeDefinition {
-            id: "mint-night".to_string(),
-            name: "Mint Night".to_string(),
-            tagline: None,
-            palette: ThemePaletteHex {
-                background: "#0b1220".to_string(),
-                text: "#e2e8f0".to_string(),
-                primary: "#34d399".to_string(),
-                success: "#22c55e".to_string(),
-                warning: "#f59e0b".to_string(),
-                danger: "#ef4444".to_string(),
-            },
-            assets: ThemeAssets::default(),
-            chrome: ThemeChrome::default(),
-        })
-        .expect("save custom theme");
-    set_test_themes_root(Some(temp.path().to_path_buf()));
-
-    let themes = crate::general::app_theme_options(&iced::Theme::Light);
-    assert!(themes.iter().any(|theme| theme.to_string() == "Mint Night"));
-
-    set_test_themes_root(None);
-}
-
 use crate::general::{self, Action, View};
 use desktop_ui_controls::settings_navigation::GeneralSettingsTab;
 type Message = Action<&'static str>;
@@ -48,6 +16,10 @@ fn test_app() -> View<'static, &'static str> {
         task_completion_notification: false,
         shiju_cloud_saving: false,
         notification_supported: false,
+        visual_quality_mode: config_ui::VisualQualityMode::default(),
+        window_backdrop_mode: config_ui::WindowBackdropMode::default(),
+        ambient_glow_enabled: true,
+        native_backdrop_supported: true,
         general_settings_tab: GeneralSettingsTab::Interface,
     }
 }

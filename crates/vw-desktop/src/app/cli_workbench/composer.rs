@@ -1,8 +1,8 @@
 use desktop_chat_input::input_panel::{
+    agent_models::Agents,
     composer::{Composer, Toolbar},
     composer_icons::ComposerIcon,
     model_views::fixed_model,
-    panel::composer_agent_button,
     send_controls::composer_action_button,
     surface_styles::BOTTOM_BAR_ICON_SIZE,
 };
@@ -67,16 +67,13 @@ pub(super) fn view<'a>(
     let agent = match &tab.session.target {
         CliWorkbenchTarget::Acp { agent } => {
             let profile = state.agents.iter().find(|profile| &profile.key == agent);
-            let label = profile.map_or(agent.as_str(), |profile| profile.label());
             let backend = profile
                 .and_then(|profile| profile.matching_backend(None))
                 .or_else(|| agent.strip_prefix("acp-"));
-            Some(composer_agent_button(
-                false,
-                desktop_chat_tools::text_layout::truncate_chars(label, 25),
+            Some(Agents::<Message>::fixed(
+                agent,
+                profile.map_or(agent.as_str(), |profile| profile.label()).into(),
                 backend,
-                None,
-                None,
             ))
         }
         _ => None,
@@ -85,8 +82,9 @@ pub(super) fn view<'a>(
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let client = client_model(i18n, tab);
     let model = client.map(|(model, _)| model).or_else(|| tab.conversation.model());
-    let selected_model = (source.is_some() || model.is_some()).then(|| {
+    let selected_model = (agent.is_some() || source.is_some() || model.is_some()).then(|| {
         fixed_model(
+            agent.as_ref().and_then(Agents::badge),
             i18n,
             &app.model_settings.providers,
             source == Some(AcpModelSource::CliLocal),
@@ -96,19 +94,24 @@ pub(super) fn view<'a>(
     });
 
     let selected_model = if let Some(backend) = super::native::backend(state, tab)
-        && editable && (tab.can_send() || tab.native_picker.native_pending())
+        && editable
+        && (tab.can_send() || tab.native_picker.native_pending())
     {
         let key = key.clone();
-        Some(tab.native_picker.view(
-            super::native::context(backend), i18n, &super::native::control_id(tab),
-        ).map(move |action| ui.msg(Action::SessionNative(key.clone(), action))))
+        Some(tab.native_picker.view_with_agents(
+            super::native::context(backend),
+            i18n,
+            &super::native::control_id(tab),
+            agent,
+            move |action| ui.msg(Action::SessionNative(key.clone(), action)),
+        ))
     } else {
         selected_model
     };
     let mut composer = Composer::new(editor, appearance);
     composer.toolbar = Toolbar::desktop(
         parts.attachment,
-        [agent, parts.skills].into_iter().flatten(),
+        parts.skills,
         selected_model.into_iter().chain(microphone).chain([send]),
     );
     composer.attachment_strip = parts.attachment_strip;
@@ -139,17 +142,14 @@ pub(super) fn collaboration_editor<'a>(
     content: &'a iced::widget::text_editor::Content,
     draft: &'a session_ui_types::CollaborationDraft,
 ) -> Element<'a, Message> {
-    use desktop_chat_input::input_panel::{
-        input_editor::ComposerEditor, slice_message::Message as Input,
-    };
-
-    let field = ComposerEditor::new(content);
-    let editor = field
-        .plain_field(&composer_appearance(app), false)
-        .id(token.clone())
-        .placeholder(ui.label("协作任务"))
-        .on_action(Input::InputEditorAction);
-    field
-        .view_with_agents(editor.into(), draft)
+    use desktop_chat_input::input_panel::input_editor::ComposerEditor;
+    ComposerEditor::new(content)
+        .view_with_agents(
+            token.clone(),
+            ui.label("协作任务"),
+            &composer_appearance(app),
+            draft,
+            |key| crate::app::message::chat::input::file_search::agent_icon(app, key),
+        )
         .map(move |event| composer_context::collaboration_input(ui, token.clone(), event))
 }

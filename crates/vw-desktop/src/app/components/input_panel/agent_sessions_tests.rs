@@ -520,13 +520,13 @@ fn running_agent_sessions_reuses_projection_until_tool_or_session_data_changes()
     let mut app = crate::app::App::new().0;
     app.session_state.active_session_id = Some("parent".into());
     let first = cached_running_agent_sessions(&app);
-    let _ = app.prepare_session_ui_projection(&Message::View(
+    let _ = app.prepare_session_ui_projection(&Message::View(Box::new(
         crate::app::message::ViewMessage::PointerMoved(1.0, 2.0),
-    ));
+    )));
     assert!(std::sync::Arc::ptr_eq(&first, &cached_running_agent_sessions(&app)));
-    app.prepare_session_ui_projection(&Message::Chat(
+    app.prepare_session_ui_projection(&Message::Chat(Box::new(
         crate::app::message::ChatMessage::AgentWorkflowNodeUpdate(1, String::new()),
-    ));
+    )));
     assert!(!std::sync::Arc::ptr_eq(&first, &cached_running_agent_sessions(&app)));
 }
 
@@ -544,15 +544,15 @@ fn cached_running_agent_sessions_tracks_lifecycle_and_active_session_switch() {
             ),
             message::ChatMessage::AgentStreamDeltaFlush("parent".into()),
         ] {
-            app.prepare_session_ui_projection(&Message::Chat(event.clone()));
+            app.prepare_session_ui_projection(&Message::Chat(Box::new(event.clone())));
             let _ = crate::app::message::chat::update(&mut app, event);
         }
         assert_eq!(cached_running_agent_sessions(&app).len(), expected_count);
     }
     let previous = cached_running_agent_sessions(&app);
-    app.prepare_session_ui_projection(&Message::Project(
+    app.prepare_session_ui_projection(&Message::Project(Box::new(
         message::ProjectMessage::OpenProjectSessionPressed("/workspace".into(), "other".into()),
-    ));
+    )));
     app.session_state.active_session_id = Some("other".into());
     let switched = cached_running_agent_sessions(&app);
     assert!(!std::sync::Arc::ptr_eq(&previous, &switched));
@@ -568,7 +568,7 @@ fn buffered_stream_tokens_reuse_projection_without_cloning_runtime() {
     app.session_state.active_session_id = Some("parent".into());
     app.get_session_runtime_mut("parent").request_lifecycle.active_agent_request = Some(agent_request(42, "parent"));
     let apply = |app: &mut crate::app::App, event: ChatMessage| {
-        app.prepare_session_ui_projection(&Message::Chat(event.clone()));
+        app.prepare_session_ui_projection(&Message::Chat(Box::new(event.clone())));
         let _ = message::chat::update(app, event);
     };
     apply(

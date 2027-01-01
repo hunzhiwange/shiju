@@ -447,7 +447,7 @@ pub fn model_list(i18n: I18n, picker: MediaModelPicker<'_>, show_back: bool) -> 
     column![header, auto, list].spacing(5).width(Length::Fill).into()
 }
 
-pub(super) fn submenu_header(title: &str, back: Option<Message>) -> Element<'_, Message> {
+pub(super) fn submenu_header<'a, M: Clone + 'a>(title: &'a str, back: Option<M>) -> Element<'a, M> {
     let mut header = row![].spacing(7).align_y(Alignment::Center);
     if let Some(back) = back {
         header = header.push(
@@ -464,18 +464,18 @@ fn item(label: &str, icon: Icon, message: Option<Message>) -> Element<'_, Messag
     shortcut_item(label, None, icon, message)
 }
 
-pub(super) fn shortcut_item<'a>(
+pub(super) fn shortcut_item<'a, M: Clone + 'a>(
     label: &'a str,
     description: Option<String>,
     icon: Icon,
-    message: Option<Message>,
-) -> Element<'a, Message> {
+    message: Option<M>,
+) -> Element<'a, M> {
     let enabled = message.is_some();
     let icon = super::icons::icon_svg(icon, 14.0).style(move |theme: &Theme, _| svg::Style {
         color: Some(theme.palette().text.scale_alpha(if enabled { 0.72 } else { 0.38 })),
     });
     let label = text(label).size(12).width(Length::Fill);
-    let content: Element<'_, Message> = match description {
+    let content: Element<'_, M> = match description {
         Some(description) => column![
             label,
             text(description)

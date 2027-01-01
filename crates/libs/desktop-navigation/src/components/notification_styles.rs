@@ -1,26 +1,24 @@
-use iced::{Background, Border, Color, Theme, Vector};
+use desktop_ui_controls::glass::{
+    GlassElevation, ResolvedGlassTokens, VisualQualityMode, glass_container_style,
+    resolve_glass_tokens,
+};
 use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
-use desktop_ui_controls::system_settings_common::settings_panel_style;
+use iced::{Background, Border, Color, Theme};
+
 pub(crate) fn is_dark_theme(theme: &Theme) -> bool {
-    let palette = theme.palette();
-    palette.background.r + palette.background.g + palette.background.b < 1.5
+    theme.extended_palette().is_dark
+}
+
+fn default_glass_tokens(theme: &Theme) -> ResolvedGlassTokens {
+    resolve_glass_tokens(theme, None, VisualQualityMode::Balanced, false, false)
+}
+
+pub(crate) fn panel_glass_style(tokens: &ResolvedGlassTokens) -> iced::widget::container::Style {
+    glass_container_style(tokens, GlassElevation::Elevated, 22.0)
 }
 
 pub(crate) fn panel_style(theme: &Theme) -> iced::widget::container::Style {
-    let mut style = settings_panel_style(theme);
-    let is_dark = is_dark_theme(theme);
-    style.border.radius = 22.0.into();
-    style.background = Some(Background::Color(if is_dark {
-        theme.extended_palette().background.base.color.scale_alpha(0.96)
-    } else {
-        Color::WHITE.scale_alpha(0.95)
-    }));
-    style.shadow = iced::Shadow {
-        color: Color::BLACK.scale_alpha(if is_dark { 0.16 } else { 0.08 }),
-        offset: Vector::new(0.0, 16.0),
-        blur_radius: 28.0,
-    };
-    style
+    panel_glass_style(&default_glass_tokens(theme))
 }
 
 pub(crate) fn accent_badge_style(theme: &Theme, accent: Color) -> iced::widget::container::Style {
@@ -39,31 +37,25 @@ pub(crate) fn accent_badge_style(theme: &Theme, accent: Color) -> iced::widget::
     }
 }
 
+pub(crate) fn item_glass_style(
+    tokens: &ResolvedGlassTokens,
+    accent: Color,
+) -> iced::widget::container::Style {
+    let mut style = glass_container_style(tokens, GlassElevation::Card, 16.0);
+    let tint_alpha = if tokens.is_dark { 0.22 } else { 0.14 };
+    let mix = if tokens.is_dark { 0.35 } else { 0.22 };
+    let accent_border = accent.scale_alpha(tint_alpha);
+    style.border.color = Color {
+        r: tokens.hairline.r + (accent_border.r - tokens.hairline.r) * mix,
+        g: tokens.hairline.g + (accent_border.g - tokens.hairline.g) * mix,
+        b: tokens.hairline.b + (accent_border.b - tokens.hairline.b) * mix,
+        a: tokens.hairline.a.max(if tokens.is_dark { 0.14 } else { 0.08 }),
+    };
+    style
+}
+
 pub(crate) fn item_style(theme: &Theme, accent: Color) -> iced::widget::container::Style {
-    let palette = theme.extended_palette();
-    let is_dark = is_dark_theme(theme);
-    iced::widget::container::Style {
-        background: Some(Background::Color(if is_dark {
-            palette.background.weak.color.scale_alpha(0.26)
-        } else {
-            Color::WHITE.scale_alpha(0.82)
-        })),
-        border: Border {
-            width: 1.0,
-            color: if is_dark {
-                accent.scale_alpha(0.22)
-            } else {
-                Color::from_rgba8(15, 23, 42, 0.06)
-            },
-            radius: 16.0.into(),
-        },
-        shadow: iced::Shadow {
-            color: Color::BLACK.scale_alpha(if is_dark { 0.07 } else { 0.025 }),
-            offset: Vector::new(0.0, 8.0),
-            blur_radius: 18.0,
-        },
-        ..Default::default()
-    }
+    item_glass_style(&default_glass_tokens(theme), accent)
 }
 
 pub(crate) fn compact_action_btn_style(

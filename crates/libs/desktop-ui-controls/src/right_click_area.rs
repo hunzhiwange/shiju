@@ -1,10 +1,10 @@
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer, widget};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Theme};
 
-
 pub struct RightClickArea<'a, Message, ThemeT = Theme, RendererT = iced::Renderer> {
     content: Element<'a, Message, ThemeT, RendererT>,
     on_right_click: Box<dyn Fn(Point) -> Message + 'a>,
+    on_child_right_click: Option<Box<dyn Fn() -> Message + 'a>>,
     consume_right_click: bool,
     use_global_position: bool,
 }
@@ -19,7 +19,19 @@ impl<'a, Message, ThemeT, RendererT> RightClickArea<'a, Message, ThemeT, Rendere
         content: Element<'a, Message, ThemeT, RendererT>,
         on_right_click: Box<dyn Fn(Point) -> Message + 'a>,
     ) -> Self {
-        Self { content, on_right_click, consume_right_click: false, use_global_position: false }
+        Self {
+            content,
+            on_right_click,
+            on_child_right_click: None,
+            consume_right_click: false,
+            use_global_position: false,
+        }
+    }
+
+    /// Activate the owner before dispatching a context menu from one of its children.
+    pub fn on_child_right_click(mut self, activate: impl Fn() -> Message + 'a) -> Self {
+        self.on_child_right_click = Some(Box::new(activate));
+        self
     }
 
     pub fn preserve_on_right_click(mut self) -> Self {
@@ -121,26 +133,47 @@ where
         let is_right_click_inside = if let Event::Mouse(mouse::Event::ButtonPressed(button)) = event
         {
             matches!(button, mouse::Button::Right)
-                && cursor.position().is_some_and(|pos| layout.bounds().contains(pos))
+                && cursor.is_over(layout.bounds())
+                && cursor.is_over(*viewport)
         } else {
             false
         };
 
-        if !(self.consume_right_click && is_right_click_inside) {
-            self.content.as_widget_mut().update(
-                &mut tree.children[0],
-                event,
-                layout,
-                cursor,
-                renderer,
-                clipboard,
-                shell,
-                viewport,
-            );
+        if is_right_click_inside && shell.is_event_captured() {
+            return;
         }
 
-        // Nested file rows own their click before the enclosing message fallback.
-        if is_right_click_inside && !shell.is_event_captured() && let Some(pos) = cursor.position() {
+        if !(self.consume_right_click && is_right_click_inside) {
+            let mut update = |shell: &mut Shell<'_, Message>| {
+                self.content.as_widget_mut().update(
+                    &mut tree.children[0],
+                    event,
+                    layout,
+                    cursor,
+                    renderer,
+                    clipboard,
+                    shell,
+                    viewport,
+                );
+            };
+            if is_right_click_inside && let Some(activate) = &self.on_child_right_click {
+                let mut messages = Vec::new();
+                let mut child = Shell::new(&mut messages);
+                update(&mut child);
+                if child.is_event_captured() {
+                    shell.publish(activate());
+                }
+                shell.merge(child, std::convert::identity);
+            } else {
+                update(shell);
+            }
+        }
+
+        // Only an unhandled press may open the enclosing menu.
+        if is_right_click_inside
+            && !shell.is_event_captured()
+            && let Some(pos) = cursor.position()
+        {
             let bounds = layout.bounds();
             let local = Point::new(pos.x - bounds.x, pos.y - bounds.y);
             let click_position = if self.use_global_position {

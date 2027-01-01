@@ -33,7 +33,7 @@ fn picked_edit_image_survives_project_path_resolution_and_sends_with_other_files
     let _ = app.update(message(picked));
     assert_eq!(local_edit_images(&app.session_state.files).next(), Some((1, image.as_str())));
 
-    let _ = app.update(Message::Chat(ChatMessage::SendPressed));
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::SendPressed)));
     let runtime = app.current_session_runtime_ref().unwrap();
     let request = runtime.request_lifecycle.active_agent_request.as_ref().unwrap();
     assert!(request.query.contains(&format!("[IMAGE:{image}]")));
@@ -139,7 +139,7 @@ fn media_shortcut_picker_keeps_the_conversation_model_selector_available() {
     let _ = update(&mut app, Event::ModelPicked { operation, selection: None });
     assert_eq!(draft_operation(&app), Some(operation));
     assert!(!app.session_state.input_popovers.media_shortcuts);
-    let _ = app.update(Message::View(crate::app::message::ViewMessage::ToggleModelPopover));
+    let _ = app.update(Message::View(Box::new(crate::app::message::ViewMessage::ToggleModelPopover)));
     assert!(app.popover_visibility.model);
     assert!(app.media_jobs.picker.is_none());
     app.session_state.input_popovers.set_media_shortcuts(true);

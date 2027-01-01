@@ -3,14 +3,14 @@ use crate::app::{App, Message};
 use desktop_update::notifications as domain;
 use iced::Task;
 fn map(message: domain::Message) -> Message {
-    Message::View(match message {
+    Message::View(Box::new(match message {
         domain::Message::AutoCheckAppUpdate => ViewMessage::AutoCheckAppUpdate,
         domain::Message::AutoCheckAppUpdateFinished(a, b, c) => {
             ViewMessage::AutoCheckAppUpdateFinished(a, b, c)
         }
         domain::Message::SkipAppUpdate => ViewMessage::SkipAppUpdate,
         domain::Message::SkipAppUpdateSaved(a, b) => ViewMessage::SkipAppUpdateSaved(a, b),
-    })
+    }))
 }
 pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let message = match message {

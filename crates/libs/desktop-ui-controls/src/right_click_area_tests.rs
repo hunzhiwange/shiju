@@ -5,6 +5,7 @@ use iced::{Background, Element, Event, Length, Point, Rectangle, Size, Theme, Tr
 #[derive(Debug, Clone, PartialEq)]
 enum TestMessage {
     ChildUpdated,
+    Activated,
     RightClicked(Point),
 }
 
@@ -341,6 +342,43 @@ fn nested_file_click_does_not_open_the_message_menu_too() {
         mouse::Cursor::Available(point),
     );
     assert_eq!(messages, vec![TestMessage::ChildUpdated, TestMessage::RightClicked(point)]);
+}
+
+#[test]
+fn captured_child_activates_its_pane_before_dispatch_without_the_fallback() {
+    let mut outer = RightClickArea::new(
+        area().use_global_position().into(),
+        Box::new(|_| TestMessage::RightClicked(Point::ORIGIN)),
+    )
+    .on_child_right_click(|| TestMessage::Activated);
+    let mut tree = tree_for(&outer);
+    let point = Point::new(34.0, 47.0);
+    let messages = update_with(
+        &mut outer,
+        &mut tree,
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        mouse::Cursor::Available(point),
+    );
+    assert_eq!(
+        messages,
+        [TestMessage::Activated, TestMessage::ChildUpdated, TestMessage::RightClicked(point),]
+    );
+}
+
+#[test]
+fn uncaptured_press_opens_only_the_fallback_without_activating_the_pane() {
+    let mut outer = area().on_child_right_click(|| TestMessage::Activated);
+    let mut tree = tree_for(&outer);
+    let messages = update_with(
+        &mut outer,
+        &mut tree,
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        mouse::Cursor::Available(Point::new(34.0, 47.0)),
+    );
+    assert_eq!(
+        messages,
+        [TestMessage::ChildUpdated, TestMessage::RightClicked(Point::new(24.0, 27.0)),]
+    );
 }
 
 #[test]

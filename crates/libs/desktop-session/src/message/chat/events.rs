@@ -199,6 +199,8 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
 
     SessionSkillSelected(String),
 
+    SessionManualContextRemoved(desktop_chat_tools::state::ManualContextItem),
+
     SessionManualContextCleared,
 
     SessionKnowledge(super::selection::KnowledgeMessage),

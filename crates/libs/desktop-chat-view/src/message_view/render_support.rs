@@ -116,6 +116,7 @@ pub fn markdown_body_view<'a, M: SelectionMessage + 'static>(
     blocks: &'a [super::markdown::MarkdownBlock],
 ) -> Element<'a, M> {
     let emit = app.emit.clone();
+    let dark = app.theme().extended_palette().is_dark;
     let copy_emit = emit.clone();
     let locale = app.desktop_locale;
     let copied_hash = app.last_copied_code_hash;
@@ -129,12 +130,26 @@ pub fn markdown_body_view<'a, M: SelectionMessage + 'static>(
         links: app.links.clone(),
         editor_action: std::rc::Rc::new(move |m, t, b, a| emit(Action::MarkdownEditor(m, t, b, a))),
         code_block: std::rc::Rc::new(move |language, code, body| {
+            use desktop_ui_controls::mermaid;
             let emit = copy_emit.clone();
+            let (body, export) = match mermaid::preview_with_handle(language, code, dark) {
+                Some((diagram, handle)) => {
+                    let send = emit.clone();
+                    let export = move |format| send(Action::ExportDiagram(mermaid::Export {
+                        handle: handle.clone(),
+                        dark,
+                        format,
+                    }));
+                    (diagram, Some(export))
+                }
+                None => (body, None),
+            };
             let text = code.to_owned();
             super::markdown_code::code_block_view(
                 I18n::new(locale),
                 recent && copied_hash == Some(super::parse::hash_chat_content(code)),
                 move || emit(Action::CopyCode(text.clone())),
+                export,
                 language,
                 code,
                 body,

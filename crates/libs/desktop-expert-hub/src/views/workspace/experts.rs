@@ -5,7 +5,7 @@ use desktop_skill_hub::skill_hub::LoadState;
 use iced::Element;
 pub(super) fn view<'a>(app: &WorkspaceInput<'a>) -> Element<'a, Message> {
     let state = &app.expert_hub.public_market;
-    if state.detail.is_some() {
+    if app.expert_hub.section == desktop_skill_hub::skill_hub::ExpertHubSection::Experts && state.detail.is_some() {
         return public_skill_detail::view(app);
     }
     let content = match &state.sources {

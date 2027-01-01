@@ -235,6 +235,17 @@ impl SelectedContent {
     fn plain(text: String) -> Self {
         Self { text, images: Vec::new() }
     }
+
+    fn has_note_text(&self) -> bool {
+        let mut start = 0;
+        for (range, _) in &self.images {
+            if !self.text[start..range.start].trim().is_empty() {
+                return true;
+            }
+            start = range.end;
+        }
+        !self.text[start..].trim().is_empty()
+    }
 }
 
 struct MediaCopy<'a, Message> {
@@ -396,18 +407,15 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
                 None
             };
             if let Some(position) = menu_position {
-                let fallback = if let Some(text) = menu.full_text.as_deref() {
-                    Some(SelectedContent::plain(text.to_owned()))
+                let content = if let Some(text) = menu.full_text.as_deref() {
+                    Some(
+                        state.selected.clone().unwrap_or_else(|| SelectedContent::plain(text.to_owned())),
+                    )
                 } else {
                     self.content.as_widget_mut().operate(child, layout, renderer, &mut fragments);
-                    fragments.text_at(position)
+                    fragments.text_at(position, state.selected.as_ref().zip(state.gesture.range))
                 };
-                if let Some(fallback) = fallback {
-                    let text = if fallback.images.is_empty() {
-                        state.selected.clone().unwrap_or(fallback)
-                    } else {
-                        fallback
-                    };
+                if let Some(text) = content {
                     menu_state.request = Some((position - layout.position(), text));
                     menu.content = None;
                     menu_state.tree = None;
@@ -558,7 +566,7 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
                 selectable_menu(
                     config.i18n,
                     config.allow_append,
-                    false,
+                    selected.has_note_text(),
                     media.is_some(),
                     |action| action,
                 )
@@ -570,9 +578,9 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
                 anchor: layout.position() + offset + translation,
                 request: &mut state.request,
                 dispatch: Box::new(move |action, text, _, shell| {
-                    if let Some(media) = media {
+                    if action == TextContextAction::Copy && let Some(media) = media {
                         shell.publish((media.copy)(text));
-                    } else if let Some(effect) = action.message(text.text) {
+                    } else if let Some(effect) = action.dispatch(text.text) {
                         shell.publish(Message::context(effect));
                     }
                 }),
@@ -723,6 +731,7 @@ pub(crate) struct Geometry {
     text: Arc<str>,
     full_text: Option<Arc<str>>,
     image: Option<Arc<str>>,
+    tags: Arc<[InlineTag]>,
     line_starts: Arc<[usize]>,
     paragraph: Paragraph,
 }
@@ -732,7 +741,15 @@ impl Geometry {
         let line_starts = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(index, _)| index + 1))
             .collect::<Vec<_>>();
-        Self { id, text: text.into(), full_text: None, image: None, line_starts: line_starts.into(), paragraph }
+        Self {
+            id,
+            text: text.into(),
+            full_text: None,
+            image: None,
+            tags: Arc::default(),
+            line_starts: line_starts.into(),
+            paragraph,
+        }
     }
 
     pub(crate) fn with_full_text(mut self, full_text: &str) -> Self {
@@ -742,16 +759,28 @@ impl Geometry {
         self
     }
 
-    fn text_in_range(&self, from: usize, to: usize) -> Option<&str> {
+    fn text_in_range(&self, from: usize, to: usize) -> Option<std::borrow::Cow<'_, str>> {
+        use std::borrow::Cow;
         if from >= to {
             return None;
         }
         if let Some(full_text) = &self.full_text {
             let prefix = self.text.strip_suffix('…').unwrap_or(&self.text).len();
             let end = if to == self.text.len() { full_text.len() } else { to.min(prefix) };
-            return full_text.get(from.min(prefix)..end).filter(|text| !text.is_empty());
+            return full_text.get(from.min(prefix)..end).filter(|text| !text.is_empty()).map(Cow::Borrowed);
         }
-        self.text.get(from..to)
+        if self.tags.is_empty() {
+            return self.text.get(from..to).map(Cow::Borrowed);
+        }
+        let mut result = String::new();
+        let mut last = from;
+        for tag in self.tags.iter().filter(|tag| tag.range.start < to && tag.range.end > from) {
+            result.push_str(self.text.get(last..tag.range.start.max(last))?);
+            result.push_str(&tag.source);
+            last = tag.range.end;
+        }
+        result.push_str(self.text.get(last..last.max(to))?);
+        Some(Cow::Owned(result))
     }
 
     pub(crate) fn draw_selection(
@@ -827,10 +856,22 @@ impl Fragments {
         Self { items: Vec::new(), clip, translation: Vector::ZERO, scroll: None }
     }
 
-    fn text_at(&self, point: Point) -> Option<SelectedContent> {
+    fn text_at(
+        &self,
+        point: Point,
+        selection: Option<(&SelectedContent, (Position, Position))>,
+    ) -> Option<SelectedContent> {
         self.items.iter().find_map(|fragment| {
             fragment.visible.filter(|bounds| bounds.contains(point))?;
             let geometry = &fragment.geometry;
+            if let Some((selected, (a, b))) = selection {
+                let (start, end) = ordered(a, b);
+                if geometry.image.is_none()
+                    || fragment_range(geometry, start, end).is_some_and(|(from, to)| from < to)
+                {
+                    return Some(selected.clone());
+                }
+            }
             let text = geometry.full_text.as_deref().unwrap_or(&geometry.text).to_owned();
             let mut selected = SelectedContent::plain(text);
             if let Some(id) = &geometry.image {
@@ -885,7 +926,7 @@ impl Fragments {
             if let Some(id) = &geometry.image {
                 result.images.push((output.len()..output.len() + text.len(), id.to_string()));
             }
-            output.push_str(text);
+            output.push_str(&text);
             previous = Some(geometry.id);
         }
         (!output.is_empty()).then_some(result)
@@ -944,7 +985,15 @@ fn fragment_range(geometry: &Geometry, start: Position, end: Position) -> Option
     }
     let from = if id == start.fragment { start.byte } else { 0 };
     let to = if id == end.fragment { end.byte } else { geometry.text.len() };
-    Some((from.min(geometry.text.len()), to.min(geometry.text.len())))
+    let mut from = from.min(geometry.text.len());
+    let mut to = to.min(geometry.text.len());
+    if from < to {
+        for tag in geometry.tags.iter() {
+            if tag.range.start < from && from < tag.range.end { from = tag.range.start; }
+            if tag.range.start < to && to < tag.range.end { to = tag.range.end; }
+        }
+    }
+    Some((from, to))
 }
 
 mod image;
@@ -978,6 +1027,36 @@ pub fn fragment<'a, Message: SelectionMessage + 'a>(
         LinkTarget::File(path) => Message::file_menu(path.clone(), point),
         _ => None,
     });
+    Element::new(view)
+}
+
+/// A single shaped span that copies as its source token, including a selection
+/// that starts or ends inside its label.
+pub struct InlineTag {
+    pub span: usize,
+    pub tip: String,
+    pub range: std::ops::Range<usize>,
+    pub source: String,
+    pub icon: iced::widget::svg::Handle,
+}
+
+pub fn tagged_fragment<'a, Message: Clone + 'a, Link: Clone + PartialEq + 'static>(
+    selection: Selection,
+    spans: Vec<Span<'a, Link>>,
+    tags: Vec<InlineTag>,
+    style: FragmentStyle,
+    on_link: impl Fn(Link) -> Message + 'a,
+) -> Element<'a, Message> {
+    let mut view = fragment_view(
+        selection,
+        FragmentId { section: 0, row: 0, column: 0 },
+        spans,
+        style,
+        text::LineHeight::Absolute(iced::Pixels(26.0)),
+        text::Wrapping::WordOrGlyph,
+        on_link,
+    );
+    view.tags = tags.into();
     Element::new(view)
 }
 
@@ -1020,6 +1099,7 @@ fn fragment_view<'a, Message: Clone + 'a, Link: Clone + PartialEq + 'static>(
         content: content.into(),
         on_link: Box::new(on_link),
         on_context: None,
+        tags: Arc::default(),
     }
 }
 
@@ -1033,12 +1113,15 @@ struct FragmentView<'a, Message, Link> {
     content: Element<'a, Message>,
     on_link: Box<dyn Fn(Link) -> Message + 'a>,
     on_context: Option<fn(&Link, Point) -> Option<Message>>,
+    tags: Arc<[InlineTag]>,
 }
 
 struct FragmentState<Link> {
     geometry: Option<Geometry>,
     spans: Vec<Span<'static, Link>>,
     pressed: Option<usize>,
+    hovered_tag: Option<(usize, usize)>,
+    tooltip_tree: Option<Tree>,
     window_position: Option<Point>,
 }
 
@@ -1054,6 +1137,8 @@ impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, R
             geometry: None,
             spans: Vec::new(),
             pressed: None,
+            hovered_tag: None,
+            tooltip_tree: None,
             window_position: None,
         })
     }
@@ -1100,6 +1185,9 @@ impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, R
                 text::Difference::Shape => geometry.paragraph = Paragraph::with_spans(shape),
             }
         }
+        if let Some(geometry) = &mut state.geometry {
+            geometry.tags = self.tags.clone();
+        }
         self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
     }
 
@@ -1136,6 +1224,24 @@ impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, R
         );
         let state = tree.state.downcast_ref::<FragmentState<Link>>();
         if let Some(geometry) = &state.geometry {
+            for tag in &*self.tags {
+                use iced::advanced::svg::{Renderer as _, Svg};
+                if let Some(slot) = geometry.paragraph.span_bounds(tag.span).first() {
+                    let bounds = Rectangle {
+                        x: layout.position().x + slot.x + 8.0,
+                        y: layout.position().y + slot.center_y() - 5.0,
+                        width: 13.0,
+                        height: 13.0,
+                    };
+                    if bounds.intersects(viewport) {
+                        renderer.draw_svg(
+                            Svg::new(tag.icon.clone()).color(theme.palette().primary),
+                            bounds,
+                            *viewport,
+                        );
+                    }
+                }
+            }
             geometry.draw_selection(&self.selection, renderer, theme, layout.position(), *viewport);
         }
     }
@@ -1152,6 +1258,23 @@ impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, R
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<FragmentState<Link>>();
+        if !self.tags.is_empty()
+            && matches!(event, Event::Mouse(_) | Event::Window(iced::window::Event::RedrawRequested(_)))
+        {
+            let hovered = cursor.position_in(layout.bounds())
+                .filter(|_| cursor.is_over(*viewport) && !self.selection.0.get().dragged)
+                .and_then(|point| {
+                    let paragraph = &state.geometry.as_ref()?.paragraph;
+                    let index = paragraph.hit_span(point)?;
+                    let tag = self.tags.iter().position(|tag| tag.span == index && !tag.tip.is_empty())?;
+                    let part = paragraph.span_bounds(index).iter().position(|r| r.contains(point))?;
+                    Some((tag, part))
+                });
+            if state.hovered_tag != hovered {
+                state.hovered_tag = hovered;
+                shell.request_redraw();
+            }
+        }
         match event {
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 state.window_position = Some(*position);
@@ -1182,6 +1305,23 @@ impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, R
             }
             _ => {}
         }
+    }
+
+    fn overlay<'a>(
+        &'a mut self,
+        tree: &'a mut Tree,
+        layout: Layout<'a>,
+        _renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'a, Message, Theme, Renderer>> {
+        let state = tree.state.downcast_mut::<FragmentState<Link>>();
+        let (index, part) = state.hovered_tag?;
+        let tag = self.tags.get(index)?;
+        let relative = *state.geometry.as_ref()?.paragraph.span_bounds(tag.span).get(part)?;
+        let anchor = relative + (layout.position() - Point::ORIGIN) + translation;
+        let visible = anchor.intersection(viewport)?;
+        Some(crate::tooltip::tag_tooltip::below(visible, &tag.tip, &mut state.tooltip_tree))
     }
 
     fn mouse_interaction(

@@ -54,15 +54,28 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                     },
                 ),
                 Task::done(Message::GatewayHealthTick),
-                Task::done(Message::Settings(message::SettingsMessage::ModelsRefresh)),
+                Task::done(Message::Settings(Box::new(message::SettingsMessage::ModelsRefresh))),
                 crate::app::workbench_projects::ensure_project_catalog(app),
                 crate::app::project_order::ensure_loaded(
                     app,
                     crate::app::config::gateway_client_endpoint(),
                 ),
                 app.load_startup_sessions(),
+                app.apply_native_backdrop_to_windows(),
             ];
             Task::batch(tasks)
+        }),
+        #[cfg(not(target_arch = "wasm32"))]
+        Message::StartupFastPathReady => Update::Continue({
+            let endpoint = crate::app::config::gateway_client_endpoint();
+            let snapshot = app.startup_configuration.load(endpoint.clone()).map(
+                |(generation, snapshot)| {
+                    Message::StartupGatewaySnapshotLoaded(generation, snapshot)
+                },
+            );
+            let sessions = app.load_startup_sessions();
+            let project_order = crate::app::project_order::ensure_loaded(app, endpoint);
+            Task::batch([snapshot, sessions, project_order])
         }),
         #[cfg(not(target_arch = "wasm32"))]
         Message::StartupGatewaySnapshotLoaded(generation, snapshot) => {
@@ -80,21 +93,23 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                 &crate::app::config::gateway_client_endpoint(),
             ) && app.session_state.active_session_id.is_none()
             {
-                return Update::Return(app.update(Message::Project(*message)));
+                return Update::Return(app.update(Message::Project(message)));
             }
             Task::none()
         }),
         Message::StartupAppConfigLoaded(result) | Message::BootstrapAppConfig(result) => {
             Update::Continue({
                 if let Ok(cfg) = result {
-                    app.apply_bootstrap_app_config(cfg);
+                    app.apply_bootstrap_app_config(*cfg);
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 if !app.desktop_update.initial_check_started {
                     app.desktop_update.initial_check_started = true;
                     return Update::Return(Task::batch([
                         message::view::sync_task_pet_window(app),
-                        Task::done(Message::View(message::ViewMessage::AutoCheckAppUpdate)),
+                        Task::done(Message::View(Box::new(
+                            message::ViewMessage::AutoCheckAppUpdate,
+                        ))),
                     ]));
                 }
                 message::view::sync_task_pet_window(app)
@@ -103,14 +118,19 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
         Message::StartupSystemSettingsLoaded(result) | Message::BootstrapSystemSettings(result) => {
             Update::Continue({
                 if let Ok(system) = result {
-                    app.apply_bootstrap_system_settings(system);
+                    app.apply_bootstrap_system_settings(*system);
+                    let appearance = app.sync_appearance_runtime();
                     let health = Task::done(Message::GatewayHealthTick);
-                    return Update::Return(Task::batch(vec![
+                    let mut tasks = vec![
                         health,
-                        Task::done(Message::Settings(
+                        Task::done(Message::Settings(Box::new(
                             crate::app::message::SettingsMessage::ModelsRefresh,
-                        )),
-                    ]));
+                        ))),
+                    ];
+                    if appearance.units() > 0 {
+                        tasks.push(appearance);
+                    }
+                    return Update::Return(Task::batch(tasks));
                 }
                 Task::none()
             })
@@ -133,7 +153,7 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                 if let Ok(browser) = result {
                     desktop_settings_network::bootstrap::apply_bootstrap_browser_settings(
                         &mut app.browser_settings,
-                        browser,
+                        *browser,
                     );
                 }
                 Task::none()
@@ -147,12 +167,13 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
         }),
         Message::BootstrapArchivedSessions(result) => Update::Continue({
             if let Ok(archived_session_ids) = result {
-                app.session_state.archived_session_ids = archived_session_ids;
+                app.session_state.archived_session_ids = *archived_session_ids;
             }
             Task::none()
         }),
         Message::ExternalAppsLoaded(result) => Update::Continue({
             if let Ok(state) = result {
+                let state = *state;
                 let platform =
                     state.platform.as_deref().and_then(RuntimePlatform::from_gateway_str);
                 app.apply_external_apps_state(platform, state.apps);
@@ -161,8 +182,26 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
         }),
         Message::GatewayHealthTick => Update::Continue({
             #[cfg(not(target_arch = "wasm32"))]
+            if let Some(manager) = &mut app.lsp_manager {
+                manager.reap_unused();
+                // A server stopped during indexing will not send its final progress event.
+                let mut changed = false;
+                for preview in std::iter::once(&mut app.preview_state)
+                    .chain(app.main_windows.inactive_mut().map(|window| &mut window.preview_state))
+                {
+                    let before = preview.lsp_progress.len();
+                    preview.lsp_progress.retain(|key, _| manager.has_server(key));
+                    changed |= before != preview.lsp_progress.len();
+                }
+                if changed {
+                    app.main_windows.request_all_redraws();
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             for terminal in app.terminals_by_project.values_mut().chain(
-                app.main_windows.inactive_mut().flat_map(|state| state.terminals_by_project.values_mut()),
+                app.main_windows
+                    .inactive_mut()
+                    .flat_map(|state| state.terminals_by_project.values_mut()),
             ) {
                 terminal.reap_inactive();
             }
@@ -202,7 +241,10 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                         }),
                     load_sessions,
                     crate::app::cli_workbench::recovery::gateway_ready(app),
-                    crate::app::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
+                    crate::app::project_order::ensure_loaded(
+                        app,
+                        crate::app::config::gateway_client_endpoint(),
+                    ),
                 ]));
             }
             #[cfg(target_arch = "wasm32")]
@@ -214,7 +256,10 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                     crate::app::message::settings::reload_agents_config_task(
                         app.agents_settings.project_path.clone(),
                     ),
-                    crate::app::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
+                    crate::app::project_order::ensure_loaded(
+                        app,
+                        crate::app::config::gateway_client_endpoint(),
+                    ),
                 ]));
             }
             Task::none()

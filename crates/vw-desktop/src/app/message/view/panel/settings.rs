@@ -106,7 +106,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         );
                         restart_application()
                     },
-                    |res| Message::View(ViewMessage::RestartAppFinished(res)),
+                    |res| Message::View(Box::new(ViewMessage::RestartAppFinished(res))),
                 ),
             ])
         }
@@ -271,7 +271,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         )
                         .await
                     },
-                    |result| Message::View(ViewMessage::ExternalTerminalOpened(result)),
+                    |result| Message::View(Box::new(ViewMessage::ExternalTerminalOpened(result))),
                 );
             } else {
                 return app.show_localized_toast(
@@ -455,7 +455,7 @@ pub(crate) fn shutdown(app: &mut App, window_id: Option<iced::window::Id>) -> Ta
                     wait_for_settings_saves(preference_saves)
                 );
             },
-            |_| Message::View(ViewMessage::ShutdownFinished),
+            |_| Message::View(Box::new(ViewMessage::ShutdownFinished)),
         ),
     ])
 }
@@ -582,7 +582,7 @@ fn update_panel(app: &mut App, message: PanelMessage) -> Task<Message> {
         app.general_settings.desktop_locale,
         message,
     );
-    let mut tasks = vec![task.map(|message| Message::View(panel_message(message)))];
+    let mut tasks = vec![task.map(|message| Message::View(Box::new(panel_message(message))))];
     for effect in effects {
         tasks.push(match effect {
             Effect::CloseMenu => {
@@ -598,7 +598,7 @@ fn update_panel(app: &mut App, message: PanelMessage) -> Task<Message> {
                     crate::app::config::save_app_config_async(
                         crate::app::desktop_update::source_patch(source),
                     ),
-                    |result| Message::View(ViewMessage::AppUpdateSourceSaved(result)),
+                    |result| Message::View(Box::new(ViewMessage::AppUpdateSourceSaved(result))),
                 )
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -619,7 +619,7 @@ fn update_panel(app: &mut App, message: PanelMessage) -> Task<Message> {
                         )
                         .await
                     },
-                    |result| Message::View(ViewMessage::AppInstallerDirectoryOpened(result)),
+                    |result| Message::View(Box::new(ViewMessage::AppInstallerDirectoryOpened(result))),
                 )
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -628,9 +628,9 @@ fn update_panel(app: &mut App, message: PanelMessage) -> Task<Message> {
             }
             Effect::SaveDownloadPolicy(patch) => {
                 Task::perform(crate::app::config::save_app_config_async(patch), |result| {
-                    Message::View(ViewMessage::AppUpdateAutomation(
+                    Message::View(Box::new(ViewMessage::AppUpdateAutomation(
                         PanelMessage::DownloadPolicySaved(result),
-                    ))
+                    )))
                 })
             }
             Effect::LocalizedError(source, arguments) => {
@@ -726,6 +726,18 @@ fn navigation_message(
     })
 }
 
+pub(crate) fn resolve_chat_workspace() -> Task<Result<String, String>> {
+    let client = crate::app::config::gateway_client();
+    Task::perform(
+        async move {
+            let client = client?;
+            let response = client.project_resolve_workspace(client.endpoint().tenant_scope()).await?;
+            Ok(response.project.directory)
+        },
+        std::convert::identity,
+    )
+}
+
 fn update_navigation(
     app: &mut App,
     message: desktop_navigation::panel::settings::Message,
@@ -744,23 +756,14 @@ fn update_navigation(
         let gateway_user_generation = app.session_state.gateway_user_generation;
         let navigation_generation = app.session_state.session_view_cache.navigation_generation;
         let screen = app.navigation_tabs.screen;
-        let client = crate::app::config::gateway_client();
-        return Task::perform(
-            async move {
-                let client = client?;
-                let response =
-                    client.project_resolve_workspace(client.endpoint().tenant_scope()).await?;
-                Ok(response.project.directory)
-            },
-            move |result| {
-                Message::View(ViewMessage::NewSessionWorkspaceResolved {
-                    gateway_user_generation,
-                    navigation_generation,
-                    screen,
-                    result,
-                })
-            },
-        );
+        return resolve_chat_workspace().map(move |result| {
+            Message::View(Box::new(ViewMessage::NewSessionWorkspaceResolved {
+                gateway_user_generation,
+                navigation_generation,
+                screen,
+                result,
+            }))
+        });
     }
     let effect = domain::update(
         domain::Context {
@@ -779,7 +782,7 @@ fn update_navigation(
     match effect {
         None => Task::none(),
         Some(domain::Effect::ToggleWorkSidebar) => {
-            Task::done(Message::View(ViewMessage::WorkSidebarToggled))
+            Task::done(Message::View(Box::new(ViewMessage::WorkSidebarToggled)))
         }
         Some(domain::Effect::SavePreference(key, value)) => app.save_desktop_preference(key, value),
         Some(domain::Effect::SettingsVisibilityChanged(visible)) => {
@@ -801,9 +804,9 @@ fn update_navigation(
                         .await
                     },
                     move |result| {
-                        Message::Project(ProjectMessage::ProjectSessionsLoaded(
+                        Message::Project(Box::new(ProjectMessage::ProjectSessionsLoaded(
                             generation, path, result,
-                        ))
+                        )))
                     },
                 );
                 return Task::batch([save, sessions]);
@@ -811,7 +814,7 @@ fn update_navigation(
             save
         }
         Some(domain::Effect::CreateSession(path)) => {
-            Task::done(Message::Project(ProjectMessage::ProjectCreateSession(path)))
+            Task::done(Message::Project(Box::new(ProjectMessage::ProjectCreateSession(path))))
         }
         Some(domain::Effect::NewProject) => {
             #[cfg(not(target_arch = "wasm32"))]
@@ -858,7 +861,7 @@ fn update_navigation(
                 let selected = SettingsMessage::SystemTabSelected(tab);
                 if crate::app::message::app_providers::leave::intercept(
                     app,
-                    &Message::Settings(selected.clone()),
+                    &Message::Settings(Box::new(selected.clone())),
                 ) {
                     Task::none()
                 } else {
@@ -868,16 +871,16 @@ fn update_navigation(
         }
         Some(domain::Effect::OpenModelDetail(provider, model)) => {
             app.model_settings.active_tab = crate::app::state::ModelConfigTab::Models;
-            Task::done(Message::Settings(SettingsMessage::ModelDetailOpen(provider, model)))
+            Task::done(Message::Settings(Box::new(SettingsMessage::ModelDetailOpen(provider, model))))
         }
         Some(domain::Effect::RefreshPlugins) => {
             app.skills_settings.plugin_loading = true;
-            Task::done(Message::Settings(SettingsMessage::PluginsRefresh))
+            Task::done(Message::Settings(Box::new(SettingsMessage::PluginsRefresh)))
         }
         Some(domain::Effect::RefreshMcp) => {
             app.mcp_settings.loading = true;
             app.mcp_settings.save_error = None;
-            Task::done(Message::Settings(SettingsMessage::Mcp(McpMessage::Refresh)))
+            Task::done(Message::Settings(Box::new(SettingsMessage::Mcp(McpMessage::Refresh))))
         }
     }
 }

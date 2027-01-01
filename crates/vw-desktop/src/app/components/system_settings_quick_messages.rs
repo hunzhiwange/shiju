@@ -15,5 +15,5 @@ fn map_message(action: domain::Message) -> Message {
  A::Remove(v) => QuickMessagesMessage::Remove(v), A::MoveUp(v) => QuickMessagesMessage::MoveUp(v), A::MoveDown(v) => QuickMessagesMessage::MoveDown(v),
  A::TextChanged(i,v) => QuickMessagesMessage::TextChanged(i,v), A::GroupChanged(i,v) => QuickMessagesMessage::GroupChanged(i,v), A::KindChanged(i,v) => QuickMessagesMessage::KindChanged(i,v),
  };
- Message::Settings(SettingsMessage::QuickMessages(action))
+ Message::Settings(Box::new(SettingsMessage::QuickMessages(action)))
 }

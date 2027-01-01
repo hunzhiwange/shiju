@@ -19,45 +19,54 @@ pub(crate) fn intercept(app: &mut App, message: &Message) -> bool {
     use SettingsMessage as S;
     let edits = matches!(
         message,
-        Message::Settings(S::AppProviderEdit(
-            E::Id(_)
-                | E::Name(_)
-                | E::Category(_)
-                | E::Notes(_)
-                | E::Website(_)
-                | E::Key(_)
-                | E::Replace(_)
-                | E::Clear(_)
-                | E::Claude(_)
-                | E::Codex(_)
-                | E::Gemini(_)
-                | E::Grok(_)
-                | E::Hermes(_)
-                | E::Pi(_)
-                | E::Kimi(_)
-                | E::Mcode(_)
-                | E::Dsh(_)
-                | E::Omp(_)
-                | E::OpenClaw(_)
-                | E::OpenCode(_)
-                | E::Agy(_)
-        )) | Message::Settings(S::AppProviders(L::Sort(_) | L::Category(_) | L::Notes(_)))
-    );
-    let leaving = matches!(
-        message,
-        Message::Settings(S::AppProviders(L::Open(_) | L::Cancel))
-            | Message::Settings(S::AppProviderEdit(E::Cancel | E::Create | E::Open { .. }))
-            | Message::Settings(S::TabSelected(_) | S::SystemTabSelected(_))
-            | Message::View(
-                ViewMessage::ToggleSystemSettings
-                    | ViewMessage::OpenSystemSettingsTab(_)
-                    | ViewMessage::OpenSystemSettingsTarget(_)
-                    | ViewMessage::OpenAgentManagement(_)
-                    | ViewMessage::OpenAcpSettings
-                    | ViewMessage::OpenSystemSettingsModelDetail(_, _)
+        Message::Settings(settings)
+            if matches!(
+                settings.as_ref(),
+                S::AppProviderEdit(
+                    E::Id(_)
+                        | E::Name(_)
+                        | E::Category(_)
+                        | E::Notes(_)
+                        | E::Website(_)
+                        | E::Key(_)
+                        | E::Replace(_)
+                        | E::Clear(_)
+                        | E::Claude(_)
+                        | E::Codex(_)
+                        | E::Gemini(_)
+                        | E::Grok(_)
+                        | E::Hermes(_)
+                        | E::Pi(_)
+                        | E::Kimi(_)
+                        | E::Mcode(_)
+                        | E::Dsh(_)
+                        | E::Omp(_)
+                        | E::OpenClaw(_)
+                        | E::OpenCode(_)
+                        | E::Agy(_)
+                ) | S::AppProviders(L::Sort(_) | L::Category(_) | L::Notes(_))
             )
-    ) || (matches!(message, Message::View(ViewMessage::NavigateHistory(..)))
-        && app.navigation_panels.show_system_settings);
+    );
+    let leaving = match message {
+        Message::Settings(settings) => matches!(
+            settings.as_ref(),
+            S::AppProviders(L::Open(_) | L::Cancel)
+                | S::AppProviderEdit(E::Cancel | E::Create | E::Open { .. })
+                | S::TabSelected(_)
+                | S::SystemTabSelected(_)
+        ),
+        Message::View(view) => match view.as_ref() {
+            ViewMessage::ToggleSystemSettings
+            | ViewMessage::OpenSystemSettingsTab(_)
+            | ViewMessage::OpenSystemSettingsTarget(_)
+            | ViewMessage::OpenAgentManagement(_)
+            | ViewMessage::OpenAcpSettings
+            | ViewMessage::OpenSystemSettingsModelDetail(_, _) => true,
+            ViewMessage::NavigateHistory(..) => app.navigation_panels.show_system_settings,
+            _ => false,
+        },
+        _ => false,
+    };
     let busy=busy(app);
    let draft=app.app_providers.form.is_some()||app.app_providers.editor.is_some();
    desktop_provider_apps::message::leave::intercept(&mut app.app_providers.leave,message,edits,leaving,busy,draft)

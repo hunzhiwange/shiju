@@ -133,10 +133,13 @@ pub fn view<'a, External: Clone + 'static>(
     let i18n = I18n::new(app.desktop_locale);
     let fields = commit_fields(app, i18n);
     let description = app.show_git_commit_description.then(|| {
-        settings_text_editor(app.git_commit_description_editor)
-            .placeholder(i18n.__("描述（可选）"))
-            .on_action(Message::CommitDescriptionEditorAction)
-            .height(88)
+        desktop_ui_controls::selectable_text::with_text_area_menu(
+            i18n, app.git_commit_description_editor,
+            settings_text_editor(app.git_commit_description_editor)
+                .placeholder(i18n.__("描述（可选）"))
+                .on_action(Message::CommitDescriptionEditorAction)
+                .height(88),
+        )
     });
     let (description_icon, description_action) = if app.show_git_commit_description {
         (Icon::ChevronUp, "收起详细描述")

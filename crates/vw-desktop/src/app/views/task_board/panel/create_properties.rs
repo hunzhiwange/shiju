@@ -130,11 +130,14 @@ pub(super) fn value_picker<'a>(
             let raw = create.property_text.text();
             let value = (!raw.trim().is_empty()).then_some(Value::Text(raw));
             column![
-                settings_text_editor(&create.property_text)
-                    .id(INPUT_ID)
-                    .height(82)
-                    .placeholder(i18n.__("输入文本"))
-                    .on_action(|action| event(Event::EditPropertyText(action))),
+                desktop_ui_controls::selectable_text::with_text_area_menu(
+                    i18n, &create.property_text,
+                    settings_text_editor(&create.property_text)
+                        .id(INPUT_ID)
+                        .height(82)
+                        .placeholder(i18n.__("输入文本"))
+                        .on_action(|action| event(Event::EditPropertyText(action))),
+                ),
                 row![unset(), save_button(i18n, Some(change(value)))]
                     .spacing(4)
                     .align_y(Alignment::Center),

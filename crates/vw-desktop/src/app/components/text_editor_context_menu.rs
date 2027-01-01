@@ -7,7 +7,7 @@ pub(crate) fn text_context_message(
     use desktop_ui_controls::text_editor_context_menu::TextContextEffect;
     match effect {
         TextContextEffect::Copy(text) => Message::CopyCode(text),
-        TextContextEffect::Append(text) => Message::Chat(ChatMessage::AppendText(text)),
-        TextContextEffect::OpenUrl(url) => Message::View(ViewMessage::OpenUrlExternal(url)),
+        TextContextEffect::Append(text) => Message::Chat(Box::new(ChatMessage::AppendText(text))),
+        TextContextEffect::OpenUrl(url) => Message::View(Box::new(ViewMessage::OpenUrlExternal(url))),
     }
 }

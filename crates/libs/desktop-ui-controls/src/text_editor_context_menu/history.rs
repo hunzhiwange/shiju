@@ -44,6 +44,15 @@ impl EditHistory {
         next.restore(editor);
         true
     }
+
+    pub fn remap_ascii_text(&mut self, old: &str, replacement: &str) {
+        debug_assert!(old.is_ascii() && replacement.is_ascii() && old.len() == replacement.len());
+        for snapshot in self.undo.iter_mut().chain(&mut self.redo) {
+            if snapshot.text.contains(old) {
+                snapshot.text = snapshot.text.replace(old, replacement);
+            }
+        }
+    }
 }
 
 impl EditSnapshot {

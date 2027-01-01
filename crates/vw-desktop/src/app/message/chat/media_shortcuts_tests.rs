@@ -7,6 +7,16 @@ use desktop_session::message::chat::input::popovers::{
 use iced::widget::text_editor;
 use vw_gateway_client::media::MediaOperation;
 
+fn assert_workbench_skill_tag(app: &App) {
+    use desktop_chat_tools::state::ManualContextItem;
+
+    let runtime = app.current_session_runtime();
+    let id = "shiju-cli-workbench";
+    assert!(runtime.tool_selector.is_manual_skill_selected(id));
+    assert!(runtime.tool_selector.context_position(&ManualContextItem::Skill(id.into())).is_some());
+    assert!(!runtime.input_editor.text().contains(id));
+}
+
 #[test]
 fn acp_native_23_shortcut_roundtrips_vendor_values_only_after_confirmation() {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -37,7 +47,7 @@ fn acp_native_23_shortcut_roundtrips_vendor_values_only_after_confirmation() {
             native_scope: Some(scope.clone()),
         }]),
     });
-    let emit = |event| Message::Chat(ChatMessage::WorkbenchTaskNative(event));
+    let emit = |event| Message::Chat(Box::new(ChatMessage::WorkbenchTaskNative(event)));
     let _ = app.update(emit(NativeEvent::Open("writer".into())));
     let value = "组织/模型 '$(echo unsafe)'";
     let respond = |app: &mut App| {
@@ -84,6 +94,7 @@ fn acp_native_23_shortcut_roundtrips_vendor_values_only_after_confirmation() {
     respond(&mut app);
     let _ = app.update(emit(NativeEvent::Confirm));
     let draft = &app.session_state.input_text;
+    assert_workbench_skill_tag(&app);
     assert!(!draft.contains("unsafe"));
     let encoded = draft
         .split_whitespace()
@@ -109,14 +120,15 @@ fn workbench_task_shortcut_uses_the_current_session_model_in_the_draft() {
     runtime.model = "project-provider/project-model".into();
     runtime.input_editor = text_editor::Content::with_text("已有任务");
     app.session_state.input_popovers.set_media_shortcuts(true);
-    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
         Page::Managed(WorkbenchTaskAgent { native_scope: None, key: "acp-claude".into(), label: "Claude Code".into() }),
-    ))));
+    )))));
 
-    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskModelSelected(None)));
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::WorkbenchTaskModelSelected(None))));
 
     let draft = app.session_state.input_text.as_str();
     assert!(draft.starts_with("已有任务"));
+    assert_workbench_skill_tag(&app);
     assert!(draft.contains("start acp 'acp-claude' --model-source session-model --model='project-provider/project-model' --yes"));
     assert!(!app.session_state.input_popovers.media_shortcuts);
     assert!(app.session_state.input_popovers.workbench_task_scheduler.is_none());
@@ -131,22 +143,22 @@ fn workbench_task_shortcut_opens_model_search_without_a_default_and_does_not_cha
     runtime.model.clear();
     app.session_state.input_popovers.set_media_shortcuts(true);
     let agent = WorkbenchTaskAgent { native_scope: None, key: "acp-gemini".into(), label: "Gemini".into() };
-    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
         Page::Managed(agent.clone()),
-    ))));
-    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskModelSelected(None)));
+    )))));
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::WorkbenchTaskModelSelected(None))));
 
     assert!(matches!(
         app.session_state.input_popovers.workbench_task_scheduler,
         Some(Page::Models { .. })
     ));
     assert!(app.session_state.input_text.is_empty());
-    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
         Page::Models { agent, query: "custom-model".into() },
-    ))));
-    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskModelSelected(Some(
+    )))));
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::WorkbenchTaskModelSelected(Some(
         "custom-provider/custom-model".into(),
-    ))));
+    )))));
 
     assert!(
         app.session_state
@@ -175,12 +187,13 @@ fn workbench_tui_shortcut_passes_the_selected_terminal_to_the_chat_agent() {
         }]),
     });
 
-    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskTuiSelected("codex".into())));
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::WorkbenchTaskTuiSelected("codex".into()))));
     assert!(app.session_state.input_popovers.media_shortcuts);
     assert_eq!(app.current_session_runtime().input_editor.text().trim(), "Review my plan.");
 
-    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskTuiSelected("claude".into())));
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::WorkbenchTaskTuiSelected("claude".into()))));
     let draft = &app.session_state.input_text;
+    assert_workbench_skill_tag(&app);
     assert!(draft.starts_with("Review my plan."));
     assert!(draft.contains("Use this turn's request and the conversation context"));
     assert!(draft.contains("\n```sh\nshiju workbench start native-cli 'claude' --directory='/tmp/team'\"'\"'s app' --prompt-stdin --yes\n```"));
@@ -322,7 +335,7 @@ fn media_shortcuts_select_their_installed_skills_without_toggling_them_off() {
 
         for _ in 0..2 {
             app.session_state.input_popovers.set_media_shortcuts(true);
-            let _ = app.update(Message::Chat(message.clone()));
+            let _ = app.update(Message::Chat(Box::new(message.clone())));
 
             assert!(!app.session_state.input_popovers.media_shortcuts);
             assert_eq!(app.navigation_tabs.screen, screen);
@@ -344,7 +357,7 @@ fn plan_shortcuts_select_the_bundled_skill_and_prefill_without_sending() {
         app.session_state.active_session_id = Some("plan-shortcut".into());
         app.session_state.input_popovers.set_media_shortcuts(true);
 
-        let _ = app.update(Message::Chat(action));
+        let _ = app.update(Message::Chat(Box::new(action)));
 
         let runtime = app.current_session_runtime();
         assert_eq!(runtime.tool_selector.selected_manual_skills(), vec![skill.to_owned()]);
@@ -366,7 +379,7 @@ fn git_commit_shortcuts_switch_language_without_sending_or_deselecting_the_skill
         (ChatMessage::GitCommitEnglish, "请使用英文提交，按照功能合理拆分。"),
     ] {
         app.session_state.input_popovers.set_media_shortcuts(true);
-        let _ = app.update(Message::Chat(action));
+        let _ = app.update(Message::Chat(Box::new(action)));
 
         let runtime = app.current_session_runtime();
         assert_eq!(runtime.tool_selector.selected_manual_skills(), vec!["git-commit".to_owned()]);
@@ -378,35 +391,31 @@ fn git_commit_shortcuts_switch_language_without_sending_or_deselecting_the_skill
 }
 
 #[test]
-fn note_shortcuts_select_create_tools_without_toggling_off_and_respect_allowed_tools() {
+fn note_shortcuts_select_non_default_tools_without_toggling_off() {
     for (action, tool_id) in [
         (ChatMessage::SelectMemoCreate, config_tools::MEMO_CREATE_TOOL_ID),
         (ChatMessage::SelectStickyCreate, config_tools::STICKY_CREATE_TOOL_ID),
     ] {
-        let mut blocked = App::new().0;
-        blocked.session_state.active_session_id = Some("note-default-disabled".into());
-        blocked.agents_settings.available_tools = vec!["file_read".into(), tool_id.into()];
-        blocked.session_state.input_popovers.set_media_shortcuts(true);
-        let _ = blocked.update(Message::Chat(action.clone()));
-        assert!(!blocked.session_state.input_popovers.media_shortcuts);
-        assert!(blocked.current_session_runtime().tool_selector.selected_manual_tools().is_empty());
-        assert!(blocked.toast_state.active_toast.is_some());
-
         let mut app = App::new().0;
         app.session_state.active_session_id = Some("note-shortcut".into());
-        app.agents_settings.available_tools = vec!["file_read".into(), tool_id.into()];
-        if let Some(main) = app.agents_settings.entries.iter_mut().find(|e| e.key == "main") {
-            main.allowed_tools.push(tool_id.into());
-        }
+        app.agents_settings.registered_tools = Some(vec!["file_read".into(), tool_id.into()]);
+        app.agents_settings.entries.iter_mut().find(|e| e.key == "main").unwrap()
+            .allowed_tools = vec!["file_read".into()];
+        let runtime = app.current_session_runtime();
+        assert!(app.session_selectable_tools(&runtime).iter().any(|id| id == tool_id));
+        assert!(!app.session_allowed_tools_for_request(&runtime).unwrap().iter().any(|id| id == tool_id));
         app.current_session_runtime_mut().input_editor = text_editor::Content::with_text("保存结论");
 
         for _ in 0..2 {
             app.session_state.input_popovers.set_media_shortcuts(true);
-            let _ = app.update(Message::Chat(action.clone()));
+            let _ = app.update(Message::Chat(Box::new(action.clone())));
 
             assert!(!app.session_state.input_popovers.media_shortcuts);
             let runtime = app.current_session_runtime();
+            assert!(app.toast_state.active_toast.is_none());
             assert_eq!(runtime.tool_selector.selected_manual_tools(), vec![tool_id.to_owned()]);
+            let tools = app.session_allowed_tools_for_request(&runtime).unwrap();
+            assert_eq!(tools.iter().filter(|id| id.as_str() == tool_id).count(), 1);
             assert_eq!(runtime.input_editor.text().trim_end(), "保存结论");
             assert!(!runtime.request_lifecycle.is_requesting);
         }

@@ -82,7 +82,7 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
         .padding([6, 10])
         .style(|theme, status| settings_segment_button_style(theme, status, false))
         .on_press_maybe(
-            (!create.submitting && app.navigation_tabs.project_path.is_some())
+            (!create.submitting && (project.is_some() || app.board_project().is_some()))
                 .then_some(TaskBoardMessage::ToggleImportMode(true).into()),
         );
     let mut actions = row![].spacing(6).align_y(Alignment::Center);
@@ -538,12 +538,12 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
             use crate::app::views::workflow_manager::{
                 ProjectWorkflowDrawerEvent, WorkflowManagerMessage,
             };
-            let edit = Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(
+            let edit = Message::WorkflowManager(Box::new(WorkflowManagerMessage::ProjectDrawer(
                 ProjectWorkflowDrawerEvent::OpenStageModal {
                     path: path.clone(),
                     status_key: step.status_key.clone(),
                 },
-            ));
+            )));
             let summary = execution_summary(i18n, &step.handoff);
             let label = format!("{} · {summary}", i18n.__("编辑项目交接"));
             let button = button(text(label).size(12).wrapping(text::Wrapping::WordOrGlyph))
@@ -733,9 +733,7 @@ fn project_picker(app: &App, i18n: I18n) -> Element<'_, Message> {
     let create = &app.task_board.create;
     let query = create.input.trim().to_lowercase();
     let mut projects = ordered_projects(app, PROJECT_LIST, false);
-    let active = app
-        .navigation_tabs
-        .project_path
+    let active = app.board_project()
         .as_deref()
         .filter(|active| !projects.iter().any(|(path, _)| path == active));
     let active_label = active.map(|path| project_label(app, path));

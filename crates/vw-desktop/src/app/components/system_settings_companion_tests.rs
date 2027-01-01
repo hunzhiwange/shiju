@@ -69,7 +69,7 @@ async fn mini_companion_selection_events_preserve_window() {
         let (_, messages) = scene(&app, 800.0, Some(name)).await;
         for message in messages {
             if let Message::View(message) = message {
-                let _ = view::update(&mut app, message);
+                let _ = view::update(&mut app, *message);
             }
         }
         assert_eq!(app.pet_state.task_pet_avatar_kind, avatar);

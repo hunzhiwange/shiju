@@ -30,8 +30,17 @@ impl<'a> WorkspaceLinks<'a> {
         target: LinkTarget,
         _session_id: Option<&str>,
         _sequence: Option<u64>,
+        _video_enabled: bool,
     ) -> Message {
-        match self.0.open(target) {
+        let effect = self.0.open(target);
+        #[cfg(target_os = "macos")]
+        if _video_enabled
+            && let local::LinkEffect::OpenChatPath(path) = &effect
+            && let Some(source) = _sequence.and_then(|seq| crate::app::chat_video::Source::file(path.clone(), seq))
+        {
+            return crate::app::chat_video::event(crate::app::chat_video::Event::Open(source));
+        }
+        match effect {
             #[cfg(not(target_arch = "wasm32"))]
             local::LinkEffect::OpenChatPath(path)
                 if desktop_chat_view::message_view::markdown_links::is_raster_image_path(&path) =>
@@ -40,6 +49,19 @@ impl<'a> WorkspaceLinks<'a> {
             }
             effect => crate::app::message::preview::markdown_link_message(effect),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn inline_video<'view>(
+        &self,
+        app: &App,
+        target: &LinkTarget,
+        sequence: u64,
+    ) -> Option<iced::Element<'view, Message>> {
+        let local::LinkEffect::OpenChatPath(path) = self.0.open(self.visible_target(target)?) else {
+            return None;
+        };
+        crate::app::chat_video::view(app, &crate::app::chat_video::Source::file(path, sequence)?)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -71,7 +93,7 @@ impl<'a> WorkspaceLinks<'a> {
             .style(tooltip_dark_style)
             .snap_within_viewport(true);
         Some(desktop_chat_tools::card_input::file_menu_area(preview, path, |request| {
-            Message::Chat(crate::app::message::ChatMessage::OpenFileMenu(request))
+            Message::Chat(Box::new(crate::app::message::ChatMessage::OpenFileMenu(request)))
         }))
     }
 }

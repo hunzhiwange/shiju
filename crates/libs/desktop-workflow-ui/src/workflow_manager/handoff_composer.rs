@@ -1,5 +1,6 @@
 use super::{HandoffIdentity, Message, StepHandoff, WorkflowManagerMessage, WorkflowManagerState};
 use desktop_chat_input::input_panel::{
+    agent_models::Agents,
     attachment::{reference_trigger, selection_menu},
     composer::{Composer, ComposerAppearance, ComposerEditor, Picker, Toolbar, focusable_trigger},
     execution_model_picker as models,
@@ -402,7 +403,11 @@ impl HandoffComposer {
                 self.menu = Some(PickerMenu::Direct(kind));
                 self.query.clear();
                 self.highlighted = 0;
-                return operation::focus(Id::from(target.id("search")));
+                return operation::focus(if kind == PickerKind::Agent {
+                    models::control_id(&target.id("model"), "agent-search")
+                } else {
+                    Id::from(target.id("search"))
+                });
             }
             HandoffComposerAction::SelectCategory(kind) => {
                 let menu = Some(PickerMenu::Categories(Some(kind)));
@@ -414,12 +419,21 @@ impl HandoffComposer {
                 }
             }
             HandoffComposerAction::CloseContext => {
+                if self.model.open {
+                    self.dismiss_model(execution.as_ref());
+                }
                 self.menu = None;
                 return operation::focus(Id::from(target.id("instructions")));
             }
             HandoffComposerAction::Search(query) => {
                 self.query = query;
                 self.highlighted = 0;
+                if self.model.open {
+                    return operation::snap_to(
+                        models::control_id(&target.id("model"), "agents"),
+                        scrollable::RelativeOffset::START,
+                    );
+                }
                 return operation::snap_to(
                     Id::from(target.id("references")),
                     scrollable::RelativeOffset::START,
@@ -474,6 +488,10 @@ impl HandoffComposer {
                 return operation::focus(Id::from(target.id("instructions")));
             }
             HandoffComposerAction::Model(action) => {
+                if action == models::Action::Open {
+                    self.query.clear();
+                    self.menu = None;
+                }
                 if let Some(Ok(directory)) = &self.directory {
                     let context = directory.model_context();
                     let changes_selection = matches!(
@@ -747,6 +765,19 @@ pub(super) fn view<'a>(
         .placeholder(i18n.__("说明本步骤需要完成的工作"))
         .key_binding(field.key_binding(text_editor::Binding::from_key_press))
         .on_action(move |action| send(HandoffComposerAction::Edit(action)));
+    let agents = || {
+        Agents::new(identities.iter().filter(|identity| identity.is_agent).map(|identity| {
+            AgentChoice {
+                key: identity.id.clone(),
+                label: i18n.__(&identity.label).to_owned(),
+                presentation: identity.presentation.clone(),
+                selected: identity.id == *agent_id,
+                on_pick: Some(send(HandoffComposerAction::SelectAgent(identity.id.clone()))),
+            }
+        }))
+        .search(&state.query, move |query| send(HandoffComposerAction::Search(query)))
+        .configure(Message::WorkflowManager(WorkflowManagerMessage::ConfigureHandoffAgent(target)))
+    };
     let mut model_controls = Vec::new();
     let mut directory_status = None;
     if let Some(directory) = state.directory() {
@@ -761,12 +792,13 @@ pub(super) fn view<'a>(
                 .map(send),
             );
         }
-        model_controls.push(
-            state
-                .model
-                .view(directory.model_context(), i18n, &target.id("model"))
-                .map(move |action| send(HandoffComposerAction::Model(action))),
-        );
+        model_controls.push(state.model.view_with_agents(
+            directory.model_context(),
+            i18n,
+            &target.id("model"),
+            Some(agents()),
+            move |action| send(HandoffComposerAction::Model(action)),
+        ));
     } else if !agent_id.is_empty() {
         let status: Element<'_, HandoffComposerAction> =
             if state.directory.as_ref().is_some_and(Result::is_err) {
@@ -805,8 +837,37 @@ pub(super) fn view<'a>(
             HandoffComposerAction::OpenPicker(kind)
         });
         session_tool_tab_picker(
-            i18n, tab, open, label, icon, None, toggle,
-            handoff_picker(open.then(|| menu(kind)), state, target, identities),
+            i18n,
+            tab,
+            open,
+            label,
+            icon,
+            None,
+            toggle,
+            handoff_picker(
+                open.then(|| {
+                    if kind != PickerKind::Agent {
+                        return menu(kind);
+                    }
+                    let status = if agent_id.is_empty() {
+                        "请选择智能体"
+                    } else if state.directory.as_ref().is_some_and(Result::is_err) {
+                        "无法读取识矩模型目录"
+                    } else {
+                        "加载中…"
+                    };
+                    agents().panel(
+                        i18n,
+                        &target.id("model"),
+                        container(text(i18n.__(status)).size(13).style(settings_muted_text_style))
+                            .padding(14)
+                            .into(),
+                    )
+                }),
+                state,
+                target,
+                identities,
+            ),
             (kind == PickerKind::Agent).then(|| Id::from(target.id("agent"))),
         )
     };
@@ -837,18 +898,24 @@ pub(super) fn view<'a>(
         state,
         target,
         identities,
-    ).view(trigger);
-    let mut composer = Composer::new(field.view(editor.into()), appearance);
+    )
+    .view(trigger);
+    if state.directory().is_none() {
+        model_controls.push(direct_picker(
+            PickerKind::Agent,
+            SessionToolSelectorTab::Agent,
+            agent_label,
+            selected_agent.map(|identity| identity.presentation.icon(&identity.id)),
+        ));
+    }
+    let editor = desktop_ui_controls::selectable_text::with_text_area_menu(
+        i18n, &state.editor, field.view(editor.into()),
+    );
+    let mut composer = Composer::new(editor, appearance);
     composer.toolbar = Toolbar::desktop(
         Some(add),
         [
             workflow.into(),
-            direct_picker(
-                PickerKind::Agent,
-                SessionToolSelectorTab::Agent,
-                agent_label,
-                selected_agent.map(|identity| identity.presentation.icon(&identity.id)),
-            ),
             direct_picker(
                 PickerKind::Reference(ReferenceKind::Tool),
                 SessionToolSelectorTab::Tools,
@@ -1157,6 +1224,11 @@ impl WorkflowManagerState {
         if composer.directory.is_some() {
             return false;
         }
+        if result.is_ok() && composer.menu == Some(PickerMenu::Direct(PickerKind::Agent)) {
+            composer.menu = None;
+            composer.query.clear();
+            composer.model.open = true;
+        }
         composer.directory = Some(result);
         true
     }
@@ -1208,12 +1280,22 @@ impl WorkflowManagerState {
             if !identities.iter().any(|identity| identity.is_agent && identity.id == *id) {
                 return Task::none();
             }
+            let keep_open = composer.as_ref().is_some_and(|composer| {
+                composer.model.open || composer.menu == Some(PickerMenu::Direct(PickerKind::Agent))
+            });
             let mut updated = handoff.clone();
             if let StepHandoff::Agent { agent_id, .. } = &mut updated
                 && *agent_id != *id
             {
                 agent_id.clone_from(id);
                 set_handoff(handoff, composer, updated);
+            }
+            if keep_open && let Some(composer) = composer.as_mut() {
+                if composer.directory().is_none() {
+                    composer.menu = Some(PickerMenu::Direct(PickerKind::Agent));
+                    composer.query.clear();
+                }
+                return Task::none();
             }
             return composer.as_mut().map_or_else(Task::none, |composer| {
                 composer.update(

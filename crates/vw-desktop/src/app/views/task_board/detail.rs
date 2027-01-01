@@ -107,7 +107,7 @@ fn layout<'a>(app: &'a App, task: &'a Task, viewport_width: f32) -> Element<'a, 
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let workflow = app.task_board.task_board_settings.workflow();
     let show_properties = !app.task_board.detail_sidebar.collapsed;
-    let project = app.navigation_tabs.project_path.as_deref().unwrap_or("");
+    let project = app.board_project().as_deref().unwrap_or("");
     let project_name = if project.is_empty() {
         i18n.__("项目").to_owned()
     } else {
@@ -232,12 +232,12 @@ fn layout<'a>(app: &'a App, task: &'a Task, viewport_width: f32) -> Element<'a, 
             container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style);
         let divider = mouse_area(container(line).center_x(DIVIDER_HIT_WIDTH))
             .interaction(iced::mouse::Interaction::ResizingHorizontally)
-            .on_press(Message::View(ViewMessage::HorizontalPaneDragStarted {
+            .on_press(Message::View(Box::new(ViewMessage::HorizontalPaneDragStarted {
                 pane: HorizontalPane::TaskBoardProperties,
                 width,
                 min_width: PROPERTIES_MIN_WIDTH,
                 max_width,
-            }));
+            })));
         let (properties_header, sidebar) = properties();
         let sidebar = container(column![
             container(properties_header)
@@ -702,7 +702,7 @@ fn property_grid<'a>(
                         PropertyRow::Project => {
                             let marker = property_rows::project_marker(
                                 app,
-                                app.navigation_tabs.project_path.as_deref(),
+                                app.board_project().as_deref(),
                                 &project_name,
                             );
                             let name = container(selected.text(
@@ -725,9 +725,9 @@ fn property_grid<'a>(
                                     name,
                                     workflow.is_none(),
                                 ),
-                                Some(Message::View(
+                                Some(Message::View(Box::new(
                                     crate::app::message::ViewMessage::OpenWorkflowManager,
-                                )),
+                                ))),
                                 false,
                             )
                         }
@@ -1077,7 +1077,7 @@ pub(super) fn with_field_modal<'a>(
         return base;
     };
     if state.task_id != task.id
-        || app.navigation_tabs.project_path.as_deref() != Some(state.project.as_str())
+        || app.board_project().as_deref() != Some(state.project.as_str())
         || app.navigation_panels.show_system_settings
     {
         return base;

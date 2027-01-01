@@ -28,13 +28,17 @@ async fn skills_project_selection_refreshes_current_and_opens_other_project() {
 
     assert!(messages.iter().any(|message| matches!(
         message,
-        Message::Settings(SettingsMessage::Agents(AgentsMessage::ProjectChanged(project_path)))
-            if project_path == "/repo/current"
+        Message::Settings(settings)
+            if matches!(
+                settings.as_ref(),
+                SettingsMessage::Agents(AgentsMessage::ProjectChanged(project_path))
+                    if project_path == "/repo/current"
+            )
     )));
     assert!(
         messages
             .iter()
-            .any(|message| matches!(message, Message::Settings(SettingsMessage::SkillsRefresh)))
+            .any(|message| matches!(message, Message::Settings(__inner) if matches!(__inner.as_ref(), SettingsMessage::SkillsRefresh)))
     );
 
     let _ = update(&mut app, SettingsMessage::SkillsProjectSelected("/repo/other".to_string()));

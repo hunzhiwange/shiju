@@ -10,7 +10,7 @@ pub(crate) fn with_create_project_modal<'a>(
         app.general_settings.desktop_locale,
         |event| {
             use desktop_workspace::views::modals::create_project::Event;
-            Message::View(match event {
+            Message::View(Box::new(match event {
                 Event::NameChanged(value) => message::ViewMessage::CreateProjectNameChanged(value),
                 Event::ParentDirectoryChanged(value) => {
                     message::ViewMessage::CreateProjectParentChanged(value)
@@ -22,7 +22,7 @@ pub(crate) fn with_create_project_modal<'a>(
                 Event::OpenExistingFolder => message::ViewMessage::CreateProjectOpenExistingFolder,
                 Event::Submit => message::ViewMessage::CreateProjectSubmitted,
                 Event::Cancel => message::ViewMessage::CreateProjectCancelled,
-            })
+            }))
         },
         root,
     )

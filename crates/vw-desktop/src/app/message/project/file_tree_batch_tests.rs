@@ -262,8 +262,9 @@ async fn batch_delete_http_attempts_every_root_once_and_reports_partial_failure(
             let end = bytes.windows(4).position(|part| part == b"\r\n\r\n").unwrap();
             let headers = String::from_utf8_lossy(&bytes[..end]);
             let request: serde_json::Value = serde_json::from_slice(&bytes[end + 4..]).unwrap();
-            let response = if headers.starts_with("POST /v1/projects/resolve ") {
-                json!({"project":{"id":"batch-project","name":"batch","directory":server_root,"display_path":server_root,"status":"ready","created_at_ms":0,"updated_at_ms":0,"git":{"is_repo":false,"has_uncommitted_changes":false}}})
+            let response = if headers.starts_with("POST /v1/git/resolve ") {
+                assert_eq!(request["directory"], server_root);
+                json!({"project_id":"batch-project"})
             } else {
                 assert!(headers.starts_with("POST /v1/files/delete "), "{headers}");
                 let success = request["path"] != "b.txt";
@@ -288,10 +289,10 @@ async fn batch_delete_http_attempts_every_root_once_and_reports_partial_failure(
         }
     }
     assert!(
-        matches!(outputs.as_slice(), [Message::Project(ProjectMessage::FileTreeDeleteCompleted {
+        matches!(outputs.as_slice(), [Message::Project(__inner)] if matches!(__inner.as_ref(), ProjectMessage::FileTreeDeleteCompleted {
         project_path, deleted_paths, result: Err(error),
-    })] if project_path == &root && deleted_paths == &vec![paths[0].clone(), paths[3].clone()]
-        && error.contains("b.txt") && error.contains("denied"))
+    } if project_path == &root && deleted_paths == &vec![paths[0].clone(), paths[3].clone()]
+        && error.contains("b.txt") && error.contains("denied")))
     );
     let deletes = server.join().unwrap();
     assert_eq!(deletes.len(), 3);

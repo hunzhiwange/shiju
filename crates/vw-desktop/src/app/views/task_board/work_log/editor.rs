@@ -69,6 +69,9 @@ pub(in crate::app::views::task_board) fn modal<'a>(
             duration = duration.on_input(|value| message(Event::Duration(value)));
             description = description.on_action(|action| message(Event::Description(action)));
         }
+        let description = desktop_ui_controls::selectable_text::with_text_area_menu(
+            i18n, &draft.description, description,
+        );
         if can_save {
             duration = duration.on_submit(message(Event::Save));
         }

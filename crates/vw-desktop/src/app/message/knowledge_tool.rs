@@ -6,7 +6,7 @@ fn gateway() -> Result<gateway_http::GatewayTransport, String> {
     Ok(crate::app::gateway_client()?.transport().clone())
 }
 fn map_event(event: Event) -> Message {
-    match event { Event::Knowledge(message) => Message::Knowledge(message) }
+    match event { Event::Knowledge(message) => Message::Knowledge(Box::new(message)) }
 }
 fn apply_feedback(app: &mut App, feedback: Option<(bool, String, desktop_i18n::format::Message)>) -> iced::Task<Message> {
     let Some((is_error, fallback, message)) = feedback else { return iced::Task::none() };
@@ -42,7 +42,7 @@ use desktop_session::{
 use iced::Task;
 
 fn message(ctx: ChangeContext, op: Operation) -> Message {
-    Message::Chat(ChatMessage::KnowledgeDisplay(Action(ctx, op)))
+    Message::Chat(Box::new(ChatMessage::KnowledgeDisplay(Action(ctx, op))))
 }
 
 pub(crate) fn stream(app: &mut App, id: u64, event: Update) -> Task<Message> {

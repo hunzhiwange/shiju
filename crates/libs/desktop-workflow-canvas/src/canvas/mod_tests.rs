@@ -183,16 +183,17 @@ fn right_press_opens_context_menu_for_node_edge_or_canvas() {
 
     for point in [Point::new(30.0, 30.0), Point::new(200.0, 60.0), Point::new(500.0, 400.0)] {
         state.drag_mode = DragMode::Pan;
-        assert!(
-            canvas
-                .update(
-                    &mut state,
-                    &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
-                    bounds(),
-                    mouse::Cursor::Available(point),
-                )
-                .is_some()
-        );
+        let (message, _, status) = canvas
+            .update(
+                &mut state,
+                &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+                bounds(),
+                mouse::Cursor::Available(point),
+            )
+            .expect("context menu")
+            .into_inner();
+        assert!(matches!(message, Some(crate::CanvasMessage::OpenCanvasContextMenu(..))));
+        assert_eq!(status, iced::event::Status::Captured);
         assert!(matches!(state.drag_mode, DragMode::None));
         assert_eq!(state.last_cursor, Some(point));
     }

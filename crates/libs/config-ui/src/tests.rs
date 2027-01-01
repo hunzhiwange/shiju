@@ -4,13 +4,13 @@ use super::{
 };
 
 #[test]
-fn shiju_cloud_defaults_on_and_preserves_explicit_opt_out() {
+fn shiju_cloud_defaults_off_and_preserves_explicit_opt_in() {
     let mut settings: AppSystemSettingsConfig = serde_json::from_str("{}").unwrap();
-    assert!(settings.shiju_cloud_enabled);
-    assert!(AppSystemSettingsConfig::default().shiju_cloud_enabled);
-    settings.shiju_cloud_enabled = false;
+    assert!(!settings.shiju_cloud_enabled);
+    assert!(!AppSystemSettingsConfig::default().shiju_cloud_enabled);
+    settings.shiju_cloud_enabled = true;
     let saved = serde_json::to_value(settings).unwrap();
-    assert!(!serde_json::from_value::<AppSystemSettingsConfig>(saved).unwrap().shiju_cloud_enabled);
+    assert!(serde_json::from_value::<AppSystemSettingsConfig>(saved).unwrap().shiju_cloud_enabled);
 }
 
 #[test]
@@ -320,4 +320,24 @@ fn voice_task_02_config_roundtrip_preserves_gateway_reference() {
     assert_eq!(config.voice.provider_id.as_deref(), Some("voice_primary"));
     assert_eq!(config.voice.transcription_model, TranscriptionModel::GptTranscribe);
     assert_eq!(config.voice.realtime_model, RealtimeModel::GptRealtime21);
+}
+
+#[test]
+fn app_color_scheme_is_optional_and_independent_of_the_theme_id() {
+    use super::AppColorScheme;
+    let mut settings: AppSystemSettingsConfig =
+        serde_json::from_str(r#"{"app_theme":"custom:shiju"}"#).unwrap();
+    assert_eq!(settings.app_color_scheme, None);
+    assert!(serde_json::to_value(&settings).unwrap().get("app_color_scheme").is_none());
+    for (scheme, key) in [
+        (AppColorScheme::System, "system"),
+        (AppColorScheme::Light, "light"),
+        (AppColorScheme::Dark, "dark"),
+    ] {
+        settings.app_color_scheme = Some(scheme);
+        let value = serde_json::to_value(&settings).unwrap();
+        assert_eq!(value["app_theme"], "custom:shiju");
+        assert_eq!(value["app_color_scheme"], key);
+        assert_eq!(serde_json::from_value::<AppSystemSettingsConfig>(value).unwrap(), settings);
+    }
 }

@@ -1,9 +1,10 @@
 use super::notification::{
-    accent_badge_style, compact_action_btn_style, copy_action_btn_style, delete_action_btn_style,
-    is_dark_theme, item_style, notification_copy_label, notification_text_editor_style,
-    panel_style,
+    Input, Notification, accent_badge_style, compact_action_btn_style, copy_action_btn_style,
+    delete_action_btn_style, is_dark_theme, item_glass_style, item_style, notification_copy_label,
+    notification_text_editor_style, panel_glass_style, panel_style, view_with_glass,
 };
 
+use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
 use iced::widget::button;
 use iced::{Background, Color, Theme};
 
@@ -21,15 +22,20 @@ fn theme_detection_splits_light_and_dark_palettes() {
 }
 
 #[test]
-fn panel_style_uses_rounded_panel_and_theme_specific_background() {
+fn panel_style_uses_elevated_glass_panel_with_hairline_and_diffuse_shadow() {
     let light = panel_style(&Theme::Light);
     let dark = panel_style(&Theme::Dark);
 
     assert_eq!(light.border.radius.top_left, 22.0);
     assert_eq!(dark.border.radius.top_left, 22.0);
-    assert_eq!(light.shadow.offset.y, 16.0);
-    assert_eq!(dark.shadow.blur_radius, 28.0);
-    assert!(background_color(dark.background).a > background_color(light.background).a);
+    assert_eq!(light.border.width, 1.0);
+    assert_eq!(dark.border.width, 1.0);
+    assert!((0.06..=0.10).contains(&light.border.color.a));
+    assert!((0.06..=0.10).contains(&dark.border.color.a));
+    assert!(matches!(light.background, Some(Background::Gradient(_))));
+    assert!(matches!(dark.background, Some(Background::Gradient(_))));
+    assert!(dark.shadow.blur_radius >= 28.0);
+    assert!(dark.shadow.color.a > light.shadow.color.a);
 }
 
 #[test]
@@ -45,16 +51,49 @@ fn accent_badge_style_changes_alpha_for_dark_theme() {
 }
 
 #[test]
-fn item_style_sets_theme_appropriate_border_and_shadow() {
+fn item_style_sets_glass_card_border_and_shadow() {
     let accent = Color::from_rgb8(0x4D, 0x7C, 0xD6);
     let light = item_style(&Theme::Light, accent);
     let dark = item_style(&Theme::Dark, accent);
 
     assert_eq!(light.border.radius.top_left, 16.0);
     assert_eq!(dark.border.width, 1.0);
-    assert_eq!(light.shadow.offset.y, 8.0);
+    assert!(matches!(light.background, Some(Background::Gradient(_))));
+    assert!(matches!(dark.background, Some(Background::Gradient(_))));
     assert!(dark.shadow.color.a > light.shadow.color.a);
-    assert_eq!(background_color(light.background).a, 0.82);
+    assert!(light.border.color.a <= 0.16);
+    assert!(dark.border.color.a <= 0.24);
+}
+
+#[test]
+fn glass_notification_view_builds_with_specular_elevated_tokens() {
+    let accent = Color::from_rgb8(0x4D, 0x7C, 0xD6);
+    let mut tokens =
+        resolve_glass_tokens(&Theme::Dark, None, VisualQualityMode::Ultra, false, false);
+    tokens.specular_top = Color::WHITE.scale_alpha(0.32);
+    tokens.inner_highlight = Color::WHITE.scale_alpha(0.12);
+
+    assert_eq!(panel_glass_style(&tokens).shadow, tokens.shadow_elevated);
+    assert_eq!(item_glass_style(&tokens, accent).border.radius.top_left, 16.0);
+
+    let notifications = vec![Notification {
+        localized_message: None,
+        id: 1,
+        message: "glass toast".to_string(),
+        created_at: web_time::SystemTime::now(),
+    }];
+    let editors = std::collections::HashMap::new();
+    let element = view_with_glass(
+        Input {
+            desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
+            notifications: &notifications,
+            notification_editors: &editors,
+            copied_notification_id: None,
+            notifications_scroll_id: iced::widget::Id::unique(),
+        },
+        Some(&tokens),
+    );
+    std::hint::black_box(element);
 }
 
 #[test]

@@ -397,7 +397,7 @@ pub fn view<'a>(
             tr(input.locale, "默认技能"),
             tr(
                 input.locale,
-                "继承沿用原有允许技能，固定使用勾选的名单。技能正文按需读取。"
+                "继承原有默认技能，或固定使用勾选的技能。对话中仍可按需选择其他技能。"
             ),
         ),
         settings_group_card(mode).padding([14, 0]),

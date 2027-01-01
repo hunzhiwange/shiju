@@ -15,7 +15,7 @@ pub fn build_context_menu<'a>(visible: bool, tab_exists: bool, i18n: desktop_i18
     if !visible { return container(Space::new()).into(); }
     let items: Element<'_, Message> = if tab_exists {
         column![
-            button(text(i18n.__("复制选择")))
+            button(text(i18n.__("复制")))
                 .style(menu_button_style)
                 .on_press(Message::ContextMenuCopy)
                 .width(Length::Fill),
@@ -40,6 +40,13 @@ pub fn build_context_menu<'a>(visible: bool, tab_exists: bool, i18n: desktop_i18
                 .on_press(Message::InsertSelectionPositions)
                 .width(Length::Fill),
         ]
+        .extend(desktop_ui_controls::text_editor_context_menu::NoteTarget::ALL.map(|target| {
+            button(text(target.label(i18n)))
+                .style(menu_button_style)
+                .on_press(Message::AddNote(target))
+                .width(Length::Fill)
+                .into()
+        }))
         .spacing(6)
         .into()
     } else {

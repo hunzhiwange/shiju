@@ -16,9 +16,7 @@ impl App {
             return Task::none();
         };
         self.reload_sessions_for_project(None).map(move |message| match message {
-            Message::Project(result) => {
-                Message::StartupSessionsLoaded(generation, Box::new(result))
-            }
+            Message::Project(result) => Message::StartupSessionsLoaded(generation, result),
             message => message,
         })
     }
@@ -39,6 +37,10 @@ impl App {
         let mut tasks = Vec::new();
         if let Some(Ok(system)) = snapshot.system {
             self.apply_system_settings_snapshot(system, false);
+            let appearance = self.sync_appearance_runtime();
+            if appearance.units() > 0 {
+                tasks.push(appearance);
+            }
         }
         let scope =
             crate::app::config::preferences_scope(&crate::app::config::gateway_client_endpoint());
@@ -81,7 +83,7 @@ impl App {
             self.startup_configuration
                 .prepare_preferences_agent(&mut preferences, &self.session_state.acp_agents);
             let layout = self.load_window_layout();
-            tasks.push(self.update(Message::StartupAppConfigLoaded(Ok(preferences))));
+            tasks.push(self.update(Message::StartupAppConfigLoaded(Ok(Box::new(preferences)))));
             if let Some(layout) = layout {
                 tasks.push(self.restore_window_layout(layout));
             }

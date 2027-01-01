@@ -17,6 +17,6 @@ pub fn update(app: &mut App, message: NotificationMessage) -> Task<Message> {
     Task::batch([
         iced::clipboard::write(text).map(|_: ()| Message::CopyDone),
         super::after(std::time::Duration::from_secs(2),
-            Message::Notification(NotificationMessage::ResetCopied(id))),
+            Message::Notification(Box::new(NotificationMessage::ResetCopied(id)))),
     ])
 }

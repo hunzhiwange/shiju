@@ -1,0 +1,51 @@
+{
+  "id": "wechat",
+  "name": "微信 经典绿",
+  "tagline": "深炭侧栏、浅灰聊天区、方形头像与带尖角的浅绿和白色气泡。",
+  "palette": {
+    "background": "#f5f5f5",
+    "text": "#191919",
+    "primary": "#07c160",
+    "success": "#07c160",
+    "warning": "#e6a23c",
+    "danger": "#fa5151"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "sidebar_bg": "sidebar_bg.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#f5f5f5",
+    "panel_border": "#dfdfdf",
+    "input_bg": "#f5f5f5",
+    "input_border": "#dcdcdc",
+    "input_text": "#191919",
+    "button_bg": "#07c160",
+    "button_text": "#ffffff",
+    "radius_px": 6,
+    "panel_alpha": 255,
+    "chat_header_alpha": 255,
+    "chat_body_alpha": 255,
+    "chat_input_alpha": 255,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 0,
+    "hairline_alpha": 16,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 255,
+    "topbar_alpha": 255,
+    "modal_alpha": 252,
+    "sidebar_fade_px": 0,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

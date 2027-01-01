@@ -144,3 +144,93 @@ fn named_icon_catalog_and_family_json_expose_matching_generated_data() {
     assert!(named_icon_family_json("missing-family").is_none());
     assert!(named_icon_family_json("bad/path").is_none());
 }
+
+#[test]
+fn shared_empty_fontdb_is_empty_and_reused_across_calls() {
+    let first = shared_empty_fontdb();
+    let second = shared_empty_fontdb();
+
+    assert!(first.is_empty());
+    assert_eq!(first.len(), 0);
+    assert!(Arc::ptr_eq(&first, &second));
+
+    let bytes =
+        named_icon_svg_bytes("feather", "search", None).expect("feather search bytes should exist");
+    assert_eq!(std::str::from_utf8(bytes).ok(), named_icon_svg_text("feather", "search", None));
+}
+
+#[test]
+fn bounded_image_cache_evicts_oldest_entries_at_capacity() {
+    let mut cache = BoundedImageCache::new(3);
+    for idx in 0..5u8 {
+        cache.insert(format!("k{idx}"), image::Handle::from_bytes(vec![idx]));
+        assert!(cache.len() <= 3);
+    }
+
+    assert_eq!(cache.len(), 3);
+    assert!(cache.get("k0").is_none());
+    assert!(cache.get("k1").is_none());
+    assert!(cache.get("k2").is_some());
+    assert!(cache.get("k3").is_some());
+    assert!(cache.get("k4").is_some());
+}
+
+#[test]
+fn named_icon_embedded_table_excludes_sprite_and_non_svg_assets() {
+    assert!(embedded_icon_svg_bytes("bootstrap/bootstrap-icons.svg").is_none());
+    assert!(named_icon_svg_bytes("bootstrap", "bootstrap-icons", None).is_none());
+    assert!(embedded_icon_svg_bytes("bootstrap/bootstrap-icons.css").is_none());
+    assert!(embedded_icon_svg_bytes("bootstrap/bootstrap-icons.json").is_none());
+    assert!(embedded_icon_svg_bytes("app/xcode.png").is_none());
+    assert!(embedded_icon_svg_bytes("app/finder.png").is_none());
+
+    let bootstrap = named_icon_catalog()
+        .iter()
+        .find(|entry| entry.family == "bootstrap")
+        .expect("bootstrap catalog family should exist");
+    assert!(!bootstrap.icons.iter().any(|icon| icon == "bootstrap-icons"));
+
+    let svgs = crate::assets::named_icon_generated::NAMED_ICON_SVGS;
+    assert!(svgs.len() >= 3_500, "theme icon workshop catalog should keep 3,500+ SVGs");
+    assert!(
+        svgs.windows(2).all(|pair| pair[0].0 < pair[1].0),
+        "NAMED_ICON_SVGS must be strictly sorted for binary search"
+    );
+}
+
+#[test]
+fn named_icon_family_json_slices_single_catalog_without_duplicate_payloads() {
+    let catalog_json = crate::assets::named_icon_generated::NAMED_ICON_CATALOG_JSON;
+    let catalog_start = catalog_json.as_ptr() as usize;
+    let catalog_end = catalog_start + catalog_json.len();
+
+    for entry in named_icon_catalog() {
+        let family_json = named_icon_family_json(&entry.family)
+            .unwrap_or_else(|| panic!("missing family json for {}", entry.family));
+        let slice_start = family_json.as_ptr() as usize;
+        let slice_end = slice_start + family_json.len();
+        assert!(
+            slice_start >= catalog_start && slice_end <= catalog_end,
+            "family json for {} should borrow directly from NAMED_ICON_CATALOG_JSON",
+            entry.family
+        );
+        let parsed: NamedIconFamily =
+            serde_json::from_str(family_json).expect("family json subslice must parse");
+        assert_eq!(parsed.family, entry.family);
+        assert_eq!(parsed.icons, entry.icons);
+    }
+}
+
+#[test]
+fn provider_icons_share_embedded_svg_source_with_named_icons() {
+    let openai_bytes = embedded_icon_svg_bytes("provider/openai.svg")
+        .expect("provider/openai.svg should exist in named icon table");
+    assert_eq!(
+        named_icon_svg_bytes("provider", "openai", None).map(|bytes| bytes.as_ptr()),
+        Some(openai_bytes.as_ptr())
+    );
+    assert_eq!(
+        crate::assets::get_provider_icon("openai"),
+        iced::widget::svg::Handle::from_memory(openai_bytes)
+    );
+}

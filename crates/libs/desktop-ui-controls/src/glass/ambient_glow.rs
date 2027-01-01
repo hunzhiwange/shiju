@@ -2,9 +2,9 @@ use std::cell::Cell;
 use std::f32::consts::TAU;
 
 use desktop_theme::{AmbientGlowStyle, ResolvedGlassTokens};
-use iced::widget::canvas::{self, Frame, Gradient, Path, gradient};
+use iced::widget::canvas::{self, Frame, Path};
 use iced::widget::{Space, canvas::Canvas};
-use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
+use iced::{Color, Element, Length, Point, Radians, Rectangle, Renderer, Size, Theme, Vector, mouse};
 
 pub const AMBIENT_GLOW_MAX_PARTICLES: usize = 48;
 const AMBIENT_GLOW_PHASE_STEPS: f32 = 24.0;
@@ -218,6 +218,35 @@ impl<Message> canvas::Program<Message> for AmbientGlowProgram {
     }
 }
 
+fn fill_soft_ellipse(
+    frame: &mut Frame,
+    center: Point,
+    rx: f32,
+    ry: f32,
+    color: Color,
+    peak_alpha: f32,
+) {
+    const STEPS: usize = 6;
+    if rx <= 1.0 || ry <= 1.0 || peak_alpha <= 0.001 {
+        return;
+    }
+    let step_alpha = peak_alpha / STEPS as f32;
+    for i in 0..STEPS {
+        let scale = 1.0 - (i as f32 / STEPS as f32) * 0.72;
+        let ellipse = Path::new(|builder| {
+            builder.ellipse(canvas::path::arc::Elliptical {
+                center,
+                radii: Vector::new(rx * scale, ry * scale),
+                rotation: Radians(0.0),
+                start_angle: Radians(0.0),
+                end_angle: Radians(TAU),
+            });
+            builder.close();
+        });
+        frame.fill(&ellipse, color.scale_alpha(step_alpha));
+    }
+}
+
 fn draw_ambient_glow(frame: &mut Frame, program: &AmbientGlowProgram) {
     let size = frame.size();
     let breath = 0.88 + 0.12 * (program.phase * TAU).sin();
@@ -228,53 +257,62 @@ fn draw_ambient_glow(frame: &mut Frame, program: &AmbientGlowProgram) {
     };
     let accent = Color { a: 1.0, ..program.accent };
 
-    // Restrained bottom halo wash.
+    // Restrained bottom halo wash, kept within bounds so edges never hard-clip.
     let (wash_color, wash_alpha) = match (program.style, program.is_dark) {
-        (AmbientGlowStyle::Subtle, true) => (mix_rgb(frost_cool, accent, 0.35), 0.085 * breath),
-        (AmbientGlowStyle::Subtle, false) => (mix_rgb(frost_cool, accent, 0.45), 0.055 * breath),
+        (AmbientGlowStyle::Subtle, true) => (mix_rgb(frost_cool, accent, 0.35), 0.075 * breath),
+        (AmbientGlowStyle::Subtle, false) => (mix_rgb(frost_cool, accent, 0.45), 0.048 * breath),
         (AmbientGlowStyle::FrostStardust, true) => {
-            (mix_rgb(frost_cool, accent, 0.22), 0.125 * breath)
+            (mix_rgb(frost_cool, accent, 0.22), 0.105 * breath)
         }
         (AmbientGlowStyle::FrostStardust, false) => {
-            (mix_rgb(frost_cool, accent, 0.35), 0.075 * breath)
+            (mix_rgb(frost_cool, accent, 0.35), 0.065 * breath)
         }
-        (AmbientGlowStyle::Aurora, true) => (mix_rgb(accent, frost_cool, 0.30), 0.12 * breath),
-        (AmbientGlowStyle::Aurora, false) => (mix_rgb(accent, frost_cool, 0.35), 0.075 * breath),
+        (AmbientGlowStyle::Aurora, true) => (mix_rgb(accent, frost_cool, 0.30), 0.10 * breath),
+        (AmbientGlowStyle::Aurora, false) => (mix_rgb(accent, frost_cool, 0.35), 0.065 * breath),
         (AmbientGlowStyle::None, _) => return,
     };
 
-    let wash = gradient::Linear::new(
-        Point::new(size.width * 0.5, size.height),
-        Point::new(size.width * 0.5, 0.0),
-    )
-    .add_stop(0.0, wash_color.scale_alpha(wash_alpha))
-    .add_stop(0.45, wash_color.scale_alpha(wash_alpha * 0.38))
-    .add_stop(1.0, Color { a: 0.0, ..wash_color });
-    frame.fill_rectangle(Point::ORIGIN, size, Gradient::Linear(wash));
+    fill_soft_ellipse(
+        frame,
+        Point::new(size.width * 0.5, size.height * 0.96),
+        size.width * 0.48,
+        size.height * 0.92,
+        wash_color,
+        wash_alpha,
+    );
 
-    // Secondary soft bloom lobe for Aurora / FrostStardust.
+    // Secondary soft feathered bloom for Aurora / FrostStardust without hard clipped arcs.
     match program.style {
         AmbientGlowStyle::Aurora => {
             let secondary = mix_rgb(Color::from_rgb8(118, 212, 232), accent, 0.42);
-            let lobe_alpha = if program.is_dark { 0.065 * breath } else { 0.042 * breath };
-            let lobe_left = Path::circle(
-                Point::new(size.width * 0.30, size.height * 0.92),
-                (size.width * 0.24).clamp(24.0, 180.0),
+            let lobe_alpha = if program.is_dark { 0.055 * breath } else { 0.036 * breath };
+            fill_soft_ellipse(
+                frame,
+                Point::new(size.width * 0.32, size.height * 0.96),
+                size.width * 0.28,
+                size.height * 0.88,
+                accent,
+                lobe_alpha,
             );
-            frame.fill(&lobe_left, accent.scale_alpha(lobe_alpha));
-            let lobe_right = Path::circle(
-                Point::new(size.width * 0.72, size.height * 0.94),
-                (size.width * 0.22).clamp(24.0, 160.0),
+            fill_soft_ellipse(
+                frame,
+                Point::new(size.width * 0.68, size.height * 0.96),
+                size.width * 0.28,
+                size.height * 0.88,
+                secondary,
+                lobe_alpha,
             );
-            frame.fill(&lobe_right, secondary.scale_alpha(lobe_alpha));
         }
         AmbientGlowStyle::FrostStardust => {
-            let bloom_alpha = if program.is_dark { 0.055 * breath } else { 0.035 * breath };
-            let center_bloom = Path::circle(
+            let bloom_alpha = if program.is_dark { 0.05 * breath } else { 0.032 * breath };
+            fill_soft_ellipse(
+                frame,
                 Point::new(size.width * 0.5, size.height * 0.96),
-                (size.width * 0.26).clamp(28.0, 190.0),
+                size.width * 0.36,
+                size.height * 0.88,
+                frost_cool,
+                bloom_alpha,
             );
-            frame.fill(&center_bloom, frost_cool.scale_alpha(bloom_alpha));
         }
         AmbientGlowStyle::Subtle | AmbientGlowStyle::None => {}
     }

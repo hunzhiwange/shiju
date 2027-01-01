@@ -45,10 +45,10 @@ pub(crate) fn with_knowledge_source<'a>(
     if message::chat::stream::changes::context(app).as_ref() != Some(context) {
         return root;
     }
-    let close = Message::Chat(message::ChatMessage::KnowledgeDisplay(Action(
+    let close = Message::Chat(Box::new(message::ChatMessage::KnowledgeDisplay(Action(
         context.clone(),
         Operation::Close,
-    )));
+    ))));
     desktop_chat_view::message_view::knowledge_sources::with_preview(
         root,
         desktop_i18n::I18n::new(app.general_settings.desktop_locale),

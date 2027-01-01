@@ -19,8 +19,8 @@ fn input<'a>(app: &ViewContext<'a>) -> domain::Input<'a, Message> {
         },
     }
 }
-pub(super) fn toolbar<'a>(app: &ViewContext<'a>) -> iced::Element<'a, Message> {
-    domain::toolbar(&input(app)).map(super::view_messages::map)
+pub(super) fn toolbar<'a>(app: &ViewContext<'a>, history: bool) -> iced::Element<'a, Message> {
+    domain::toolbar(&input(app), history).map(super::view_messages::map)
 }
 pub(super) fn view<'a>(app: &ViewContext<'a>) -> iced::Element<'a, Message> {
     domain::view(input(app)).map(super::view_messages::map)

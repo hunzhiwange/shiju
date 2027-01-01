@@ -2,6 +2,9 @@ use desktop_session::message::chat::input::{
     file_search::{
         FileSearchIndex, FileSearchResult, active_file_search_query, normalize_file_search_query,
     },
+    popovers::{
+        MentionCatalog, MentionRequest, MentionTarget, WorkbenchCandidate, WorkbenchTaskSchedulerPage,
+    },
     slash_palette::{SlashPaletteKind, active_slash_query},
 };
 use iced::time::{Duration, Instant};
@@ -11,9 +14,37 @@ use std::collections::BTreeSet;
 pub(crate) const FILE_SEARCH_LIMIT: usize = 20;
 const FILE_SEARCH_DEBOUNCE: Duration = Duration::from_millis(120);
 
+#[derive(Debug)]
+pub struct WorkbenchGroup {
+    pub primary: WorkbenchCandidate,
+    pub alternatives: Vec<WorkbenchCandidate>,
+}
+
+impl WorkbenchGroup {
+    pub fn candidates(&self) -> impl Iterator<Item = &WorkbenchCandidate> {
+        std::iter::once(&self.primary).chain(&self.alternatives)
+    }
+}
+
+#[derive(Debug)]
+pub struct MentionPicker {
+    pub generation: u64,
+    pub targets: Vec<MentionTarget>,
+    pub page: MentionPage,
+}
+
+#[derive(Debug)]
+pub enum MentionPage {
+    Modes,
+    Fixed { index: usize, selected: bool },
+    Models { index: usize, picker: WorkbenchTaskSchedulerPage, selected: Option<String> },
+}
+
 #[derive(Debug, Default)]
 pub struct State {
-    pub mentions: Option<(desktop_session::message::chat::input::popovers::MentionRequest, desktop_session::message::chat::input::popovers::MentionCatalog)>,
+    pub mentions: Option<(MentionRequest, MentionCatalog)>,
+    pub workbench: Option<Result<Vec<WorkbenchGroup>, ()>>,
+    pub mention_picker: Option<Box<MentionPicker>>,
     pub tool_files_filter: String,
     pub(crate) file_search_index: FileSearchIndex,
     pub(crate) file_search_deadline: Option<Instant>,
@@ -41,6 +72,8 @@ pub struct Effects {
 impl State {
     pub fn clear_files(&mut self) {
         self.mentions = None;
+        self.workbench = None;
+        self.mention_picker = None;
         self.show_file_search = false;
         self.file_search_query.clear();
         self.file_search_selected_index = 0;

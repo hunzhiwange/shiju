@@ -9,6 +9,11 @@ pub(crate) fn spawn(proxy: &EventLoopProxy<UserEvent>, parent_owned: bool) {
     thread::spawn(move || {
         let stdin = io::stdin();
         for line in stdin.lock().lines().map_while(Result::ok) {
+            #[cfg(target_os = "macos")]
+            if let Some(response) = line.strip_prefix("browser-vault ") {
+                let _ = stdin_proxy.send_event(UserEvent::BrowserVault(response.to_owned()));
+                continue;
+            }
             if let Some(event) = parse_stdin_event(&line) {
                 let _ = stdin_proxy.send_event(event);
             }

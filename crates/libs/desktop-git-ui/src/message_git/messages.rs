@@ -138,6 +138,7 @@ pub enum GitMessage {
     DiffCommentSubmit,
 
     CopyDiffSelection,
+    AddDiffToNote(desktop_ui_controls::text_editor_context_menu::NoteTarget),
 
     OpenDiffCopyMode(String),
 

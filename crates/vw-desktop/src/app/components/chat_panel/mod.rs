@@ -1,7 +1,7 @@
 pub mod chunk_loader;
 pub mod empty;
-mod global_status;
 pub(crate) mod file_menu;
+mod global_status;
 pub mod header;
 pub mod height_index;
 pub mod message_measure;
@@ -58,7 +58,11 @@ pub(crate) fn chat_panel_context_menu_overlay<'a>(
     let state = &app.session_state.chat_context_menu;
     let is_open = state.target.is_some() || state.file.is_some();
     let menu = if state.file.is_some() {
-        file_menu::view(app, |action| Message::Chat(message::ChatMessage::FileMenuAction(action)), None)
+        file_menu::view(
+            app,
+            |action| Message::Chat(Box::new(message::ChatMessage::FileMenuAction(action))),
+            None,
+        )
     } else {
         chat_context_menu(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), is_open)
             .unwrap_or_else(|| Space::new().into())
@@ -68,7 +72,7 @@ pub(crate) fn chat_panel_context_menu_overlay<'a>(
         menu,
         is_open,
         app.session_state.chat_context_menu.position,
-        Message::Chat(message::ChatMessage::CloseMessageContextMenu),
+        Message::Chat(Box::new(message::ChatMessage::CloseMessageContextMenu)),
     )
 }
 
@@ -90,6 +94,14 @@ pub(crate) fn phase(app: &App) -> desktop_chat_view::panel::PanelPhase {
 }
 
 pub fn view(app: &App) -> Element<'_, Message> {
+    panel_view(app, true)
+}
+
+pub(crate) fn view_without_header(app: &App) -> Element<'_, Message> {
+    panel_view(app, false)
+}
+
+fn panel_view(app: &App, include_header: bool) -> Element<'_, Message> {
     use desktop_chat_view::panel::PanelPhase;
     match phase(app) {
         PanelPhase::Loading => return session_loading_panel(app),
@@ -108,26 +120,68 @@ pub fn view(app: &App) -> Element<'_, Message> {
         ChatPanelMode::Trajectory => trajectory::view(app),
     };
     let skin = app.appearance.active_theme_skin.as_ref();
-    let body_background = skin.and_then(|skin| skin.chat_body_path.as_deref());
-    let fit = skin
-        .and_then(|skin| {
-            crate::app::theme_catalog::PanelImageFit::parse(
-                skin.chrome.chat_body_image_fit.as_deref(),
+    let body_background = (!crate::app::components::top_bar::is_panoramic_theme(app))
+        .then(|| skin.and_then(|skin| skin.chat_body_path.as_deref()))
+        .flatten();
+    let body = if let Some(path) = body_background {
+        let chrome = crate::app::theme_catalog::resolve_chrome_style_from_skin(
+            skin,
+            &app.appearance.app_theme,
+        );
+        let is_dark = app.appearance.app_theme.extended_palette().is_dark;
+        let base_scrim = chrome.panel_bg.unwrap_or_else(|| {
+            crate::app::theme_catalog::panel_surface_color(
+                &app.appearance.app_theme,
+                if is_dark { 0.86 } else { 0.50 },
             )
-            .ok()
-        })
-        .unwrap_or_default();
-    let body = with_panel_background(body, body_background, fit);
+        });
+        let veil_alpha = if is_dark {
+            base_scrim.a.clamp(0.80, 0.92)
+        } else {
+            (base_scrim.a * 0.56).clamp(0.34, 0.56)
+        };
+        let veil_color = iced::Color { a: veil_alpha, ..base_scrim };
+        let body: Element<'_, Message> = iced::widget::container(body)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| iced::widget::container::Style {
+                background: Some(iced::Background::Color(veil_color)),
+                ..Default::default()
+            })
+            .into();
+        let fit = skin
+            .and_then(|skin| {
+                crate::app::theme_catalog::PanelImageFit::parse(
+                    skin.chrome.chat_body_image_fit.as_deref(),
+                )
+                .ok()
+            })
+            .unwrap_or_default();
+        with_panel_background(body, Some(path), fit)
+    } else {
+        body
+    };
     #[cfg(not(target_arch = "wasm32"))]
     let status_gap = if app.voice.local_conversation.is_some() { 0.0 } else { 6.0 };
     #[cfg(target_arch = "wasm32")]
     let status_gap = 6.0;
+    if !include_header {
+        return iced::widget::column![]
+            .extend(crate::app::session_actions::find::bar(app))
+            .push(body)
+            .push(chat_global_status_reading_column(app))
+            .into();
+    }
     desktop_chat_view::panel::started_view(
-        chat_header_view(app),
+        match crate::app::session_actions::find::bar(app) {
+            Some(bar) => iced::widget::column![chat_header_view(app), bar].into(),
+            None => chat_header_view(app),
+        },
         body,
         chat_global_status_reading_column(app),
         status_gap,
-    ).into()
+    )
+    .into()
 }
 
 fn conversation(app: &App) -> Element<'_, Message> {
@@ -138,6 +192,7 @@ fn conversation(app: &App) -> Element<'_, Message> {
     let requesting = runtime.is_some_and(|r| r.request_lifecycle.is_requesting);
     let scroll_content = desktop_chat_view::panel::conversation_window(
         desktop_chat_view::panel::ConversationInput {
+            highlighted: crate::app::session_actions::find::highlighted(app),
             chat: &app.chat_view.chat,
             cache: &app.chat_view.chat_render_cache,
             metadata: &app.chat_view.active_session_view_state.message_meta_texts,
@@ -158,24 +213,46 @@ fn conversation(app: &App) -> Element<'_, Message> {
         },
         &message_view::conversation_snapshot(app),
         |v| {
-            Message::Chat(message::ChatMessage::ScrollChanged {
+            Message::Chat(Box::new(message::ChatMessage::ScrollChanged {
                 offset_y: v.relative_offset().y,
                 absolute_offset_y: v.absolute_offset().y,
                 viewport_h: v.bounds().height,
-            })
+            }))
         },
     );
-    desktop_chat_view::panel::conversation_body(
-        scroll_content,
-        user_question_nav_overlay(
-            app,
-            &app.chat_view.active_session_view_state.user_question_markers,
-            window.visible_start_idx,
-            window.visible_end_idx,
-        ),
-        jump_to_bottom_button(app),
-        chat_todo_overlay(app),
-    )
+    let hide_bottom_fade = crate::app::components::top_bar::is_panoramic_theme(app)
+        || app
+            .appearance
+            .active_theme_skin
+            .as_ref()
+            .is_some_and(|skin| skin.chat_body_path.is_some());
+    if hide_bottom_fade {
+        desktop_chat_view::panel::conversation_body_with_fade(
+            scroll_content,
+            user_question_nav_overlay(
+                app,
+                &app.chat_view.active_session_view_state.user_question_markers,
+                window.visible_start_idx,
+                window.visible_end_idx,
+            ),
+            jump_to_bottom_button(app),
+            chat_todo_overlay(app),
+            Some(iced::Color::TRANSPARENT),
+        )
+    } else {
+        desktop_chat_view::panel::conversation_body_with_glass(
+            scroll_content,
+            user_question_nav_overlay(
+                app,
+                &app.chat_view.active_session_view_state.user_question_markers,
+                window.visible_start_idx,
+                window.visible_end_idx,
+            ),
+            jump_to_bottom_button(app),
+            chat_todo_overlay(app),
+            Some(&app.appearance.glass_tokens),
+        )
+    }
 }
 
 fn chat_todo_overlay<'a>(app: &'a App) -> Element<'a, Message> {
@@ -207,23 +284,30 @@ pub fn tool_dialog_overlay(app: &App) -> Option<Element<'_, Message>> {
 }
 
 fn empty_fullscreen_controls(app: &App) -> Element<'_, Message> {
+    if app.main_tabs.active_chat.is_some() {
+        return Space::new().into();
+    }
+    project_empty_controls(app)
+}
+
+pub(crate) fn project_empty_controls(app: &App) -> Element<'_, Message> {
     desktop_chat_view::panel::empty_fullscreen_controls(
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
         app.is_chat_fullscreen(),
         app.is_chat_half_fullscreen(),
         header::show_half_fullscreen_control(app.navigation_mode.workspace_mode),
-        Message::Chat(message::ChatMessage::ToggleFullscreen),
-        Message::Chat(message::ChatMessage::ToggleHalfFullscreen),
+        Message::Chat(Box::new(message::ChatMessage::ToggleFullscreen)),
+        Message::Chat(Box::new(message::ChatMessage::ToggleHalfFullscreen)),
     )
 }
 
 fn panel_message(event: desktop_chat_view::panel::Message) -> Message {
-    Message::Chat(match event {
+    Message::Chat(Box::new(match event {
         desktop_chat_view::panel::Message::ScrollToBottom => message::ChatMessage::ScrollToBottom,
         desktop_chat_view::panel::Message::LocateChatMessageIndex(index) => {
             message::ChatMessage::LocateChatMessageIndex(index)
         }
-    })
+    }))
 }
 fn jump_to_bottom_button(app: &App) -> Element<'_, Message> {
     desktop_chat_view::panel::jump_to_bottom_button(
@@ -247,7 +331,6 @@ fn user_question_nav_overlay<'a>(
     )
     .map(panel_message)
 }
-
 
 #[cfg(test)]
 pub(crate) use desktop_chat_view::panel::rough_message_heights;

@@ -296,8 +296,8 @@ async fn ui_refresh_28_layout_and_interaction() {
     assert!(click(&mut ui, &mut renderer, trace_path.center()).is_empty());
     assert!(key_at(&mut ui, &mut renderer, Named::End).is_empty());
     assert!(matches!(key_at(&mut ui, &mut renderer, Named::Backspace).as_slice(),
-        [Message::Settings(SettingsMessage::ObservabilityRuntimeTracePathChanged(value))]
-        if value == TRACE_PATH.strip_suffix('l').unwrap()));
+        [Message::Settings(__inner)]
+        if matches!(__inner.as_ref(), SettingsMessage::ObservabilityRuntimeTracePathChanged(value) if value == TRACE_PATH.strip_suffix('l').unwrap())));
     let mut selectors = positions
         .focusables
         .iter()
@@ -338,8 +338,8 @@ async fn ui_refresh_28_layout_and_interaction() {
     assert!(key_at(&mut ui, &mut renderer, Named::Enter).is_empty());
     assert!(key_at(&mut ui, &mut renderer, Named::ArrowDown).is_empty());
     assert!(matches!(key_at(&mut ui, &mut renderer, Named::Enter).as_slice(),
-        [Message::Settings(SettingsMessage::ObservabilityBackendChanged(value))]
-        if value == "prometheus"));
+        [Message::Settings(__inner)]
+        if matches!(__inner.as_ref(), SettingsMessage::ObservabilityBackendChanged(value) if value == "prometheus")));
 
     let trace = selectors.next().expect("the trace selector must be keyboard focusable");
     assert_fits(trace, size);
@@ -347,13 +347,13 @@ async fn ui_refresh_28_layout_and_interaction() {
     assert!(click(&mut ui, &mut renderer, trace.center()).is_empty());
     assert!(key_at(&mut ui, &mut renderer, Named::ArrowDown).is_empty());
     assert!(matches!(key_at(&mut ui, &mut renderer, Named::Enter).as_slice(),
-        [Message::Settings(SettingsMessage::ObservabilityRuntimeTraceModeChanged(value))]
-        if value == "full"));
+        [Message::Settings(__inner)]
+        if matches!(__inner.as_ref(), SettingsMessage::ObservabilityRuntimeTraceModeChanged(value) if value == "full")));
     let badge = positions.label("25000");
     let slider = Point::new(badge.x - 40.0, badge.center_y());
     assert!(matches!(click(&mut ui, &mut renderer, slider).as_slice(),
-        [Message::Settings(SettingsMessage::ObservabilityRuntimeTraceMaxEntriesChanged(value))]
-        if *value > 25_000 && *value <= 100_000));
+        [Message::Settings(__inner)]
+        if matches!(__inner.as_ref(), SettingsMessage::ObservabilityRuntimeTraceMaxEntriesChanged(value) if *value > 25_000 && *value <= 100_000)));
     drop(ui);
 
     app.navigation_panels.show_system_settings = true;
@@ -382,8 +382,8 @@ async fn ui_refresh_28_layout_and_interaction() {
         mouse::Cursor::Unavailable,
     );
     assert!(matches!(key_at(&mut ui, &mut renderer, Named::Enter).as_slice(),
-        [Message::Settings(SettingsMessage::ObservabilityBackendChanged(value))]
-        if value == "log"));
+        [Message::Settings(__inner)]
+        if matches!(__inner.as_ref(), SettingsMessage::ObservabilityBackendChanged(value) if value == "log")));
     drop(ui);
 
     app.general_settings.desktop_locale = DesktopLocale::TraditionalChinese;
@@ -418,8 +418,8 @@ async fn ui_refresh_28_layout_and_interaction() {
     let close = Point::new(scroll.x + scroll.width - 14.0, after.label(title).center_y());
     assert!(matches!(
         click(&mut ui, &mut renderer, close).as_slice(),
-        [Message::Settings(SettingsMessage::ObservabilityHelpClose)]
-    ));
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::ObservabilityHelpClose)));
 }
 
 
@@ -496,7 +496,7 @@ async fn help_rollout_20_renders_contextual_help() {
         let toggle = settings.label(tr(locale, "开启运行时 hooks 执行")).center();
         assert!(matches!(
             settings.click(toggle).as_slice(),
-            [Message::Settings(SettingsMessage::Hooks(HooksMessage::EnabledToggled(false)))]
-        ));
+            [Message::Settings(__inner)]
+         if matches!(__inner.as_ref(), SettingsMessage::Hooks(HooksMessage::EnabledToggled(false)))));
     }
 }

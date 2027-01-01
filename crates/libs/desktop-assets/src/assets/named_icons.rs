@@ -1,17 +1,54 @@
 use iced::{Color, widget::image};
-use include_dir::{Dir, include_dir};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, OnceLock};
 
-static NAMED_ICON_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../../assets/icons");
+pub(crate) const NAMED_ICON_IMAGE_CACHE_MAX_ENTRIES: usize = 512;
 
-static NAMED_ICON_IMAGES: Lazy<Mutex<HashMap<String, image::Handle>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+static EMPTY_FONTDB: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
 
-static NAMED_ICON_FAMILY_JSONS: Lazy<HashMap<&'static str, &'static str>> =
-    Lazy::new(|| super::named_icon_generated::NAMED_ICON_FAMILY_JSONS.iter().copied().collect());
+struct BoundedImageCache {
+    entries: HashMap<String, image::Handle>,
+    order: VecDeque<String>,
+    max_entries: usize,
+}
+
+impl BoundedImageCache {
+    fn new(max_entries: usize) -> Self {
+        Self { entries: HashMap::new(), order: VecDeque::new(), max_entries }
+    }
+
+    fn get(&self, key: &str) -> Option<&image::Handle> {
+        self.entries.get(key)
+    }
+
+    fn insert(&mut self, key: String, handle: image::Handle) {
+        if self.entries.contains_key(&key) {
+            self.entries.insert(key, handle);
+            return;
+        }
+        while self.entries.len() >= self.max_entries {
+            if let Some(evicted) = self.order.pop_front() {
+                self.entries.remove(&evicted);
+            } else {
+                self.entries.clear();
+                break;
+            }
+        }
+        self.order.push_back(key.clone());
+        self.entries.insert(key, handle);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+static NAMED_ICON_IMAGES: Lazy<Mutex<BoundedImageCache>> =
+    Lazy::new(|| Mutex::new(BoundedImageCache::new(NAMED_ICON_IMAGE_CACHE_MAX_ENTRIES)));
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct NamedIconFamily {
@@ -73,18 +110,23 @@ fn phosphor_weight_bucket(weight: Option<&serde_json::Value>) -> &'static str {
     }
 }
 
-fn named_icon_svg_text(
+pub(crate) fn embedded_icon_svg_bytes(relative_path: &str) -> Option<&'static [u8]> {
+    let svgs = super::named_icon_generated::NAMED_ICON_SVGS;
+    svgs.binary_search_by_key(&relative_path, |(path, _)| *path).ok().map(|index| svgs[index].1)
+}
+
+pub(crate) fn named_icon_svg_bytes(
     family: &str,
     name: &str,
     weight: Option<&serde_json::Value>,
-) -> Option<&'static str> {
+) -> Option<&'static [u8]> {
     let family = sanitize_icon_token(family)?;
     let name = sanitize_icon_token(name)?;
 
     for candidate in icon_name_candidates(&name) {
         let relative_path = format!("{family}/{candidate}.svg");
-        if let Some(file) = NAMED_ICON_DIR.get_file(&relative_path) {
-            return std::str::from_utf8(file.contents()).ok();
+        if let Some(bytes) = embedded_icon_svg_bytes(&relative_path) {
+            return Some(bytes);
         }
     }
 
@@ -98,12 +140,20 @@ fn named_icon_svg_text(
                 _ => format!("{candidate}.svg"),
             };
             let relative_path = format!("{family}/{bucket}/{filename}");
-            if let Some(file) = NAMED_ICON_DIR.get_file(&relative_path) {
-                return std::str::from_utf8(file.contents()).ok();
+            if let Some(bytes) = embedded_icon_svg_bytes(&relative_path) {
+                return Some(bytes);
             }
         }
     }
     None
+}
+
+fn named_icon_svg_text(
+    family: &str,
+    name: &str,
+    weight: Option<&serde_json::Value>,
+) -> Option<&'static str> {
+    std::str::from_utf8(named_icon_svg_bytes(family, name, weight)?).ok()
 }
 
 pub fn canonical_named_icon_family(family: &str) -> Option<String> {
@@ -153,20 +203,26 @@ fn colorize_icon_svg(svg_text: &str, color: Color) -> String {
     }
 }
 
+fn shared_empty_fontdb() -> Arc<resvg::usvg::fontdb::Database> {
+    Arc::clone(EMPTY_FONTDB.get_or_init(|| Arc::new(resvg::usvg::fontdb::Database::new())))
+}
+
+#[cfg(test)]
+pub(crate) fn shared_empty_fontdb_for_test() -> Arc<resvg::usvg::fontdb::Database> {
+    shared_empty_fontdb()
+}
+
+#[cfg(test)]
+pub(crate) fn named_icon_image_cache_len() -> usize {
+    NAMED_ICON_IMAGES.lock().len()
+}
+
 fn rasterize_svg_to_image_handle(svg_data: &str) -> Option<image::Handle> {
-    use resvg::usvg::{self};
+    use resvg::usvg;
     use tiny_skia::Transform;
 
-    #[cfg(not(target_arch = "wasm32"))]
     let mut opt = usvg::Options::default();
-    #[cfg(target_arch = "wasm32")]
-    let opt = usvg::Options::default();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let mut fontdb = usvg::fontdb::Database::new();
-        fontdb.load_system_fonts();
-        opt.fontdb = std::sync::Arc::new(fontdb);
-    }
+    opt.fontdb = shared_empty_fontdb();
 
     let tree = usvg::Tree::from_str(svg_data, &opt).ok()?;
     let size = tree.size().to_int_size();
@@ -214,7 +270,10 @@ pub fn named_icon_catalog() -> &'static [NamedIconFamily] {
 
 pub fn named_icon_family_json(family: &str) -> Option<&'static str> {
     let family = canonical_named_icon_family(family)?;
-    NAMED_ICON_FAMILY_JSONS.get(family.as_str()).copied()
+    let &(_, start, end) = super::named_icon_generated::NAMED_ICON_FAMILY_RANGES
+        .iter()
+        .find(|(name, _, _)| *name == family.as_str())?;
+    super::named_icon_generated::NAMED_ICON_CATALOG_JSON.get(start..end)
 }
 #[cfg(test)]
 #[path = "named_icons_tests.rs"]

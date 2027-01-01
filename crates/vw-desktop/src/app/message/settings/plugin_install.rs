@@ -3,7 +3,7 @@ use desktop_settings_skills::plugin_install::{Event as E, State, ToastKind};
 use iced::Task;
 pub(crate) fn message(event: E) -> Message { match event {
 
-        other => Message::Settings(S::PluginInstallEffect(other)),
+        other => Message::Settings(Box::new(S::PluginInstallEffect(other))),
     }
 }
 pub(super) fn update(app: &mut App, message_in: S) -> Task<Message> {

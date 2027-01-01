@@ -26,7 +26,9 @@ pub(super) fn open_local_skills(app: &mut App) -> Task<Message> {
     market.installed_open = false;
     market.delete_confirmation_open = false;
     market.tab = PublicSkillTab::LocalSkills;
-    super::open_expert_hub_tab(app);
+    if crate::app::resource_tabs::apps::content_screen(app) != crate::app::Screen::ExpertHub {
+        super::open_expert_hub_tab(app);
+    }
 
     let select = settings::skills::update(
         app,
@@ -59,5 +61,5 @@ pub(crate) fn update(app: &mut App, message: PublicSkillMessage) -> Task<Message
 }
 #[cfg(test)]
 pub(crate) fn selectable_expert_skill(app: &App) -> Result<String, &'static str> {
-    desktop_expert_hub::message::public::selectable_expert_skill(&app.expert_hub.public_market, app.navigation_tabs.project_path.as_deref(), app.navigation_tabs.open_tabs.iter().any(|tab| tab.project_path.as_deref() == app.navigation_tabs.project_path.as_deref() && tab.screen == crate::app::Screen::Project))
+    desktop_expert_hub::message::public::selectable_expert_skill(&app.expert_hub.public_market, app.navigation_tabs.project_path.as_deref(), super::project_chat(app).is_some())
 }

@@ -525,6 +525,13 @@ pub(super) fn update_input(app: &mut App, child: &str, id: Id, input: Input) -> 
         }
         Input::FileSearchInputChanged(_) => state.suggestions.clear_files(),
         Input::FileReferenceHoverChanged(index) => state.suggestions.file_ref_hovered_index = index,
+        Input::OpenFileReference(path) => {
+            return crate::app::message::chat::input::file_search::open_reference(
+                app,
+                path,
+                root.as_deref(),
+            );
+        }
         Input::RemoveFileReference(path) => {
             file_references::remove_file_reference(&mut draft.editor, &path);
             state.suggestions.file_ref_hovered_index = None;

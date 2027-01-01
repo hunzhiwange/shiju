@@ -1236,6 +1236,9 @@ fn draft_view<'a>(i18n: desktop_i18n::I18n, center: &'a Center, draft: &'a Draft
     if editable {
         prompt = prompt.on_action(|action| message(E::EditPrompt(action)));
     }
+    let prompt = desktop_ui_controls::selectable_text::with_text_area_menu(
+        i18n, &draft.prompt, prompt,
+    );
 
     let select_field = |name, options, id: &str, placeholder, draft_field| {
         field(
@@ -1398,10 +1401,10 @@ fn once_view(i18n: desktop_i18n::I18n, draft: &Draft, editable: bool) -> Item<'s
 
 fn cloud_task(work: &Work) -> Message {
     use crate::app::message::view::ViewMessage;
-    Message::View(ViewMessage::OpenUrlExternal(super::api::console_url(
+    Message::View(Box::new(ViewMessage::OpenUrlExternal(super::api::console_url(
         "/tasks",
         Some(("task", &work.task_id)),
-    )))
+    ))))
 }
 
 fn nonempty(value: Option<&str>) -> &str {

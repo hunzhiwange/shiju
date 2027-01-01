@@ -4,7 +4,7 @@ use desktop_settings_mcp::configuration_transfer::{self as transfer, Message as 
 use iced::Task;
 
 pub(crate) fn message(event: Event) -> Message {
-    Message::Settings(SettingsMessage::Mcp(McpMessage::Transfer(event)))
+    Message::Settings(Box::new(SettingsMessage::Mcp(McpMessage::Transfer(event))))
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {

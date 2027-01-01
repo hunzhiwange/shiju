@@ -213,9 +213,38 @@ pub fn collect_agent_subscription_requests<RenderState>(
     requests
 }
 
+// Iced's cosmic-text positions use byte columns, even on wrapped lines.
+pub fn line_starts(body: &str) -> impl Iterator<Item = usize> + '_ {
+    let mut next = 0;
+    std::iter::once(0).chain(std::iter::from_fn(move || {
+        let end = next + body[next..].find(['\r', '\n'])?;
+        let tail = &body[end..];
+        next = end + if tail.starts_with("\r\n") || tail.starts_with("\n\r") { 2 } else { 1 };
+        Some(next)
+    }))
+}
+
+pub fn cursor_byte(body: &str, pos: text_editor::Position) -> usize {
+    line_starts(body).nth(pos.line).unwrap_or(body.len()) + pos.column
+}
+
 impl<R> SessionRuntimeState<R> {
+    pub fn sync_context_positions(&mut self) {
+        if self.tool_selector.has_manual_context_selection() {
+            let body = self.input_editor.text();
+            self.tool_selector.sync_context_positions(
+                &body, cursor_byte(&body, self.input_editor.cursor().position),
+            );
+        }
+    }
+
     pub fn sync_collaboration(&mut self) {
         let body = self.input_editor.text();
+        if self.tool_selector.has_manual_context_selection() {
+            self.tool_selector.sync_context_positions(
+                &body, cursor_byte(&body, self.input_editor.cursor().position),
+            );
+        }
         if body.is_empty() && !self.collaboration.body().is_empty() {
             self.collaboration = Default::default();
         } else if self.collaboration.body() != body {

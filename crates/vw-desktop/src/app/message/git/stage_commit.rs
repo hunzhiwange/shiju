@@ -63,6 +63,8 @@ pub(super) fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Messa
         Effect::RefreshBranches => {
             if source.is_inline() {
                 app.refresh_branches();
+                #[cfg(not(target_arch = "wasm32"))]
+                return crate::app::message::project::helpers::load_missing_project_time(app);
             }
             Task::none()
         }

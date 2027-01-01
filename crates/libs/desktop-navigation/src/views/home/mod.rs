@@ -2,6 +2,7 @@ pub mod common;
 pub mod header;
 pub mod recent;
 
+use desktop_ui_controls::glass::ResolvedGlassTokens;
 use iced::widget::{column, container};
 use iced::{Background, Color, Element, Length, Theme};
 
@@ -11,13 +12,46 @@ pub enum Message {
     Recent(recent::Message),
 }
 
-pub fn view<'a>(state: &recent::State<'a>, scroll_id: iced::widget::Id) -> Element<'a, Message> {
-    let header = header::render(desktop_i18n::I18n::new(state.desktop_locale), scroll_id)
-        .map(Message::Header);
-    let body = recent::render_body(state).map(Message::Recent);
-    container(column![header, body].width(Length::Fill).height(Length::Fill))
-        .style(home_container_style)
-        .into()
+pub fn view<'a, M: 'a>(
+    state: &recent::State<'a>,
+    scroll_id: iced::widget::Id,
+    search: Element<'a, M>,
+    map: fn(Message) -> M,
+) -> Element<'a, M> {
+    view_with_glass(state, scroll_id, search, None, map)
+}
+
+pub fn view_with_glass<'a, M: 'a>(
+    state: &recent::State<'a>,
+    scroll_id: iced::widget::Id,
+    search: Element<'a, M>,
+    glass_tokens: Option<&ResolvedGlassTokens>,
+    map: fn(Message) -> M,
+) -> Element<'a, M> {
+    let header = header::render_with_glass(
+        desktop_i18n::I18n::new(state.desktop_locale),
+        scroll_id,
+        search,
+        glass_tokens,
+        move |event| map(Message::Header(event)),
+    );
+    let body = recent::render_body_with_glass(state, glass_tokens)
+        .map(move |event| map(Message::Recent(event)));
+    let root = container(column![header, body].width(Length::Fill).height(Length::Fill));
+    if let Some(tokens) = glass_tokens {
+        let style = home_container_glass_style(tokens);
+        root.style(move |_| style).into()
+    } else {
+        root.style(home_container_style).into()
+    }
+}
+
+fn home_container_glass_style(tokens: &ResolvedGlassTokens) -> iced::widget::container::Style {
+    iced::widget::container::Style {
+        background: Some(Background::Color(tokens.canvas_bg)),
+        text_color: Some(tokens.text_primary),
+        ..Default::default()
+    }
 }
 
 fn home_container_style(theme: &Theme) -> iced::widget::container::Style {

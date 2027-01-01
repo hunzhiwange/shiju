@@ -1,4 +1,4 @@
-use super::{Event, Project, files, open_project, update};
+use super::{Event, Project, Tab, files, open_project, update};
 use crate::app::App;
 use desktop_file_tree::ProjectMessage;
 use iced_code_editor::Message as EditorMessage;
@@ -10,11 +10,11 @@ fn restored_git_workbench_waits_for_selection_to_load_projects() {
     use gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY as TABS;
 
     let mut app = App::new().0;
-    app.apply_bootstrap_app_config(serde_json::json!({(TABS): [{"id": super::TAB_ID}]}));
+    app.apply_bootstrap_app_config(serde_json::json!({(TABS): [{"id": Tab::Combined.id()}]}));
     assert_eq!(app.navigation_tabs.screen, Screen::Home);
     assert_eq!(app.git_workbench.projects_request, 0);
     assert!(!app.git_workbench.projects_loading);
-    let _ = app.update(Message::View(ViewMessage::TabSelected(super::TAB_ID.into())));
+    let _ = app.update(Message::View(Box::new(ViewMessage::TabSelected(Tab::Combined.id().into()))));
     assert_eq!(app.navigation_tabs.screen, Screen::GitWorkbench);
     assert!(app.git_workbench.projects_loading);
     assert_eq!(app.git_workbench.projects_request, 1);
@@ -30,6 +30,30 @@ fn workbench_app() -> App {
     ];
     let _ = update(&mut app, Event::SelectProject("demo".into()));
     app
+}
+
+#[test]
+fn remote_checkout_refresh_defers_worktrees_until_picker_open() {
+    let mut app = App::new().0;
+    let state = &mut app.git_workbench;
+    state.endpoint = Some(super::GatewayEndpoint::new("remote.invalid", 14682));
+    state.projects = vec![Project {
+        id: "demo".into(),
+        name: "Demo".into(),
+        directory: "/remote/demo".into(),
+    }];
+    state.selected = Some("demo".into());
+    let _ = super::refresh_checkout(state);
+    assert!(state.git.git_changed_files_loading);
+    assert!(!state.git.git_worktree_options_loading);
+    assert!(state.git.git_worktree_options_project_path.is_none());
+
+    let _ = super::update_git(&mut app, super::GitMessage::RefreshWorktreeOptions);
+    assert!(app.git_workbench.git.git_worktree_options_loading);
+    assert_eq!(
+        app.git_workbench.git.git_worktree_options_project_path.as_deref(),
+        Some("/remote/demo")
+    );
 }
 
 fn file_event(app: &mut App, event: files::Event) {
@@ -75,6 +99,86 @@ fn edit_file(app: &mut App, edit: &str) -> (u64, String) {
     let document = app.git_workbench.files.active_preview().unwrap().editor().unwrap();
     assert!(document.dirty);
     (id, document.editor.content())
+}
+
+#[tokio::test]
+async fn workbench_tabs_keep_their_layouts_and_share_unsaved_editors() {
+    use crate::app::Message;
+    use crate::app::message::ViewMessage;
+
+    let mut app = workbench_app();
+    app.preview_state.preview_auto_save_mode = crate::app::PreviewAutoSaveMode::Off;
+    let select = |app: &mut App, tab: Tab| {
+        let _ = app.update(Message::View(Box::new(ViewMessage::TabSelected(tab.id().into()))));
+    };
+    super::open_tab(&mut app, Tab::Combined);
+    file_event(&mut app, files::Event::Tree(ProjectMessage::FileManagerShowChanges(false)));
+    let (id, content) = edit_file(&mut app, "// shared\n");
+    let epoch = app.git_workbench.epoch;
+    app.git_workbench.files.file_filter = "a.rs".into();
+
+    super::open_tab(&mut app, Tab::Changes);
+    assert!(!app.git_workbench.show_editor);
+    assert!(!app.git_workbench.files.show_all_files);
+    assert!(app.git_workbench.files.file_filter.is_empty());
+    let _ = update(&mut app, Event::ToggleSummary);
+    let _ = app.update(Message::View(Box::new(ViewMessage::ToggleGitFilesFloating)));
+    let _ = update(&mut app, Event::ToggleFilePanel);
+    app.layout_drag.git_workbench_file_manager_width = Some(325.0);
+    app.git_workbench.git.git_repository.history = true;
+
+    super::open_tab(&mut app, Tab::Files);
+    assert!(app.git_workbench.show_editor);
+    assert!(app.git_workbench.files.show_all_files);
+    assert!(!app.layout_drag.git_files_floating);
+    assert!(!app.git_workbench.panel_hidden);
+    assert!(app.git_workbench.git.show_git_diff_summary);
+    assert_eq!(app.git_workbench.epoch, epoch);
+    let preview = app.git_workbench.files.active_preview().unwrap();
+    assert_eq!(preview.id, id);
+    assert_eq!(preview.editor().unwrap().editor.content(), content);
+    let changes = super::tabs::Pane::new(&app, Tab::Changes);
+    assert!(!changes.show_editor && !changes.show_all_files);
+    assert!(changes.git.history && !changes.git.show_summary);
+    assert!(changes.layout.hidden && changes.layout.floating);
+    assert_eq!(changes.layout.width, Some(325.0));
+
+    select(&mut app, Tab::Combined);
+    assert!(app.git_workbench.files.show_all_files);
+    assert_eq!(app.git_workbench.files.file_filter, "a.rs");
+    assert_eq!(app.git_workbench.files.previews.len(), 1);
+    assert!(app.git_workbench.files.has_unsaved());
+    select(&mut app, Tab::Changes);
+    assert!(app.git_workbench.panel_hidden);
+    let _ = update(&mut app, Event::ToggleFilePanel);
+    assert!(!app.git_workbench.panel_hidden);
+    assert!(app.layout_drag.git_files_floating);
+    assert!(!app.git_workbench.git.show_git_diff_summary);
+    assert!(app.git_workbench.git.git_repository.history);
+}
+
+#[tokio::test]
+async fn file_actions_navigate_between_standalone_tabs_without_changing_the_combined_tab() {
+    use desktop_editor::preview::message::TabFileAction;
+
+    let mut app = workbench_app();
+    app.git_workbench.repo = Some("/tmp/demo".into());
+    super::open_tab(&mut app, Tab::Files);
+    let id = open_loaded_file(&mut app, "a.rs");
+    file_event(&mut app, files::Event::Tree(ProjectMessage::OpenChangedFile("a.rs".into())));
+    assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some(Tab::Changes.id()));
+    assert!(!app.git_workbench.show_editor);
+    assert_eq!(app.git_workbench.git.git_focused_file.as_deref(), Some("a.rs"));
+
+    let _ = files::preview_diff_file(&mut app, "/tmp/demo/a.rs".into());
+    file_event(&mut app, files::Event::PreviewFileAction(id, TabFileAction::RevealInFileTree));
+    assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some(Tab::Files.id()));
+    assert!(app.git_workbench.files.show_all_files);
+    let _ = update(&mut app, Event::SelectProject("other".into()));
+    assert!(app.git_workbench.show_editor && app.git_workbench.files.show_all_files);
+    super::open_tab(&mut app, Tab::Combined);
+    let _ = update(&mut app, Event::SelectProject("demo".into()));
+    assert!(!app.git_workbench.show_editor && !app.git_workbench.files.show_all_files);
 }
 
 #[tokio::test]
@@ -219,7 +323,8 @@ async fn showing_changes_reloads_both_sides_of_external_directory_rename() {
     while let Some(task) = tasks.pop() {
         let Some(mut stream) = iced_runtime::task::into_stream(task) else { continue };
         while let Some(action) = stream.next().await {
-            if let iced_runtime::Action::Output(Message::GitWorkbench(Event::Git(epoch, msg))) = action
+            if let iced_runtime::Action::Output(Message::GitWorkbench(wb)) = action
+                && let Event::Git(epoch, msg) = *wb
                 && !matches!(*msg, GitMessage::RefreshRepository)
             {
                 tasks.push(update(&mut app, Event::Git(epoch, msg)));
@@ -233,4 +338,35 @@ async fn showing_changes_reloads_both_sides_of_external_directory_rename() {
         let meta = git.git_diff_file_metas.iter().find(|meta| meta.path == path).unwrap();
         assert_eq!((meta.insertions, meta.deletions), counts);
     }
+}
+
+#[test]
+fn project_workspaces_evicts_least_recently_used_beyond_capacity() {
+    let mut app = App::new().0;
+    app.git_workbench.endpoint = Some(crate::app::config::gateway_client_endpoint());
+    let total = super::MAX_PROJECT_WORKSPACES + 4;
+    app.git_workbench.projects = (0..total)
+        .map(|i| Project {
+            id: format!("p-{i}"),
+            name: format!("Project {i}"),
+            directory: format!("/tmp/git-lru-{i}"),
+        })
+        .collect();
+
+    for i in 0..total {
+        let _ = update(&mut app, Event::SelectProject(format!("p-{i}")));
+        if i == 2 {
+            // Re-visit p-0 so p-1 becomes the oldest parked workspace.
+            let _ = update(&mut app, Event::SelectProject("p-0".into()));
+            let _ = update(&mut app, Event::SelectProject("p-2".into()));
+        }
+    }
+
+    assert!(app.git_workbench.project_workspaces.len() <= super::MAX_PROJECT_WORKSPACES);
+    assert!(!app.git_workbench.project_workspaces.contains_key("/tmp/git-lru-1"));
+    assert!(
+        app.git_workbench
+            .project_workspaces
+            .contains_key(&format!("/tmp/git-lru-{}", total - 2))
+    );
 }

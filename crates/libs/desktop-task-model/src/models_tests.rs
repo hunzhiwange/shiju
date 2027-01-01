@@ -402,7 +402,7 @@ fn task_import_json_maps_optional_fields_and_rejects_invalid_shapes() {
                 "acp_agent": " codex ",
                 "reasoning_effort": " HIGH "
             },
-            {"priority": 4294967296, "prompt": 3, "reasoning_effort": null}
+            {"priority": null, "prompt": null, "reasoning_effort": null}
         ]"#,
     )
     .expect("valid JSON array should import");
@@ -438,7 +438,7 @@ fn task_import_delimited_content_supports_localized_headers_and_reports_missing_
     use vw_api_chat_identity::ReasoningEffortDto;
 
     let records = super::parse_task_import_content(
-        "优先级\t提示词\t模型\t代理\t智能体\t推理强度\n12\t 写测试 \t auto \t main \t codex \t low \t no\n\ninvalid\t second ",
+        "优先级\t提示词\t模型\t代理\t智能体\t推理强度\n12\t 写测试 \t auto \t main \t codex \t low \n\n\t second ",
     )
     .expect("localized TSV should import");
 
@@ -633,5 +633,39 @@ fn acp_native_07_delimited_import_preserves_typed_values() {
     for content in [csv, tsv] {
         let row = super::parse_task_import_content(&content).unwrap().remove(0);
         assert_eq!(row.acp_native_selection, Some(Some(serde_json::from_str(selection).unwrap())));
+    }
+}
+
+#[test]
+fn task_import_reports_invalid_values_instead_of_truncating_or_defaulting() {
+    for (input, field) in [
+        (r#"[{"title":"ok"},{"priority":4294967296}]"#, "优先级"),
+        (r#"[{},{"prompt":3}]"#, "prompt"),
+        ("prompt,priority\none,2\ntwo,invalid", "优先级"),
+        ("prompt\none\ntwo,extra", "多余"),
+        ("prompt,task_type\none,task\ntwo,missing", "task_type"),
+        (r#"[{},{"prioroty":2}]"#, "prioroty"),
+    ] {
+        let error = super::parse_task_import_content(input).unwrap_err();
+        assert!(error.contains("第 2 项") && error.contains(field), "{error}");
+    }
+    let error = super::parse_task_import_content("[{\"title\":}]").unwrap_err();
+    assert!(error.contains("JSON") && error.contains("列"));
+}
+
+#[test]
+fn task_import_reads_localized_types_bom_and_multiline_spreadsheet_cells() {
+    let csv = "\u{feff}任务名称,任务类型,提示词\r\n登录,需求,\"a,b\r\nc\"\"d\"\r\n测试,,next";
+    let records = super::parse_task_import_content(csv).unwrap();
+    assert_eq!(records[0].prompt, "a,b\r\nc\"d");
+    assert_eq!(records[0].task_type, super::TaskType::Requirement);
+    assert_eq!(records[1].task_type, super::TaskType::Task);
+    let pending = super::remaining_import(csv, 1).unwrap();
+    assert_eq!(super::parse_task_import_content(&pending).unwrap(), records[1..]);
+    for kind in super::TaskType::ALL {
+        for name in [kind.as_str(), super::task_type_source(kind)] {
+            let tsv = format!("title\ttask_type\nexample\t{name}");
+            assert_eq!(super::parse_task_import_content(&tsv).unwrap()[0].task_type, kind);
+        }
     }
 }

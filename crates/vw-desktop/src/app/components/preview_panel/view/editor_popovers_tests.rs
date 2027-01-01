@@ -125,14 +125,14 @@ async fn ecp01_opening_popover_preserves_editor_bounds() {
             assert!(
                 messages.iter().any(|msg| matches!(
                     msg,
-                    crate::app::Message::Editor(EditorMessage::ClosePopover)
-                )),
+                    crate::app::Message::Editor(__inner)
+                 if matches!(__inner.as_ref(), EditorMessage::ClosePopover))),
                 "{messages:?}"
             );
             assert!(!messages.iter().any(|msg| matches!(
                 msg,
-                crate::app::Message::Preview(crate::app::message::PreviewMessage::EditorEvent(_))
-            )));
+                crate::app::Message::Preview(__inner)
+             if matches!(__inner.as_ref(), crate::app::message::PreviewMessage::EditorEvent(_)))));
         }
         let _ = editor::update(&mut app, EditorMessage::ClosePopover);
     }

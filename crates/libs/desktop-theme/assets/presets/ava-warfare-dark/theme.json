@@ -1,0 +1,51 @@
+{
+  "id": "ava-warfare-dark",
+  "name": "战地之王 暗钢护送",
+  "tagline": "夜幕下的广场战车攻防，顶栏显示模拟护送进度。",
+  "palette": {
+    "background": "#0d1311",
+    "text": "#e7f0ea",
+    "primary": "#52b874",
+    "success": "#48c778",
+    "warning": "#e3a842",
+    "danger": "#e85a4f"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp",
+    "sidebar_bg": "sidebar_bg.webp"
+  },
+  "appearance": {
+    "panel_bg": "#111916",
+    "panel_border": "#294235",
+    "input_bg": "#141f1b",
+    "input_border": "#315241",
+    "input_text": "#e7f0ea",
+    "button_bg": "#2c7346",
+    "button_text": "#ffffff",
+    "radius_px": 4,
+    "panel_alpha": 216,
+    "chat_header_alpha": 138,
+    "chat_body_alpha": 172,
+    "chat_input_alpha": 224,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 54,
+    "hairline_alpha": 11,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 132,
+    "topbar_alpha": 214,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

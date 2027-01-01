@@ -34,6 +34,7 @@ pub fn fields<'a>(
     if enabled {
         editor = editor.on_action(move |action| event(Field::Toml(action)));
     }
+    let editor = desktop_ui_controls::selectable_text::with_config_editor_menu(i18n, &draft.toml, editor);
     let heading = help.group(i18n.__("Codex 配置 · config.toml"), i18n.__("编辑供应商选路与模型字段。"));
     let mut fields = column![editor].spacing(10);
     if draft.has_saved_key {

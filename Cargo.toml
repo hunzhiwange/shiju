@@ -536,6 +536,7 @@ exclude = [
 resolver = "3"
 
 [workspace.dependencies]
+image = { version = "0.25.9", default-features = false, features = ["png", "jpeg", "webp", "gif", "ico", "bmp"] }
 serde_yaml = { package = "yaml_serde", version = "0.10.7" }
 # Preserve checked SQLite conversions for u64 and usize across native crates.
 rusqlite = { version = "0.41.1", features = ["fallible_uint"] }

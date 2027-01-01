@@ -44,8 +44,8 @@ mod help_rollout {
         let continued = iced::Point::new(toggle.x + toggle.width + 32.0, toggle.center().y);
         assert!(matches!(
             click(ui, renderer, continued).as_slice(),
-            [Message::TaskBoard(TaskBoardMessage::ToggleCloseAfterCreate(_))]
-        ));
+            [Message::TaskBoard(__inner)]
+         if matches!(__inner.as_ref(), TaskBoardMessage::ToggleCloseAfterCreate(_))));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -87,11 +87,11 @@ mod help_rollout {
             assert!(!bounds.labels.iter().any(|(label, _)| label == i18n.__("生成草稿")));
             let messages = click(&mut ui, &mut renderer, toggle.center());
             drop(ui);
-            let [
-                Message::TaskBoard(
-                    message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UseAgent(true))),
-                ),
-            ] = messages.as_slice()
+            let [Message::TaskBoard(board)] = messages.as_slice() else {
+                panic!("creation mode button did not switch to agent");
+            };
+            let message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UseAgent(true))) =
+                board.as_ref()
             else {
                 panic!("creation mode button did not switch to agent");
             };
@@ -109,10 +109,10 @@ mod help_rollout {
             assert!(add.x < tools.x && tools.x < skills.x);
             assert!(matches!(
                 click(&mut ui, &mut renderer, add.center()).as_slice(),
-                [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::Reference(
+                [Message::TaskBoard(__inner)]
+             if matches!(__inner.as_ref(), TaskBoardMessage::Creation(Event::Ai(AiEvent::Reference(
                     AiReferenceAction::Open(ReferencePicker::Categories(None))
-                ))))]
-            ));
+                ))))));
             assert!(markdown.y + markdown.height <= prompt.y);
             assert!(prompt.y + prompt.height <= project.y);
             let toggle = locate(&bounds.labels, i18n.__("切换到手动"));
@@ -120,11 +120,11 @@ mod help_rollout {
             assert_creation_mode_precedes_continue(&mut ui, &mut renderer, toggle);
             let messages = click(&mut ui, &mut renderer, toggle.center());
             drop(ui);
-            let [
-                Message::TaskBoard(
-                    message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UseAgent(false))),
-                ),
-            ] = messages.as_slice()
+            let [Message::TaskBoard(board)] = messages.as_slice() else {
+                panic!("creation mode button did not switch to manual");
+            };
+            let message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UseAgent(false))) =
+                board.as_ref()
             else {
                 panic!("creation mode button did not switch to manual");
             };
@@ -154,11 +154,11 @@ mod help_rollout {
         assert!(prompt.y + prompt.height <= skill.y);
         let messages = click(&mut ui, &mut renderer, skill.center());
         drop(ui);
-        let [
-            Message::TaskBoard(
-                message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(true))),
-            ),
-        ] = messages.as_slice()
+        let [Message::TaskBoard(board)] = messages.as_slice() else {
+            panic!("plan icon did not select the skill");
+        };
+        let message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(true))) =
+            board.as_ref()
         else {
             panic!("plan icon did not select the skill");
         };
@@ -168,20 +168,21 @@ mod help_rollout {
         let skill = focus_bounds(&mut ui, &renderer, skill_id);
         assert!(matches!(
             click(&mut ui, &mut renderer, skill.center()).as_slice(),
-            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(
+            [Message::TaskBoard(__inner)]
+         if matches!(__inner.as_ref(), TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(
                 false
-            ))))]
-        ));
+            ))))));
         let bounds = geometry(&mut ui, &renderer);
         let trigger = locate(&bounds.labels, i18n.__("选择模型"));
         let messages = click(&mut ui, &mut renderer, trigger.center());
         drop(ui);
-        let [
-            Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(Action::Open)))),
-        ] = messages.as_slice()
-        else {
+        let [Message::TaskBoard(board)] = messages.as_slice() else {
             panic!("model trigger did not open");
         };
+        assert!(matches!(
+            board.as_ref(),
+            TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(Action::Open)))
+        ));
         let _ = crate::app::message::task_board::update(
             &mut app,
             TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(Action::Open))),
@@ -191,13 +192,12 @@ mod help_rollout {
         let model = locate(&bounds.labels, "Fixture model");
         let messages = click(&mut ui, &mut renderer, model.center());
         drop(ui);
-        let [
-            Message::TaskBoard(
-                message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(Action::Model {
-                    ..
-                }))),
-            ),
-        ] = messages.as_slice()
+        let [Message::TaskBoard(board)] = messages.as_slice() else {
+            panic!("client model was not selectable");
+        };
+        let message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(Action::Model {
+            ..
+        }))) = board.as_ref()
         else {
             panic!("client model was not selectable");
         };
@@ -237,16 +237,16 @@ mod help_rollout {
         );
         assert!(!messages.iter().any(|message| matches!(
             message,
-            Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(
+            Message::TaskBoard(__inner)
+         if matches!(__inner.as_ref(), TaskBoardMessage::Creation(Event::Ai(
                 AiEvent::Generate | AiEvent::Confirm
-            )))
-        )));
+            ))))));
         assert!(matches!(
             key(&mut ui, &mut renderer, Key::Named(Named::Escape), None).as_slice(),
-            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(
+            [Message::TaskBoard(__inner)]
+         if matches!(__inner.as_ref(), TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(
                 Action::Close
-            ))))]
-        ));
+            ))))));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -302,8 +302,8 @@ mod help_rollout {
         let confirm = locate(&bounds.labels, i18n.__("确认创建"));
         assert!(matches!(
             click(&mut ui, &mut renderer, confirm.center()).as_slice(),
-            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::Confirm)))]
-        ));
+            [Message::TaskBoard(__inner)]
+         if matches!(__inner.as_ref(), TaskBoardMessage::Creation(Event::Ai(AiEvent::Confirm)))));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -336,8 +336,8 @@ mod help_rollout {
         let attach = focus_bounds(&mut ui, &renderer, ATTACHMENT_BUTTON_ID);
         assert!(matches!(
             click(&mut ui, &mut renderer, attach.center()).as_slice(),
-            [Message::TaskBoard(TaskBoardMessage::Creation(Event::PickAttachments))]
-        ));
+            [Message::TaskBoard(__inner)]
+         if matches!(__inner.as_ref(), TaskBoardMessage::Creation(Event::PickAttachments))));
 
         let prompt = focus_bounds(&mut ui, &renderer, FORM_PROMPT_EDITOR_ID);
         let _ = click(&mut ui, &mut renderer, prompt.center());
@@ -360,8 +360,8 @@ mod help_rollout {
         );
         assert!(matches!(
             paste_messages.as_slice(),
-            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Paste))]
-        ));
+            [Message::TaskBoard(__inner)]
+         if matches!(__inner.as_ref(), TaskBoardMessage::Creation(Event::Paste))));
 
         let bounds = geometry(&mut ui, &renderer);
         let chip = locate(&bounds.labels, "screenshot.png");
@@ -393,26 +393,28 @@ mod help_rollout {
             assert!(matches!(
                 click(&mut ui, &mut renderer, locate(&bounds.labels, i18n.__("创建任务")).center())
                     .as_slice(),
-                [Message::TaskBoard(TaskBoardMessage::CreateTaskSubmitted)]
-            ));
+                [Message::TaskBoard(__inner)]
+             if matches!(__inner.as_ref(), TaskBoardMessage::CreateTaskSubmitted)));
             assert!(matches!(
                 click(&mut ui, &mut renderer, locate(&bounds.labels, i18n.__("取消")).center())
                     .as_slice(),
-                [Message::TaskBoard(TaskBoardMessage::CreateTaskCancelled)]
-            ));
+                [Message::TaskBoard(__inner)]
+             if matches!(__inner.as_ref(), TaskBoardMessage::CreateTaskCancelled)));
             drop(ui);
 
             app.task_board.task_board_is_import_mode = true;
+            app.task_board.task_board_import_editor =
+                iced::widget::text_editor::Content::with_text("prompt\nexample");
             let mut ui = scene(app.view(), &mut renderer, size);
             let bounds = geometry(&mut ui, &renderer);
             assert!(bounds.labels.iter().any(|(label, _)| {
-                label.contains("priority, prompt") && label.contains("CSV/TSV")
+                label.contains("task_type") && label.contains("prompt")
             }));
             assert!(matches!(
                 click(&mut ui, &mut renderer, locate(&bounds.labels, i18n.__("导入任务")).center())
                     .as_slice(),
-                [Message::TaskBoard(TaskBoardMessage::ImportTasksSubmitted)]
-            ));
+                [Message::TaskBoard(__inner)]
+             if matches!(__inner.as_ref(), TaskBoardMessage::ImportTasksSubmitted)));
             drop(ui);
 
             app.task_board.task_board_create_modal_open = false;
@@ -445,12 +447,12 @@ mod help_rollout {
             };
             assert!(matches!(
                 click_label(&mut ui, &mut renderer, "保存修改").as_slice(),
-                [Message::TaskBoard(TaskBoardMessage::SaveEditingTask)]
-            ));
+                [Message::TaskBoard(__inner)]
+             if matches!(__inner.as_ref(), TaskBoardMessage::SaveEditingTask)));
             assert!(matches!(
                 click_label(&mut ui, &mut renderer, "取消").as_slice(),
-                [Message::TaskBoard(TaskBoardMessage::CloseTaskLogs)]
-            ));
+                [Message::TaskBoard(__inner)]
+             if matches!(__inner.as_ref(), TaskBoardMessage::CloseTaskLogs)));
         }
     }
 
@@ -506,17 +508,16 @@ mod help_rollout {
             );
             assert!(matches!(
                 click_messages.as_slice(),
-                [Message::Chat(ChatMessage::InputAreaDragDrop)]
-            ));
+                [Message::Chat(__inner)]
+             if matches!(__inner.as_ref(), ChatMessage::InputAreaDragDrop)));
             assert!(matches!(
                 click(&mut ui, &mut renderer, input.bounds().center()).as_slice(),
-                [Message::Chat(ChatMessage::InputAreaDragDrop)]
-            ));
+                [Message::Chat(__inner)]
+             if matches!(__inner.as_ref(), ChatMessage::InputAreaDragDrop)));
             assert!(matches!(
                 key(&mut ui, &mut renderer, Key::Character("9".into()), Some("9")).as_slice(),
-                [Message::Chat(ChatMessage::TaskModePriorityChanged(value))]
-                    if value.len() == 4 && value.contains('9')
-            ));
+                [Message::Chat(__inner)]
+                    if matches!(__inner.as_ref(), ChatMessage::TaskModePriorityChanged(value) if value.len() == 4 && value.contains('9'))));
         }
     }
 }

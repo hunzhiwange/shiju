@@ -4,10 +4,10 @@ use desktop_settings_agents::dialogue_flow_message::Message as Local;
 use desktop_settings_agents::dialogue_flow_inputs::View;
 use iced::Element;
 fn map(message: Local) -> Message { match message {
-        Local::DialogueFlowExpandEditToolSectionToggled(a) => Message::Settings(SettingsMessage::DialogueFlowExpandEditToolSectionToggled(a)),
-        Local::DialogueFlowExpandShellToolSectionToggled(a) => Message::Settings(SettingsMessage::DialogueFlowExpandShellToolSectionToggled(a)),
-        Local::DialogueFlowShowReasoningSummaryToggled(a) => Message::Settings(SettingsMessage::DialogueFlowShowReasoningSummaryToggled(a)),
-Local::None => Message::None, Local::CopyCode(value) => Message::CopyCode(value), Local::OpenUrlExternal(value) => Message::View(crate::app::message::ViewMessage::OpenUrlExternal(value)), Local::AppendText(value) => Message::Chat(crate::app::message::ChatMessage::AppendText(value)),
+        Local::DialogueFlowExpandEditToolSectionToggled(a) => Message::Settings(Box::new(SettingsMessage::DialogueFlowExpandEditToolSectionToggled(a))),
+        Local::DialogueFlowExpandShellToolSectionToggled(a) => Message::Settings(Box::new(SettingsMessage::DialogueFlowExpandShellToolSectionToggled(a))),
+        Local::DialogueFlowShowReasoningSummaryToggled(a) => Message::Settings(Box::new(SettingsMessage::DialogueFlowShowReasoningSummaryToggled(a))),
+Local::None => Message::None, Local::CopyCode(value) => Message::CopyCode(value), Local::OpenUrlExternal(value) => Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(value))), Local::AppendText(value) => Message::Chat(Box::new(crate::app::message::ChatMessage::AppendText(value))),
 }}
 fn inputs(app: &App) -> View<'_> {
     let settings = &app.general_settings;
@@ -28,12 +28,16 @@ fn inputs(app: &App) -> View<'_> {
             )
             .map(|message| match message {
                 Message::CopyCode(text) => Local::CopyCode(text),
-                Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url)) => {
-                    Local::OpenUrlExternal(url)
-                }
-                Message::Chat(crate::app::message::ChatMessage::AppendText(text)) => {
-                    Local::AppendText(text)
-                }
+                Message::View(view) => match *view {
+                    crate::app::message::ViewMessage::OpenUrlExternal(url) => {
+                        Local::OpenUrlExternal(url)
+                    }
+                    _ => Local::None,
+                },
+                Message::Chat(chat) => match *chat {
+                    crate::app::message::ChatMessage::AppendText(text) => Local::AppendText(text),
+                    _ => Local::None,
+                },
                 _ => Local::None,
             })
         },

@@ -23,6 +23,9 @@ pub fn view<'a>(input: Input<'a>, entry: &'a DelegateAgentSettingsEntry) -> Elem
         .height(Length::Fixed(260.0))
         .padding(SETTINGS_CONTROL_PADDING)
         .style(editor_style);
+    let system_prompt_editor = desktop_ui_controls::selectable_text::with_text_area_menu(
+        i18n, &entry.system_prompt_editor, system_prompt_editor,
+    );
 
     settings_group_card(
         column![

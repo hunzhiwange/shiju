@@ -56,7 +56,7 @@ impl Page {
             if !tabs.open_tabs.iter().any(|tab| tab.id == id && tab.screen == tabs.screen) {
                 return None;
             }
-            if tabs.screen == Screen::TaskBoard {
+            if app.task_board_active() {
                 return task_board::HistoryPage::current(app).map(Self::TaskBoard);
             }
             Some(Self::Tab(tabs.screen, id.to_owned(), Subpage::current(app, tabs.screen)))
@@ -227,7 +227,12 @@ pub(crate) fn can_navigate(
 ) -> bool {
     let active_window_id = app.main_windows.active_id().or(app.main_window_id);
     window.is_none_or(|id| active_window_id == Some(id))
-        && !app.shutdown_requested
+        && navigation_allowed(app)
+        && app.page_history.destination(app, direction).is_some()
+}
+
+pub(crate) fn navigation_allowed(app: &App) -> bool {
+    !app.shutdown_requested
         && !app.mobile_layout.drawer_open
         && !app.mobile_layout.mine_open
         && !app.navigation_panels.show_about_modal
@@ -247,7 +252,6 @@ pub(crate) fn can_navigate(
         && !app.search.show_search_overlay
         && !task_board::history_navigation_blocked(app)
         && !subpage::blocked(app)
-        && app.page_history.destination(app, direction).is_some()
 }
 
 pub(crate) fn navigate(app: &mut App, direction: HistoryDirection) -> Task<Message> {
@@ -365,7 +369,7 @@ fn history_button(
             style
         })
         .on_press_maybe(
-            enabled.then_some(Message::View(ViewMessage::NavigateHistory(direction, None))),
+            enabled.then_some(Message::View(Box::new(ViewMessage::NavigateHistory(direction, None)))),
         );
     let shortcut =
         container(text(shortcut).size(12)).padding([2, 6]).style(|theme: &iced::Theme| {

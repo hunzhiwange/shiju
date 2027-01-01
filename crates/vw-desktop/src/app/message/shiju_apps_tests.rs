@@ -25,7 +25,7 @@ fn shiju_apps_open_loads_mine_through_gateway() {
     let (mut app, _) = App::new();
     app.account.replace_repository(repository("account-secret", "company-1"));
 
-    let _task = app.update(Message::ShijuApps(ShijuAppsMessage::Open));
+    let _task = app.update(Message::ShijuApps(Box::new(ShijuAppsMessage::Open)));
 
     assert_eq!(app.navigation_tabs.screen, Screen::ShijuApps);
     assert_eq!(app.shiju_apps.tab, ShijuAppsTab::Mine);

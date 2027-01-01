@@ -147,7 +147,7 @@ pub(super) fn view<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         .show(shown)
         .global_anchor(anchor)
         .within_window()
-        .close_on_target_click(true)
+        .context_menu()
         .gap(2.0)
         .on_close(M::from(TaskBoardMessage::ContextMenuClosed))
         .into()

@@ -75,7 +75,7 @@ impl Harness {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Ui(AppMessage::ProjectWorktrees(message)) => {
-                let _ = crate::app::message::project_worktrees::update(&mut self.app, message);
+                let _ = crate::app::message::project_worktrees::update(&mut self.app, *message);
             }
             Message::Ui(_) => {}
             Message::Opened(id) => {
@@ -119,7 +119,7 @@ impl Harness {
             desktop_i18n::I18n::new(self.app.general_settings.desktop_locale),
             crate::app::config::is_native_loopback_gateway(&crate::app::gateway_client_endpoint()),
             self.case,
-        ).map(|event| Message::Ui(AppMessage::ProjectWorktrees(event)))
+        ).map(|event| Message::Ui(AppMessage::ProjectWorktrees(Box::new(event))))
     }
 
     fn theme(&self) -> Theme {

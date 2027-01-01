@@ -102,6 +102,7 @@ pub fn build_knowledge_visual_section<'a>(
         build_editor_field(
             "Reranking Model YAML",
             build_embedded_text_editor(
+                i18n,
                 reranking_model_editor,
                 i18n.__("输入 reranking_model YAML map"),
                 WorkflowMessage::NodeEditorKnowledgeRerankingModelAction,
@@ -119,6 +120,7 @@ pub fn build_knowledge_visual_section<'a>(
         build_editor_field(
             "Metadata Model Config YAML",
             build_embedded_text_editor(
+                i18n,
                 metadata_model_config_editor,
                 i18n.__("输入 metadata_model_config YAML map"),
                 WorkflowMessage::NodeEditorKnowledgeMetadataModelConfigAction,
@@ -271,6 +273,7 @@ pub fn build_tool_visual_section<'a>(
         build_editor_field_validated(
             "Tool Parameters YAML",
             build_embedded_text_editor(
+                i18n,
                 tool_parameters_editor,
                 i18n.__("输入 tool_parameters YAML map"),
                 WorkflowMessage::NodeEditorToolParametersAction,
@@ -281,6 +284,7 @@ pub fn build_tool_visual_section<'a>(
         build_editor_field_validated(
             "Tool Configurations YAML",
             build_embedded_text_editor(
+                i18n,
                 tool_configurations_editor,
                 i18n.__("输入 tool_configurations YAML map"),
                 WorkflowMessage::NodeEditorToolConfigurationsAction,
@@ -357,6 +361,7 @@ pub fn build_agent_visual_section<'a>(
         build_editor_field_validated(
             i18n.__("输出结构 YAML"),
             build_embedded_text_editor(
+                i18n,
                 output_schema_editor,
                 i18n.__("输入 output_schema YAML map"),
                 WorkflowMessage::NodeEditorAgentOutputSchemaAction,
@@ -367,6 +372,7 @@ pub fn build_agent_visual_section<'a>(
         build_editor_field_validated(
             i18n.__("Agent 参数 YAML"),
             build_embedded_text_editor(
+                i18n,
                 parameters_editor,
                 i18n.__("输入 agent_parameters YAML map"),
                 WorkflowMessage::NodeEditorAgentParametersAction,
@@ -399,6 +405,7 @@ pub fn build_agent_visual_section<'a>(
         build_editor_field(
             "Memory Prompt",
             build_embedded_text_editor(
+                i18n,
                 memory_prompt_editor,
                 i18n.__("输入 memory.query_prompt_template"),
                 WorkflowMessage::NodeEditorAgentMemoryPromptAction,

@@ -191,12 +191,12 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             Some(iced::Task::perform(
                 async move { batch::execute(operation).await.map(|_| ()) },
                 move |result| {
-                    Message::Project(ProjectMessage::FileTreeCreateCompleted {
+                    Message::Project(Box::new(ProjectMessage::FileTreeCreateCompleted {
                         project_path: root.clone(),
                         path: path.clone(),
                         kind: kind.clone(),
                         result,
-                    })
+                    }))
                 },
             ))
         }
@@ -280,11 +280,11 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         .map(|_| new_path)
                 },
                 move |result| {
-                    Message::Project(ProjectMessage::FileTreeRenameCompleted {
+                    Message::Project(Box::new(ProjectMessage::FileTreeRenameCompleted {
                         project_path: project_path.clone(),
                         old_path: old_path.clone(),
                         result,
-                    })
+                    }))
                 },
             ))
         }
@@ -363,14 +363,14 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     return Some(iced::widget::operation::focus(CREATE_INPUT_ID));
                 }
                 FileTreeAction::Open => {
-                    return Some(iced::Task::done(Message::Preview(
+                    return Some(iced::Task::done(Message::Preview(Box::new(
                         crate::app::message::PreviewMessage::Open(path),
-                    )));
+                    ))));
                 }
                 FileTreeAction::RevealInFinder => {
-                    return Some(iced::Task::done(Message::View(
+                    return Some(iced::Task::done(Message::View(Box::new(
                         crate::app::message::ViewMessage::OpenPathInFinder(path),
-                    )));
+                    ))));
                 }
                 FileTreeAction::OpenInTerminal => {
                     #[cfg(not(target_arch = "wasm32"))]

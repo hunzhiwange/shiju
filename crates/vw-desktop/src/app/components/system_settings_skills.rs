@@ -13,17 +13,17 @@ use iced::Element;
 
 fn page_message(event: desktop_settings_skills::page::Message) -> Message {
     use desktop_settings_skills::page::Message as Ui;
-    Message::Settings(match event {
+    Message::Settings(Box::new(match event {
         Ui::HelpOpen => message::SettingsMessage::SkillsHelpOpen,
         #[cfg(not(target_arch = "wasm32"))]
-        Ui::OpenSkillList => return Message::SkillHub(message::SkillHubMessage::OpenShijuSkills),
+        Ui::OpenSkillList => return Message::SkillHub(Box::new(message::SkillHubMessage::OpenShijuSkills)),
         Ui::None => return Message::None,
         Ui::CopyText(text) => return Message::CopyCode(text),
         Ui::SkillsTabChanged(v) => message::SettingsMessage::SkillsTabChanged(v),
         Ui::SkillsProjectAutoLoadToggled(v) => {
             message::SettingsMessage::SkillsProjectAutoLoadToggled(v)
         }
-    })
+    }))
 }
 fn config_context(app: &App) -> desktop_settings_skills::page::ConfigContext<'_> {
     let s = &app.skills_settings;
@@ -62,15 +62,15 @@ pub fn view_overlays<'a>(app: &'a App, dialog: Element<'a, Message>) -> Element<
 pub(super) fn open_message() -> Message {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        Message::SkillHub(message::SkillHubMessage::OpenLocalSkills)
+        Message::SkillHub(Box::new(message::SkillHubMessage::OpenLocalSkills))
     }
     #[cfg(target_arch = "wasm32")]
     {
         use desktop_settings_shell::search::SystemSettingsSearchTarget;
         use desktop_ui_controls::settings_navigation::ThirdPartyPage;
-        Message::View(message::ViewMessage::OpenSystemSettingsTarget(
+        Message::View(Box::new(message::ViewMessage::OpenSystemSettingsTarget(
             SystemSettingsSearchTarget::ThirdParty(ThirdPartyPage::Skills),
-        ))
+        )))
     }
 }
 
@@ -80,7 +80,7 @@ pub(crate) fn is_visible(app: &App) -> bool {
 
     let market = &app.expert_hub.public_market;
     !app.navigation_panels.show_system_settings
-        && app.navigation_tabs.screen == crate::app::Screen::ExpertHub
+        && crate::app::resource_tabs::apps::content_screen(app) == crate::app::Screen::ExpertHub
         && app.expert_hub.section == ExpertHubSection::Skills
         && market.tab == PublicSkillTab::LocalSkills
         && !market.installed_open

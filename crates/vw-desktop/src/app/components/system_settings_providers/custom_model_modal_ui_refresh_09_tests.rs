@@ -56,7 +56,7 @@ fn view(app: &App) -> Element<'_, Message> {
     let background = button("Underlying settings")
         .width(Length::Fill)
         .height(Length::Fill)
-        .on_press(Message::Settings(SettingsMessage::ProvidersRefresh));
+        .on_press(Message::Settings(Box::new(SettingsMessage::ProvidersRefresh)));
     view_overlays(app, custom_provider::view_overlays(app, background.into()))
 }
 
@@ -299,8 +299,7 @@ async fn settings_help_gap_03_provider_id_and_account_auth() {
                     } else {
                         assert!(matches!(
                             changes.as_slice(),
-                            [Message::Settings(SettingsMessage::CustomProviderIdChanged(value))] if value == "fixture-new"
-                        ));
+                            [Message::Settings(__inner)] if matches!(__inner.as_ref(), SettingsMessage::CustomProviderIdChanged(value) if value == "fixture-new")));
                     }
                 }
             }
@@ -330,7 +329,7 @@ async fn settings_help_gap_03_model_limits_and_modalities() {
 
     let mut renderer = renderer().await;
     let mut app = settings_help_fixture();
-    apply(&mut app, vec![Message::Settings(SettingsMessage::CustomProviderModelOpen(Some(0)))]);
+    apply(&mut app, vec![Message::Settings(Box::new(SettingsMessage::CustomProviderModelOpen(Some(0))))]);
     for (locale, theme) in [
         (DesktopLocale::English, Theme::Dark),
         (DesktopLocale::SimplifiedChinese, Theme::Light),
@@ -353,8 +352,7 @@ async fn settings_help_gap_03_model_limits_and_modalities() {
                 let messages = scene.click(&mut renderer, target.center());
                 assert!(matches!(
                     messages.as_slice(),
-                    [Message::Settings(SettingsMessage::CustomProviderModelTabSelected(value))] if *value == tab
-                ));
+                    [Message::Settings(__inner)] if matches!(__inner.as_ref(), SettingsMessage::CustomProviderModelTabSelected(value) if *value == tab)));
                 drop(scene);
                 apply(&mut app, messages);
                 let mut scene = Scene::new(settings_view(&app), &mut renderer, size);
@@ -421,8 +419,8 @@ async fn settings_help_gap_03_model_limits_and_modalities() {
                         let save = scene.bounds(&modal(&[2, 2]));
                         assert!(matches!(
                             scene.click(&mut renderer, save.center()).as_slice(),
-                            [Message::Settings(SettingsMessage::CustomProviderModelModalSave)]
-                        ));
+                            [Message::Settings(__inner)]
+                         if matches!(__inner.as_ref(), SettingsMessage::CustomProviderModelModalSave)));
                     }
                 }
             }
@@ -434,7 +432,7 @@ async fn settings_help_gap_03_model_limits_and_modalities() {
 async fn help_rollout_02_renders_contextual_help() {
     let mut renderer = renderer().await;
     let mut app = fixture();
-    apply(&mut app, vec![Message::Settings(SettingsMessage::CustomProviderModelOpen(Some(0)))]);
+    apply(&mut app, vec![Message::Settings(Box::new(SettingsMessage::CustomProviderModelOpen(Some(0))))]);
     for (locale, theme, mode) in [
         (DesktopLocale::English, Theme::Light, "en-light"),
         (DesktopLocale::SimplifiedChinese, Theme::Dark, "zh-dark"),
@@ -463,7 +461,7 @@ async fn help_rollout_02_renders_contextual_help() {
         ] {
             apply(
                 &mut app,
-                vec![Message::Settings(SettingsMessage::CustomProviderModelTabSelected(tab))],
+                vec![Message::Settings(Box::new(SettingsMessage::CustomProviderModelTabSelected(tab)))],
             );
             let mut scene = Scene::new(view(&app), &mut renderer, Size::new(320, 520));
             let idle = scene.capture(
@@ -516,7 +514,7 @@ async fn help_rollout_02_dismisses_menu_before_card_and_keeps_modal_actions() {
     let mut renderer = renderer().await;
     let mut app = settings_help_fixture();
     app.appearance.app_theme = Theme::Light;
-    apply(&mut app, vec![Message::Settings(SettingsMessage::CustomProviderModelOpen(Some(0)))]);
+    apply(&mut app, vec![Message::Settings(Box::new(SettingsMessage::CustomProviderModelOpen(Some(0))))]);
     let mut scene = Scene::new(settings_view(&app), &mut renderer, Size::new(420, 620));
     let icon = scene.bounds(&group(&[0, 0, 0, 1]));
     let idle = scene.capture(
@@ -549,8 +547,7 @@ async fn help_rollout_02_dismisses_menu_before_card_and_keeps_modal_actions() {
     let search = format!("https://www.google.com/search?q={}", urlencoding::encode(description));
     assert!(matches!(
         scene.click(&mut renderer, menu_item(3.0)).as_slice(),
-        [Message::View(ViewMessage::OpenUrlExternal(url))] if url == &search
-    ));
+        [Message::View(__inner)] if matches!(__inner.as_ref(), ViewMessage::OpenUrlExternal(url) if url == &search)));
 
     let left = mouse::Button::Left;
     for (point, event) in [
@@ -613,15 +610,15 @@ async fn help_rollout_02_dismisses_menu_before_card_and_keeps_modal_actions() {
     let save = scene.bounds(&modal(&[2, 2]));
     assert!(matches!(
         scene.click(&mut renderer, save.center()).as_slice(),
-        [Message::Settings(SettingsMessage::CustomProviderModelModalSave)]
-    ));
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::CustomProviderModelModalSave)));
     let cancel = scene.bounds(&modal(&[2, 1]));
     let messages = scene.click(&mut renderer, cancel.center());
     drop(scene);
     assert!(matches!(
         messages.as_slice(),
-        [Message::Settings(SettingsMessage::CustomProviderModelClose)]
-    ));
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::CustomProviderModelClose)));
     apply(&mut app, messages);
     assert!(app.provider_settings.custom_model_modal.is_none());
     assert!(app.provider_settings.custom_provider_modal_open);
@@ -631,8 +628,8 @@ async fn help_rollout_02_dismisses_menu_before_card_and_keeps_modal_actions() {
     let messages = parent.click(&mut renderer, cancel);
     assert!(matches!(
         messages.as_slice(),
-        [Message::Settings(SettingsMessage::CustomProviderClose)]
-    ));
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::CustomProviderClose)));
     drop(parent);
     apply(&mut app, messages);
     assert!(!app.provider_settings.custom_provider_modal_open);
@@ -646,7 +643,7 @@ async fn help_rollout_02_keeps_help_inside_the_window_and_clips_scrolled_trigger
     let mut app = fixture();
     let theme = Theme::Light;
     app.appearance.app_theme = theme.clone();
-    apply(&mut app, vec![Message::Settings(SettingsMessage::CustomProviderModelOpen(Some(0)))]);
+    apply(&mut app, vec![Message::Settings(Box::new(SettingsMessage::CustomProviderModelOpen(Some(0))))]);
     let size = Size::new(320, 315);
     let mut scene = Scene::new(view(&app), &mut renderer, size);
     let body = scene.bounds(&modal(&[1]));
@@ -702,8 +699,8 @@ async fn help_rollout_02_keeps_help_inside_the_window_and_clips_scrolled_trigger
     );
     assert!(matches!(
         scene.click(&mut renderer, save).as_slice(),
-        [Message::Settings(SettingsMessage::CustomProviderModelModalSave)]
-    ));
+        [Message::Settings(__inner)]
+     if matches!(__inner.as_ref(), SettingsMessage::CustomProviderModelModalSave)));
 }
 
 
@@ -711,7 +708,7 @@ fn apply(app: &mut App, messages: Vec<Message>) {
     assert_eq!(messages.len(), 1, "expected one settings message");
     for message in messages {
         let Message::Settings(message) = message else { panic!("expected a settings message") };
-        let _ = crate::app::message::settings::providers::update(app, message);
+        let _ = crate::app::message::settings::providers::update(app, *message);
     }
 }
 
@@ -821,14 +818,14 @@ async fn settings_tabs_editors_appearance_model() {
         420,
         || App::new().0,
         |scene, app| {
-            apply(app, vec![Message::Settings(SettingsMessage::CustomProviderOpen)]);
-            apply(app, vec![Message::Settings(SettingsMessage::CustomProviderModelOpen(None))]);
+            apply(app, vec![Message::Settings(Box::new(SettingsMessage::CustomProviderOpen))]);
+            apply(app, vec![Message::Settings(Box::new(SettingsMessage::CustomProviderModelOpen(None)))]);
             let name = "模型草稿 · Model draft";
             apply(
                 app,
-                vec![Message::Settings(SettingsMessage::CustomProviderModelModalNameChanged(
+                vec![Message::Settings(Box::new(SettingsMessage::CustomProviderModelModalNameChanged(
                     name.into(),
-                ))],
+                )))],
             );
             let [info, limits, capabilities, title, save, cancel] =
                 ["模型信息", "限制", "能力与模态", "添加模型", "保存", "取消"]
@@ -839,7 +836,7 @@ async fn settings_tabs_editors_appearance_model() {
                 message,
                 SettingsMessage::CustomProviderModelTabSelected(CustomProviderModelTab::Limits)
             ));
-            apply(app, vec![Message::Settings(message)]);
+            apply(app, vec![Message::Settings(Box::new(message))]);
             assert_eq!(
                 app.provider_settings.custom_model_modal.as_ref().unwrap().active_tab,
                 CustomProviderModelTab::Limits
@@ -850,17 +847,17 @@ async fn settings_tabs_editors_appearance_model() {
                 (info, CustomProviderModelTab::Info),
             ] {
                 let message = scene.click(view(app), label);
-                apply(app, vec![Message::Settings(message)]);
+                apply(app, vec![Message::Settings(Box::new(message))]);
                 let draft = app.provider_settings.custom_model_modal.as_ref().unwrap();
                 assert_eq!(draft.active_tab, tab);
                 assert_eq!(draft.display_name, name);
             }
             let message = scene.click(view(app), capabilities);
-            apply(app, vec![Message::Settings(message)]);
+            apply(app, vec![Message::Settings(Box::new(message))]);
             scene.check_modal_scroll(active(app), title, save);
             let message = scene.click(active(app), cancel);
             assert!(matches!(message, SettingsMessage::CustomProviderModelClose));
-            apply(app, vec![Message::Settings(message)]);
+            apply(app, vec![Message::Settings(Box::new(message))]);
             assert!(app.provider_settings.custom_model_modal.is_none());
             assert!(app.provider_settings.custom_provider_modal_open);
         },

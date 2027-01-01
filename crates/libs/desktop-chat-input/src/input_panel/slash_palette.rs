@@ -4,13 +4,17 @@ use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Element, Length, Padding, Theme};
 
 use desktop_assets::assets::{self, Icon};
-use desktop_session::message::chat::input::slash_palette::SlashPaletteSection;
 use desktop_session::message::chat::input::slash_palette::SlashPaletteKind;
+use desktop_session::message::chat::input::slash_palette::SlashPaletteSection;
+use desktop_ui_controls::glass::ResolvedGlassTokens;
 #[derive(Debug, Clone)]
-pub enum Message { Select { kind: SlashPaletteKind, id: String }, Expand(SlashPaletteKind) }
-
+pub enum Message {
+    Select { kind: SlashPaletteKind, id: String },
+    Expand(SlashPaletteKind),
+}
 
 const SCROLLBAR_WIDTH: f32 = 4.0;
+const LIST_GUTTER_PX: f32 = 7.0;
 const OVERLAY_WIDTH: f32 = 520.0;
 const LIST_HEIGHT: f32 = 320.0;
 
@@ -54,30 +58,41 @@ fn highlighted_slash_query(query: &str) -> String {
     format!("/{}", query.trim())
 }
 
-pub fn slash_palette_overlay(i18n: desktop_i18n::I18n, sections: &[SlashPaletteSection], query: &str, selected_index: usize, scroll_id: iced::widget::Id) -> Element<'static, Message> {
+pub fn slash_palette_overlay(
+    i18n: desktop_i18n::I18n,
+    sections: &[SlashPaletteSection],
+    query: &str,
+    selected_index: usize,
+    scroll_id: iced::widget::Id,
+) -> Element<'static, Message> {
+    slash_palette_overlay_with_glass(i18n, sections, query, selected_index, scroll_id, None)
+}
+
+pub fn slash_palette_overlay_with_glass(
+    i18n: desktop_i18n::I18n,
+    sections: &[SlashPaletteSection],
+    query: &str,
+    selected_index: usize,
+    scroll_id: iced::widget::Id,
+    glass: Option<&ResolvedGlassTokens>,
+) -> Element<'static, Message> {
     let highlighted_query = highlighted_slash_query(query);
 
     let mut list = column![].spacing(6);
     if sections.is_empty() {
-        list = list.push(
-            text(i18n.__("没有匹配的项目"))
-                .size(13)
-                .style(empty_text_style),
-        );
+        list = list.push(text(i18n.__("没有匹配的项目")).size(13).style(empty_text_style));
     } else {
         let mut flat_index = 0usize;
         for section in sections {
             list = list.push(
                 container(
-                    text(i18n.__(
-                        match section.kind.label() {
-                            "Skills" => "技能",
-                            "Tools" => "工具",
-                            "MCP" => "MCP 服务",
-                            "Models" => "模型",
-                            _ => "ACP 智能体",
-                        },
-                    ))
+                    text(i18n.__(match section.kind.label() {
+                        "Skills" => "技能",
+                        "Tools" => "工具",
+                        "MCP" => "MCP 服务",
+                        "Models" => "模型",
+                        _ => "ACP 智能体",
+                    }))
                     .size(11)
                     .style(section_header_style),
                 )
@@ -132,12 +147,8 @@ pub fn slash_palette_overlay(i18n: desktop_i18n::I18n, sections: &[SlashPaletteS
 
             if section.hidden_count > 0 {
                 let kind = section.kind;
-                let label = desktop_i18n::__!(
-                    i18n,
-                    "再显示 %u 项",
-                    section.hidden_count
-                )
-                .expect("valid slash count template");
+                let label = desktop_i18n::__!(i18n, "再显示 %u 项", section.hidden_count)
+                    .expect("valid slash count template");
                 let more = button(text(label).size(12))
                     .width(Length::Fill)
                     .padding([4, 10])
@@ -150,10 +161,11 @@ pub fn slash_palette_overlay(i18n: desktop_i18n::I18n, sections: &[SlashPaletteS
         }
     }
 
+    let glass_style = glass.map(super::styles::popover_glass_style);
     container(
         column![
-            container(text(highlighted_query).size(12).style(query_text_style)).padding([2, 2]),
-            scrollable(container(list).padding([0, 7]))
+            container(text(highlighted_query).size(12).style(query_text_style)).padding([4, 8]),
+            scrollable(container(list).padding([0.0, LIST_GUTTER_PX]))
                 .id(scroll_id)
                 .height(Length::Fixed(LIST_HEIGHT))
                 .direction(Direction::Vertical(
@@ -164,6 +176,6 @@ pub fn slash_palette_overlay(i18n: desktop_i18n::I18n, sections: &[SlashPaletteS
     )
     .padding([6, 8])
     .width(Length::Fixed(OVERLAY_WIDTH))
-    .style(super::styles::popover_style)
+    .style(move |theme| glass_style.unwrap_or_else(|| super::styles::popover_style(theme)))
     .into()
 }

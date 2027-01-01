@@ -65,8 +65,7 @@ pub fn surface<'a>(
         .show(position.is_some())
         .anchor(position.map_or(iced::Point::ORIGIN, |(_, position)| position))
         .gap(2.0)
-        .close_on_target_click(true)
-        .capture_keyboard()
+        .context_menu()
         .on_close(Message::Terminal(TerminalMessage::ContentMenuClose))
         .into()
 }
@@ -164,6 +163,9 @@ fn menu(
         item(i18n.__("全选"), shortcut("⌘ A", "Ctrl+Shift+A"), ContentAction::SelectAll, true).into(),
         item(i18n.__("清屏"), shortcut("⌘ K", "Ctrl+Shift+K"), ContentAction::Clear, true).into(),
     ]);
+    for target in desktop_ui_controls::text_editor_context_menu::NoteTarget::ALL {
+        items = items.push(item(target.label(i18n), "", ContentAction::AddNote(target), selected));
+    }
     if chat_actions {
         items = items.push(rule::horizontal(1))
             .push(item(i18n.__("在聊天中求助"), "", ContentAction::AskInChat, true))

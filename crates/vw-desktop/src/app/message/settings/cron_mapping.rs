@@ -103,7 +103,7 @@ Host::SchedulerHelpClose => Local::SchedulerHelpClose,
  _ => Local::Ignore,
 } }
 pub(in crate::app::message::settings) fn message(message: Message) -> crate::app::Message {
- crate::app::Message::Settings(match message {
+ crate::app::Message::Settings(Box::new(match message {
  Message::ConfigSaved(saved) => Host::AgentConfigSaved { tag: saved.tag, result: saved.result },
  Message::Settings(event) => match event {
 Local::CronPickerOpen { editing } => Host::CronPickerOpen { editing },
@@ -207,5 +207,5 @@ Local::SchedulerHelpOpen => Host::SchedulerHelpOpen,
 Local::SchedulerHelpClose => Host::SchedulerHelpClose,
  Local::Ignore => return crate::app::Message::None,
 }
-})
+}))
 }

@@ -10,6 +10,8 @@ use webview_core::events::UserEvent;
 
 pub(crate) struct EmbeddedVisibility {
     desktop_pid: libc::pid_t,
+    browser_group: Vec<libc::pid_t>,
+    focus_on_show: bool,
     requested: bool,
     helper_active: bool,
     focus_on_activation: bool,
@@ -19,7 +21,7 @@ pub(crate) struct EmbeddedVisibility {
 }
 
 impl EmbeddedVisibility {
-    pub(crate) fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
+    pub(crate) fn new(proxy: EventLoopProxy<UserEvent>, focus_on_show: bool) -> Self {
         let desktop_pid = unsafe { libc::getppid() };
         let workspace = NSWorkspace::sharedWorkspace();
         let notifications = workspace.notificationCenter();
@@ -36,6 +38,8 @@ impl EmbeddedVisibility {
         };
         Self {
             desktop_pid,
+            browser_group: Vec::new(),
+            focus_on_show,
             requested: false,
             helper_active: false,
             focus_on_activation: false,
@@ -47,6 +51,22 @@ impl EmbeddedVisibility {
 
     pub(crate) fn set_requested(&mut self, window: &Window, webview: &wry::WebView, visible: bool) {
         self.requested = visible;
+        if !visible {
+            self.browser_group.clear();
+        }
+        self.sync(window, webview);
+    }
+
+    pub(crate) fn set_browser_group(
+        &mut self,
+        window: &Window,
+        webview: &wry::WebView,
+        pids: &[libc::pid_t],
+    ) {
+        self.browser_group.clear();
+        if self.requested && pids.contains(&(std::process::id() as libc::pid_t)) {
+            self.browser_group.extend_from_slice(pids);
+        }
         self.sync(window, webview);
     }
 
@@ -71,16 +91,26 @@ impl EmbeddedVisibility {
         let frontmost = self.workspace.frontmostApplication().map(|app| app.processIdentifier());
         let helper_active = frontmost == Some(std::process::id() as libc::pid_t);
         let desktop_active = frontmost == Some(self.desktop_pid);
-        let visible = self.requested && (helper_active || desktop_active);
+        let visible = should_show(
+            self.requested,
+            frontmost,
+            self.desktop_pid,
+            std::process::id() as libc::pid_t,
+            &self.browser_group,
+        );
 
         let native = unsafe { &*window.ns_window().cast::<NSWindow>() };
         match (native.isVisible(), visible) {
             (false, true) => {
                 native.orderFrontRegardless();
-                let _ = webview.focus();
-                self.focus_on_activation = true;
-                if desktop_active {
-                    crate::control_pipe::emit_app_focus_request();
+                // Browser panes acquire focus on interaction. Showing all of
+                // them after a layout change must not activate each in turn.
+                if self.focus_on_show || helper_active {
+                    let _ = webview.focus();
+                    self.focus_on_activation = true;
+                    if desktop_active {
+                        crate::control_pipe::emit_app_focus_request();
+                    }
                 }
             }
             (true, false) => native.orderOut(None),
@@ -101,6 +131,17 @@ impl EmbeddedVisibility {
             crate::control_pipe::emit_focus(helper_active);
         }
     }
+}
+
+pub(crate) fn should_show(
+    requested: bool,
+    frontmost: Option<libc::pid_t>,
+    desktop: libc::pid_t,
+    helper: libc::pid_t,
+    group: &[libc::pid_t],
+) -> bool {
+    requested
+        && frontmost.is_some_and(|pid| pid == desktop || pid == helper || group.contains(&pid))
 }
 
 impl Drop for EmbeddedVisibility {

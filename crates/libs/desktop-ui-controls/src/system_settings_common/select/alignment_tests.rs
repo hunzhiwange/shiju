@@ -26,15 +26,23 @@ async fn select_text_and_icons_are_centered_in_trigger_and_menu_rows() {
         let node = select.layout(&mut tree, &renderer, &limits);
         assert_row_centered(Layout::new(&node));
     }
-    let mut content =
-        menu::content(&labels, Some(0), None, menu::MenuLayout::STANDARD, None, &|i| i, None);
-    let mut tree = widget::Tree::new(content.as_widget());
-    let node = content.as_widget_mut().layout(&mut tree, &renderer, &limits);
-    let scroll = Layout::new(&node).children().next().expect("scrollable");
-    let padding = scroll.children().next().expect("scroll content");
-    let rows = padding.children().next().expect("options");
-    assert_eq!(rows.children().count(), labels.len());
-    for row in rows.children() {
-        assert_row_centered(row);
+    let line_height = f32::from(
+        iced::advanced::text::LineHeight::default().to_absolute(Pixels(SETTINGS_CONTROL_TEXT_SIZE)),
+    );
+    for menu_layout in [menu::MenuLayout::STANDARD, menu::MenuLayout::COMPACT_TAB] {
+        let mut content =
+            menu::content(&labels, Some(0), None, menu_layout, None, &|i| i, None);
+        let mut tree = widget::Tree::new(content.as_widget());
+        let node = content.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        let scroll = Layout::new(&node).children().next().expect("scrollable");
+        let padding = scroll.children().next().expect("scroll content");
+        let rows = padding.children().next().expect("options");
+        assert_eq!(rows.children().count(), labels.len());
+        for row in rows.children() {
+            assert_row_centered(row);
+            let line = row.children().next().expect("button content");
+            let label = line.children().next().expect("option label");
+            assert!(label.bounds().height >= line_height);
+        }
     }
 }

@@ -1,7 +1,5 @@
-use super::shared::{
-    close_input_context_menu, focus_input_editor, sync_global_input_editor_if_needed,
-};
-use super::{ChatMessage, ClipboardPastePayload};
+use super::shared::{close_input_context_menu, focus_input_editor};
+use super::ClipboardPastePayload;
 use crate::app::components::chat_panel::tool_text_support::selected_chat_text_for_target;
 use crate::app::components::text_editor_context_menu::TextContextAction;
 use crate::app::message::chat::input::clipboard::read_clipboard_for_input;
@@ -37,11 +35,7 @@ pub(super) fn handle_clipboard_paste_resolved(
     payload: ClipboardPastePayload,
 ) -> Task<Message> {
     match payload {
-        ClipboardPastePayload::Text(content) => {
-            Task::done(Message::Chat(ChatMessage::InputEditorAction(text_editor::Action::Edit(
-                text_editor::Edit::Paste(std::sync::Arc::new(content)),
-            ))))
-        }
+        ClipboardPastePayload::Text(content) => super::file_search::paste_clipboard(app, content),
         ClipboardPastePayload::AttachmentPath(path) => {
             append_local_attachments(app, vec![path]);
             focus_input_editor(app)
@@ -115,7 +109,7 @@ pub(super) fn handle_search_context_menu_with_bing(app: &mut App) -> Task<Messag
 
 fn handle_text_context_action(app: &mut App, action: TextContextAction) -> Task<Message> {
     action
-        .message(app.session_state.chat_context_menu.take_text())
+        .dispatch(app.session_state.chat_context_menu.take_text())
         .map(crate::app::components::text_editor_context_menu::text_context_message)
         .map_or_else(Task::none, Task::done)
 }
@@ -168,15 +162,31 @@ pub(super) fn handle_close_reset_menu(app: &mut App) -> Task<Message> {
 #[path = "context_menus_tests.rs"]
 mod context_menus_tests;
 
-fn apply_input_menu(app: &mut App, action: desktop_chat_input::input_panel::input_menu::Action) -> Task<Message> {
-    use desktop_chat_input::input_panel::input_menu::{self, Effect};
-    let mut menu = std::mem::take(&mut app.session_state.input_context_menu);
-    let outcome = input_menu::update(&mut menu, &mut app.current_session_runtime_mut().input_editor, action);
-    app.session_state.input_context_menu = menu;
-    if outcome.sync_editor { sync_global_input_editor_if_needed(app); }
-    match outcome.effect {
-        Effect::None => Task::none(),
-        Effect::Copy(text) => Task::done(Message::CopyCode(text)),
-        Effect::Focus => focus_input_editor(app),
+fn apply_input_menu(
+    app: &mut App,
+    action: desktop_chat_input::input_panel::input_menu::Action,
+) -> Task<Message> {
+    use desktop_chat_input::input_panel::input_menu::{self, Action};
+    app.session_state.input_context_menu.close();
+    if matches!(action, Action::SelectAll) {
+        let select =
+            super::file_search::handle_input_editor_action(app, text_editor::Action::SelectAll);
+        return Task::batch([select, focus_input_editor(app)]);
+    }
+    let runtime = app.current_session_runtime_mut();
+    runtime.sync_context_positions();
+    let text = input_menu::marked_selection(&runtime.input_editor, &runtime.tool_selector);
+    if text.is_empty() {
+        return Task::none();
+    }
+    let copy = Task::done(Message::CopyCode(text));
+    if matches!(action, Action::Cut) {
+        let cut = super::file_search::handle_input_editor_action(
+            app,
+            text_editor::Action::Edit(text_editor::Edit::Backspace),
+        );
+        Task::batch([copy, cut])
+    } else {
+        copy
     }
 }

@@ -206,6 +206,7 @@ fn folder_name(folder: Folder) -> &'static str {
 
 fn folder_button(
     state: &State,
+    pane: &Pane,
     folder: Option<Folder>,
     compact: bool,
     i18n: I18n,
@@ -223,7 +224,7 @@ fn folder_button(
         .filter(|n| folder.map_or(n.folder != Folder::Trash, |f| n.folder == f))
         .count();
     let label = i18n.__(folder.map_or("全部便签", folder_name));
-    let selected = if state.all { folder.is_none() } else { folder == Some(state.folder) };
+    let selected = if pane.all { folder.is_none() } else { folder == Some(pane.folder) };
     let label_size = 13;
     let icon_size = if compact { 15 } else { label_size };
     let content = row![
@@ -258,11 +259,12 @@ fn folder_button(
     if compact { resource_tooltip(control, label, None) } else { control.into() }
 }
 
-fn sidebar(state: &State, i18n: I18n) -> View<'static> {
-    let folders =
-        column(FOLDERS.into_iter().map(|folder| folder_button(state, Some(folder), false, i18n)))
-            .push(folder_button(state, None, false, i18n))
-            .spacing(4);
+fn sidebar(state: &State, pane: &Pane, i18n: I18n) -> View<'static> {
+    let folders = column(
+        FOLDERS.into_iter().map(|folder| folder_button(state, pane, Some(folder), false, i18n)),
+    )
+    .push(folder_button(state, pane, None, false, i18n))
+    .spacing(4);
     let title =
         row![icon(Icon::Sticky).width(20).height(20), text(i18n.__("便签")).font(bold()).size(18)]
             .spacing(9)
@@ -287,10 +289,10 @@ fn batch(command: BatchCommand) -> Message {
     send(Action::Batch(command))
 }
 
-fn actions(state: &State, single: Option<usize>) -> Vec<note_batch::Item> {
+fn actions(state: &State, pane: &Pane, single: Option<usize>) -> Vec<note_batch::Item> {
     let contains = |folder| {
         single.map_or_else(
-            || state.batch.selected.iter().any(|&i| state.board.notes[i].folder == folder),
+            || pane.batch.selected.iter().any(|&i| state.board.notes[i].folder == folder),
             |i| state.board.notes[i].folder == folder,
         )
     };
@@ -327,13 +329,14 @@ fn actions(state: &State, single: Option<usize>) -> Vec<note_batch::Item> {
     items
 }
 
-fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> {
+fn header(state: &State, pane: &Pane, i18n: I18n, wide: bool, total: usize) -> View<'static> {
     let mut header = column![].spacing(10);
     if !wide {
-        let folders =
-            row(FOLDERS.into_iter().map(|folder| folder_button(state, Some(folder), true, i18n)))
-                .push(folder_button(state, None, true, i18n))
-                .spacing(1);
+        let folders = row(FOLDERS
+            .into_iter()
+            .map(|folder| folder_button(state, pane, Some(folder), true, i18n)))
+        .push(folder_button(state, pane, None, true, i18n))
+        .spacing(1);
         let bar =
             row![folders, Space::new().width(Length::Fill)].align_y(Alignment::Center).spacing(2);
         #[cfg(not(target_arch = "wasm32"))]
@@ -344,7 +347,7 @@ fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> 
                 .push(create(i18n, true)),
         );
     }
-    let search = settings_text_input(i18n.__("搜索便签"), &state.query)
+    let search = settings_text_input(i18n.__("搜索便签"), &pane.query)
         .padding(Padding::from(SETTINGS_CONTROL_PADDING).left(31).right(30))
         .on_input(|value| send(Action::Search(value)))
         .style(|theme, status| {
@@ -354,7 +357,7 @@ fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> 
         });
     let mut search =
         stack![search, container(icon(Icon::Search)).padding([0, 10]).center_y(Length::Fill)];
-    if !state.query.is_empty() {
+    if !pane.query.is_empty() {
         let clear = button(icon(Icon::X))
             .padding(5)
             .style(super::super::ui::quiet_button_style)
@@ -363,10 +366,10 @@ fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> 
             container(clear).padding([0, 4]).align_right(Length::Fill).center_y(Length::Fill),
         );
     }
-    let title = text(i18n.__(if state.all { "全部便签" } else { folder_name(state.folder) }))
+    let title = text(i18n.__(if pane.all { "全部便签" } else { folder_name(pane.folder) }))
         .font(bold())
         .size(16);
-    let title: View<'static> = if state.free_layout() {
+    let title: View<'static> = if pane.free_layout() {
         let pan = i18n.__("拖动空白处平移画布");
         let hint = if wide && cfg!(not(target_arch = "wasm32")) {
             format!("{pan} · {}", i18n.__("双击在桌面打开"))
@@ -378,12 +381,12 @@ fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> 
         title.into()
     };
     let list = tool(
-        if state.list { Icon::Grid1x2 } else { Icon::ListUl },
-        i18n.__(if state.list { "便签板" } else { "列表视图" }),
+        if pane.list { Icon::Grid1x2 } else { Icon::ListUl },
+        i18n.__(if pane.list { "便签板" } else { "列表视图" }),
         Action::ToggleList,
         false,
     );
-    let (sort_icon, sort_label) = match state.sort {
+    let (sort_icon, sort_label) = match pane.sort {
         Sort::Newest => (Icon::Calendar, "按创建时间排序"),
         Sort::Modified => (Icon::Clock, "按修改时间排序"),
         Sort::Title => (Icon::SortAlphaDown, "按标题排序"),
@@ -396,7 +399,7 @@ fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> 
     ]
     .spacing(4)
     .align_y(Alignment::Center);
-    let controls = if state.free_layout() {
+    let controls = if pane.free_layout() {
         controls.push(tool(
             Icon::ArrowsMove,
             i18n.__("回到画布原点"),
@@ -406,11 +409,11 @@ fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> 
     } else {
         controls
     };
-    let selection = state.batch.toolbar(
+    let selection = pane.batch.toolbar(
         i18n,
         batch,
-        actions(state, None),
-        state.folder == Folder::Trash,
+        actions(state, pane, None),
+        pane.folder == Folder::Trash,
         total,
     );
     let header = if wide {
@@ -421,12 +424,12 @@ fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> 
     header.padding([13, 16]).into()
 }
 
-fn empty(state: &State, i18n: I18n) -> View<'static> {
-    let label = if !state.query.trim().is_empty() {
+fn empty(pane: &Pane, i18n: I18n) -> View<'static> {
+    let label = if !pane.query.trim().is_empty() {
         "没有匹配的便签"
-    } else if state.folder == Folder::Trash {
+    } else if pane.folder == Folder::Trash {
         "回收站是空的"
-    } else if state.folder == Folder::Archive {
+    } else if pane.folder == Folder::Archive {
         "暂无归档便签"
     } else {
         let plus =
@@ -447,31 +450,32 @@ fn empty(state: &State, i18n: I18n) -> View<'static> {
         .into()
 }
 
-fn board(state: &State, i18n: I18n, wide: bool, split: bool) -> View<'_> {
-    let indices = state.visible();
+fn board<'a>(state: &'a State, pane: &'a Pane, i18n: I18n, wide: bool, split: bool) -> View<'a> {
+    let indices = pane.visible(&state.board);
     let total = indices.len();
-    let free_layout = state.free_layout();
+    let free_layout = pane.free_layout();
     let content: View<'_> = if free_layout {
         responsive(move |size| {
-            let cards = board_layout::cards(state, &indices, split, i18n, size);
-            if indices.is_empty() { stack![cards, empty(state, i18n)].into() } else { cards }
+            let cards = board_layout::cards(state, pane, &indices, split, i18n, size);
+            if indices.is_empty() { stack![cards, empty(pane, i18n)].into() } else { cards }
         })
         .into()
     } else if indices.is_empty() {
-        empty(state, i18n)
+        empty(pane, i18n)
     } else {
         responsive(move |size| {
             let cards = indices.iter().map(|&index| {
                 content::card(
                     state,
+                    pane,
                     index,
-                    split && state.selected == Some(index),
-                    state.list,
+                    split && pane.selected == Some(index),
+                    pane.list,
                     i18n,
                 )
             });
-            let columns = if state.list { 1 } else { board_layout::columns(size.width) };
-            let spacing = if state.list { 7 } else { 12 };
+            let columns = if pane.list { 1 } else { board_layout::columns(size.width) };
+            let spacing = if pane.list { 7 } else { 12 };
             let sheets = grid(cards).columns(columns).height(Length::Shrink).spacing(spacing);
             scrollable(container(sheets).padding(20))
                 .id(GRID)
@@ -483,7 +487,7 @@ fn board(state: &State, i18n: I18n, wide: bool, split: bool) -> View<'_> {
         })
         .into()
     };
-    let (x, y) = if free_layout { state.board_offset } else { (0.0, 0.0) };
+    let (x, y) = if free_layout { pane.board_offset } else { (0.0, 0.0) };
     let phase = Vector::new((x + 9.0).rem_euclid(18.0) as f32, (y + 9.0).rem_euclid(18.0) as f32);
     let dots = canvas(Dots(phase)).width(Length::Fill).height(Length::Fill);
     let surface =
@@ -498,7 +502,7 @@ fn board(state: &State, i18n: I18n, wide: bool, split: bool) -> View<'_> {
             ),
             ..Default::default()
         });
-    column![header(state, i18n, wide, total), rule::horizontal(1), surface]
+    column![header(state, pane, i18n, wide, total), rule::horizontal(1), surface]
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
@@ -534,8 +538,9 @@ fn notice(state: &State, i18n: I18n) -> Option<View<'static>> {
     )
 }
 
-pub(in crate::app::resource_tabs) fn view(app: &App) -> View<'_> {
+pub(in crate::app::resource_tabs) fn view(app: &App, id: u64) -> View<'_> {
     let state = &app.resource_tabs.stickies;
+    let pane = state.tabs.get(&state.main, id);
     let i18n = I18n::new(app.general_settings.desktop_locale);
     match state.sync {
         Sync::Idle | Sync::Loading => {
@@ -556,21 +561,21 @@ pub(in crate::app::resource_tabs) fn view(app: &App) -> View<'_> {
     let body = responsive(move |size| {
         let wide = size.width >= 890.0;
         let split = size.width >= 610.0;
-        let selected = state.selected.filter(|_| !state.batch.active);
+        let selected = pane.selected.filter(|_| !pane.batch.active);
         if !split
-            && state.detail
+            && pane.detail
             && let Some(note) = selected
         {
-            return inspector::inspector(state, note, i18n, true);
+            return inspector::inspector(state, pane, note, i18n, true);
         }
         let mut layout = row![].height(Length::Fill);
         if wide {
-            layout = layout.push(sidebar(state, i18n)).push(rule::vertical(1));
+            layout = layout.push(sidebar(state, pane, i18n)).push(rule::vertical(1));
         }
-        layout = layout.push(board(state, i18n, wide, split));
+        layout = layout.push(board(state, pane, i18n, wide, split));
         if split && let Some(note) = selected {
             layout = layout.push(rule::vertical(1)).push(
-                container(inspector::inspector(state, note, i18n, false))
+                container(inspector::inspector(state, pane, note, i18n, false))
                     .width((size.width * 0.30).clamp(278.0, 380.0)),
             );
         }

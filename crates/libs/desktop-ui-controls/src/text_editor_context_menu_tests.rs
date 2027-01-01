@@ -22,8 +22,9 @@ fn editor_id() -> iced::widget::Id {
     iced::widget::Id::new("text-editor-context-menu-test-editor")
 }
 
-fn messages() -> TextEditorContextMenuMessages<TestMessage> {
+fn messages(editor: &text_editor::Content) -> TextEditorContextMenuMessages<'_, TestMessage> {
     TextEditorContextMenuMessages {
+        editor,
         undo: None,
         redo: None,
         close: TestMessage::Close,
@@ -83,12 +84,13 @@ fn wrap_with_context_menu_builds_closed_content() {
     let content = text("editor").width(Length::Fill);
     let state = TextEditorContextMenuState { open: false, position: Some((1.0, 2.0)) };
 
+    let editor = selected_editor("example");
     let element: Element<'_, TestMessage> = wrap_with_context_menu(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         content,
         state,
         |_| TestMessage::Opened,
-        messages(),
+        messages(&editor),
     );
 
     assert_eq!(element.as_widget().children().len(), 2);
@@ -99,12 +101,13 @@ fn wrap_with_context_menu_ignores_open_state_without_position() {
     let content = text("editor").width(Length::Fill);
     let state = TextEditorContextMenuState { open: true, position: None };
 
+    let editor = selected_editor("example");
     let element: Element<'_, TestMessage> = wrap_with_context_menu(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         content,
         state,
         |_| TestMessage::Opened,
-        messages(),
+        messages(&editor),
     );
 
     assert_eq!(element.as_widget().children().len(), 2);
@@ -115,12 +118,13 @@ fn wrap_with_context_menu_builds_open_overlay_when_position_exists() {
     let content = text("editor").width(Length::Fill);
     let state = TextEditorContextMenuState { open: true, position: Some((24.0, 48.0)) };
 
+    let editor = selected_editor("example");
     let element: Element<'_, TestMessage> = wrap_with_context_menu(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         content,
         state,
         |_| TestMessage::Opened,
-        messages(),
+        messages(&editor),
     );
 
     assert_eq!(element.as_widget().children().len(), 2);
@@ -128,10 +132,26 @@ fn wrap_with_context_menu_builds_open_overlay_when_position_exists() {
 
 #[test]
 fn context_menu_builds_action_buttons() {
-    let _element: Element<'_, TestMessage> = context_menu(
+    let editor = selected_editor("example");
+    let element: Element<'_, TestMessage> = context_menu(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-        messages(),
+        messages(&editor),
     );
+    assert_eq!(element.as_widget().children().len(), 6);
+}
+
+#[test]
+fn note_text_prefers_the_selection_and_preserves_markdown_whitespace() {
+    use super::text_editor_context_menu::editor_note_text;
+    use text_editor::{Action, Motion};
+    let source = "  **摘录**  \n正文";
+    let mut editor = text_editor::Content::with_text(source);
+    assert_eq!(editor_note_text(&editor), source);
+    editor.perform(Action::Move(Motion::DocumentStart));
+    editor.perform(Action::Select(Motion::End));
+    assert_eq!(editor_note_text(&editor), "  **摘录**  ");
+    assert_eq!(editor.selection().as_deref(), Some("  **摘录**  "));
+    assert_eq!(editor.text(), source);
 }
 
 #[test]

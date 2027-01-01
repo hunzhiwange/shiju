@@ -12,63 +12,87 @@ pub(super) use list_bulk::with_list_bulk_modal;
 
 impl From<TaskBoardMessage> for Message {
     fn from(message: TaskBoardMessage) -> Self {
-        Self::TaskBoard(message)
+        Self::TaskBoard(Box::new(message))
     }
 }
-fn view(app: &App) -> BoardView<'_, Message> {
+// The focused board owns the edit controls. Other visible boards keep
+// rendering their own filters, projects and display mode.
+#[derive(Clone, Copy)]
+struct Surface<'a> {
+    app: &'a App,
+    board: &'a desktop_task_board::state::State,
+    path: &'a str,
+    focused: bool,
+}
+
+fn current(app: &App) -> Surface<'_> {
+    Surface {
+        app,
+        board: &app.task_board,
+        path: app.board_project().as_deref().unwrap_or_default(),
+        focused: true,
+    }
+}
+
+fn view(surface: Surface<'_>) -> BoardView<'_, Message> {
+    let Surface { app, board, path, focused } = surface;
     BoardView {
         foreign_project_path: None,
         task_visible: Some(Rc::new(move |task| {
-            app.task_board.work_task_visible(
-                app.navigation_tabs.project_path.as_deref().unwrap_or(""),
-                task,
-                super::configured_work_agent(app, task),
-            )
+            board.work_task_visible(path, task, super::configured_work_agent(app, task))
         })),
-        task_board_settings: &app.task_board.task_board_settings,
-        task_labels: &app.task_board.task_labels,
-        task_releases: &app.task_board.task_releases,
-        task_modules: &app.task_board.task_modules,
-        task_board_tasks: &app.task_board.task_board_tasks,
-        task_parent_ids: &app.task_board.task_parent_ids,
-        task_board_selected_tasks: &app.task_board.task_board_selected_tasks,
-        task_board_bulk_active_status: app.task_board.task_board_bulk_active_status,
-        task_board_bulk_priority_input: &app.task_board.task_board_bulk_priority_input,
-        task_board_dragging: &app.task_board.task_board_dragging,
+        task_board_settings: &board.task_board_settings,
+        task_labels: &board.task_labels,
+        task_releases: &board.task_releases,
+        task_modules: &board.task_modules,
+        task_board_tasks: &board.task_board_tasks,
+        task_parent_ids: &board.task_parent_ids,
+        task_board_selected_tasks: &board.task_board_selected_tasks,
+        task_board_bulk_active_status: board.task_board_bulk_active_status,
+        task_board_bulk_priority_input: &board.task_board_bulk_priority_input,
+        task_board_dragging: if focused { &board.task_board_dragging } else { &None },
         cursor_position: app.cursor_position,
-        task_board_context_menu: &app.task_board.task_board_context_menu,
-        task_board_column_has_vertical_scrollbar: &app
-            .task_board
-            .task_board_column_has_vertical_scrollbar,
+        task_board_context_menu: if focused { &board.task_board_context_menu } else { &None },
+        task_board_column_has_vertical_scrollbar: &board.task_board_column_has_vertical_scrollbar,
         desktop_locale: app.general_settings.desktop_locale,
-        slots: BoardSlots {
-            bulk_catalog: Rc::new(move |status| bulk_catalog(app, status)),
-            list_bulk_toolbar: Rc::new(move |tasks| list_bulk::toolbar(app, tasks)),
-            list_cell_editor: Some(Rc::new(move |task, picker, value, width| {
-                list_bulk::cell(app, task, picker, value, width)
-            })),
-            table_column_picker: Some(Rc::new(move |project_path| {
-                super::work_display::header_column_picker(app, project_path)
-            })),
-            context_menu: Rc::new(move |task| {
-                super::modals::build_context_menu(
-                    crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-                    task,
-                )
-            }),
+        slots: if !focused {
+            BoardSlots {
+                bulk_catalog: Rc::new(|_| iced::widget::Space::new().into()),
+                list_bulk_toolbar: Rc::new(|_| iced::widget::Space::new().into()),
+                list_cell_editor: None,
+                table_column_picker: None,
+                context_menu: Rc::new(|_| iced::widget::Space::new().into()),
+            }
+        } else {
+            BoardSlots {
+                bulk_catalog: Rc::new(move |status| bulk_catalog(app, status)),
+                list_bulk_toolbar: Rc::new(move |tasks| list_bulk::toolbar(app, tasks)),
+                list_cell_editor: Some(Rc::new(move |task, picker, value, width| {
+                    list_bulk::cell(app, task, picker, value, width)
+                })),
+                table_column_picker: Some(Rc::new(move |project_path| {
+                    super::work_display::header_column_picker(app, project_path)
+                })),
+                context_menu: Rc::new(move |task| {
+                    super::modals::build_context_menu(
+                        crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+                        task,
+                    )
+                }),
+            }
         },
     }
 }
 
-fn project_view<'a>(app: &'a App, project: &'a WorkProjectSnapshot) -> BoardView<'a, Message> {
+fn project_view<'a>(
+    surface: Surface<'a>,
+    project: &'a WorkProjectSnapshot,
+) -> BoardView<'a, Message> {
+    let Surface { app, board, .. } = surface;
     BoardView {
         foreign_project_path: Some(&project.directory),
         task_visible: Some(Rc::new(move |task| {
-            app.task_board.work_project_task_visible(
-                project,
-                task,
-                super::configured_work_agent(app, task),
-            )
+            board.work_project_task_visible(project, task, super::configured_work_agent(app, task))
         })),
         task_board_settings: &project.settings,
         task_labels: &project.read_model.labels,
@@ -81,7 +105,7 @@ fn project_view<'a>(app: &'a App, project: &'a WorkProjectSnapshot) -> BoardView
         task_board_dragging: &None,
         task_board_context_menu: &None,
         task_board_column_has_vertical_scrollbar: empty_scrollbars(),
-        ..view(app)
+        ..view(surface)
     }
 }
 
@@ -99,10 +123,22 @@ fn empty_scrollbars() -> &'static std::collections::HashMap<desktop_task_model::
 }
 
 pub fn build_work_display(app: &App) -> iced::Element<'_, Message> {
+    build(current(app))
+}
+
+pub(in crate::app) fn parked_display<'a>(
+    app: &'a App,
+    board: &'a desktop_task_board::state::State,
+    path: &'a str,
+) -> iced::Element<'a, Message> {
+    build(Surface { app, board, path, focused: false })
+}
+
+fn build(surface: Surface<'_>) -> iced::Element<'_, Message> {
     use iced::Length;
     use iced::widget::{column, container, scrollable, text};
 
-    let board = &app.task_board;
+    let Surface { app, board, .. } = surface;
     let global = board.work_project.is_none();
     let foreign_projects = board
         .work_project_snapshots
@@ -126,29 +162,35 @@ pub fn build_work_display(app: &App) -> iced::Element<'_, Message> {
             .padding(24)
             .into();
     }
-    let local_path = app.navigation_tabs.project_path.as_deref().unwrap_or_default();
+    let local_path = surface.path;
     let local_label = desktop_workspace::basic::display_name_for_path(
         &app.workspace_state.recent_projects_meta,
         local_path,
     );
     if board.work_display_mode() == TaskBoardViewMode::Detailed {
-        let mut projects = std::iter::once((local_path, local_label, detailed_tasks(app)))
+        let mut projects = std::iter::once((local_path, local_label, local_tasks(surface)))
             .chain(foreign_projects.into_iter().map(|project| {
                 (
                     project.directory.as_str(),
                     super::project::snapshot_name(app, project),
-                    detailed_project_tasks(app, project),
+                    detailed_project_tasks(surface, project),
                 )
             }))
             .filter(|(_, _, tasks)| !tasks.is_empty())
             .collect::<Vec<_>>();
         projects.sort_by(|left, right| left.0.cmp(right.0));
-        return super::work_display::detailed_view(app, projects);
+        return super::work_display::detailed_view(
+            app,
+            board,
+            local_path,
+            surface.focused,
+            projects,
+        );
     }
 
-    let local_display = display(app, None, local_label.clone());
+    let local_display = display(surface, None, local_label.clone());
     let local_board = || {
-        desktop_task_board::board::build_work_display(&view(app), local_display, |_| {
+        desktop_task_board::board::build_work_display(&view(surface), local_display, |_| {
             iced::widget::Space::new().into()
         })
     };
@@ -160,7 +202,7 @@ pub fn build_work_display(app: &App) -> iced::Element<'_, Message> {
     }
     if !has_local && foreign_projects.len() == 1 {
         let project = foreign_projects[0];
-        let (label, surface) = project_display(app, project);
+        let (label, surface) = project_display(surface, project);
         return column![project_heading(label), surface].spacing(6).height(Length::Fill).into();
     }
 
@@ -169,7 +211,7 @@ pub fn build_work_display(app: &App) -> iced::Element<'_, Message> {
         sections = sections.push(project_section(local_label, local_board()));
     }
     for project in foreign_projects {
-        let (label, surface) = project_display(app, project);
+        let (label, surface) = project_display(surface, project);
         sections = sections.push(project_section(label, surface));
     }
     scrollable(container(sections).padding([0, 7]))
@@ -182,15 +224,16 @@ pub fn build_work_display(app: &App) -> iced::Element<'_, Message> {
 }
 
 fn project_display<'a>(
-    app: &'a App,
+    surface: Surface<'a>,
     project: &'a WorkProjectSnapshot,
 ) -> (String, iced::Element<'a, Message>) {
-    let label = super::project::snapshot_name(app, project);
-    let display = display(app, Some(project), label.clone());
-    let surface =
-        desktop_task_board::board::build_work_display(&project_view(app, project), display, |_| {
-            iced::widget::Space::new().into()
-        });
+    let label = super::project::snapshot_name(surface.app, project);
+    let display = display(surface, Some(project), label.clone());
+    let surface = desktop_task_board::board::build_work_display(
+        &project_view(surface, project),
+        display,
+        |_| iced::widget::Space::new().into(),
+    );
     (label, surface)
 }
 
@@ -211,11 +254,11 @@ fn project_section<'a>(
 }
 
 fn display<'a>(
-    app: &'a App,
+    surface: Surface<'a>,
     project: Option<&'a WorkProjectSnapshot>,
     project_label: String,
 ) -> DisplayView<'a> {
-    let board = &app.task_board;
+    let Surface { app, board, focused, .. } = surface;
     let mode = board.work_display_mode();
     let mut options = board.work_display_options().clone();
     let status_board =
@@ -246,25 +289,36 @@ fn display<'a>(
             .collect(),
         project_label: Some(project_label),
         show_project_heading: project.is_none()
-            && super::project::selected_project_path(app).is_some(),
+            && if focused {
+                super::project::selected_project_path(app).is_some()
+            } else {
+                board.work_project.is_some()
+            },
         task_properties: project
             .map_or(board.task_properties.as_slice(), |item| item.read_model.properties.as_slice()),
         viewed_at_ms: project.map_or(&board.work_viewed_at_ms, |item| &item.viewed_at_ms),
         status_filtered,
         allow_legacy_reorder,
-        list_bulk_pending: project.is_none() && board.list_bulk_pending.is_some(),
-        table_hovered_row: board.task_table_hovered_row.as_deref().filter(|_| project.is_none()),
+        list_bulk_pending: focused && project.is_none() && board.list_bulk_pending.is_some(),
+        table_hovered_row: board
+            .task_table_hovered_row
+            .as_deref()
+            .filter(|_| focused && project.is_none()),
         table_renaming_row: match &board.list_cell_picker {
-            Some((id, ListBulkPicker::Title)) if project.is_none() => Some(id.as_str()),
+            Some((id, ListBulkPicker::Title)) if focused && project.is_none() => Some(id.as_str()),
             _ => None,
         },
     }
 }
 
 pub(in crate::app) fn detailed_tasks(app: &App) -> Vec<&desktop_task_model::Task> {
-    let board = &app.task_board;
+    local_tasks(current(app))
+}
+
+fn local_tasks(surface: Surface<'_>) -> Vec<&desktop_task_model::Task> {
+    let board = surface.board;
     desktop_task_board::board::detailed_tasks(
-        &view(app),
+        &view(surface),
         board.work_display_options(),
         &board.task_properties,
         &board.work_viewed_at_ms,
@@ -272,26 +326,26 @@ pub(in crate::app) fn detailed_tasks(app: &App) -> Vec<&desktop_task_model::Task
 }
 
 fn detailed_project_tasks<'a>(
-    app: &'a App,
+    surface: Surface<'a>,
     project: &'a WorkProjectSnapshot,
 ) -> Vec<&'a desktop_task_model::Task> {
     desktop_task_board::board::detailed_tasks(
-        &project_view(app, project),
-        app.task_board.work_display_options(),
+        &project_view(surface, project),
+        surface.board.work_display_options(),
         &project.read_model.properties,
         &project.viewed_at_ms,
     )
 }
 
 pub(in crate::app) fn detailed_task_visible(app: &App, path: &str, id: &str) -> bool {
-    let tasks = if app.navigation_tabs.project_path.as_deref() == Some(path) {
+    let tasks = if app.board_project().as_deref() == Some(path) {
         detailed_tasks(app)
     } else if app.task_board.work_project.is_none() {
         app.task_board
             .work_project_snapshots
             .iter()
             .find(|project| project.directory == path)
-            .map_or_else(Vec::new, |project| detailed_project_tasks(app, project))
+            .map_or_else(Vec::new, |project| detailed_project_tasks(current(app), project))
     } else {
         return false;
     };
@@ -319,7 +373,7 @@ fn bulk_catalog(app: &App, status: desktop_task_model::TaskStatus) -> iced::Elem
 
     let board = &app.task_board;
     let i18n = I18n::new(app.general_settings.desktop_locale);
-    let path = app.navigation_tabs.project_path.as_deref().unwrap_or_default();
+    let path = app.board_project().as_deref().unwrap_or_default();
     let selected = board
         .task_board_tasks
         .iter()

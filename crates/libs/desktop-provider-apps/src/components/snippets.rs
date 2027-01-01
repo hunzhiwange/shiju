@@ -86,6 +86,7 @@ pub fn card<'a>(
         if ready {
             editor = editor.on_action(|action| message(Event::Edit(action)));
         }
+        let editor = desktop_ui_controls::selectable_text::with_config_editor_menu(i18n, &form.draft, editor);
         body = body
             .push(help.heading(
                 if app == AppId::Codex { i18n.__("片段草稿 · TOML") } else { i18n.__("片段草稿 · JSON") },

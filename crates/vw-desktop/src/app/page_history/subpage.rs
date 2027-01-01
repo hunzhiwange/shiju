@@ -191,7 +191,16 @@ impl Subpage {
 
     pub(super) fn restore(&self, app: &mut App) -> Task<Message> {
         match self {
-            Self::Chat(page) => page.restore(app),
+            Self::Chat(page) => {
+                let panel = if crate::app::resource_tabs::board::active_id(app).is_some() {
+                    let mode = app.navigation_mode.workspace_mode;
+                    let previous = crate::app::resource_tabs::last_fixed_mode(app, mode);
+                    view::panel::work_workspace::update(app, ViewMessage::WorkResourceModeSelected(previous))
+                } else {
+                    Task::none()
+                };
+                Task::batch([panel, page.restore(app)])
+            }
             Self::Knowledge(dataset) => restore_knowledge(app, dataset.as_ref()),
             Self::Automation(tab, job) => {
                 let select = if app.cron_settings.active_tab == *tab {
@@ -373,7 +382,7 @@ pub(super) fn blocked(app: &App) -> bool {
     if app.navigation_panels.show_system_settings {
         return false;
     }
-    match app.navigation_tabs.screen {
+    match crate::app::resource_tabs::apps::content_screen(app) {
         Screen::Knowledge => {
             app.knowledge.create_dataset_modal_open
                 || app.knowledge.pending_delete_dataset_id.is_some()

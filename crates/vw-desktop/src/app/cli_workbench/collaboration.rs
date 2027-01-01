@@ -28,7 +28,6 @@ use vw_gateway_client::CollaborationClientError;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Source {
-    Chat(Option<String>),
     Local(Option<u64>),
     Gateway(Option<String>),
 }
@@ -57,40 +56,12 @@ impl Key {
     }
 }
 
-pub(super) struct Shortcut {
-    pub(super) window: window::Id,
-    pub(super) directory: String,
-    pub(super) session: Option<String>,
-    pub(super) excerpt: String,
-    pub(super) epoch: u64,
-}
-
-impl Shortcut {
-    pub(super) fn open(self, state: &mut Workbench) -> Task<Message> {
-        let Some((project, p)) = state.selected_project() else { return Task::none() };
-        if p.directory != self.directory || state.dialog.is_some() {
-            return Task::none();
-        }
-        let key = Key {
-            window: self.window,
-            surface: state.surface,
-            project: project.into(),
-            directory: self.directory,
-            layout: p.active_layout,
-            scope: state.scope_generation,
-            source: Source::Chat(self.session),
-        };
-        update(state, self.window, Action::Shortcut(key, self.excerpt), true)
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Editor {
     pub(super) draft: CollaborationDraft,
     pub(super) content: text_editor::Content,
     pub(super) catalog: Option<Result<CollaborationCatalog, Option<CollaborationError>>>,
     error: bool,
-    excerpt: Option<String>,
     pub(super) run: Option<dispatch::Run>,
     pub(super) preview: Option<dispatch::Preview>,
     detail: Option<Target>,
@@ -103,9 +74,6 @@ pub(super) type State = HashMap<Key, Editor>;
 pub(crate) enum Action {
     Open(Key),
     Restore(Key, RunRef),
-    Shortcut(Key, String),
-    Excerpt(Id, String),
-    Insert(Id),
     Submit(Id),
     Retry(Id),
     Progress(Key, Id, Option<CollaborationSnapshot>, bool),
@@ -286,11 +254,10 @@ pub(super) fn update(
         }
         return Task::none();
     }
-    if matches!(action, Action::Open(_) | Action::Shortcut(..) | Action::Restore(..)) {
-        let (key, excerpt, restore) = match action {
-            Action::Open(key) => (key, None, None),
-            Action::Restore(key, run) => (key, None, Some(run)),
-            Action::Shortcut(key, text) => (key, Some(text), None),
+    if matches!(action, Action::Open(_) | Action::Restore(..)) {
+        let (key, restore) = match action {
+            Action::Open(key) => (key, None),
+            Action::Restore(key, run) => (key, Some(run)),
             _ => unreachable!(),
         };
         if !visible
@@ -330,7 +297,6 @@ pub(super) fn update(
         editor.observer.child = None;
         editor.detail = None;
         editor.observer.failed = editor.selected_view().is_some_and(|v| v.snapshot().is_some());
-        editor.excerpt = None;
         if editor.preview.as_ref().is_some_and(|p| !p.pending && !p.failed) {
             editor.preview = None;
         }
@@ -346,15 +312,10 @@ pub(super) fn update(
         };
         // Only the project's gateway client may resolve main. Never use the tab's credential.
         let source = key.clone();
-        let load = Task::run(
-            iced::stream::channel(2, async move |mut out| {
-                use iced::futures::SinkExt;
+        let load = Task::perform(
+            async move {
                 let result =
-                    if let Some(visible) = dispatch::authorize(&client, &source, None).await {
-                        if let Some(input) = excerpt {
-                            let text = if input.trim().is_empty() { visible } else { input };
-                            let _ = out.send(Action::Excerpt(token.clone(), text)).await;
-                        }
+                    if dispatch::authorize(&client, &source, None).await.is_some() {
                         client.collaboration_agents(Some(&directory)).await.map_err(|e| match e {
                             CollaborationClientError::Business(reason) => Some(reason),
                             CollaborationClientError::Http(401 | 403) => {
@@ -368,8 +329,8 @@ pub(super) fn update(
                     } else {
                         Err(Some(CollaborationError::Denied))
                     };
-                let _ = out.send(Action::Loaded(token, result)).await;
-            }),
+                Action::Loaded(token, result)
+            },
             move |action| update::response(window, scope, Work::Collaboration(action)),
         );
         return Task::batch([focus, load]);
@@ -398,17 +359,6 @@ pub(super) fn update(
         return Task::none();
     }
     match action {
-        Action::Excerpt(id, excerpt) if id == *token && !excerpt.trim().is_empty() => {
-            editor.excerpt = Some(excerpt);
-        }
-        Action::Insert(id)
-            if connected && id == *token && matches!(editor.catalog, Some(Ok(_))) =>
-        {
-            if let Some(excerpt) = editor.excerpt.take() {
-                editor.error = editor.draft.paste(&excerpt).is_err();
-                sync_content(&editor.draft, &mut editor.content);
-            }
-        }
         Action::Submit(ref id) | Action::Retry(ref id)
             if connected
                 && id == token
@@ -507,7 +457,12 @@ pub(super) fn update(
         {
             editor.preview = None
         }
-        Action::Loaded(id, result) if id == *token && editor.catalog.is_none() => {
+        Action::Loaded(id, mut result) if id == *token && editor.catalog.is_none() => {
+            if let Ok(catalog) = &mut result {
+                crate::app::message::chat::input::file_search::retain_picker_agents(
+                    &mut catalog.agents,
+                );
+            }
             let denied = matches!(result, Err(Some(CollaborationError::Denied)));
             let authorized = result.is_ok();
             editor.catalog = Some(result);
@@ -518,7 +473,6 @@ pub(super) fn update(
                 return editor.read(key.clone(), client, None, false);
             }
             if denied {
-                editor.excerpt = None;
                 editor.observer = Default::default();
                 editor.run = None;
             }
@@ -648,16 +602,6 @@ pub(super) fn view<'a>(
         composer::collaboration_editor(app, ui, token.clone(), &editor.content, &editor.draft),
     ]
     .spacing(8);
-    if let Some(excerpt) = &editor.excerpt
-        && matches!(editor.catalog, Some(Ok(_)))
-    {
-        body = body
-            .push(text(ui.label("预览")).size(13))
-            .push(text(excerpt.as_str()).size(14))
-            .push(control(ui.label("插入"), Some(action(Action::Insert(token.clone()))), false));
-    } else if matches!(key.source, Source::Chat(_)) && editor.draft.body().trim().is_empty() {
-        body = body.push(text(reason(ui, CollaborationError::MissingContext)).size(13));
-    }
     if !project.disconnected && matches!(editor.catalog, Some(Ok(_))) {
         let observer = &editor.observer;
         let mut history = row![control(

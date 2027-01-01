@@ -4,8 +4,15 @@ use iced::Task;
 pub use desktop_settings_cron::message::HistoryMessage as CronHistoryMessage;
 use super::cron::mapping;
 pub(crate) fn visible(app: &App) -> bool {
-    crate::app::components::system_settings_cron::visible(app)
+    if crate::app::components::system_settings_cron::visible(app)
         && app.cron_settings.active_tab == CronSettingsTab::History
+    {
+        return true;
+    }
+    !app.navigation_panels.show_system_settings
+        && !app.terminal.is_fullscreen
+        && app.mobile_layout.mode() == crate::app::state::LayoutMode::Desktop
+        && crate::app::resource_tabs::visible::cron_history(app)
 }
 fn task(app: &mut App, event: Option<CronHistoryMessage>) -> Task<Message> {
  use desktop_settings_cron::update::{cron, history};
@@ -26,7 +33,7 @@ pub(crate) fn reconcile(app: &mut App) -> Task<Message> {
     state.open_job_id = None;
     state.delete_target = None;
  }
- let visible = cron_visible && app.cron_settings.active_tab == CronSettingsTab::History;
+ let visible = visible(app);
  if app.cron_settings.history.sync_context(visible, app.navigation_tabs.project_path.clone()) { task(app, None) } else { Task::none() }
 }
 pub(crate) fn update(app: &mut App, event: CronHistoryMessage) -> Task<Message> {

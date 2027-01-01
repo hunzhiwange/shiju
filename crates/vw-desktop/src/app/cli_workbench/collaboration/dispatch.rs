@@ -198,34 +198,18 @@ impl Editor {
     }
 }
 
-// A directory from a tab or chat is only a lookup hint. Recheck membership
+// A directory from a tab is only a lookup hint. Recheck membership
 // with the base gateway client, including the bound session when present.
 pub(super) async fn authorize(
     client: &GatewayClient,
     key: &Key,
     draft: Option<&CliWorkbenchTarget>,
-) -> Option<String> {
+) -> Option<()> {
     if client.cli_workbench_registered_project(&key.directory).await.ok()?? != key.project {
         return None;
     }
-    if let Source::Chat(Some(session)) = &key.source {
-        let data =
-            client.session_ui_get_without_raw(session, Some(&key.directory)).await.ok()??;
-        if data.session.id != *session || draft.is_some() {
-            return None;
-        }
-        // Only the same visible prose used by the chat reader, never raw blocks.
-        return Some(
-            data.session
-                .messages
-                .last()
-                .filter(|m| matches!(m.role, session_ui_types::ChatRole::Assistant))
-                .map(|m| desktop_chat_view::message_view::parse::assistant_speech_text(&m.content))
-                .unwrap_or_default(),
-        );
-    }
     let Source::Gateway(Some(session)) = &key.source else {
-        return draft.is_none().then(String::new);
+        return draft.is_none().then_some(());
     };
     let sessions = client.cli_workbench_list(&key.project).await.ok()?;
     sessions
@@ -247,7 +231,7 @@ pub(super) async fn authorize(
                         && s.capabilities.delivery == CliWorkbenchDeliveryCapability::Draft
                 })
         })
-        .then(String::new)
+        .then_some(())
 }
 
 pub(in crate::app::cli_workbench) struct Preview {

@@ -15,11 +15,21 @@ mod project_chat;
 pub(super) fn preferences_message(message: desktop_config::config_desktop::PreferencesMessage) -> Message {
     use desktop_config::config_desktop::PreferencesMessage as Local;
     match message {
-        Local::ProjectChatPreferencesLoaded(scope, revision, result) => Message::ProjectChatPreferencesLoaded(scope, revision, result),
-        Local::DesktopPreferencesSaved(scope, result) => Message::DesktopPreferencesSaved(scope, result),
-        Local::TaskPetSizeSaved(scope, result) => Message::View(crate::app::message::ViewMessage::TaskPetSizeSaved(scope, result)),
-        Local::SystemSettingsSaved(scope, section, result) => Message::SystemSettingsSaved(scope, section, result),
-        Local::ProjectChatPreferencesSaved(scope, result) => Message::ProjectChatPreferencesSaved(scope, result),
+        Local::ProjectChatPreferencesLoaded(scope, revision, result) => {
+            Message::ProjectChatPreferencesLoaded(Box::new((scope, revision, result)))
+        }
+        Local::DesktopPreferencesSaved(scope, result) => {
+            Message::DesktopPreferencesSaved(Box::new(scope), result)
+        }
+        Local::TaskPetSizeSaved(scope, result) => Message::View(Box::new(
+            crate::app::message::ViewMessage::TaskPetSizeSaved(scope, result),
+        )),
+        Local::SystemSettingsSaved(scope, section, result) => {
+            Message::SystemSettingsSaved(Box::new(scope), section, result)
+        }
+        Local::ProjectChatPreferencesSaved(scope, result) => {
+            Message::ProjectChatPreferencesSaved(Box::new(scope), result)
+        }
     }
 }
 impl App {
@@ -171,7 +181,7 @@ pub(crate) fn load_scoped_desktop_preferences(
     let scope = preferences_scope(&endpoint);
     Task::perform(
         async move { desktop_config::ConfigAccess::new(endpoint, None).load_app_config_async().await },
-        move |result| Message::ScopedBootstrapAppConfig(scope.clone(), result),
+        move |result| Message::ScopedBootstrapAppConfig(Box::new((scope.clone(), result))),
     )
 }
 
@@ -194,7 +204,7 @@ pub fn update_agents_compat_registry_async(
     update: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) + 'static,
 ) -> Task<Message> {
     config_access().update_agents_compat_registry_async(update).map(|saved|
-        Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: saved.tag, result: saved.result }))
+        Message::Settings(Box::new(crate::app::message::SettingsMessage::AgentConfigSaved { tag: saved.tag, result: saved.result })))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -202,7 +212,7 @@ pub fn update_agents_compat_registry_async(
     update: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) + Send + 'static,
 ) -> Task<Message> {
     config_access().update_agents_compat_registry_async(update).map(|saved|
-        Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: saved.tag, result: saved.result }))
+        Message::Settings(Box::new(crate::app::message::SettingsMessage::AgentConfigSaved { tag: saved.tag, result: saved.result })))
 }
 
 pub fn load_app_config() -> serde_json::Value {

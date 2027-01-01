@@ -40,8 +40,19 @@ pub fn view_content<'a>(
     project_path: Option<&'a str>,
     appearance: &ComposerAppearance<'a>,
 ) -> Element<'a, Message> {
+    view_content_at(state, state.active_tab, i18n, theme, project_path, appearance)
+}
+
+pub fn view_content_at<'a>(
+    state: &'a WorkflowManagerState,
+    selected: WorkflowManagerTab,
+    i18n: desktop_i18n::I18n,
+    theme: &Theme,
+    project_path: Option<&'a str>,
+    appearance: &ComposerAppearance<'a>,
+) -> Element<'a, Message> {
     let project = state.project_workflow(project_path);
-    let body: Element<'_, Message> = match state.active_tab {
+    let body: Element<'_, Message> = match selected {
         WorkflowManagerTab::LifecycleDefinition => {
             let editor = build_editor(i18n, state, project_path, project, theme, appearance);
             if state.draft.is_some() {
@@ -70,7 +81,7 @@ pub fn view_content<'a>(
     ]
     .spacing(12)
     .align_y(Alignment::Center);
-    if state.active_tab == WorkflowManagerTab::LifecycleDefinition && state.draft.is_none() {
+    if selected == WorkflowManagerTab::LifecycleDefinition && state.draft.is_none() {
         header_actions = header_actions.push(workflow_action(
             i18n.__("新建"),
             WorkflowManagerMessage::StartNew,
@@ -93,7 +104,7 @@ pub fn view_content<'a>(
                 ]
                 .spacing(16)
                 .align_y(Alignment::Center),
-                workflow_manager_tabs(i18n, state.active_tab),
+                workflow_manager_tabs(i18n, selected),
             ]
             .spacing(12)
         ),

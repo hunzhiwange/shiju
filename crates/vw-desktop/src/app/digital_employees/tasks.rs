@@ -368,7 +368,7 @@ pub(crate) enum CenterEvent {
 }
 
 pub(super) fn message(event: CenterEvent) -> Message {
-    Message::DigitalEmployees(Event::Tasks(event))
+    Message::DigitalEmployees(Box::new(Event::Tasks(event)))
 }
 
 #[derive(Clone, Copy)]
@@ -443,7 +443,7 @@ fn stream(key: &StreamKey) -> impl Stream<Item = Message> + use<> {
 }
 
 pub(super) fn subscription(app: &App) -> Subscription<Message> {
-    if app.navigation_tabs.screen != Screen::DigitalEmployees
+    if crate::app::resource_tabs::apps::content_screen(app) != Screen::DigitalEmployees
         || app.digital_employees.page != Page::Tasks
     {
         return Subscription::none();

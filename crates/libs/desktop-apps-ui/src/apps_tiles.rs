@@ -1,6 +1,8 @@
 use crate::apps_ui as ui;
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
+#[cfg(not(target_arch = "wasm32"))]
+use desktop_i18n::apps::GitWorkbenchTab;
 
 pub struct Bookmark<'a> {
     pub title: &'a str,
@@ -18,7 +20,7 @@ pub enum Event {
     #[cfg(not(target_arch = "wasm32"))]
     OpenCliWorkbench,
     #[cfg(not(target_arch = "wasm32"))]
-    OpenGitWorkbench,
+    OpenGitWorkbench(GitWorkbenchTab),
     #[cfg(not(target_arch = "wasm32"))]
     OpenFileEditor,
 }
@@ -44,7 +46,11 @@ fn builtin_tile_titles() -> Vec<&'static str> {
         #[cfg(not(target_arch = "wasm32"))]
         "我的工作台",
         #[cfg(not(target_arch = "wasm32"))]
-        "Git 工作台",
+        GitWorkbenchTab::Combined.title(),
+        #[cfg(not(target_arch = "wasm32"))]
+        GitWorkbenchTab::Changes.title(),
+        #[cfg(not(target_arch = "wasm32"))]
+        GitWorkbenchTab::Files.title(),
         #[cfg(not(target_arch = "wasm32"))]
         "文件编辑器",
         "添加网址",
@@ -92,14 +98,21 @@ pub fn tiles<'a>(
             ("打开", Event::OpenCliWorkbench),
             vec![],
         );
-        builtin(
-            &mut tiles,
-            "Git 工作台",
-            Icon::GitBranch,
-            Color::from_rgb8(0x2B, 0x88, 0x77),
-            ("打开", Event::OpenGitWorkbench),
-            vec![],
-        );
+        for tab in GitWorkbenchTab::ALL {
+            let icon = match tab {
+                GitWorkbenchTab::Combined => Icon::GitBranch,
+                GitWorkbenchTab::Changes => Icon::FileDiff,
+                GitWorkbenchTab::Files => Icon::FolderClosed,
+            };
+            builtin(
+                &mut tiles,
+                tab.title(),
+                icon,
+                Color::from_rgb8(0x2B, 0x88, 0x77),
+                ("打开", Event::OpenGitWorkbench(tab)),
+                vec![],
+            );
+        }
         builtin(
             &mut tiles,
             "文件编辑器",

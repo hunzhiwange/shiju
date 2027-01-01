@@ -11,7 +11,6 @@ pub enum ComposerScene {
 #[derive(Debug, Clone)]
 pub enum WorkbenchTaskSchedulerPage {
     Modes,
-    Collaboration,
     Agents { mode: WorkbenchTaskMode, catalog: WorkbenchTaskAgentCatalog },
     Native { agent: WorkbenchTaskAgent, state: super::super::native::Native, query: String },
     Managed(WorkbenchTaskAgent),
@@ -28,6 +27,15 @@ impl WorkbenchTaskMode {
     pub const CLIENT_ACP: Self = Self::Acp(AcpModelSource::SessionModel);
     pub const NATIVE_ACP: Self = Self::Acp(AcpModelSource::CliLocal);
     pub const ALL: [Self; 3] = [Self::CLIENT_ACP, Self::NATIVE_ACP, Self::Tui];
+
+    pub fn for_runtime(runtime: &session_ui_types::WorkbenchRuntime) -> Self {
+        use session_ui_types::WorkbenchRuntime;
+        match runtime {
+            WorkbenchRuntime::ClientAcp { .. } => Self::CLIENT_ACP,
+            WorkbenchRuntime::NativeAcp { .. } => Self::NATIVE_ACP,
+            WorkbenchRuntime::Tui => Self::Tui,
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -184,18 +192,79 @@ pub enum MentionCatalog {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkbenchCandidate {
+    pub key: String,
+    pub label: String,
+    pub target: session_ui_types::WorkbenchTarget,
+}
+
+impl WorkbenchCandidate {
+    pub fn mode(&self) -> WorkbenchTaskMode {
+        WorkbenchTaskMode::for_runtime(&self.target.runtime)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum MentionTarget {
+    Project(vw_api_session::CollaborationAgent),
+    Workbench(WorkbenchCandidate),
+}
+
+impl MentionTarget {
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Project(agent) => &agent.display_name,
+            Self::Workbench(candidate) => &candidate.label,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum MentionModelEvent {
+    Back,
+    Mode(usize),
+    FixedModel,
+    Confirm,
+    Search(String),
+    Client(Option<String>),
+    Native(WorkbenchNativeEvent),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MentionChoice {
     Agent(String),
+    #[cfg(not(target_arch = "wasm32"))]
+    Workbench(usize),
     File(String),
     Skill(String),
     Retry,
 }
 
 #[derive(Debug, Clone)]
+pub enum ReferenceTarget {
+    File { path: String, cursor: Option<(usize, usize)> },
+    Directory(String),
+    SkillSnapshot { id: String, name: String, content: String },
+}
+
+#[derive(Debug, Clone)]
 pub enum MentionEvent {
+    OpenSkill(String),
+    OpenFile(String),
+    ReferenceResolved(MentionRequest, Result<ReferenceTarget, &'static str>),
     Loaded(MentionRequest, MentionCatalog),
+    #[cfg(not(target_arch = "wasm32"))]
+    WorkbenchLoaded(MentionRequest, Result<Vec<WorkbenchCandidate>, ()>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Model(MentionRequest, u64, MentionModelEvent),
     Choose(MentionRequest, MentionChoice),
     Select(std::ops::Range<usize>),
+    InlineCursor {
+        cursor: iced::widget::text_editor::Cursor,
+        delete: bool,
+        next: Option<desktop_chat_tools::state::ManualContextItem>,
+        selected: Vec<desktop_chat_tools::state::ManualContextItem>,
+    },
     Undo,
     Redo,
 }

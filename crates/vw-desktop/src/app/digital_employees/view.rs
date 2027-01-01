@@ -66,12 +66,25 @@ impl Palette {
 }
 
 pub(crate) fn view(app: &App) -> Item<'_> {
+    layout(app, app.digital_employees.page, true)
+}
+
+pub(crate) fn standalone(app: &App, page: Page) -> Item<'_> {
+    layout(app, page, false)
+}
+
+fn layout(app: &App, selected: Page, sidebar: bool) -> Item<'_> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let state = &app.digital_employees;
     responsive(move |size| {
-        let base = crate::app::views::project::with_session_sidebar(app, page_content(app));
+        let body = content(app, selected);
+        let base = if sidebar {
+            crate::app::views::project::with_session_sidebar(app, body)
+        } else {
+            body
+        };
         let account = app.account.active_account();
-        match (state.page, account) {
+        match (selected, account) {
             (Page::Tasks, Some(_)) => super::tasks_view::overlays(i18n, base, &state.tasks, size.width),
             (Page::Shared, Some(_)) => super::shared_view::overlay(i18n, base, &state.shared, size.width),
             (Page::Assistants, Some(account)) => super::assistants_view::overlay(i18n,
@@ -87,6 +100,10 @@ pub(crate) fn view(app: &App) -> Item<'_> {
 }
 
 pub(crate) fn page_content(app: &App) -> Item<'_> {
+    content(app, app.digital_employees.page)
+}
+
+fn content(app: &App, selected: Page) -> Item<'_> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let account = app.account.active_account();
     let profile_name = account.and_then(|account| account.profile()).map(|profile| profile.name());
@@ -97,12 +114,12 @@ pub(crate) fn page_content(app: &App) -> Item<'_> {
         let width = (size.width - 2.0 * (pad + 7.0)).max(0.0);
         let tabs = container(
             row![
-                page_tab(i18n.__("工作台"), Icon::Home, Page::Workbench, state.page),
-                page_tab(i18n.__("任务看板"), Icon::Grid1x2, Page::Board, state.page),
-                page_tab(i18n.__("任务中心"), Icon::ClipboardCheck, Page::Tasks, state.page),
-                page_tab(i18n.__("私有员工"), Icon::PersonCircle, Page::Assistants, state.page),
-                page_tab(i18n.__("共享员工"), Icon::Person, Page::Shared, state.page),
-                page_tab(i18n.__("工作流程"), Icon::GitBranch, Page::Workflows, state.page),
+                page_tab(i18n.__("工作台"), Icon::Home, Page::Workbench, selected),
+                page_tab(i18n.__("任务看板"), Icon::Grid1x2, Page::Board, selected),
+                page_tab(i18n.__("任务中心"), Icon::ClipboardCheck, Page::Tasks, selected),
+                page_tab(i18n.__("私有员工"), Icon::PersonCircle, Page::Assistants, selected),
+                page_tab(i18n.__("共享员工"), Icon::Person, Page::Shared, selected),
+                page_tab(i18n.__("工作流程"), Icon::GitBranch, Page::Workflows, selected),
             ]
             .spacing(4)
             .wrap(),
@@ -111,10 +128,10 @@ pub(crate) fn page_content(app: &App) -> Item<'_> {
         .padding(5)
         .style(panel_style);
         let mut page = Column::new().spacing(20);
-        if state.page == Page::Workbench {
+        if selected == Page::Workbench {
             page = page.push(heading(i18n, state, actor, width));
         }
-        if state.page == Page::Shared {
+        if selected == Page::Shared {
             page = page.push(super::shared_view::view(i18n,
                 &state.shared,
                 state.tasks.departments.as_deref(),
@@ -128,26 +145,26 @@ pub(crate) fn page_content(app: &App) -> Item<'_> {
                     action(
                         i18n.__("登录识矩"),
                         None,
-                        Some(Message::Account(
+                        Some(Message::Account(Box::new(
                             crate::app::message::AccountMessage::StartBrowserLogin
-                        )),
+                        ))),
                         true
                     ),
                 ]
                 .spacing(12)
                 .align_x(Alignment::Center),
             ));
-        } else if state.page == Page::Tasks {
+        } else if selected == Page::Tasks {
             page = page.push(super::tasks_view::view(i18n, &state.tasks, width));
-        } else if state.page == Page::Assistants {
+        } else if selected == Page::Assistants {
             page = page.push(super::assistants_view::view(i18n, &state.assistants, width, profile_name));
-        } else if state.page == Page::Workflows {
+        } else if selected == Page::Workflows {
             page = page.push(super::workflows_view::view(i18n,
                 &state.workflows,
                 state.tasks.departments.as_deref(),
                 width,
             ));
-        } else if state.page == Page::Board {
+        } else if selected == Page::Board {
             page = page.push(super::board_view::view(i18n,
                 &state.board,
                 width,
@@ -750,7 +767,7 @@ fn activity_cells<'a>(
 }
 
 fn event(event: Event) -> Message {
-    Message::DigitalEmployees(event)
+    Message::DigitalEmployees(Box::new(event))
 }
 
 pub(super) fn web(route: &str, query: Option<(&str, &str)>) -> Message {
@@ -778,7 +795,7 @@ pub(super) fn web(route: &str, query: Option<(&str, &str)>) -> Message {
         }
         return event(Event::TaskRoute(phase, id));
     }
-    Message::View(ViewMessage::OpenUrlExternal(api::console_url(route, query)))
+    Message::View(Box::new(ViewMessage::OpenUrlExternal(api::console_url(route, query))))
 }
 
 fn count(value: Option<u64>) -> String {

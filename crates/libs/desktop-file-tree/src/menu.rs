@@ -97,7 +97,7 @@ pub fn file_tree_menu_overlay<'a>(
                 _ => true,
             })
         })
-        .capture_keyboard()
+        .context_menu()
         .into()
 }
 

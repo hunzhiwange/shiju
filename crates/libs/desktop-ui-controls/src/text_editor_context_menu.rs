@@ -5,7 +5,9 @@ use iced::{Alignment, Background, Border, Color, Element, Length, Point, Task, T
 use std::sync::Arc;
 
 mod history;
+mod notes;
 pub use history::{EditHistory, EditSnapshot, history_shortcut};
+pub use notes::{NoteRequest, NoteTarget, editor_note_text, note_items, note_requests};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TextEditorContextMenuState {
@@ -13,8 +15,9 @@ pub struct TextEditorContextMenuState {
     pub position: Option<(f32, f32)>,
 }
 
-#[derive(Debug, Clone)]
-pub struct TextEditorContextMenuMessages<Message> {
+#[derive(Clone)]
+pub struct TextEditorContextMenuMessages<'a, Message> {
+    pub editor: &'a text_editor::Content,
     pub close: Message,
     pub undo: Option<Message>,
     pub redo: Option<Message>,
@@ -24,8 +27,9 @@ pub struct TextEditorContextMenuMessages<Message> {
     pub delete: Message,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct CopyTextContextMenuMessages<Message> {
+    pub note_text: Option<String>,
     pub close: Message,
     pub copy: Message,
 }
@@ -34,8 +38,7 @@ pub struct CopyTextContextMenuMessages<Message> {
 pub enum TextContextAction {
     Copy,
     Append,
-    AddToMemos,
-    AddToStickies,
+    AddNote(NoteTarget),
     Baidu,
     Google,
     Bing,
@@ -49,24 +52,24 @@ pub enum TextContextEffect {
 }
 
 impl TextContextAction {
-    pub fn message(self, text: String) -> Option<TextContextEffect> {
+    pub fn dispatch(self, text: String) -> Option<TextContextEffect> {
         if text.is_empty() {
             return None;
         }
         let base_url = match self {
             Self::Copy => return Some(TextContextEffect::Copy(text)),
             Self::Append => return Some(TextContextEffect::Append(text)),
-            Self::AddToMemos | Self::AddToStickies => return None,
+            Self::AddNote(target) => {
+                target.submit(text);
+                return None;
+            }
             Self::Baidu => "https://www.baidu.com/s?wd=",
             Self::Google => "https://www.google.com/search?q=",
             Self::Bing => "https://www.bing.com/search?q=",
         };
         let query = text.trim();
         (!query.is_empty()).then(|| {
-            TextContextEffect::OpenUrl(format!(
-                "{base_url}{}",
-                urlencoding::encode(query),
-            ))
+            TextContextEffect::OpenUrl(format!("{base_url}{}", urlencoding::encode(query)))
         })
     }
 }
@@ -84,7 +87,7 @@ pub fn wrap_with_context_menu<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     menu_state: TextEditorContextMenuState,
     on_open: impl Fn(Point) -> Message + 'a,
-    messages: TextEditorContextMenuMessages<Message>,
+    messages: TextEditorContextMenuMessages<'a, Message>,
 ) -> Element<'a, Message> {
     let content: Element<'a, Message> =
         RightClickArea::new(content.into(), Box::new(on_open)).preserve_on_right_click().into();
@@ -96,6 +99,8 @@ pub fn wrap_with_context_menu<'a, Message: Clone + 'a>(
         .show(show)
         .anchor(Point::new(anchor.0, anchor.1))
         .gap(0.0)
+        .within_window()
+        .context_menu()
         .on_close(close_message)
         .into()
 }
@@ -113,10 +118,12 @@ pub fn wrap_with_copy_context_menu<'a, Message: Clone + 'a>(
     let show = menu_state.open && menu_state.position.is_some();
     let close_message = messages.close.clone();
 
-    PointBelowOverlay::new(content, copy_context_menu(i18n, messages.copy))
+    PointBelowOverlay::new(content, copy_context_menu(i18n, messages))
         .show(show)
         .anchor(Point::new(anchor.0, anchor.1))
         .gap(0.0)
+        .within_window()
+        .context_menu()
         .on_close(close_message)
         .into()
 }
@@ -198,7 +205,7 @@ pub fn paste_action(content: String) -> text_editor::Action {
 
 pub(super) fn context_menu<'a, Message: Clone + 'a>(
     i18n: desktop_i18n::I18n,
-    messages: TextEditorContextMenuMessages<Message>,
+    messages: TextEditorContextMenuMessages<'a, Message>,
 ) -> Element<'a, Message> {
     let menu_button = |label: &'static str, shortcut: &'static str, message: Message| {
         button(
@@ -214,11 +221,12 @@ pub(super) fn context_menu<'a, Message: Clone + 'a>(
         .on_press(message)
     };
     let mut actions = column![
-        menu_button(i18n.__("复制选择"), copy_shortcut(), messages.copy),
+        menu_button(i18n.__("复制"), copy_shortcut(), messages.copy),
         menu_button(i18n.__("剪切"), cut_shortcut(), messages.cut),
         menu_button(i18n.__("粘贴"), paste_shortcut(), messages.paste),
         menu_button(i18n.__("删除"), "Del", messages.delete),
     ]
+    .extend(note_items(i18n, messages.close, move || editor_note_text(messages.editor)))
     .spacing(4)
     .width(Length::Fixed(176.0));
     if let Some(message) = messages.undo {
@@ -237,11 +245,14 @@ pub(crate) enum InputAction {
     Cut,
     Paste,
     SelectAll,
+    AddNote(NoteTarget),
 }
 
 pub(crate) fn input_menu(
     i18n: desktop_i18n::I18n,
     selected: bool,
+    single_line: bool,
+    allow_notes: bool,
 ) -> Element<'static, InputAction> {
     let item = |label: &'static str, shortcut: &'static str, action| {
         button(
@@ -265,37 +276,42 @@ pub(crate) fn input_menu(
         .on_press_maybe(action)
     };
     let select_all = if cfg!(target_os = "macos") { "⌘A" } else { "Ctrl+A" };
-    container(
-        column![
-            item(i18n.__("复制"), copy_shortcut(), selected.then_some(InputAction::Copy)),
-            item(i18n.__("剪切"), cut_shortcut(), selected.then_some(InputAction::Cut)),
-            item(i18n.__("粘贴"), paste_shortcut(), Some(InputAction::Paste)),
-            item(i18n.__("全选"), select_all, Some(InputAction::SelectAll)),
-        ]
-        .width(Length::Fixed(176.0)),
-    )
-    .padding(6)
-    .style(popover_style)
-    .into()
+    let mut items =
+        column![item(i18n.__("复制"), copy_shortcut(), selected.then_some(InputAction::Copy)),];
+    if single_line {
+        items = items
+            .push(item(i18n.__("剪切"), cut_shortcut(), selected.then_some(InputAction::Cut)))
+            .push(item(i18n.__("粘贴"), paste_shortcut(), Some(InputAction::Paste)))
+            .push(item(i18n.__("全选"), select_all, Some(InputAction::SelectAll)));
+    }
+    for target in NoteTarget::ALL {
+        items = items.push(item(
+            target.label(i18n),
+            "",
+            allow_notes.then_some(InputAction::AddNote(target)),
+        ));
+    }
+    container(items.width(Length::Fixed(176.0))).padding(6).style(popover_style).into()
 }
 
 fn copy_context_menu<'a, Message: Clone + 'a>(
     i18n: desktop_i18n::I18n,
-    copy: Message,
+    messages: CopyTextContextMenuMessages<Message>,
 ) -> Element<'a, Message> {
-    container(
+    let mut items = column![
         button(row![
             text(i18n.__("复制")).size(12),
             Space::new().width(Length::Fill),
             text(copy_shortcut()).size(11).style(shortcut_text_style),
         ])
-        .width(Length::Fixed(144.0))
+        .width(Length::Fill)
         .style(menu_button_style)
-        .on_press(copy),
-    )
-    .padding(6)
-    .style(popover_style)
-    .into()
+        .on_press(messages.copy)
+    ];
+    if let Some(value) = messages.note_text {
+        items = items.extend(note_items(i18n, messages.close, move || value.clone()));
+    }
+    container(items.width(Length::Fixed(156.0))).padding(6).style(popover_style).into()
 }
 
 #[cfg(target_os = "macos")]

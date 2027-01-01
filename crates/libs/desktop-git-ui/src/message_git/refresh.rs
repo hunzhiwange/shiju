@@ -162,6 +162,9 @@ pub fn apply_worktrees(
             (*git_worktree_options_loading) = false;
             match result {
                 Ok(options) => {
+                    if options.is_empty() {
+                        *git_worktree_menu_open = false;
+                    }
                     (*git_worktree_options) = options;
                     (*selected_git_worktree_directory) = current_directory
                         .as_ref()

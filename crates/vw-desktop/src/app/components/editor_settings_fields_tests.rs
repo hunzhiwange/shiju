@@ -14,9 +14,10 @@ use rendering::{bounds, click, position, renderer, scene};
 fn auto_save_action_preserves_every_supported_mode() {
     for mode in PreviewAutoSaveMode::ALL {
         match map_message(Action::AutoSaveModeChanged(mode)) {
-            Message::Preview(PreviewMessage::AutoSaveModeChanged(selected)) => {
-                assert_eq!(selected, mode);
-            }
+            Message::Preview(preview) => match *preview {
+                PreviewMessage::AutoSaveModeChanged(selected) => assert_eq!(selected, mode),
+                other => panic!("unexpected auto-save message: {other:?}"),
+            },
             other => panic!("unexpected auto-save message: {other:?}"),
         }
     }
@@ -66,7 +67,7 @@ fn preview(app: &App) -> Element<'_, Message> {
         iced::widget::mouse_area(
             container(text("Preview fixture")).width(Length::Fill).height(Length::Fill),
         )
-        .on_press(Message::Editor(EditorMessage::ClosePopover)),
+        .on_press(Message::Editor(Box::new(EditorMessage::ClosePopover))),
     )
     .width(Length::Fill)
     .height(Length::Fill);
@@ -98,12 +99,12 @@ async fn ecp03_settings_surfaces_apply_identical_metrics_and_theme() {
         assert!(
             messages
                 .iter()
-                .any(|m| matches!(m, Message::Editor(EditorMessage::LineHeightPreview(_))))
+                .any(|m| matches!(m, Message::Editor(__inner) if matches!(__inner.as_ref(), EditorMessage::LineHeightPreview(_))))
         );
         drop(ui);
         for message in messages {
             if let Message::Editor(message) = message {
-                let _task = editor::update(&mut app, message);
+                let _task = editor::update(&mut app, *message);
             }
         }
         assert!(app.preview_state.current_line_height > 50.0);

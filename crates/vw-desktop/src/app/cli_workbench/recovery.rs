@@ -100,7 +100,7 @@ impl State {
 }
 
 fn message(event: Event) -> Message {
-    Message::CliWorkbench(super::Event::Recovery(event))
+    Message::CliWorkbench(Box::new(super::Event::Recovery(event)))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -112,7 +112,6 @@ pub(in crate::app) fn account_updated(
     if identity_changed || loaded == Some(false) {
         for state in [&mut app.cli_workbench, &mut app.terminal_ssh] {
             state.collaboration.clear();
-            state.collaboration_shortcut = None;
             if matches!(state.dialog, Some(super::Dialog::Collaboration(..))) {
                 state.dialog = None;
             }

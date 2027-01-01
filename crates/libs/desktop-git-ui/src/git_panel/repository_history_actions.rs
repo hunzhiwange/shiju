@@ -55,8 +55,7 @@ pub(super) fn with_commit_menu<'a, External: Clone + 'static>(
         .show(true)
         .anchor(*position)
         .within_window()
-        .close_on_target_click(true)
-        .capture_keyboard()
+        .context_menu()
         .on_close(UiMessage::History(Message::CloseCommitMenu))
         .into()
 }

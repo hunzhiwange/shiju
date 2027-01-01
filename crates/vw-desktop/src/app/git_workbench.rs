@@ -1,4 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+
+const MAX_PROJECT_WORKSPACES: usize = 6;
 
 use crate::app::message::git::{self, GitMessage, Source};
 use crate::app::{App, Message, Screen};
@@ -11,6 +13,7 @@ use vw_gateway_client::{GatewayClient, GatewayEndpoint};
 mod files;
 mod find;
 pub(crate) mod history;
+mod tabs;
 #[cfg(test)]
 mod project_switch_tests;
 mod view;
@@ -21,11 +24,12 @@ pub(crate) use files::{
 };
 pub(crate) use view::{inline_header_leading, view, with_overlays};
 
-pub(crate) const TAB_ID: &str = "git_workbench";
+pub(crate) use desktop_i18n::apps::GitWorkbenchTab as Tab;
+use tabs::open_tab;
 
 #[derive(Clone)]
 pub(crate) enum Event {
-    Open,
+    Open(Tab),
     RefreshProjects,
     ProjectsReady(u64, Result<Vec<Project>, String>),
     ProjectPickerChanged(bool),
@@ -43,6 +47,7 @@ pub(crate) enum Event {
     SelectInlineWorktree(desktop_git_ui::git_panel::types::GitWorktreeOption),
     ToggleBottomTerminal(Option<String>),
     ToggleSummary,
+    ToggleFilePanel,
     Git(u64, Box<GitMessage>),
     Files(u64, files::Event),
     AutoSaveDelayElapsed(u64, u64),
@@ -78,9 +83,13 @@ pub(crate) struct Workbench {
     selected: Option<String>,
     project_picker_open: bool,
     layout: pane_grid::State<bool>,
+    tab: Tab,
+    inactive_layouts: HashMap<Tab, tabs::Layout>,
+    panel_hidden: bool,
     show_editor: bool,
     files: files::State,
     project_workspaces: HashMap<String, ProjectWorkspace>,
+    project_workspace_order: VecDeque<String>,
     preview_request: u64,
     pub(crate) git: GitState,
     epoch: u64,
@@ -91,11 +100,8 @@ pub(crate) struct Workbench {
 
 struct ProjectWorkspace {
     files: files::State,
-    show_editor: bool,
     worktree: Option<String>,
-    focused_file: Option<String>,
     expanded_diffs: Vec<String>,
-    show_history: bool,
 }
 
 impl Default for Workbench {
@@ -114,9 +120,13 @@ impl Default for Workbench {
             selected: None,
             project_picker_open: false,
             layout,
+            tab: Tab::Combined,
+            inactive_layouts: HashMap::new(),
+            panel_hidden: false,
             show_editor: false,
             files: Default::default(),
             project_workspaces: HashMap::new(),
+            project_workspace_order: VecDeque::new(),
             preview_request: 0,
             git: GitState::new(true, true),
             epoch: 0,
@@ -220,29 +230,41 @@ impl Workbench {
         self.project_picker_open = false;
         if let Some(directory) = previous_directory {
             self.files.park();
+            self.park_tab();
             let workspace = ProjectWorkspace {
                 files: std::mem::take(&mut self.files),
-                show_editor: self.show_editor,
                 worktree: self.git.selected_git_worktree_directory.take(),
-                focused_file: self.git.git_focused_file.take(),
                 expanded_diffs: std::mem::take(&mut self.git.expanded_files),
-                show_history: self.git.git_repository.history,
             };
-            self.project_workspaces.insert(directory, workspace);
+            self.project_workspaces.insert(directory.clone(), workspace);
+            if let Some(pos) =
+                self.project_workspace_order.iter().position(|existing| existing == &directory)
+            {
+                self.project_workspace_order.remove(pos);
+            }
+            self.project_workspace_order.push_back(directory);
+            while self.project_workspaces.len() > MAX_PROJECT_WORKSPACES {
+                let Some(oldest) = self.project_workspace_order.pop_front() else {
+                    break;
+                };
+                self.project_workspaces.remove(&oldest);
+            }
         }
         self.reset_checkout(false);
-        self.show_editor = false;
         if let Some(directory) = self.project_directory().map(str::to_owned)
             && let Some(workspace) = self.project_workspaces.remove(&directory)
         {
+            if let Some(pos) =
+                self.project_workspace_order.iter().position(|existing| existing == &directory)
+            {
+                self.project_workspace_order.remove(pos);
+            }
             self.files = workspace.files;
-            self.show_editor = workspace.show_editor;
             self.git.selected_git_worktree_directory = workspace.worktree;
-            self.git.git_focused_file = workspace.focused_file;
             self.git.expanded_files_set = workspace.expanded_diffs.iter().cloned().collect();
             self.git.expanded_files = workspace.expanded_diffs;
-            self.git.git_repository.history = workspace.show_history;
         }
+        self.restore_tab();
     }
 
     fn reset_checkout(&mut self, keep_worktrees: bool) {
@@ -258,7 +280,12 @@ impl Workbench {
         self.epoch = self.epoch.wrapping_add(1);
         let show_all_files = self.files.show_all_files;
         self.files = files::State::default();
-        self.files.show_all_files = show_all_files;
+        if keep_worktrees {
+            self.files.show_all_files = show_all_files;
+        } else {
+            self.show_editor = self.tab == Tab::Files;
+            self.files.show_all_files = self.show_editor;
+        }
         self.repo = None;
         self.repo_loading = false;
     }
@@ -278,14 +305,18 @@ fn same_endpoint(left: &GatewayEndpoint, right: &GatewayEndpoint) -> bool {
 }
 
 fn message(event: Event) -> Message {
-    Message::GitWorkbench(event)
+    Message::GitWorkbench(Box::new(event))
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
-        Event::Open => {
-            open_tab(app);
-            load_projects(app)
+        Event::Open(tab) => {
+            open_tab(app, tab);
+            if tab == Tab::Combined || app.git_workbench.projects.is_empty() {
+                load_projects(app)
+            } else {
+                activate(app)
+            }
         }
         Event::RefreshProjects => load_projects(app),
         Event::ProjectsReady(request, result) => apply_projects(app, request, result),
@@ -419,7 +450,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     reset_inline_checkout(&mut app.git);
                     Task::batch([
                         load_inline_branches(app),
-                        Task::done(Message::Git(GitMessage::RefreshGitPanelData)),
+                        Task::done(Message::Git(Box::new(GitMessage::RefreshGitPanelData))),
                         crate::app::message::project::helpers::refresh_file_index(app),
                     ])
                 }
@@ -437,6 +468,16 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             git.show_git_diff_summary = !git.show_git_diff_summary;
             Task::none()
         }
+        Event::ToggleFilePanel => {
+            let state = &mut app.git_workbench;
+            if state.tab != Tab::Combined {
+                state.panel_hidden = !state.panel_hidden;
+                if state.panel_hidden {
+                    state.files.dismiss_menus();
+                }
+            }
+            Task::none()
+        }
         Event::Git(epoch, event) if epoch == app.git_workbench.epoch => update_git(app, *event),
         Event::Files(_, event @ files::Event::Opened(..)) => files::update(app, event),
         Event::Files(epoch, event) if epoch == app.git_workbench.epoch => files::update(app, event),
@@ -450,28 +491,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     }
 }
 
-fn open_tab(app: &mut App) {
-    let nav = &mut app.navigation_tabs;
-    if !nav.open_tabs.iter().any(|tab| tab.id == TAB_ID) {
-        nav.open_tabs.push(desktop_navigation::components::top_bar::types::AppTab {
-            id: TAB_ID.into(),
-            title: crate::app::i18n::I18n::new(app.general_settings.desktop_locale)
-                .__("Git 工作台")
-                .into(),
-            screen: Screen::GitWorkbench,
-            project_path: None,
-        });
-    }
-    nav.active_tab_id = Some(TAB_ID.into());
-    nav.screen = Screen::GitWorkbench;
-    app.navigation_panels.show_system_settings = false;
-}
-
 pub(super) fn open_project(app: &mut App, directory: String) -> Task<Message> {
     if let Some(rejection) = super::workbench_projects::project_switch_rejection(app, &directory) {
         return rejection;
     }
-    open_tab(app);
+    open_tab(app, Tab::Combined);
     super::workbench_projects::link_project(app, &directory)
 }
 
@@ -516,17 +540,31 @@ fn needs_project_reload(app: &App) -> bool {
         })
 }
 
+pub(super) fn visible(app: &App) -> bool {
+    app.navigation_tabs.screen == Screen::GitWorkbench
+        || super::resource_tabs::apps::active_git(app).is_some()
+}
+
 pub(crate) fn activate(app: &mut App) -> Task<Message> {
+    let visible = visible(app);
+    let current = super::resource_tabs::apps::active_git(app)
+        .or_else(|| app.navigation_tabs.active_tab_id.as_deref().and_then(Tab::from_id));
+    if visible && let Some(tab) = current {
+        tabs::select(app, tab);
+    }
     if needs_project_reload(app) {
         load_projects(app)
+    } else if visible {
+        Task::batch([files::ensure_tree(&mut app.git_workbench), refresh_visible_changes(app)])
     } else {
-        refresh_visible_changes(app)
+        Task::none()
     }
 }
 
 pub(crate) fn refresh_visible_changes(app: &mut App) -> Task<Message> {
+    let visible = visible(app);
     let state = &mut app.git_workbench;
-    if app.navigation_tabs.screen != Screen::GitWorkbench
+    if !visible
         || !state.local()
         || state.checked_endpoint().is_err()
         || state.repo.is_none()
@@ -544,7 +582,7 @@ pub(crate) fn refresh_visible_changes(app: &mut App) -> Task<Message> {
 
 pub(super) fn projects_changed(app: &mut App) -> Task<Message> {
     app.git_workbench.projects_dirty = true;
-    if app.navigation_tabs.screen == Screen::GitWorkbench {
+    if visible(app) {
         load_projects(app)
     } else {
         Task::none()
@@ -577,6 +615,7 @@ fn load_projects(app: &mut App) -> Task<Message> {
         state.switching_branch = false;
         state.git.switching_branch = false;
         state.project_workspaces.clear();
+        state.project_workspace_order.clear();
         state.reset_checkout(false);
         state.endpoint = Some(endpoint.clone());
     }
@@ -705,7 +744,6 @@ fn refresh_checkout(state: &mut Workbench) -> Task<Message> {
         return Task::none();
     }
     state.files.root = state.checkout_directory().map(str::to_owned);
-    let source = state.source();
     let mut tasks = Vec::new();
     if state.local() {
         if !state.repo_loading {
@@ -725,31 +763,6 @@ fn refresh_checkout(state: &mut Workbench) -> Task<Message> {
             ));
         }
     } else {
-        if !state.git.git_worktree_options_loading
-            && let Some(path) = state.project_directory().map(str::to_owned)
-        {
-            state.git.git_worktree_options_loading = true;
-            state.git.git_worktree_options_project_path = Some(path.clone());
-            let client = state.client();
-            tasks.push(Task::perform(
-                async move {
-                    let result = async {
-                        let client = client?;
-                        desktop_git_ui::message_git::shared::load_git_worktree_options(
-                            &client,
-                            client.endpoint().tenant_scope(),
-                            path.clone(),
-                        )
-                        .await
-                    }
-                    .await;
-                    (path, result)
-                },
-                move |(project_path, result)| {
-                    source.message(GitMessage::WorktreeOptionsReady { project_path, result })
-                },
-            ));
-        }
         tasks.push(files::refresh_remote_changes(state));
     }
     if state.files.show_all_files {
@@ -787,6 +800,36 @@ fn update_git(app: &mut App, event: GitMessage) -> Task<Message> {
             state.git.selected_branch = option.branch;
             state.reset_checkout(true);
             return refresh_checkout(state);
+        }
+        GitMessage::RefreshWorktreeOptions if !state.local() => {
+            let Some(path) = state.project_directory().map(str::to_owned) else {
+                return Task::none();
+            };
+            if state.git.git_worktree_options_loading {
+                return Task::none();
+            }
+            let source = state.source();
+            state.git.git_worktree_options_loading = true;
+            state.git.git_worktree_options_project_path = Some(path.clone());
+            let client = state.client();
+            return Task::perform(
+                async move {
+                    let result = async {
+                        let client = client?;
+                        desktop_git_ui::message_git::shared::load_git_worktree_options(
+                            &client,
+                            client.endpoint().tenant_scope(),
+                            path.clone(),
+                        )
+                        .await
+                    }
+                    .await;
+                    (path, result)
+                },
+                move |(project_path, result)| {
+                    source.message(GitMessage::WorktreeOptionsReady { project_path, result })
+                },
+            );
         }
         GitMessage::WorktreeOptionsReady { project_path, result } => {
             if state.project_directory() != Some(project_path.as_str()) {
@@ -982,7 +1025,7 @@ fn refresh_inline_checkout(app: &mut App) -> Task<Message> {
     }
     let mut tasks = vec![
         load_inline_branches(app),
-        Task::done(Message::Git(GitMessage::RefreshGitPanelData)),
+        Task::done(Message::Git(Box::new(GitMessage::RefreshGitPanelData))),
     ];
     if !app.file_manager.file_manager_show_changes {
         tasks.push(crate::app::message::project::helpers::refresh_file_index(app));

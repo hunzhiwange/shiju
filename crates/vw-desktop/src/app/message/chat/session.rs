@@ -57,7 +57,7 @@ pub(crate) fn run_task_quick_action(
         return warning(app, "无法打开当前项目的会话草稿");
     }
     app.workspace_state.project_id = Some(project.id.as_ref().to_owned());
-    app.task_board.show_task_board = false;
+    app.resource_tabs.boards.workspace_mut(&mut app.task_board).show_task_board = false;
     app.navigation_tabs.screen = crate::app::Screen::Project;
     let fill = super::input::fill_new_chat_draft(app, draft);
     let send = send_current_session_input(app);
@@ -125,6 +125,8 @@ fn selection_message(
     message: desktop_session::message::chat::selection::SelectionMessage,
     needs_inventory: bool,
 ) -> Task<Message> {
+    use desktop_session::message::chat::selection::SelectionMessage;
+    let manual = matches!(message, SelectionMessage::ManualTool(_) | SelectionMessage::Skill(_));
     let base_tools = if needs_inventory { base_tools_for_selection(app) } else { Vec::new() };
     if let Some(message) = desktop_session::message::chat::selection::update(
         &mut app.current_session_runtime_mut().tool_selector,
@@ -132,6 +134,8 @@ fn selection_message(
         message,
     ) {
         app.push_localized_notification(message, vec![]);
+    } else if manual {
+        app.current_session_runtime_mut().sync_context_positions();
     }
     Task::none()
 }
@@ -190,7 +194,7 @@ fn recover_reset_message_ids_task(
             };
             ChatMessage::ResetMessageIdsRecovered { session_id, msg_idx, result }
         },
-        Message::Chat,
+        |msg| Message::Chat(Box::new(msg)),
     )
 }
 
@@ -291,7 +295,7 @@ fn send_to_existing_session(app: &mut App, session_id: String, input: String) ->
                 };
                 ChatMessage::SessionSendHistoryLoaded { session_id, input, result }
             },
-            Message::Chat,
+            |msg| Message::Chat(Box::new(msg)),
         );
     }
 
@@ -438,11 +442,11 @@ fn request_session_compaction_confirmation(
             (session_id, project_path, matches!(result, rfd::MessageDialogResult::Yes))
         },
         |(session_id, project_path, confirmed)| {
-            Message::Chat(ChatMessage::CompactSessionConfirmationResolved {
+            Message::Chat(Box::new(ChatMessage::CompactSessionConfirmationResolved {
                 session_id,
                 project_path,
                 confirmed,
-            })
+            }))
         },
     )
 }
@@ -495,7 +499,7 @@ fn compact_session(
             (session_id, project_path, result)
         },
         |(session_id, project_path, result)| {
-            Message::Chat(ChatMessage::CompactSessionFinished { session_id, project_path, result })
+            Message::Chat(Box::new(ChatMessage::CompactSessionFinished { session_id, project_path, result }))
         },
     )
 }
@@ -596,13 +600,13 @@ fn check_agent_installation(app: &App, backend: String, query: Option<String>) -
             .await
         },
         move |result| {
-            Message::Chat(ChatMessage::AgentInstallationChecked {
+            Message::Chat(Box::new(ChatMessage::AgentInstallationChecked {
                 session_id: session_id.clone(),
                 agent: agent.clone(),
                 backend: backend.clone(),
                 query: query.clone(),
                 result,
-            })
+            }))
         },
     )
 }
@@ -645,7 +649,15 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
         Err(code) => return collaboration_warning(app, code),
     };
     let draft = runtime.collaboration.snapshot();
-    let sequence = runtime.collaboration.begin_candidates();
+    let explicit = desktop_session::message::chat::input::slash_palette::collaboration_command(
+        &draft.body,
+    );
+    if !explicit && !config_agent::can_delegate_from_agent(
+        runtime.agent.as_deref().unwrap_or(MAIN_AGENT_KEY),
+    ) {
+        return collaboration_warning(app, "denied");
+    }
+    let sequence = runtime.collaboration.begin_send_check();
     let scope = super::input::file_search::scope(app, sequence);
     if scope.directory.is_empty() {
         return collaboration_warning(app, "missing_project");
@@ -658,6 +670,14 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
             use vw_api_session::CollaborationError;
             let result = async {
                 let client = client.map_err(|_| "insufficient_capability")?;
+                #[cfg(not(target_arch = "wasm32"))]
+                if !draft.workbench.is_empty() {
+                    super::input::file_search::workbench::validate(&client, &scope.directory, &draft)
+                        .await?;
+                    if draft.mentions.len() == draft.workbench.len() {
+                        return Ok(());
+                    }
+                }
                 let catalog = GatewaySessionClient::new(client.transport().clone())
                     .collaboration_agents(Some(&scope.directory))
                     .await
@@ -669,22 +689,25 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
                         Error::Business(CollaborationError::MissingProject) => "missing_project",
                         _ => "insufficient_capability",
                     })?;
-                if !catalog.modes.contains(&mode) {
+                if explicit && !catalog.modes.contains(&mode) {
                     return Err("insufficient_capability");
                 }
                 if catalog.agents.iter().all(|a| a.unavailable_reason.is_some()) {
                     return Err("no_candidates");
                 }
-                session_ui_types::CollaborationDraft::restore(draft.clone())
-                    .map_err(|_| "invalid_input")?
-                    .intent(mode, &catalog.agents)
-                    .map_err(|_| "identity_conflict")?;
+                let roles = session_ui_types::CollaborationDraft::restore(draft.clone())
+                    .map_err(|_| "invalid_input")?;
+                if explicit {
+                    roles.intent(mode, &catalog.agents).map_err(|_| "identity_conflict")?;
+                } else {
+                    roles.validate_roles(&catalog.agents).map_err(|_| "identity_conflict")?;
+                }
                 Ok(())
             }
             .await;
             ChatMessage::CollaborationChecked { scope, draft, files, result }
         },
-        Message::Chat,
+        |msg| Message::Chat(Box::new(msg)),
     )
 }
 
@@ -713,7 +736,7 @@ fn send_validated_input(app: &mut App, directory: Option<String>) -> Task<Messag
     let root = directory
         .or_else(|| current_session_directory(app))
         .or_else(|| app.navigation_tabs.project_path.clone());
-    let mut request_runtime = app.current_session_runtime();
+    let request_runtime = app.current_session_runtime();
     #[cfg(not(target_arch = "wasm32"))]
     if request_runtime.acp_agent.is_none()
         && !request_runtime.is_employee_chat()
@@ -786,7 +809,6 @@ fn send_validated_input(app: &mut App, directory: Option<String>) -> Task<Messag
             crate::app::state::ToastKind::Warning, "选择模型", vec![],
         );
     }
-    request_runtime.tool_selector.clear_manual_context_selection();
     let allowed_tools = app.session_allowed_tools_for_request(&request_runtime);
     let plan_run_child = active_session_is_plan_run_child(app);
     let behavior = app.session_state.chat_send_behavior;
@@ -862,12 +884,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             }
             let runtime = app.current_session_runtime_mut();
             runtime.sync_collaboration();
-            if !runtime.collaboration.is_current(scope.sequence)
-                || runtime.collaboration.snapshot() != draft
-            {
+            if !runtime.collaboration.accept_send_check(scope.sequence, &draft) {
                 return Task::none();
             }
-            runtime.collaboration.begin_candidates();
             match result {
                 Ok(()) => send_validated_input(app, Some(scope.directory)),
                 Err(code) => collaboration_warning(app, code),
@@ -1266,7 +1285,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                         .session_mcp_tools(&request)
                         .await
                     },
-                    move |result| Message::Chat(ChatMessage::SessionMcpToolsLoaded(scope.clone(), result)),
+                    move |result| Message::Chat(Box::new(ChatMessage::SessionMcpToolsLoaded(scope.clone(), result))),
                 );
             }
             if tab == SessionToolSelectorTab::Agent {
@@ -1278,7 +1297,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                         .global_acp_installed_get()
                         .await
                     },
-                    |result| Message::Chat(ChatMessage::AgentInstallationStatusesLoaded(result)),
+                    |result| Message::Chat(Box::new(ChatMessage::AgentInstallationStatusesLoaded(result))),
                 );
                 let profiles = if !app.agents_settings.dirty && !app.agents_settings.save_in_flight
                 {
@@ -1295,7 +1314,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 && app.skills_settings.catalog.is_empty()
                 && !app.skills_settings.loading
             {
-                Task::done(Message::Settings(message::SettingsMessage::SkillsRefresh))
+                Task::done(Message::Settings(Box::new(message::SettingsMessage::SkillsRefresh)))
             } else {
                 Task::none()
             }
@@ -1339,8 +1358,21 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             }
 
             app.popover_visibility = toggle(visibility, Popover::SessionToolSelector);
-            app.current_session_runtime_mut().tool_selector.set_query(String::new());
+            let selector = &mut app.current_session_runtime_mut().tool_selector;
+            selector.set_query(String::new());
+            if tab == SessionToolSelectorTab::Skills {
+                selector.select_skill_directory_scope(desktop_settings_skills::types::SkillsDirectoryScope::All);
+            }
             update(app, ChatMessage::SessionToolSelectorTabSelected(tab))
+        }
+        ChatMessage::SessionToolSelectorSearchChanged(query) if app.popover_visibility.model => {
+            app.current_session_runtime_mut().tool_selector.set_query(query);
+            iced::widget::operation::snap_to(
+                desktop_chat_input::input_panel::execution_model_picker::control_id(
+                    "chat", "agents",
+                ),
+                iced::widget::operation::RelativeOffset::START,
+            )
         }
         ChatMessage::SessionToolSelectorSearchChanged(query) => selection_message(
             app,
@@ -1387,6 +1419,10 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             desktop_session::message::chat::selection::SelectionMessage::Skill(skill_id),
             false,
         ),
+        ChatMessage::SessionManualContextRemoved(item) => {
+            app.current_session_runtime_mut().tool_selector.remove_manual_context_item(item);
+            Task::none()
+        }
         ChatMessage::SessionManualContextCleared => selection_message(
             app,
             desktop_session::message::chat::selection::SelectionMessage::ClearManualContext,
@@ -1465,7 +1501,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             if !app.current_session_runtime_mut().request_lifecycle.submit_tick(is_requesting) {
                 return Task::none();
             }
-            message::after(Duration::from_millis(200), Message::Chat(ChatMessage::SubmitTick))
+            message::after(Duration::from_millis(200), Message::Chat(Box::new(ChatMessage::SubmitTick)))
         }
         ChatMessage::ForkSessionAt { anchor, target } => {
             if !crate::app::message::chat::fork_session_anchor_is_current(&anchor, app) {
@@ -1505,7 +1541,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     .await;
                     ChatMessage::ForkSessionFinished { anchor, target, result }
                 },
-                Message::Chat,
+                |msg| Message::Chat(Box::new(msg)),
             )
         }
         ChatMessage::ForkSessionFinished { anchor, target, result } => {
@@ -1571,7 +1607,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     crate::app::session::shared_chat_messages(app.chat_view.chat.clone()),
                     app.chat_view.chat_message_ids.clone(),
                 );
-                return Task::done(Message::Chat(ChatMessage::ResetSessionToMessage { msg_idx }));
+                return Task::done(Message::Chat(Box::new(ChatMessage::ResetSessionToMessage { msg_idx })));
             }
             app.push_localized_notification(
                 "重置会话失败: %s",
@@ -1639,7 +1675,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                         gateway_user_generation,
                     }
                 },
-                Message::Chat,
+                |msg| Message::Chat(Box::new(msg)),
             )
         }
         ChatMessage::ResetSessionFinished {
@@ -1797,17 +1833,16 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
             let directory = project_path.clone();
             return Task::perform(
                 async move {
-                    crate::app::message::project::helpers::resolve_gateway_project(&directory)
+                    crate::app::message::project::helpers::resolve_gateway_project_id(&directory)
                         .await
-                        .map(|project| project.id.0)
                 },
                 move |result| {
-                    Message::Chat(ChatMessage::NewSessionProjectResolved {
+                    Message::Chat(Box::new(ChatMessage::NewSessionProjectResolved {
                         project_path: project_path.clone(),
                         stream_id,
                         pending: Box::new(PendingSessionSend { item: item.clone(), keep }),
                         result,
-                    })
+                    }))
                 },
             );
         }
@@ -1843,6 +1878,8 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         save_tasks.push(persist_session_reasoning_effort(app));
     }
 
+    // Keep the editable bindings while queued. Only the main turn consumes them.
+    let item = super::input::orchestration::main_turn(app, item);
     let request_started_ms = crate::app::time::now_ms();
     let mut chat = std::mem::take(&mut app.chat_view.chat);
     let mut message_ids = std::mem::take(&mut app.chat_view.chat_message_ids);
@@ -1889,6 +1926,9 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
     }
 
     if let Some(session_id) = app.session_state.active_session_id.clone() {
+        if let Some(wake) = crate::app::session_actions::wake_for_message(app, &session_id) {
+            save_tasks.push(wake);
+        }
         {
             let runtime = app.get_session_runtime_mut(&session_id);
             runtime.stream_save.generation = stream_id;
@@ -1941,9 +1981,9 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
     }
 
     app.sync_active_session_from_chat();
-    let submit = message::after(Duration::from_millis(200), Message::Chat(ChatMessage::SubmitTick));
+    let submit = message::after(Duration::from_millis(200), Message::Chat(Box::new(ChatMessage::SubmitTick)));
     save_tasks.push(submit);
-    save_tasks.push(Task::done(Message::Chat(ChatMessage::LoadInputPanelTodos)));
+    save_tasks.push(Task::done(Message::Chat(Box::new(ChatMessage::LoadInputPanelTodos))));
     if let Some(user_idx) = appended_user_idx {
         if user_idx == 0 {
             super::focus_chat_on_turn(app, user_idx);

@@ -140,15 +140,16 @@ pub fn tooltip_dark_style(_theme: &Theme) -> iced::widget::container::Style {
     }
 }
 
-pub fn file_reference_style(theme: &Theme, is_hovered: bool) -> iced::widget::container::Style {
-    let palette = theme.palette();
-    let bg = if is_hovered { palette.primary.scale_alpha(0.14) } else { palette.text.scale_alpha(0.06) };
+pub fn file_reference_style(theme: &Theme, _is_hovered: bool) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(Background::Color(bg)),
-        border: Border { radius: 10.0.into(), ..Border::default() },
-        text_color: Some(palette.text),
+        text_color: Some(theme.palette().primary),
         ..Default::default()
     }
+}
+
+pub(super) fn file_name(path: &str) -> &str {
+    let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("");
+    if name.is_empty() { path } else { name }
 }
 
 pub fn file_reference_card<'a>(
@@ -157,9 +158,7 @@ pub fn file_reference_card<'a>(
     is_hovered: bool,
 ) -> Element<'a, Message> {
     let icon = Icon::FileText;
-    let file_path_for_display = file_path.clone();
-    let file_path_for_delete = file_path;
-    let parsed_ref = parse_file_reference(&file_path_for_display);
+    let parsed_ref = parse_file_reference(&file_path);
 
     let icon_svg = iced::widget::svg::Svg::<iced::Theme>::new(assets::get_icon(icon))
         .width(Length::Fixed(14.0))
@@ -168,11 +167,7 @@ pub fn file_reference_card<'a>(
             color: Some(theme.palette().primary),
         });
 
-    let file_name = std::path::Path::new(&parsed_ref.path)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| parsed_ref.path.clone());
+    let file_name = file_name(&parsed_ref.path).to_owned();
 
     let leading_icon: Element<'_, Message> = if is_hovered {
         button(
@@ -181,7 +176,7 @@ pub fn file_reference_card<'a>(
                     .width(Length::Fixed(14.0))
                     .height(Length::Fixed(14.0))
                     .style(|theme: &Theme, _| iced::widget::svg::Style {
-                        color: Some(theme.palette().text.scale_alpha(0.72)),
+                        color: Some(theme.palette().primary),
                     }),
             )
             .width(Length::Fixed(14.0))
@@ -190,22 +185,11 @@ pub fn file_reference_card<'a>(
             .align_y(iced::alignment::Vertical::Center),
         )
         .padding(0)
-        .style(|theme: &Theme, status| {
-            let p = theme.extended_palette();
-            let bg = match status {
-                iced::widget::button::Status::Hovered => {
-                    Some(Background::Color(p.background.strong.color.scale_alpha(0.5)))
-                }
-                _ => None,
-            };
-            iced::widget::button::Style {
-                background: bg,
-                border: Border { radius: 4.0.into(), width: 0.0, color: Color::TRANSPARENT },
-                text_color: theme.palette().text,
-                ..Default::default()
-            }
+        .style(|theme: &Theme, _| iced::widget::button::Style {
+            text_color: theme.palette().primary,
+            ..Default::default()
         })
-        .on_press(Message::RemoveFileReference(file_path_for_delete.clone()))
+        .on_press(Message::RemoveFileReference(file_path.clone()))
         .into()
     } else {
         icon_svg.into()
@@ -217,7 +201,7 @@ pub fn file_reference_card<'a>(
         row![
             text(file_name).size(12),
             text(location).size(11).style(|theme: &Theme| iced::widget::text::Style {
-                color: Some(theme.extended_palette().secondary.base.text),
+                color: Some(theme.palette().primary),
             })
         ]
         .spacing(6)
@@ -226,6 +210,9 @@ pub fn file_reference_card<'a>(
         row![text(file_name).size(12)]
     };
 
+    let title = mouse_area(title)
+        .interaction(iced::mouse::Interaction::Pointer)
+        .on_press(Message::OpenFileReference(file_path));
     let content = row![leading_icon].spacing(6).align_y(Alignment::Center).push(title);
 
     let tooltip_location_text =
@@ -254,7 +241,7 @@ pub fn file_reference_card<'a>(
         .width(Length::Shrink)
         .style(move |theme: &Theme| file_reference_style(theme, is_hovered));
 
-    tooltip(card, tooltip_tip, Position::Top).into()
+    tooltip(card, tooltip_tip, Position::Bottom).into()
 }
 
 pub fn extract_draft_file_mentions(draft: &session_ui_types::CollaborationDraft) -> Vec<String> {
@@ -262,17 +249,23 @@ pub fn extract_draft_file_mentions(draft: &session_ui_types::CollaborationDraft)
 }
 
 pub fn extract_file_mentions(text: &str) -> Vec<String> {
+    file_mentions(text).map(|(_, path)| path).collect()
+}
+
+pub(super) fn file_mentions(
+    text: &str,
+) -> impl Iterator<Item = (std::ops::Range<usize>, String)> + '_ {
     desktop_editor::components::input_mention_highlighter::mention_ranges(text)
         .into_iter()
-        .filter_map(|range| {
+        .filter_map(move |range| {
             let mention = &text[range.start + 1..range.end];
-            if mention.starts_with('"') {
-                serde_json::from_str::<String>(mention).ok()
+            let path = if mention.starts_with('"') {
+                serde_json::from_str::<String>(mention).ok()?
             } else {
-                Some(mention.to_string())
-            }
+                mention.to_owned()
+            };
+            Some((range, path))
         })
-        .collect()
 }
 
 pub fn render_file_references<'a>(

@@ -81,7 +81,6 @@ pub(super) fn complete_batch(
         Task::batch([
             feedback,
             refresh,
-            crate::app::message::git::update(app, G::RefreshWorktreeOptions),
             crate::app::message::git::update(app, G::RefreshChangedFiles),
             crate::app::message::git::update(app, G::RefreshDiffFileMetas),
         ])
@@ -117,7 +116,9 @@ pub(super) fn relocate(app: &mut App, root: &str, moved_paths: &[(String, String
         }
     }
     if current {
-        app.workspace_state.file_tree_expanded_set = app.workspace_state.file_tree_expanded.iter().cloned().collect();
+        app.workspace_state.file_tree_expanded_set =
+            app.workspace_state.file_tree_expanded.iter().cloned().collect();
+        app.workspace_state.bump_file_tree_expanded_revision();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = app.navigation_tabs.active_preview_path.clone() {
             crate::app::message::preview::lsp::sync_lsp_for_path(app, &path);

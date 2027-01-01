@@ -30,6 +30,7 @@ mod assistant_body_tests;
 mod assistant_error_tests;
 
 pub mod layout;
+mod skin_rows;
 
 pub mod markdown;
 pub mod markdown_code;

@@ -64,16 +64,22 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
        app.preview_state.editor_popover = None;
    }
    if let iced_code_editor::Message::CustomContextMenuAction(id) = evt {
+     if let Some(target) = desktop_ui_controls::text_editor_context_menu::NoteTarget::from_editor_action(id) {
+       let Some(tab) = tabs.iter().find(|tab| Some(&tab.path) == active.as_ref()) else {
+         return Task::none();
+       };
+       return Task::done(crate::app::resource_tabs::add_note(target, tab.editor.note_text()));
+     }
      return match id.as_str() {
-       desktop_editor::components::editor::APP_CONTEXT_MENU_INSERT_SELECTION => Task::done(Message::Chat(crate::app::message::ChatMessage::InsertSelected)),
-       desktop_editor::components::editor::APP_CONTEXT_MENU_INSERT_SELECTION_POSITIONS => Task::done(Message::Chat(crate::app::message::ChatMessage::InsertSelectionPositions)),
+       desktop_editor::components::editor::APP_CONTEXT_MENU_INSERT_SELECTION => Task::done(Message::Chat(Box::new(crate::app::message::ChatMessage::InsertSelected))),
+       desktop_editor::components::editor::APP_CONTEXT_MENU_INSERT_SELECTION_POSITIONS => Task::done(Message::Chat(Box::new(crate::app::message::ChatMessage::InsertSelectionPositions))),
        unknown => { tracing::warn!(action_id = unknown, "忽略未知的编辑器自定义右键菜单动作"); Task::none() }
      };
    }
    if matches!(evt, iced_code_editor::Message::RevealInFileManager) {
      if active.as_ref().is_some_and(|path| tabs.iter().any(|tab| tab.path == *path && tab.read_only)) { return Task::none(); }
      return match active.clone() {
-       Some(path) => Task::done(Message::View(crate::app::message::ViewMessage::OpenPathInFinder(path))),
+       Some(path) => Task::done(Message::View(Box::new(crate::app::message::ViewMessage::OpenPathInFinder(path)))),
        None => app.show_localized_toast(crate::app::state::ToastKind::Error, "无法在文件管理器中显示：没有活动文件", vec![]),
      };
    }
@@ -134,11 +140,11 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
  #[cfg(not(target_arch = "wasm32"))]
  for (source, arguments) in notifications { app.push_localized_notification(source, arguments); }
  let task = task.then(move |effect| match effect {
-   Effect::Preview(message) => Task::done(Message::Preview(message)),
-   Effect::Editor(message) => Task::done(Message::Editor(message)),
+   Effect::Preview(message) => Task::done(Message::Preview(Box::new(message))),
+   Effect::Editor(message) => Task::done(Message::Editor(Box::new(message))),
    Effect::AutoSave { tab_id, revision } => crate::app::message::after(
      std::time::Duration::from_millis(700),
-     Message::PreviewAutoSaveDue { project_path: project_path.clone(), tab_id, revision },
+     Message::PreviewAutoSaveDue { project_path: project_path.clone(), tab_id: Box::new(tab_id), revision },
    ),
  });
  #[cfg(not(target_arch = "wasm32"))]

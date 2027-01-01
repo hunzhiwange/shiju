@@ -59,7 +59,7 @@ pub(super) fn header_control<'a>(app: &'a App) -> Option<Element<'a, Message>> {
         icon_btn(
             icon,
             I18n::new(app.general_settings.desktop_locale).__(label),
-            Some(Message::WorkbenchProjects(Event::ToggleTaskSettingsSidebar)),
+            Some(Message::WorkbenchProjects(Box::new(Event::ToggleTaskSettingsSidebar))),
         )
     });
     if collapsed && let Some(path) = project_path(app) {
@@ -101,7 +101,7 @@ pub(super) fn view(app: &App, tab: SystemTab) -> Element<'_, Message> {
             })
             .min_size(MIN_SIDEBAR_WIDTH);
         let grid = with_sidebar_divider(grid, |event| {
-            Message::WorkbenchProjects(Event::ResizeTaskSettingsSidebar(event))
+            Message::WorkbenchProjects(Box::new(Event::ResizeTaskSettingsSidebar(event)))
         });
         container(grid).style(settings_divider_style).into()
     })
@@ -113,7 +113,7 @@ fn projects(app: &App, tooltip_position: tooltip::Position) -> Element<'_, Messa
     let state = &app.workbench_projects;
     let enabled = !saving_catalog(app);
     let refresh = (enabled && !state.catalog_loading)
-        .then_some(Message::WorkbenchProjects(Event::RefreshTaskSettings));
+        .then_some(Message::WorkbenchProjects(Box::new(Event::RefreshTaskSettings)));
     let header = project_header(app, list, refresh);
     let entries = project_order::ordered_projects(app, list, true);
     let selected = project_path(app);

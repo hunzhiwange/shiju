@@ -1,0 +1,51 @@
+{
+  "id": "ttplayer-classic",
+  "name": "千千静听 清风银蓝",
+  "tagline": "经典银蓝拉丝面板、翠绿频谱律动光柱与清透歌词桌面，重温千禧年代音乐记忆。",
+  "palette": {
+    "background": "#ecf3fa",
+    "text": "#0d1f33",
+    "primary": "#0f68b8",
+    "success": "#178f58",
+    "warning": "#cf7e12",
+    "danger": "#cf352e"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp",
+    "sidebar_bg": "sidebar_bg.webp"
+  },
+  "appearance": {
+    "panel_bg": "#f4f8fd",
+    "panel_border": "#8fb5d9",
+    "input_bg": "#ffffff",
+    "input_border": "#86afd6",
+    "input_text": "#0d1f33",
+    "button_bg": "#0f68b8",
+    "button_text": "#ffffff",
+    "radius_px": 5,
+    "panel_alpha": 216,
+    "chat_header_alpha": 76,
+    "chat_body_alpha": 216,
+    "chat_input_alpha": 230,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 80,
+    "hairline_alpha": 13,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 158,
+    "topbar_alpha": 212,
+    "modal_alpha": 244,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

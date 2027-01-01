@@ -192,10 +192,7 @@ async fn select_session_with_known_directory_routes_to_project_session() {
     assert!(app.session_state.active_session_id.is_none());
     assert!(matches!(
         messages.as_slice(),
-        [Message::Project(
-            crate::app::message::project::ProjectMessage::OpenProjectSessionPressed(path, id)
-        )] if path == "/workspace" && id == "session-1"
-    ));
+        [Message::Project(__inner)] if matches!(__inner.as_ref(), crate::app::message::project::ProjectMessage::OpenProjectSessionPressed(path, id) if path == "/workspace" && id == "session-1")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -214,10 +211,7 @@ async fn child_session_navigation_search_without_directory_defers_to_project_rou
     assert_eq!(app.chat_view.chat[0].content, "parent content");
     assert!(matches!(
         messages.as_slice(),
-        [Message::Project(
-            crate::app::message::project::ProjectMessage::OpenProjectSessionPressed(path, id)
-        )] if path.is_empty() && id == "uncached-child"
-    ));
+        [Message::Project(__inner)] if matches!(__inner.as_ref(), crate::app::message::project::ProjectMessage::OpenProjectSessionPressed(path, id) if path.is_empty() && id == "uncached-child")));
 }
 
 #[test]

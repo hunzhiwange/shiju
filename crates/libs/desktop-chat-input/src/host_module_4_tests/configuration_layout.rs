@@ -121,7 +121,6 @@ async fn ui_refresh_42_layout_and_interaction() {
                 theme: &app.app_theme,
                 providers: &app.model_settings.providers,
                 agents: &[],
-                expanded: false,
             },
             true,
             "10",

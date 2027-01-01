@@ -36,11 +36,12 @@ impl Gallery {
         files: &[gateway_desktop_settings::note_files::Attachment],
         selected: &str,
         window: Option<iced::window::Id>,
+        target: Option<u64>,
     ) -> Option<Self> {
         let items: Vec<_> = files
             .iter()
             .filter(|file| file.valid() && super::storage::supports_image(&file.name))
-            .map(|file| Source::NoteAttachment { kind, file: file.clone(), window })
+            .map(|file| Source::NoteAttachment { kind, file: file.clone(), window, target })
             .collect();
         let index = items.iter().position(|item| {
             matches!(item, Source::NoteAttachment { file, .. } if file.id == selected)
@@ -233,8 +234,8 @@ fn conversation(app: &App) -> Vec<Source> {
         let start = items.len();
         let mut add_target = |target: &LinkTarget| {
             if let Some(target @ LinkTarget::File(_)) = (links.visible)(target)
-                && let Message::ChatImagePreview(Event::Open(source)) =
-                    (links.open)(Some(index), target)
+                && let Message::ChatImagePreview(event) = (links.open)(Some(index), target)
+                && let Event::Open(source) = *event
                 && !items[start..].contains(&source)
             {
                 items.push(source);

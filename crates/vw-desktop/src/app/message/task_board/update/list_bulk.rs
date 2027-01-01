@@ -32,7 +32,7 @@ pub(super) fn update(
             if list_ready(app) {
                 app.task_board.close_list_bulk_picker();
                 if selected {
-                    let Some(project_path) = app.navigation_tabs.project_path.as_deref() else {
+                    let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() else {
                         return Ok(Task::none());
                     };
                     let requested: HashSet<_> = task_ids.iter().map(String::as_str).collect();
@@ -102,7 +102,7 @@ fn list_ready(app: &App) -> bool {
 }
 
 pub(super) fn selected_tasks(app: &App) -> Vec<&BoardTask> {
-    let Some(project_path) = app.navigation_tabs.project_path.as_deref() else {
+    let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() else {
         return Vec::new();
     };
     let workflow = list_workflow(app);
@@ -117,7 +117,7 @@ pub(super) fn selected_tasks(app: &App) -> Vec<&BoardTask> {
 }
 
 pub(super) fn is_visible_selectable_task(app: &App, task_id: &str) -> bool {
-    let Some(project_path) = app.navigation_tabs.project_path.as_deref() else {
+    let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() else {
         return false;
     };
     let workflow = list_workflow(app);
@@ -131,7 +131,7 @@ pub(super) fn editable_cell_task<'a>(
     task_id: &str,
     picker: &ListBulkPicker,
 ) -> Option<&'a BoardTask> {
-    let project_path = app.navigation_tabs.project_path.as_deref()?;
+    let project_path = app.resource_tabs.boards.project(&app.navigation_tabs).as_deref()?;
     if let ListBulkPicker::Property(id) = picker
         && !app.task_board.task_properties.iter().any(|field| field.id == *id && !field.archived)
     {
@@ -235,7 +235,7 @@ fn apply(app: &mut App, action: ListBulkAction, cell_task_id: Option<&str>) -> T
     } else {
         app.task_board.close_list_bulk_picker();
     }
-    let Some(project_path) = app.navigation_tabs.project_path.clone() else {
+    let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs).clone() else {
         return Task::none();
     };
     let workflow = list_workflow(app);

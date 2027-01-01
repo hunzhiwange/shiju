@@ -945,10 +945,10 @@ pub fn view<'a>(
             settings_group_heading_with_help(input.help,
                 I18n::new(input.locale),
                 input.theme,
-                tr(input.locale, "注册工具"),
-                tr(input.locale, "选择在对话开始时注册给模型的工具。"),
+                tr(input.locale, "默认工具"),
+                tr(input.locale, "选择智能体在每轮对话中默认使用的工具。"),
             ),
-            text(tr(input.locale, "未选择的工具不可调用。"))
+            text(tr(input.locale, "其他可用工具可在对话中按需选择。"))
                 .size(13)
                 .style(settings_muted_text_style),
         ]

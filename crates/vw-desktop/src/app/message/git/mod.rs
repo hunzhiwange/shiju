@@ -24,11 +24,11 @@ impl Source {
 
     pub(crate) fn message(self, message: GitMessage) -> Message {
         match self {
-            Self::Inline => Message::Git(message),
+            Self::Inline => Message::Git(Box::new(message)),
             #[cfg(not(target_arch = "wasm32"))]
-            Self::Workbench(epoch) => Message::GitWorkbench(
+            Self::Workbench(epoch) => Message::GitWorkbench(Box::new(
                 crate::app::git_workbench::Event::Git(epoch, Box::new(message)),
-            ),
+            )),
         }
     }
 
@@ -178,7 +178,7 @@ pub(crate) fn reveal_path(
             };
             ViewMessage::PathRevealFinished { path, result }
         },
-        Message::View,
+        |msg| Message::View(Box::new(msg)),
     )
 }
 

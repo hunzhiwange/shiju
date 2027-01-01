@@ -1,6 +1,5 @@
 use super::commit::SelectedCommitRequest;
 use crate::git_panel::types::GitWorktreeOption;
-use desktop_workspace::project_message::gateway::resolve_gateway_project;
 
 pub async fn execute_selected_commit_via_gateway(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto,
     project_path: String,
@@ -84,27 +83,31 @@ pub async fn execute_stage_all_via_gateway(
 pub async fn load_git_worktree_options(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto,
     project_path: String,
 ) -> Result<Vec<GitWorktreeOption>, String> {
-    let project = resolve_gateway_project(client, tenant_scope, &project_path).await?;
-    if !project.git.is_repo {
+    let client = gateway_project::GatewayProjectClient::new(client.transport().clone());
+    let (primary, mut worktrees) =
+        client.git_worktrees_for_directory(tenant_scope, &project_path).await?;
+    if worktrees.is_empty() {
         return Ok(Vec::new());
     }
     let mut options = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let project_directory = super::shared::normalize_path(&project.directory);
-    let main_branch = project.current_branch.clone().filter(|value| !value.trim().is_empty());
+    let project_directory = super::shared::normalize_path(&primary);
+    let main_branch = worktrees
+        .iter()
+        .find(|item| super::shared::normalize_path(&item.directory) == project_directory)
+        .map(|item| item.branch.clone())
+        .filter(|value| !value.trim().is_empty());
     let main_label = main_branch
         .as_ref()
         .map(|branch| format!("主工作区 · {branch}"))
         .unwrap_or_else(|| "主工作区".to_string());
     seen.insert(project_directory);
     options.push(GitWorktreeOption {
-        directory: project.directory.clone(),
+        directory: primary,
         label: main_label,
         branch: main_branch,
     });
 
-    let project_scope = vw_api_project::ProjectScopeDto::new(tenant_scope.clone(), project.id.clone()).map_err(|error| error.to_string())?;
-    let mut worktrees = gateway_project::GatewayProjectClient::new(client.transport().clone()).project_worktrees(&project_scope).await?.items;
     worktrees.sort_by(|left, right| {
         left.name
             .cmp(&right.name)

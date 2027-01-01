@@ -42,10 +42,10 @@ pub(crate) fn refresh_cron_page(app: &mut App) -> Task<Message> {
     Task::batch([
         update(app, SettingsMessage::CronJobsRefresh),
         employee_schedules,
-        Task::done(Message::Settings(SettingsMessage::Agents(
+        Task::done(Message::Settings(Box::new(SettingsMessage::Agents(
             super::messages::AgentsMessage::Refresh,
-        ))),
-        Task::done(Message::Settings(SettingsMessage::ModelsRefresh)),
+        )))),
+        Task::done(Message::Settings(Box::new(SettingsMessage::ModelsRefresh))),
     ])
 }
 
@@ -76,11 +76,11 @@ fn start_butler_chat(app: &mut App) -> Task<Message> {
             Ok((response.project.directory, response.project.id.0))
         },
         move |result| {
-            Message::Settings(SettingsMessage::CronWorkspaceResolved {
+            Message::Settings(Box::new(SettingsMessage::CronWorkspaceResolved {
                 gateway_user_generation,
                 navigation_generation,
                 result,
-            })
+            }))
         },
     )
 }
@@ -265,14 +265,14 @@ pub fn update(app: &mut App, event: SettingsMessage) -> Task<Message> {
                         &client, session_id, None, String::new(),
                     ).await.ok()
                 },
-                move |destination| Message::Project(
+                move |destination| Message::Project(Box::new(
                     crate::app::message::ProjectMessage::CronSessionNavigationResolved {
                         job_id: job_id.clone(),
                         gateway_user_generation,
                         navigation_generation,
                         destination,
                     },
-                ),
+                )),
             );
         }
     }
@@ -421,9 +421,9 @@ fn native_preview(
         return Task::none();
     }
     draft.model_picker.native_task(scope, crate::app::config::gateway_client())
-        .map(move |reply| Message::Settings(SettingsMessage::CronEditorPickerChanged {
+        .map(move |reply| Message::Settings(Box::new(SettingsMessage::CronEditorPickerChanged {
             editing, action: CronEditorPickerAction::NativeLoaded(Box::new(reply)),
-        }))
+        })))
 }
 
 fn composer_draft(state: &desktop_settings_cron::state::CronSettingsState) -> Option<&desktop_settings_cron::state::CronJobDraft> {
@@ -470,9 +470,9 @@ fn refresh_composer_catalog(app: &mut App, debounce: bool) -> Task<Message> {
             CronComposerCatalog { execution, skills }
         },
         move |catalog| {
-            Message::Settings(SettingsMessage::CronComposerCatalogLoaded {
+            Message::Settings(Box::new(SettingsMessage::CronComposerCatalogLoaded {
                 revision, gateway_user_generation, catalog,
-            })
+            }))
         },
     )
     .abortable();

@@ -1,0 +1,50 @@
+{
+  "id": "audition-dark",
+  "name": "劲舞团 午夜对决",
+  "tagline": "午夜舞池亮起冰蓝灯光，橙色节拍键点亮双人对决。",
+  "palette": {
+    "background": "#080f25",
+    "text": "#eafaff",
+    "primary": "#55eaff",
+    "success": "#3cc992",
+    "warning": "#f2b249",
+    "danger": "#f5587a"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#101f45",
+    "panel_border": "#296494",
+    "input_bg": "#0a1634",
+    "input_border": "#296494",
+    "input_text": "#eafaff",
+    "button_bg": "#006a85",
+    "button_text": "#ffffff",
+    "radius_px": 10,
+    "panel_alpha": 214,
+    "chat_header_alpha": 136,
+    "chat_body_alpha": 198,
+    "chat_input_alpha": 222,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 66,
+    "hairline_alpha": 11,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 154,
+    "topbar_alpha": 210,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

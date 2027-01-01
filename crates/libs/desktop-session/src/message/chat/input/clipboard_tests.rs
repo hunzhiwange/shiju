@@ -93,3 +93,15 @@ fn clipboard_attachment_payload_preserves_empty_success_path() {
         ClipboardPastePayload::AttachmentPath(path) if path.is_empty()
     ));
 }
+
+#[test]
+fn long_tagged_messages_can_round_trip_through_the_editor() {
+    for token in ["[[tool:read]]", "[[skill:bundled:shiju-cli-workbench]]", "@src/main.rs"] {
+        let content = format!("{token} {}", "中".repeat(501));
+        assert!(matches!(
+            clipboard_text_payload(Some(content.clone())),
+            ClipboardPastePayload::Text(text) if text == content
+        ));
+    }
+    assert!(!super::contains_input_reference("contact user@example.com"));
+}

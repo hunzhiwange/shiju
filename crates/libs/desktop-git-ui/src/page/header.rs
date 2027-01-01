@@ -9,6 +9,7 @@ fn input<'a>(app: &ViewContext<'a>) -> domain::Input<'a> {
         git_worktree_options: &app.git.git_worktree_options,
         selected_git_worktree_directory: &app.git.selected_git_worktree_directory,
         git_worktree_menu_open: app.git.git_worktree_menu_open,
+        has_repo: app.repo_path.is_some(),
         show_git_diff_summary: app.git.show_git_diff_summary,
         show_git_filter_options: app.git.show_git_filter_options,
         git_diff_fullscreen: app.git.git_diff_fullscreen,
@@ -32,8 +33,11 @@ pub(super) fn view<'a, E: Clone + 'static>(
 pub(super) fn workbench_actions(
     app: &ViewContext<'_>,
     selection: Option<(FileLineSelectionState, Vec<String>)>,
+    show_summary: bool,
 ) -> iced::Element<'static, Message> {
-    domain::workbench_actions(&input(app), selection).map(super::view_messages::map)
+    let mut input = input(app);
+    input.show_git_diff_summary = show_summary;
+    domain::workbench_actions(&input, selection).map(super::view_messages::map)
 }
 #[cfg(test)]
 pub(super) fn worktree_menu_toggle_message(open: bool) -> Message {

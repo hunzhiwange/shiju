@@ -15,12 +15,12 @@ fn new_task_selects_the_gateway_workspace_when_no_project_is_selected() {
     let gateway_user_generation = app.session_state.gateway_user_generation;
     let navigation_generation = app.session_state.session_view_cache.navigation_generation;
     let resolved = |gateway_user_generation| {
-        Message::View(ViewMessage::NewSessionWorkspaceResolved {
+        Message::View(Box::new(ViewMessage::NewSessionWorkspaceResolved {
             gateway_user_generation,
             navigation_generation,
             screen: Screen::Projects,
             result: Ok(path.to_owned()),
-        })
+        }))
     };
 
     let _ = app.update(resolved(gateway_user_generation.wrapping_add(1)));
@@ -137,7 +137,7 @@ fn opening_local_skills_from_settings_selects_both_skill_tabs_immediately() {
     app.navigation_panels.show_system_settings = true;
     app.skills_settings.active_tab = SkillsSettingsTab::SystemConfig;
 
-    let _ = app.update(crate::app::Message::SkillHub(SkillHubMessage::OpenLocalSkills));
+    let _ = app.update(crate::app::Message::SkillHub(Box::new(SkillHubMessage::OpenLocalSkills)));
 
     assert!(!app.navigation_panels.show_system_settings);
     assert_eq!(app.navigation_tabs.screen, crate::app::Screen::ExpertHub);
@@ -145,9 +145,9 @@ fn opening_local_skills_from_settings_selects_both_skill_tabs_immediately() {
     assert_eq!(app.expert_hub.public_market.tab, PublicSkillTab::LocalSkills);
     assert_eq!(app.skills_settings.active_tab, SkillsSettingsTab::Skills);
 
-    let _ = app.update(crate::app::Message::Settings(SettingsMessage::SkillsProjectSelected(
+    let _ = app.update(crate::app::Message::Settings(Box::new(SettingsMessage::SkillsProjectSelected(
         "/tmp/other-project".to_owned(),
-    )));
+    ))));
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/tmp/other-project"));
     assert!(crate::app::components::system_settings_skills::is_visible(&app));
 }

@@ -13,7 +13,6 @@ use iced::widget::{Id, Space, button as action, column, container, row, text, to
 use iced::{Alignment, Element, Length, Theme};
 
 use super::styles::selectable_list_button_style;
-use super::surface_styles::BOTTOM_BAR_ICON_BUTTON_SIZE;
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason,
 };
@@ -96,22 +95,6 @@ pub fn reasoning_effort_control<Message: Clone + 'static>(
         .width(Length::Fill)
         .style(super::reasoning_selector::reasoning_control_surface)
         .into())
-}
-
-pub fn entry<'a, Message: Clone + 'static>(
-    i18n: I18n, visible: bool, enabled: bool, emit: fn(Action) -> Message,
-) -> Option<Element<'a, Message>> {
-    if !visible { return None; }
-    Some(
-        action(container(text(i18n.__("ACP 选项")).size(13)).center_y(BOTTOM_BAR_ICON_BUTTON_SIZE))
-            .padding([0, 10])
-            .style(|theme, status| super::surface_styles::composer_selector_button_style(theme, status, false))
-            .on_press_maybe(
-                enabled
-                .then_some(emit(Action::AcpOptionsOpen)),
-            )
-            .into(),
-    )
 }
 
 pub fn with_modal<'a, Message: Clone + 'static>(
@@ -256,7 +239,13 @@ pub fn source_switch<'a, Message: Clone + 'static>(
     let current = Some(runtime.acp_model_source);
     let label = model_source_label(runtime.i18n, current);
     let description = format!("{} · {label}\n\n{description}", runtime.i18n.__("当前"));
-    model_source_switch(runtime.i18n, current, on_switch, description, None)
+    model_source_switch(
+        runtime.i18n,
+        current,
+        on_switch,
+        description,
+        Some(super::execution_model_picker::control_id("chat", "source")),
+    )
 }
 
 pub(super) fn model_source_label(i18n: I18n, source: Option<AcpModelSource>) -> &'static str {
@@ -397,8 +386,28 @@ pub(crate) fn permission_section<'a, Message: Clone + 'static>(
     column![help, permission].spacing(6).into()
 }
 
-pub fn with_session_modal<'a, Message: Clone + 'static>(runtime: &OptionsState<'a>, started: bool, base: Element<'a, Message>, can_change: bool, source: Element<'a, Message>, emit: fn(Action) -> Message, emit_send: fn(super::send_message::Message) -> Message) -> Element<'a, Message> {
-    let permission = super::send_controls::acp_permission_modes(runtime.i18n, runtime.full_access_enabled, can_change).map(emit_send);
-    let access = permission_section(runtime.i18n, permission);
+pub fn session_permissions<Message: Clone + 'static>(
+    runtime: &OptionsState<'_>,
+    can_change: bool,
+    emit_send: fn(super::send_message::Message) -> Message,
+) -> Element<'static, Message> {
+    let permission = super::send_controls::acp_permission_modes(
+        runtime.i18n,
+        runtime.full_access_enabled,
+        can_change,
+    );
+    permission_section(runtime.i18n, permission.map(emit_send))
+}
+
+pub fn with_session_modal<'a, Message: Clone + 'static>(
+    runtime: &OptionsState<'a>,
+    started: bool,
+    base: Element<'a, Message>,
+    can_change: bool,
+    source: Element<'a, Message>,
+    emit: fn(Action) -> Message,
+    emit_send: fn(super::send_message::Message) -> Message,
+) -> Element<'a, Message> {
+    let access = session_permissions(runtime, can_change, emit_send);
     with_modal(runtime, runtime.i18n, started, base, access, source, emit)
 }

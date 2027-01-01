@@ -27,6 +27,7 @@ use super::custom_sections::{
     CustomSectionSortMode, CustomSectionsCatalog, NewSessionPlacement, SECTION_HEADER_DROP_PREFIX,
     SPACE_GROUP_PINNED_KEY,
 };
+use super::session_actions::{Action, Delay, FollowUp, Placement, Presets};
 use super::new_session::new_session_button;
 use super::projects_list::title_tooltip;
 use super::session_row::{SessionRowDetails, SessionRowStatus, session_row};
@@ -68,6 +69,9 @@ pub struct SessionMenuSpec<'a> {
     pub pinned: bool,
     pub unread: bool,
     pub projects: Vec<SessionMenuProjectTarget>,
+    pub follow_up: FollowUp,
+    pub presets: Presets,
+    pub compact: Option<bool>,
     pub custom_sections: &'a [CustomSection],
     pub current_section_id: Option<&'a str>,
 }
@@ -374,6 +378,9 @@ pub fn build_session_menu_with_sections<'a>(
             pinned: false,
             unread: false,
             projects: Vec::new(),
+            follow_up: FollowUp::default(),
+            presets: Presets::default(),
+            compact: None,
             custom_sections,
             current_section_id,
         },
@@ -392,9 +399,122 @@ pub fn build_session_menu_with_spec<'a>(
             .into()
     };
 
-    // 1. Copy submenu (WITHOUT Copy deep link!)
+    let id = &spec.session_id;
+    let action = |icon, label: &str, event| {
+        session_menu_icon_row(
+            Some(assets::get_icon(icon)),
+            label.to_owned(),
+            None,
+            None,
+            Some(Message::SessionAction(event)),
+        )
+    };
+    let project = spec
+        .projects
+        .iter()
+        .find(|target| target.is_current)
+        .map(|target| target.path.clone())
+        .unwrap_or_else(|| spec.directory.clone());
+
+    let mut first =
+        column![action(Icon::Search, i18n.__("会话内查找"), Action::Find(id.clone())),].spacing(3);
+    if let Some(enabled) = spec.compact {
+        first = first.push(session_menu_icon_row(
+            Some(assets::get_icon(Icon::Arrows)),
+            i18n.__("压缩当前会话").to_owned(),
+            None,
+            None,
+            enabled.then(|| {
+                Message::SessionAction(Action::Compact(id.clone(), spec.directory.clone()))
+            }),
+        ));
+    }
+    if !project.is_empty() {
+        first = first.push(action(
+            Icon::Plus,
+            i18n.__("在本项目新建会话"),
+            Action::NewChat(project.clone()),
+        ));
+    }
+    let mut later = column![].spacing(3);
+    let wake_label = match spec.follow_up.placement {
+        Placement::Active => None,
+        Placement::Settled => Some(i18n.__("重新打开会话").to_owned()),
+        Placement::Snoozed(until) => {
+            let time = until
+                .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms as i64))
+                .map(|date| date.with_timezone(&chrono::Local).format("%m-%d %H:%M").to_string())
+                .unwrap_or_else(|| i18n.__("无限期").to_owned());
+            Some(format!("{}   {time}", i18n.__("立即唤醒")))
+        }
+    };
+    if let Some(label) = wake_label {
+        later = later.push(action(Icon::ArrowCounterClockwise, &label, Action::Wake(id.clone())));
+    }
+    if spec.follow_up.placement != Placement::Settled {
+        later = later.push(action(
+            Icon::CheckCircle,
+            i18n.__("标记为已办结"),
+            Action::Settle(id.clone()),
+        ));
+    }
+    let now = chrono::Local::now();
+    let [short, long] = spec.presets.hours;
+    let hours =
+        |h: u16| i18n.format("%u 小时后", &[u64::from(h).into()]).expect("valid hours template");
+    let mut options = column![].spacing(3);
+    for (label, delay) in [
+        (hours(short), Delay::Minutes(u32::from(short) * 60)),
+        (hours(long), Delay::Minutes(u32::from(long) * 60)),
+        (i18n.__("今晚").to_string(), Delay::Evening),
+        (i18n.__("明天").to_string(), Delay::Tomorrow),
+        (i18n.__("下周一").to_string(), Delay::NextWeek),
+    ] {
+        if let Some(ms) = delay.deadline(now, spec.presets)
+            && let Some(date) = chrono::DateTime::from_timestamp_millis(ms as i64)
+        {
+            let time = date.with_timezone(&chrono::Local).format("%m-%d %H:%M");
+            options = options.push(action(
+                Icon::Clock,
+                &format!("{label}   {time}"),
+                Action::Snooze(id.clone(), Some(delay)),
+            ));
+        }
+    }
+    let options = options
+        .push(action(Icon::Clock, i18n.__("无限期"), Action::Snooze(id.clone(), None)))
+        .push(separator())
+        .push(action(Icon::Gear, i18n.__("自定义时间…"), Action::Custom(id.clone())));
+    later = later.push(
+        SideOverlay::new(
+            session_submenu_trigger(assets::get_icon(Icon::Clock), i18n.__("稍后处理"), true),
+            container(options)
+                .padding([7, 8])
+                .width(Length::Fixed(235.0))
+                .style(floating_menu_panel_style),
+        )
+        .hover_and_click()
+        .gap(6.0),
+    );
+    let auto = spec.follow_up.auto_settle;
+    later = later.push(action(
+        if auto { Icon::CheckSquare } else { Icon::Clock },
+        if auto { i18n.__("关闭自动办结") } else { i18n.__("闲置 7 天后自动办结") },
+        Action::AutoSettle(id.clone(), !auto),
+    ));
+
     let copy_submenu = container(
         column![
+            action(Icon::Link, i18n.__("复制会话链接"), Action::CopyLink(id.clone())),
+            action(Icon::Copy, i18n.__("复制会话 ID"), Action::CopyId(id.clone())),
+            session_menu_icon_row(
+                Some(assets::get_icon(Icon::GitBranch)),
+                i18n.__("复制分支名").to_owned(),
+                None,
+                None,
+                (!spec.directory.trim().is_empty())
+                    .then(|| Message::SessionAction(Action::CopyBranch(spec.directory.clone()))),
+            ),
             session_menu_icon_row(
                 Some(assets::get_icon(Icon::Copy)),
                 i18n.__("复制为 Markdown").to_owned(),
@@ -417,7 +537,7 @@ pub fn build_session_menu_with_spec<'a>(
         .spacing(3),
     )
     .padding([7, 8])
-    .width(Length::Fixed(198.0))
+    .width(Length::Fixed(222.0))
     .style(floating_menu_panel_style);
 
     let copy_item: Element<'a, Message> = SideOverlay::new(
@@ -600,6 +720,7 @@ pub fn build_session_menu_with_spec<'a>(
         if spec.unread { i18n.__("标记为已读") } else { i18n.__("标记为未读") };
 
     let content = column![
+        first,
         session_menu_icon_row(
             Some(svg::Handle::from_memory(pin_icon)),
             pin_label.to_owned(),
@@ -613,6 +734,8 @@ pub fn build_session_menu_with_spec<'a>(
                 ))
             }),
         ),
+        later,
+        separator(),
         session_menu_icon_row(
             Some(assets::get_icon(Icon::Pencil)),
             i18n.__("重命名").to_owned(),
@@ -622,9 +745,10 @@ pub fn build_session_menu_with_spec<'a>(
                 spec.session_id.clone(),
             ))),
         ),
+        action(Icon::ArrowRepeat, i18n.__("重新生成标题"), Action::Regenerate(id.clone())),
         session_menu_icon_row(
             Some(svg::Handle::from_memory(MENU_SHARE_SVG)),
-            i18n.__("分享").to_owned(),
+            i18n.__("导出 Markdown").to_owned(),
             None,
             None,
             Some(Message::ShareSession {
@@ -646,6 +770,14 @@ pub fn build_session_menu_with_spec<'a>(
         ),
         move_project_item,
         move_section_item,
+        session_menu_icon_row(
+            Some(assets::get_icon(Icon::Gear)),
+            i18n.__("项目设置").to_owned(),
+            None,
+            None,
+            (!project.is_empty())
+                .then_some(Message::SessionAction(Action::ProjectSettings(project))),
+        ),
         separator(),
         fork_item,
         separator(),
@@ -679,10 +811,14 @@ pub fn build_session_menu_with_spec<'a>(
     ]
     .spacing(3);
 
-    container(content)
-        .padding([8, 8])
+    container(scrollable(container(content).padding(iced::Padding::default().right(7))).direction(
+        iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::new().width(4).scroller_width(4),
+        )))
+        .max_height(576.0)
+        .padding([8, 7])
         .style(floating_menu_panel_style)
-        .width(Length::Fixed(204.0))
+        .width(Length::Fixed(242.0))
         .into()
 }
 
@@ -758,7 +894,7 @@ pub fn project_sessions_header_with_tools<'a>(
     show_tools_menu: bool,
     refreshing: bool,
 ) -> Element<'a, Message> {
-    let title_label = project_title_label(title.clone());
+    let title_label = project_title_label(title);
     let title_label: Element<'a, Message> = if clickable {
         iced::widget::mouse_area(title_label)
             .on_press(Message::Project(message::ProjectMessage::OpenRecentPressed(path.clone())))
@@ -766,10 +902,10 @@ pub fn project_sessions_header_with_tools<'a>(
     } else {
         title_label.into()
     };
-    let title = title_tooltip(title_label, title, Position::Right);
+
     project_sessions_header_with_title(
         i18n,
-        title,
+        title_label,
         path,
         toggle_tools,
         show_tools_menu,
@@ -780,6 +916,7 @@ pub fn project_sessions_header_with_tools<'a>(
 
 pub fn project_title_label(title: String) -> SingleLineLabel {
     SingleLineLabel::new(title, 16.0)
+        .overflow_tooltip(true)
         .font(iced::Font { weight: iced::font::Weight::Bold, ..Default::default() })
 }
 
@@ -967,6 +1104,9 @@ fn session_tree_row(
                     directory: s.directory.clone(),
                     pinned,
                     unread: status == SessionRowStatus::Updated,
+                    follow_up: app.custom_sections.menu_follow_up(&id, s.time.updated, status),
+                    presets: app.custom_sections.snooze_presets.unwrap_or_default(),
+                    compact: None,
                     projects,
                     custom_sections: &app.custom_sections.sections,
                     current_section_id: app.custom_sections.section_id_for_session(&id),
@@ -976,7 +1116,7 @@ fn session_tree_row(
         .show(true)
         .anchor(app.session_menu_anchor.unwrap_or(Point::ORIGIN))
         .within_window()
-        .capture_keyboard()
+        .context_menu()
         .on_close(Message::Project(message::ProjectMessage::SessionMenuClose))
         .into()
     } else {
@@ -1017,7 +1157,7 @@ fn push_grouped_session_rows<'a>(
                 .unwrap_or(SessionRowStatus::Idle);
             let is_pinned = !app.pinned.is_empty()
                 && app.pinned.contains(&(session.project_id.clone(), session.id.clone()));
-            TaskStatusGroup::classify(is_pinned, session.is_first_response_pending(), status)
+            app.custom_sections.session_group(session, is_pinned, status)
         },
         |left, right| compare_session_recency(left, right, app.pinned),
     );
@@ -1031,6 +1171,25 @@ fn push_grouped_session_rows<'a>(
         if index > 0 {
             session_items =
                 session_items.push(iced::widget::Space::new().height(Length::Fixed(2.0)));
+        }
+        if let TaskGroupKey::Status(group @ (TaskStatusGroup::Snoozed | TaskStatusGroup::Settled)) =
+            &section.key
+        {
+            session_items = session_items.push(super::task_status_group::task_status_group_header(
+                i18n,
+                *group,
+                section.collapsed,
+                Message::TaskGroupToggled(*group),
+            ));
+            for session in section.items {
+                session_items = session_items.push(session_tree_row(
+                    app,
+                    project_path,
+                    SessionTreeRow { session },
+                    project_title,
+                ));
+            }
+            continue;
         }
         let (group_sec_id, header_target_id, is_status_group) = match &section.key {
             TaskGroupKey::Status(TaskStatusGroup::Pinned) => (
@@ -1625,6 +1784,7 @@ pub enum Message {
     AssignSessionSection { project_id: String, session_id: String, section_id: Option<String> },
     ShareSession { session_id: String, directory: String },
     CopySessionMarkdown { session_id: String, directory: String },
+    SessionAction(Action),
     CopySessionDirectory(String),
     ToggleSessionUnread { session_id: String, unread: bool },
     MoveSessionToProject { session_id: String, source_directory: String, target_directory: String },

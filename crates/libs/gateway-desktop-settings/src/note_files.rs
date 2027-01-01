@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_FILES: usize = 100;
 
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Attachment {
     pub id: String,
     pub name: String,

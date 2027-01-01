@@ -113,6 +113,7 @@ pub(crate) struct JobEntry {
     pub(crate) error: Option<&'static str>,
     pub(crate) canceling: bool,
     pub(crate) refreshing: bool,
+    pub(crate) text_expanded: bool,
     failures: u8,
     previews: HashMap<String, iced::widget::image::Handle>,
     preview_pending: HashSet<String>,
@@ -129,6 +130,7 @@ impl JobEntry {
             error: None,
             canceling: false,
             refreshing: false,
+            text_expanded: false,
             failures: 0,
             previews: HashMap::new(),
             preview_pending: HashSet::new(),
@@ -244,6 +246,7 @@ pub(crate) enum Event {
     ModelPickerLoaded(PickerKey, Result<MediaModels, MediaApiError>),
     ModelPicked { operation: MediaOperation, selection: Option<MediaModelSelection> },
     HistoryLoaded(SessionKey, Result<Vec<JobRef>, &'static str>),
+    ToggleResultText(SessionKey, MediaJobId),
     Refresh(SessionKey, MediaJobId),
     Cancel(SessionKey, MediaJobId),
     Updated(SessionKey, MediaJobId, bool, Result<MediaJob, MediaApiError>),
@@ -281,7 +284,7 @@ pub(crate) enum LocalAsset {
 }
 
 pub(crate) fn message(event: Event) -> Message {
-    Message::Chat(ChatMessage::Media(event))
+    Message::Chat(Box::new(ChatMessage::Media(event)))
 }
 
 pub(crate) fn model_picker(
@@ -303,7 +306,10 @@ pub(super) fn close_model_picker(app: &mut App) {
 }
 
 pub(crate) fn draft_operation(app: &App) -> Option<MediaOperation> {
-    let runtime = app.current_session_runtime_ref()?;
+    runtime_operation(app.current_session_runtime_ref()?)
+}
+
+pub(crate) fn runtime_operation(runtime: &crate::app::state::SessionRuntimeState) -> Option<MediaOperation> {
     if runtime.acp_agent.is_some() || runtime.is_employee_chat() {
         return None;
     }
@@ -405,11 +411,9 @@ async fn load_model_catalog(
     let project_id = match project_id {
         Some(project_id) => project_id,
         None => {
-            crate::app::message::project::helpers::resolve_gateway_project(&path)
+            crate::app::message::project::helpers::resolve_gateway_project_id(&path)
                 .await
                 .map_err(|_| MediaApiError::Transport)?
-                .id
-                .0
         }
     };
     if operation == MediaOperation::ImageUnderstand {
@@ -919,6 +923,11 @@ fn asset_task(
     if action == AssetAction::Preview {
         return Task::done(chat_image_preview::open(key.image_source(id, &asset)));
     }
+    #[cfg(target_os = "macos")]
+    if action == AssetAction::Play && asset.mime.eq_ignore_ascii_case("video/mp4") {
+        use crate::app::chat_video::{self, Event, Source};
+        return chat_video::update(app, Event::Open(Source::Asset { job: id, asset }));
+    }
     if entry.asset_action_busy(&asset_id, action) {
         return Task::none();
     }
@@ -1023,13 +1032,22 @@ async fn cache_asset(
     id: MediaJobId,
     asset: &MediaAsset,
 ) -> Result<LocalAsset, &'static str> {
+    cache_asset_file(endpoint, scope, id, asset).await.map(LocalAsset::Cached)
+}
+
+pub(crate) async fn cache_asset_file(
+    endpoint: GatewayEndpoint,
+    scope: &MediaSessionQuery,
+    id: MediaJobId,
+    asset: &MediaAsset,
+) -> Result<Arc<tempfile::TempPath>, &'static str> {
     let directory = crate::app::project_dirs().map(|dirs| dirs.cache_dir().join("media-files"));
     if let Some(directory) = &directory {
         tokio::fs::create_dir_all(directory).await.map_err(|_| "无法写入媒体文件")?;
     }
     let client = gateway_client(endpoint).map_err(api_error)?;
     let file = download_asset(&client, scope, id, asset, directory.as_deref()).await?;
-    Ok(LocalAsset::Cached(Arc::new(file.into_temp_path())))
+    Ok(Arc::new(file.into_temp_path()))
 }
 
 fn reveal_media_file(key: SessionKey, path: PathBuf) -> Task<Message> {
@@ -1089,6 +1107,16 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::batch(
                 ids.into_iter().map(|id| fetch_job(app, key.clone(), id, false, Duration::ZERO)),
             )
+        }
+        Event::ToggleResultText(key, id) => {
+            if key.is_active(app)
+                && let Some(entry) =
+                    session_mut(app, &key).and_then(|session| session.jobs.get_mut(&id))
+                && entry.result().is_some_and(|result| result.text.is_some())
+            {
+                entry.text_expanded = !entry.text_expanded;
+            }
+            Task::none()
         }
         Event::Refresh(key, id) => fetch_job(app, key, id, false, Duration::ZERO),
         Event::Cancel(key, id) => fetch_job(app, key, id, true, Duration::ZERO),

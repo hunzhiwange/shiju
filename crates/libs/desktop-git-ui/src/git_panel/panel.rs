@@ -254,6 +254,9 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
                 .padding(10)
                 .font(iced::Font::with_name("JetBrains Mono"))
                 .style(settings_text_editor_style);
+            let before_editor = desktop_ui_controls::selectable_text::with_text_area_menu(
+                desktop_i18n::I18n::new(app.desktop_locale), app.git_custom_diff_before_editor, before_editor,
+            );
 
             let after_editor = text_editor(app.git_custom_diff_after_editor)
                 .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("新文本…"))
@@ -262,6 +265,9 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
                 .padding(10)
                 .font(iced::Font::with_name("JetBrains Mono"))
                 .style(settings_text_editor_style);
+            let after_editor = desktop_ui_controls::selectable_text::with_text_area_menu(
+                desktop_i18n::I18n::new(app.desktop_locale), app.git_custom_diff_after_editor, after_editor,
+            );
 
             let editors = row![
                 container(before_editor)

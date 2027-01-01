@@ -2,7 +2,6 @@ use crate::app::i18n::project::ProjectFeedback;
 use crate::app::message::project::ProjectMessage;
 use crate::app::{App, Message};
 use iced::Task;
-use vw_api_project::ProjectDto;
 
 pub(crate) fn collect_local_attachments(
     app: &App,
@@ -63,7 +62,7 @@ pub(super) fn refresh_project_tree(app: &mut App, root: String, after_edit: bool
             let snapshot = load_tree_snapshot(&project_path, !after_edit).await;
             ProjectMessage::FileTreeSnapshotReady { project_path, request_id, snapshot }
         },
-        Message::Project,
+        |msg| Message::Project(Box::new(msg)),
     )
     .abortable();
     state.tree_refreshes.insert(root, (request_id, handle.abort_on_drop()));
@@ -140,11 +139,7 @@ pub(crate) use desktop_workspace::project_message::data::map_loaded_project_info
 #[allow(dead_code)]
 pub(crate) async fn load_gateway_recent_projects()
 -> Result<Vec<crate::app::RecentProjectMeta>, String> {
-    let projects = desktop_workspace::project_message::gateway::load_recent_projects(
-        &gateway_client()?,
-        &crate::app::session_gateway::active_tenant_scope(),
-    )
-    .await?;
+    let projects = gateway_client()?.cli_workbench_project_catalog().await?;
 
     Ok(projects
         .into_iter()
@@ -163,13 +158,12 @@ pub(crate) async fn load_gateway_recent_projects()
         .collect())
 }
 
-pub(crate) async fn resolve_gateway_project(project_path: &str) -> Result<ProjectDto, String> {
-    desktop_workspace::project_message::gateway::resolve_gateway_project(
-        &gateway_client()?,
-        &crate::app::session_gateway::active_tenant_scope(),
-        project_path,
-    )
-    .await
+pub(crate) async fn resolve_gateway_project_id(path: &str) -> Result<String, String> {
+    let client = gateway_client()?;
+    gateway_project::GatewayProjectClient::new(client.transport().clone())
+        .git_resolve(client.endpoint().tenant_scope(), path)
+        .await
+        .map(|checkout| checkout.project_id.0)
 }
 
 pub(crate) async fn list_gateway_project_sessions(
@@ -190,11 +184,52 @@ pub(crate) async fn gateway_session_project_path(
 pub(crate) fn load_project_info_task(project_path: String) -> Task<Message> {
     Task::perform(
         async move {
-            resolve_gateway_project(&project_path)
+            let client = gateway_client()?;
+            gateway_project::GatewayProjectClient::new(client.transport().clone())
+                .resolve_project_metadata(
+                    client.endpoint().tenant_scope(),
+                    &vw_api_project::ResolveProjectRequest {
+                        directory: project_path.clone(),
+                        create_if_missing: true,
+                    },
+                )
                 .await
                 .map(|project| map_loaded_project_info(project_path, project))
         },
-        |res| Message::Project(ProjectMessage::ProjectInfoLoaded(res)),
+        |res| Message::Project(Box::new(ProjectMessage::ProjectInfoLoaded(res))),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn load_missing_project_time(app: &App) -> Task<Message> {
+    if !app.workspace_state.project_is_git_repo
+        || app.workspace_state.project_updated_at_ms.is_some()
+    {
+        return Task::none();
+    }
+    let Some(path) = app.navigation_tabs.project_path.clone() else {
+        return Task::none();
+    };
+    let owner = app.main_window_id;
+    // The gateway normally supplies this timestamp. Read the local fallback
+    // once on a worker, never during layout or painting.
+    Task::perform(
+        crate::app::message::spawn_blocking_opt(move || {
+            let modified_ms =
+                desktop_chat_view::utils::time::project_last_modified_ms(None, Some(&path))?;
+            Some((path, modified_ms))
+        }),
+        move |result| {
+            let Some((project_path, modified_ms)) = result else { return Message::None };
+            let message = Message::Project(Box::new(ProjectMessage::ProjectModifiedTimeLoaded {
+                project_path,
+                modified_ms,
+            }));
+            match owner {
+                Some(id) => crate::app::impls::wrap_for_window(id, message),
+                None => message,
+            }
+        },
     )
 }
 
@@ -272,16 +307,15 @@ pub(super) async fn gateway_create_path(
     path: &str,
     kind: vw_api_file::file::FileNodeKind,
 ) -> Result<(), String> {
-    use desktop_workspace::project_message::gateway::{
-        resolve_checkout_file_context, resolve_gateway_project,
-    };
-
     let client = gateway_client()?;
-    let project = resolve_gateway_project(&client, client.endpoint().tenant_scope(), root).await?;
-    resolve_checkout_file_context(&client, project.id, &project.directory, root)
-        .await?
-        .create_path(&client, path, kind)
-        .await
+    desktop_workspace::project_message::gateway::resolve_gateway_file_context(
+        &client,
+        client.endpoint().tenant_scope(),
+        root,
+    )
+    .await?
+    .create_path(&client, path, kind)
+    .await
 }
 
 pub(crate) async fn gateway_move_path(
@@ -366,7 +400,7 @@ pub(crate) fn run_find_task(
         use_regex,
         files,
     )
-    .map(|event| Message::Project(event.into_message()))
+    .map(|event| Message::Project(Box::new(event.into_message())))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -411,13 +445,13 @@ pub(crate) fn load_prepared_session_open_from_ui_store_task(
             .ok_or_else(|| "session UI preparation task did not complete".to_string())
         },
         move |result| {
-            Message::Project(ProjectMessage::SessionOpenPrepared {
+            Message::Project(Box::new(ProjectMessage::SessionOpenPrepared {
                 target_session_id,
                 project_path: target_project_path,
                 open_generation,
                 source: super::PreparedSessionOpenSource::UiStore,
                 result,
-            })
+            }))
         },
     )
 }
@@ -448,13 +482,13 @@ pub(crate) fn load_prepared_session_open_from_gateway_task(
             .await
         },
         move |result| {
-            Message::Project(ProjectMessage::SessionOpenPrepared {
+            Message::Project(Box::new(ProjectMessage::SessionOpenPrepared {
                 target_session_id,
                 project_path: target_project_path,
                 open_generation,
                 source: super::PreparedSessionOpenSource::RemoteHistory,
                 result,
-            })
+            }))
         },
     )
 }
@@ -505,12 +539,12 @@ pub(crate) fn load_session_history_page_task(
             Ok(crate::app::session::prepare_timeline_page(&session_id, page))
         },
         move |result| {
-            Message::Project(ProjectMessage::SessionHistoryPageLoaded {
+            Message::Project(Box::new(ProjectMessage::SessionHistoryPageLoaded {
                 session_id: response_session_id,
                 open_generation,
                 requested_cursor: response_cursor,
                 result,
-            })
+            }))
         },
     )
 }
@@ -522,11 +556,11 @@ fn ui_event(event: desktop_chat_view::preparation_tasks::UiEvent) -> Message {
             session_id,
             stream_generation,
             phase,
-        } => Message::Project(ProjectMessage::SessionUiPrepared {
+        } => Message::Project(Box::new(ProjectMessage::SessionUiPrepared {
             session_id,
             stream_generation,
             phase,
-        }),
+        })),
     }
 }
 pub(crate) fn prepare_session_ui_task(

@@ -294,7 +294,7 @@ fn right_click_area_mouse_interaction_delegates_to_content() {
 }
 
 #[test]
-fn right_click_inside_publishes_local_position_before_child_update() {
+fn right_click_inside_publishes_local_position_after_child_update() {
     let mut area = area();
     let mut tree = tree_for_area(&area);
 
@@ -307,7 +307,7 @@ fn right_click_inside_publishes_local_position_before_child_update() {
 
     assert_eq!(
         messages,
-        vec![TestMessage::RightClicked(Point::new(24.0, 27.0)), TestMessage::ChildUpdated]
+        vec![TestMessage::ChildUpdated, TestMessage::RightClicked(Point::new(24.0, 27.0))]
     );
 }
 

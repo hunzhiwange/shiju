@@ -1,5 +1,6 @@
 #[derive(Debug, Clone)]
 pub enum Message {
+    OpenFileReference(String),
     RemoveFileReference(String),
     FileReferenceHoverChanged(Option<usize>),
     FileSearchSelect(String),

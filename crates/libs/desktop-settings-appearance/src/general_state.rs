@@ -8,6 +8,9 @@ pub struct State {
     pub chat_timezone: String,
     pub task_completion_notification: bool,
     pub task_completion_notification_saving: bool,
+    pub visual_quality_mode: config_ui::VisualQualityMode,
+    pub window_backdrop_mode: config_ui::WindowBackdropMode,
+    pub ambient_glow_enabled: bool,
     pub general_settings_tab: GeneralSettingsTab,
     pub settings_sidebar_collapsed: bool,
     pub system_settings_query: String,
@@ -34,6 +37,9 @@ impl State {
             chat_timezone: system.timezone.clone(),
             task_completion_notification: system.task_completion_notification,
             task_completion_notification_saving: false,
+            visual_quality_mode: system.visual_quality_mode,
+            window_backdrop_mode: system.window_backdrop_mode,
+            ambient_glow_enabled: system.ambient_glow_enabled,
             general_settings_tab: GeneralSettingsTab::default(),
             settings_sidebar_collapsed: false,
             system_settings_query: String::new(),
@@ -54,5 +60,11 @@ impl State {
         config_ui::upgrade_legacy_quick_message_actions(&mut self.quick_messages);
         config_ui::append_missing_builtin_general_quick_messages(&mut self.quick_messages);
         config_ui::append_missing_builtin_git_quick_messages(&mut self.quick_messages);
+    }
+
+    pub fn apply_appearance_preferences(&self, system: &mut config_ui::AppSystemSettingsConfig) {
+        system.visual_quality_mode = self.visual_quality_mode;
+        system.window_backdrop_mode = self.window_backdrop_mode;
+        system.ambient_glow_enabled = self.ambient_glow_enabled;
     }
 }

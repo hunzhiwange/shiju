@@ -200,6 +200,28 @@ pub fn prepare_buffered_tool_line(pending: &mut String) {
     }
 }
 
+/// Append without growing the message list. A missing assistant tail leaves both inputs intact.
+pub fn append_to_assistant_tail(
+    chat: &mut [models::ChatMessage],
+    delta: &str,
+    now: u64,
+    tail_state: &mut StreamTailState,
+) -> Option<usize> {
+    let last_idx = chat.len().checked_sub(1)?;
+    let last = &mut chat[last_idx];
+    if last.role != models::ChatRole::Assistant {
+        return None;
+    }
+    tail_state.begin_message(last_idx);
+    tail_state.apply_delta(delta);
+    update_think_timing_from_delta(last, tail_state, now);
+    if !last.content.is_empty() && !last.content.ends_with('\n') && delta.starts_with("tool ") {
+        last.content.push('\n');
+    }
+    last.content.push_str(delta);
+    Some(last_idx)
+}
+
 pub fn append_stream_delta_to_tail(
     chat: &mut Vec<models::ChatMessage>,
     message_ids: &mut Vec<Option<String>>,
@@ -207,17 +229,7 @@ pub fn append_stream_delta_to_tail(
     now: u64,
     tail_state: &mut StreamTailState,
 ) -> usize {
-    if let Some(last_idx) = chat.len().checked_sub(1)
-        && chat[last_idx].role == models::ChatRole::Assistant
-    {
-        let last = &mut chat[last_idx];
-        tail_state.begin_message(last_idx);
-        tail_state.apply_delta(&delta);
-        update_think_timing_from_delta(last, tail_state, now);
-        if !last.content.is_empty() && !last.content.ends_with('\n') && delta.starts_with("tool ") {
-            last.content.push('\n');
-        }
-        last.content.push_str(&delta);
+    if let Some(last_idx) = append_to_assistant_tail(chat, &delta, now, tail_state) {
         return last_idx;
     }
 

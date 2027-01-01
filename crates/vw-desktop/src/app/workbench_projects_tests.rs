@@ -27,30 +27,30 @@ fn task_settings_project_sidebar_searches_and_switches_without_moving_the_worksp
 
     let list = ProjectList::TaskSettings;
     assert_eq!(ordered_projects(&app, list, false).len(), 2);
-    let _ = app.update(Message::WorkbenchProjects(Event::SearchOpened(list)));
-    let _ = app.update(Message::WorkbenchProjects(Event::SearchChanged(list, "BETA".into())));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::SearchOpened(list))));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::SearchChanged(list, "BETA".into()))));
     assert_eq!(ordered_projects(&app, list, true), vec![(beta.as_str(), "Beta")]);
     let _ = app.update(Message::TaskSettingsProjectSelected(beta.clone()));
     assert_eq!(task_settings::project_path(&app), Some(beta.as_str()));
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(alpha.as_str()));
 
-    let _ = app.update(Message::WorkbenchProjects(Event::OpenMenu(
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::OpenMenu(
         list, None, beta.clone(), Point::ORIGIN,
-    )));
-    let _ = app.update(Message::WorkbenchProjects(Event::Remove));
-    let _ = app.update(Message::WorkbenchProjects(Event::RemoveConfirmed(beta)));
+    ))));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::Remove)));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::RemoveConfirmed(beta))));
     assert!(app.navigation_panels.show_system_settings);
     assert_eq!(task_settings::project_path(&app), Some(alpha.as_str()));
     assert_eq!(ordered_projects(&app, list, false), vec![(alpha.as_str(), "Alpha")]);
 
-    let _ = app.update(Message::WorkbenchProjects(Event::ToggleTaskSettingsSidebar));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::ToggleTaskSettingsSidebar)));
     assert!(app.workbench_projects.search(list).is_none());
 }
 
 #[test]
 fn project_selection_follows_the_latest_choice_from_each_surface() {
     use crate::app::cli_workbench::{Action, Event as CliEvent};
-    use crate::app::git_workbench::{Event as GitEvent, TAB_ID};
+    use crate::app::git_workbench::{Event as GitEvent, Tab};
     use crate::app::message::TerminalMessage;
     use vw_api_types::cli_workbench::CliWorkbenchProjects;
 
@@ -74,60 +74,60 @@ fn project_selection_follows_the_latest_choice_from_each_surface() {
     let chat_tab = app.navigation_tabs.active_tab_id.clone().unwrap();
     apply_catalog(&mut app, catalog.to_vec());
     app.terminal.set_visible(false);
-    let _ = app.update(Message::GitWorkbench(GitEvent::Open));
-    let _ = app.update(Message::CliWorkbench(CliEvent::Open { backend: None, native_app: None }));
+    let _ = app.update(Message::GitWorkbench(Box::new(GitEvent::Open(Tab::Combined))));
+    let _ = app.update(Message::CliWorkbench(Box::new(CliEvent::Open { backend: None, native_app: None })));
     let cli_snapshot = CliWorkbenchProjects {
         preferred_project: None,
         terminal_available: false,
         projects: catalog.to_vec(),
     };
-    let _ = app.update(Message::CliWorkbench(CliEvent::Response(
+    let _ = app.update(Message::CliWorkbench(Box::new(CliEvent::Response(
         window, 1, Action::ProjectsLoaded(1, 1, Ok((cli_snapshot, false))),
-    )));
+    ))));
 
-    let _ = app.update(Message::CliWorkbench(CliEvent::Window(
+    let _ = app.update(Message::CliWorkbench(Box::new(CliEvent::Window(
         window, Action::SelectProject("second".into()),
-    )));
+    ))));
     assert_eq!(app.navigation_tabs.screen, Screen::CliWorkbench);
     assert_eq!(app.terminal_project_path(), Some(second));
     assert!(!app.terminal.is_visible);
 
-    let _ = app.update(Message::GitWorkbench(GitEvent::ProjectsReady(
+    let _ = app.update(Message::GitWorkbench(Box::new(GitEvent::ProjectsReady(
         1, Ok(catalog.into_iter().map(Into::into).collect()),
-    )));
+    ))));
     assert_eq!(app.git_workbench.project_directory(), Some(second));
 
-    let _ = app.update(Message::View(ViewMessage::TabSelected(TAB_ID.into())));
-    let _ = app.update(Message::GitWorkbench(GitEvent::SelectProject("first".into())));
+    let _ = app.update(Message::View(Box::new(ViewMessage::TabSelected(Tab::Combined.id().into()))));
+    let _ = app.update(Message::GitWorkbench(Box::new(GitEvent::SelectProject("first".into()))));
     assert_eq!(app.navigation_tabs.screen, Screen::GitWorkbench);
     assert_eq!(app.cli_workbench.switcher_project_directory(), Some(first));
     assert_eq!(app.terminal_project_path(), Some(first));
 
     app.terminal.set_visible(true);
-    let _ = app.update(Message::Terminal(TerminalMessage::SelectProject(second.to_owned())));
+    let _ = app.update(Message::Terminal(Box::new(TerminalMessage::SelectProject(second.to_owned()))));
     assert_eq!(app.navigation_tabs.screen, Screen::GitWorkbench);
     assert_eq!(app.git_workbench.project_directory(), Some(second));
     assert_eq!(app.cli_workbench.switcher_project_directory(), Some(second));
     assert_eq!(app.terminal_project_path(), Some(second));
     assert!(app.terminal.is_visible);
 
-    let _ = app.update(Message::View(ViewMessage::TabSelected(chat_tab)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::TabSelected(chat_tab))));
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(first));
     assert_eq!(app.terminal_project_path(), Some(second));
 
     app.navigation_mode.workspace_mode = WorkspaceMode::Work;
     app.terminal.set_visible(true);
     for path in [first, second] {
-        let _ = app.update(Message::Terminal(TerminalMessage::SelectProject(path.to_owned())));
+        let _ = app.update(Message::Terminal(Box::new(TerminalMessage::SelectProject(path.to_owned()))));
         assert_eq!(app.navigation_tabs.screen, Screen::Project);
         assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(path));
         assert_eq!(app.terminal_project_path(), Some(path));
         assert!(app.terminal.is_visible);
     }
 
-    let _ = app.update(Message::WorkbenchProjects(Event::WorkspacePickerChanged(true)));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::WorkspacePickerChanged(true))));
     assert!(workspace_picker_open(&app));
-    let _ = app.update(Message::WorkbenchProjects(Event::WorkspaceProjectSelected(first.to_owned())));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::WorkspaceProjectSelected(first.to_owned()))));
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(first));
     assert_eq!(app.terminal_project_path(), Some(first));
     assert!(app.terminal.is_visible);
@@ -160,7 +160,7 @@ fn startup_restores_last_project_without_terminal_tabs() {
     let (mut app, _) = App::new();
     let _ = app.open_project(fallback_path.to_owned());
     let _ = app.open_project(last_path.to_owned());
-    let _ = app.update(Message::View(ViewMessage::GoHome));
+    let _ = app.update(Message::View(Box::new(ViewMessage::GoHome)));
     assert_eq!(app.navigation_tabs.screen, Screen::Home);
     write_json(&storage.join("active-terminal.json"), &"workbench").unwrap();
 
@@ -181,9 +181,9 @@ fn startup_restores_last_project_without_terminal_tabs() {
             Event::CatalogLoaded(request, scope_key(&endpoint), false, Ok(catalog.to_vec())),
         );
         assert_eq!(app.navigation_tabs.screen, Screen::Project);
-        let _ = app.update(Message::BootstrapAppConfig(Ok(serde_json::json!({
+        let _ = app.update(Message::BootstrapAppConfig(Ok(Box::new(serde_json::json!({
             "show_terminal": true
-        }))));
+        })))));
         assert!(!app.terminal.is_visible);
         assert!(app.terminal.tabs.is_empty());
         app.navigation_tabs.project_path.unwrap()
@@ -292,12 +292,12 @@ fn workspace_picker_tracks_owning_window_and_switches_project_cleanly() {
     state_b.navigation_mode.workspace_mode = WorkspaceMode::Work;
     app.insert_secondary_window(win_b, state_b);
 
-    let _ = app.update(Message::WorkbenchProjects(Event::WorkspacePickerChanged(true)));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::WorkspacePickerChanged(true))));
     assert!(workspace_picker_open(&app));
 
     let _ = app.update(Message::ForWindow(
         win_b,
-        Box::new(Message::View(ViewMessage::PointerMoved(10.0, 20.0))),
+        Box::new(Message::View(Box::new(ViewMessage::PointerMoved(10.0, 20.0)))),
     ));
     assert!(workspace_picker_open(&app));
 
@@ -309,7 +309,7 @@ fn workspace_picker_tracks_owning_window_and_switches_project_cleanly() {
     app.main_windows.leave_background_update();
     assert!(workspace_picker_open(&app));
 
-    let _ = app.update(Message::WorkbenchProjects(Event::WorkspaceProjectSelected(beta.clone())));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::WorkspaceProjectSelected(beta.clone()))));
     assert!(!workspace_picker_open(&app));
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(beta.as_str()));
 }

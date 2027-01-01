@@ -7,9 +7,9 @@ fn notification_permission_failure_disables_setting_without_replacing_feedback()
     let id = app.toast_state.active_toast.as_ref().unwrap().id;
     app.general_settings.task_completion_notification = true;
     app.general_settings.task_completion_notification_saving = true;
-    let _ = app.update(Message::Settings(SettingsMessage::General(
+    let _ = app.update(Message::Settings(Box::new(SettingsMessage::General(
         GeneralSettingsMessage::TaskCompletionNotificationPermissionChecked(Err("denied".into())),
-    )));
+    ))));
     assert_eq!(app.toast_state.active_toast.as_ref().unwrap().id, id);
     if super::desktop_notification::SUPPORTED {
         assert!(!app.general_settings.task_completion_notification);

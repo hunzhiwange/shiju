@@ -25,3 +25,18 @@ fn requesting_sessions_animate_on_conversation_screen_and_stop_when_idle() {
     activity.startup_transition_active = true;
     assert!(activity.needs_tick());
 }
+
+#[test]
+fn session_links_only_identify_a_chat_in_the_current_gateway() {
+    assert_eq!(crate::session_link_id("shiju://session/ses_abc-123"), Some("ses_abc-123"));
+    for bad in [
+        "shiju://session/",
+        "shiju://session/../other",
+        "shiju://session/id?directory=/tmp",
+        "shiju://session/name#other",
+        "shiju://session/%2F",
+        "https://session/id",
+    ] {
+        assert_eq!(crate::session_link_id(bad), None);
+    }
+}

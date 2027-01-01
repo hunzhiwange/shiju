@@ -5,7 +5,7 @@ use iced::widget::column;
 use iced::{Element, Length};
 
 fn message(event: Event) -> Message {
-    Message::Settings(SettingsMessage::Voice(event))
+    Message::Settings(Box::new(SettingsMessage::Voice(event)))
 }
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {

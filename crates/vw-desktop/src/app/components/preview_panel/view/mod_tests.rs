@@ -33,6 +33,27 @@ fn keep(element: iced::Element<'_, Message>) {
 }
 
 #[test]
+fn project_editor_and_split_files_use_their_own_document() {
+    let mut app = app();
+    let nav = &mut app.navigation_tabs;
+    nav.screen = Screen::Project;
+    nav.project_path = Some("/project".into());
+    nav.preview_tabs = vec![tab("/project/main.rs", None)];
+    nav.active_preview_path = Some("/project/main.rs".into());
+    nav.standalone_preview_tabs = vec![tab("/one.rs", None), tab("/two.rs", None)];
+    nav.standalone_preview_active_path = Some("/two.rs".into());
+    app.main_tabs.editor_selection = Some("/one.rs".into());
+    for (pane, expected) in [
+        (super::Pane::project(&app), "/project/main.rs"),
+        (super::Pane::standalone(&app), "/one.rs"),
+        (super::Pane::file(&app, "/two.rs", false), "/two.rs"),
+    ] {
+        assert_eq!(pane.document().unwrap().path, expected);
+        keep(super::render(&app, pane));
+    }
+}
+
+#[test]
 fn view_builds_project_preview_with_tabs_and_content() {
     let mut app = app();
     app.navigation_tabs.screen = Screen::Project;

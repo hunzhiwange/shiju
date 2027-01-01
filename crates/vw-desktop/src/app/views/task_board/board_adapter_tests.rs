@@ -8,6 +8,22 @@ use desktop_task_board::work_views::{
 fn dispatch(app: &mut App, message: TaskBoardMessage) {
     let _ = crate::app::message::task_board::update(app, message);
 }
+
+#[test]
+fn inactive_board_keeps_its_own_tasks_and_hides_edit_controls() {
+    let app = App::new().0;
+    let mut board = desktop_task_board::state::State::new(&serde_json::Value::Null, 0);
+    board.task_board_tasks = (0..25).map(|_| Task::new(20)).collect();
+    board.task_board_context_menu = Some(("first".into(), 1.0, 2.0));
+    let surface = super::Surface { app: &app, board: &board, path: "/project", focused: false };
+    let view = super::view(surface);
+    assert_eq!(view.task_board_tasks.len(), 25);
+    assert!(view.task_board_context_menu.is_none());
+    assert!(view.slots.list_cell_editor.is_none());
+    assert!(view.slots.table_column_picker.is_none());
+    let _ = super::build(surface);
+}
+
 #[test]
 fn kanban_uses_shared_bulk_selection_and_delete_confirmation() {
     use crate::app::message::task_board::list_bulk_delete_count;
@@ -762,18 +778,18 @@ fn task_pool_reuses_its_main_tab_and_restores_its_project() {
     assert_eq!(app.navigation_tabs.open_tabs.iter().filter(|tab| tab.id == id).count(), 1);
 
     let (project_tab_id, _) = desktop_workspace::projects::project_tab(&path);
-    let _ = app.update(Message::View(ViewMessage::TabSelected(project_tab_id)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::TabSelected(project_tab_id))));
     assert_eq!(app.navigation_tabs.screen, Screen::Project);
     assert!(!app.task_board.show_task_board);
     assert!(app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == id));
 
-    let _ = app.update(Message::View(ViewMessage::GoHome));
+    let _ = app.update(Message::View(Box::new(ViewMessage::GoHome)));
     assert!(app.navigation_tabs.project_path.is_none());
-    let _ = app.update(Message::View(ViewMessage::TabSelected(id.into())));
+    let _ = app.update(Message::View(Box::new(ViewMessage::TabSelected(id.into()))));
     assert_eq!(app.navigation_tabs.screen, Screen::TaskBoard);
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(path.as_str()));
 
-    let _ = app.update(Message::View(ViewMessage::TabClosed(id.into())));
+    let _ = app.update(Message::View(Box::new(ViewMessage::TabClosed(id.into()))));
     assert_ne!(app.navigation_tabs.screen, Screen::TaskBoard);
     assert!(!app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == id));
 }

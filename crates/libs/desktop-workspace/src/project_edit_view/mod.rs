@@ -113,6 +113,7 @@ pub fn with_project_edit<'a, M: Clone + 'static>(
             ).map(|event| match event {
                 desktop_ui_controls::color_picker::Message::ColorChanged(color) => Message::Project(ProjectMessage::ProjectEditIconColorChanged(format_hex_color(color))),
                 desktop_ui_controls::color_picker::Message::FormatChanged(format) => Message::Project(ProjectMessage::ProjectEditIconColorFormatChanged(format)),
+                desktop_ui_controls::color_picker::Message::Eyedropper => Message::SampleScreenColor,
                 _ => Message::None,
             }),
             row![
@@ -138,6 +139,7 @@ use crate::project_message::edit::{Editor, Event};
 #[derive(Debug, Clone)]
 pub enum Message {
     Project(Event),
+    SampleScreenColor,
     OpenWorkflowManager,
     Copy(String),
     Append(String),

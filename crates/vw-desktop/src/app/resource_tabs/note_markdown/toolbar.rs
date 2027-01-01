@@ -235,12 +235,12 @@ pub(in crate::app::resource_tabs) fn view(state: &Toolbar, target: Target, i18n:
     bar(state, target, i18n, true)
 }
 
-pub(in crate::app::resource_tabs) fn memo_bar(
+pub(in crate::app::resource_tabs) fn fixed_bar(
     state: &Toolbar,
+    target: Target,
     i18n: I18n,
-    menus: bool,
 ) -> View<'_> {
-    bar(state, Target::Memo, i18n, menus)
+    bar(state, target, i18n, state.selection_anchor.is_none())
 }
 
 fn bar(state: &Toolbar, target: Target, i18n: I18n, menus: bool) -> View<'_> {

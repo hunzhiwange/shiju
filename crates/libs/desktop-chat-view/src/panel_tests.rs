@@ -1,8 +1,17 @@
 use crate::panel::*;
-use session_ui_types::{ChatMessage, ChatRole};
 use desktop_session::session::active::UserQuestionMarker;
+use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+use iced::widget::Space;
+use iced::{Color, Element, Length, Theme};
+use session_ui_types::{ChatMessage, ChatRole};
 fn message(role: ChatRole, content: &str) -> ChatMessage {
-    ChatMessage { role, content: content.to_string(), model: None, think_timing: Vec::new(), processing_timing: None }
+    ChatMessage {
+        role,
+        content: content.to_string(),
+        model: None,
+        think_timing: Vec::new(),
+        processing_timing: None,
+    }
 }
 fn question_marker(message_idx: usize) -> UserQuestionMarker {
     UserQuestionMarker { message_idx, preview: format!("question {message_idx}") }
@@ -190,4 +199,60 @@ fn user_question_preview_returns_placeholder_for_empty() {
 #[test]
 fn user_question_preview_short_text_passes_through() {
     assert_eq!(user_question_preview("short question"), "short question");
+}
+
+#[test]
+fn conversation_bottom_fade_overlay_builds_theme_and_token_variants_safely() {
+    assert!((24.0..=32.0).contains(&CONVERSATION_BOTTOM_FADE_HEIGHT));
+
+    let theme_fade: Element<'_, ()> =
+        conversation_bottom_fade_overlay(None, CONVERSATION_BOTTOM_FADE_HEIGHT);
+    assert_eq!(theme_fade.as_widget().size().width, Length::Fill);
+    assert_eq!(theme_fade.as_widget().size().height, Length::Fill);
+
+    let explicit_fade: Element<'_, ()> = conversation_bottom_fade_overlay(
+        Some(Color::from_rgb8(9, 9, 11)),
+        CONVERSATION_BOTTOM_FADE_HEIGHT,
+    );
+    assert_eq!(explicit_fade.as_widget().size().width, Length::Fill);
+    assert_eq!(explicit_fade.as_widget().size().height, Length::Fill);
+
+    for invalid_extent in [0.0, -12.0, f32::NAN, f32::INFINITY] {
+        let collapsed: Element<'_, ()> =
+            conversation_bottom_fade_overlay(Some(Color::from_rgb8(9, 9, 11)), invalid_extent);
+        assert_eq!(collapsed.as_widget().size().width, Length::Fixed(0.0));
+        assert_eq!(collapsed.as_widget().size().height, Length::Fixed(0.0));
+    }
+
+    let transparent: Element<'_, ()> =
+        conversation_bottom_fade_overlay(Some(Color::TRANSPARENT), CONVERSATION_BOTTOM_FADE_HEIGHT);
+    assert_eq!(transparent.as_widget().size().width, Length::Fixed(0.0));
+    assert_eq!(transparent.as_widget().size().height, Length::Fixed(0.0));
+}
+
+#[test]
+fn conversation_body_stacks_bottom_fade_above_content_and_below_controls() {
+    let body: Element<'_, ()> = conversation_body(
+        Space::new().into(),
+        Space::new().into(),
+        Space::new().into(),
+        Space::new().into(),
+    );
+    assert_eq!(body.as_widget().children().len(), 5);
+
+    for (theme, mode) in [
+        (Theme::Dark, VisualQualityMode::Ultra),
+        (Theme::Light, VisualQualityMode::Balanced),
+        (Theme::Dark, VisualQualityMode::ReducedTransparency),
+    ] {
+        let tokens = resolve_glass_tokens(&theme, None, mode, false, false);
+        let glass_body: Element<'_, ()> = conversation_body_with_glass(
+            Space::new().into(),
+            Space::new().into(),
+            Space::new().into(),
+            Space::new().into(),
+            Some(&tokens),
+        );
+        assert_eq!(glass_body.as_widget().children().len(), 5);
+    }
 }

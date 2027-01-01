@@ -132,7 +132,7 @@ pub fn compute_virtual_row_range(
     let max_scroll = (total_height - viewport_h).max(0.0);
     let scroll_y = viewport.scroll_offset_y.clamp(0.0, max_scroll);
     let first_visible = (scroll_y / row_height).floor().max(0.0) as usize;
-    let visible_count = (viewport_h / row_height).ceil().max(1.0) as usize + 1;
+    let visible_count = ((viewport_h / row_height).ceil().max(1.0) as usize).saturating_add(1);
     let last_visible = first_visible.saturating_add(visible_count).min(total_rows);
     let start = first_visible.saturating_sub(viewport.overscan);
     let end = last_visible.saturating_add(viewport.overscan).min(total_rows);

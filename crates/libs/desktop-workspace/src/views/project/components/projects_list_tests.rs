@@ -177,3 +177,41 @@ fn project_badge_button_ignores_blank_custom_icon() {
 
     std::hint::black_box(element);
 }
+
+#[test]
+fn rail_button_style_matches_work_collapsed_rail_across_themes() {
+    let background_color = |style: button::Style| match style.background {
+        Some(Background::Color(color)) => color,
+        other => panic!("expected color background, got {other:?}"),
+    };
+    for theme in [Theme::Light, Theme::Dark] {
+        let palette = theme.extended_palette();
+        let inactive = rail_button_style(&theme, button::Status::Active, false);
+        assert!(inactive.background.is_none());
+        assert_eq!(inactive.border.width, 0.0);
+        assert_eq!(inactive.border.radius.top_left, 8.0);
+        assert_eq!(inactive.shadow, iced::Shadow::default());
+
+        let selected = rail_button_style(&theme, button::Status::Active, true);
+        assert_color_eq(
+            background_color(selected),
+            palette.background.strong.color.scale_alpha(0.68),
+        );
+
+        let hovered = rail_button_style(&theme, button::Status::Hovered, false);
+        assert_color_eq(
+            background_color(hovered),
+            palette.background.strong.color.scale_alpha(0.68),
+        );
+
+        let pressed = rail_button_style(&theme, button::Status::Pressed, true);
+        assert_color_eq(
+            background_color(pressed),
+            palette.primary.weak.color.scale_alpha(0.42),
+        );
+    }
+
+    assert!(PROJECT_BADGE_RADIUS >= RAIL_PROJECT_BADGE_SIZE / 2.0);
+    assert!(RAIL_PROJECT_BADGE_SIZE < RAIL_BUTTON_SIZE);
+    assert!(RAIL_ICON_SIZE <= RAIL_PROJECT_BADGE_SIZE);
+}

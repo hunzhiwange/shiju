@@ -46,6 +46,7 @@ pub struct ChangePanel {
     pub paths: Vec<String>,
     pub focused_path: Option<String>,
     pub directories: std::collections::HashSet<String>,
+    pub collapsed_directories: std::collections::HashSet<String>,
     pub filter: String,
     pub revision: Option<u64>,
 }
@@ -61,6 +62,7 @@ impl ChangePanel {
             paths: Vec::new(),
             focused_path: None,
             directories: Default::default(),
+            collapsed_directories: Default::default(),
             filter: String::new(),
             revision: None,
         }

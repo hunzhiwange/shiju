@@ -1,7 +1,12 @@
+use desktop_ui_controls::glass::{
+    AmbientGlowStyle, GlassElevation, GlassSurfaceConfig, ResolvedGlassTokens, VisualQualityMode,
+    ambient_glow_layer_from_tokens, glass_surface,
+};
 use desktop_ui_controls::overlays::BelowOverlay;
+use iced::alignment::Vertical;
 use iced::keyboard::Key;
-use iced::widget::{Container, Space, column, container, row, scrollable};
-use iced::{Alignment, Element, Length, Padding};
+use iced::widget::{Container, Space, Stack, column, container, image, row, scrollable};
+use iced::{Alignment, Color, Element, Length, Padding};
 
 pub use super::input_editor::{
     AgentEdit, AgentEditorEvent, ComposerEditor, build_input_editor_with_agents,
@@ -60,11 +65,36 @@ impl<'a, M: Clone + 'a> Picker<'a, M> {
     }
 }
 
+const AMBIENT_GLOW_BAND_HEIGHT: f32 = 76.0;
+
 #[derive(Clone, Default)]
 pub struct ComposerAppearance<'a> {
     pub hovered: bool,
     pub chrome: desktop_theme::ChromeStyleOverrides,
     pub background: Option<(&'a std::path::Path, desktop_theme::PanelImageFit)>,
+    pub glass: Option<ResolvedGlassTokens>,
+    pub rim_texture: Option<image::Handle>,
+    pub ambient_phase: f32,
+}
+
+pub fn composer_has_ambient_glow(tokens: &ResolvedGlassTokens) -> bool {
+    tokens.quality_mode != VisualQualityMode::ReducedTransparency
+        && tokens.effective_ambient_glow != AmbientGlowStyle::None
+}
+
+fn composer_ambient_accent(tokens: &ResolvedGlassTokens) -> Color {
+    if tokens.is_dark { Color::from_rgb8(148, 192, 255) } else { Color::from_rgb8(92, 138, 220) }
+}
+
+pub(super) fn ambient_glow_overlay<'a, Message: 'a>(
+    tokens: &ResolvedGlassTokens,
+    ambient_phase: f32,
+) -> Element<'a, Message> {
+    let accent = composer_ambient_accent(tokens);
+    let glow = ambient_glow_layer_from_tokens(tokens, accent, ambient_phase);
+    let glow_band =
+        container(glow).width(Length::Fill).height(Length::Fixed(AMBIENT_GLOW_BAND_HEIGHT));
+    container(glow_band).width(Length::Fill).height(Length::Fill).align_y(Vertical::Top).into()
 }
 
 #[derive(Default)]
@@ -117,6 +147,13 @@ impl<'a, Message: 'a> Toolbar<'a, Message> {
                 container(strip).padding([7, 10]).center_x(Length::Fill).into()
             }
             Self::Desktop { leading, tools, actions } => {
+                if leading.is_none() && tools.is_empty() {
+                    return container(row(actions).spacing(6).align_y(Alignment::Center).wrap())
+                        .width(Length::Fill)
+                        .align_x(Alignment::End)
+                        .padding([7, 13])
+                        .into();
+                }
                 let tools = row(tools).spacing(5).align_y(Alignment::Center).width(Length::Fill);
                 let actions =
                     row(actions).spacing(6).align_y(Alignment::Center).width(Length::Shrink);
@@ -164,6 +201,21 @@ impl<'a, Message: 'a> Composer<'a, Message> {
         }
     }
 
+    /// Keep compact and mobile controls together where horizontal space is limited.
+    pub fn tools_above_input(mut self) -> Self {
+        if let Toolbar::Desktop { leading, tools, actions } = self.toolbar {
+            let strip = row(leading.into_iter().chain(tools))
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .wrap()
+                .vertical_spacing(4);
+            let strip = container(strip).width(Length::Fill).padding([5, 12]);
+            self.input = column![strip, self.input].spacing(4).into();
+            self.toolbar = Toolbar::Desktop { leading: None, tools: Vec::new(), actions };
+        }
+        self
+    }
+
     pub fn view(self) -> Container<'a, Message> {
         self.view_with_body(std::convert::identity)
     }
@@ -172,13 +224,20 @@ impl<'a, Message: 'a> Composer<'a, Message> {
         self,
         decorate_body: impl FnOnce(Element<'a, Message>) -> Element<'a, Message>,
     ) -> Container<'a, Message> {
+        self.view_with_body_glow(true, decorate_body)
+    }
+
+    pub(crate) fn view_with_body_glow(
+        self,
+        include_ambient_glow: bool,
+        decorate_body: impl FnOnce(Element<'a, Message>) -> Element<'a, Message>,
+    ) -> Container<'a, Message> {
         self.view_with_surface(|body, context, appearance| {
-            composer_surface(
+            composer_surface_with_appearance_inner(
                 decorate_body(body),
                 context,
-                appearance.hovered,
-                appearance.chrome,
-                appearance.background,
+                appearance,
+                include_ambient_glow,
             )
         })
     }
@@ -211,7 +270,26 @@ impl<'a, Message: 'a> Composer<'a, Message> {
         });
         let body = content(Content {
             input: self.input,
-            bottom_bar: self.toolbar.view(),
+            bottom_bar: container(self.toolbar.view())
+                .style(|theme: &iced::Theme| {
+                    use desktop_theme::chat_skin::{ChatSkinKind, chat_skin_kind};
+                    if chat_skin_kind(theme) != Some(ChatSkinKind::Qq2009) {
+                        return container::Style::default();
+                    }
+                    let (top, bottom) = if theme.extended_palette().is_dark {
+                        (Color::from_rgb8(37, 69, 103), Color::from_rgb8(21, 46, 74))
+                    } else {
+                        (Color::from_rgb8(228, 244, 255), Color::from_rgb8(191, 218, 242))
+                    };
+                    let gradient = iced::gradient::Linear::new(iced::Degrees(180.0))
+                        .add_stop(0.0, top)
+                        .add_stop(1.0, bottom);
+                    container::Style {
+                        background: Some(iced::Background::Gradient(iced::Gradient::Linear(gradient))),
+                        ..Default::default()
+                    }
+                })
+                .into(),
             attachment_strip: self.attachment_strip,
             file_refs: self.file_refs,
             task_mode_form: self.header,
@@ -305,4 +383,86 @@ pub fn composer_surface<'a, Message: 'a>(
         .width(Length::Fill)
         .padding(super::surface_styles::COMPOSER_RIM)
         .style(move |theme| super::surface_styles::chat_composer_style(theme, hovered, &chrome))
+}
+
+pub fn composer_surface_with_appearance<'a, Message: 'a>(
+    body: impl Into<Element<'a, Message>>,
+    context: Option<Element<'a, Message>>,
+    appearance: ComposerAppearance<'a>,
+) -> Container<'a, Message> {
+    composer_surface_with_appearance_inner(body, context, appearance, true)
+}
+
+fn composer_surface_with_appearance_inner<'a, Message: 'a>(
+    body: impl Into<Element<'a, Message>>,
+    context: Option<Element<'a, Message>>,
+    appearance: ComposerAppearance<'a>,
+    include_ambient_glow: bool,
+) -> Container<'a, Message> {
+    let Some(tokens) = appearance.glass else {
+        return composer_surface(
+            body,
+            context,
+            appearance.hovered,
+            appearance.chrome,
+            appearance.background,
+        );
+    };
+
+    let radius = appearance.chrome.radius_px.unwrap_or(tokens.radius_composer);
+    let body: Element<'a, Message> = match appearance.background {
+        Some((path, fit)) => desktop_theme::with_panel_background(body.into(), Some(path), fit),
+        None => body.into(),
+    };
+    let inner_content: Element<'a, Message> = if let Some(context) = context {
+        let context_style = super::surface_styles::composer_context_glass_style(&tokens, radius);
+        let context_bar = container(context).width(Length::Fill).style(move |_| context_style);
+        column![container(body).width(Length::Fill), context_bar].width(Length::Fill).into()
+    } else {
+        container(body).width(Length::Fill).into()
+    };
+
+    let glass_shell = glass_surface(
+        inner_content,
+        &tokens,
+        GlassSurfaceConfig {
+            elevation: GlassElevation::Composer,
+            radius,
+            show_top_specular: true,
+            frosted_bg: None,
+            rim_texture: appearance.rim_texture,
+            padding: Padding::from(super::surface_styles::COMPOSER_RIM),
+        },
+    );
+
+    let shell: Element<'a, Message> = if appearance.hovered {
+        let horizontal_inset = (radius * 0.35).clamp(0.0, 12.0);
+        let drop_rim = container(Space::new().width(Length::Fill).height(Length::Fixed(1.5)))
+            .width(Length::Fill)
+            .height(Length::Fixed(1.5))
+            .style(move |theme| super::surface_styles::composer_drop_specular_style(theme, radius));
+        let drop_rim_layer = container(drop_rim)
+            .padding(Padding {
+                top: 0.0,
+                right: horizontal_inset,
+                bottom: 0.0,
+                left: horizontal_inset,
+            })
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(Vertical::Top);
+        let bordered = container(glass_shell)
+            .width(Length::Fill)
+            .style(move |theme| super::surface_styles::composer_drop_halo_style(theme, radius));
+        Stack::new().push(bordered).push(drop_rim_layer).into()
+    } else {
+        glass_shell
+    };
+
+    if include_ambient_glow && composer_has_ambient_glow(&tokens) {
+        let glow_layer = ambient_glow_overlay(&tokens, appearance.ambient_phase);
+        container(Stack::new().push(shell).push_under(glow_layer)).width(Length::Fill)
+    } else {
+        container(shell).width(Length::Fill)
+    }
 }

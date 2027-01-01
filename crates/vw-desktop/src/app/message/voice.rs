@@ -2,7 +2,6 @@ use super::voice_draft::{Composer, Scope};
 #[cfg(test)]
 use super::voice_draft::Phase;
 use crate::app::{App, Message};
-#[cfg(test)]
 use gateway_endpoint::GatewayEndpoint;
 use iced::Task;
 use iced::widget::text_editor;
@@ -25,7 +24,10 @@ pub use desktop_voice_ui::message::voice::State;
 pub use desktop_voice_ui::components::voice_onboarding::OnboardingEvent;
 pub use desktop_voice_ui::message::voice::Event;
 pub(super) fn scope(app: &App) -> Option<Scope> {
-    let endpoint = crate::app::gateway_client_endpoint();
+    scope_for_endpoint(app, &crate::app::gateway_client_endpoint())
+}
+
+pub(super) fn scope_for_endpoint(app: &App, endpoint: &GatewayEndpoint) -> Option<Scope> {
     Some(Scope {
         endpoint: endpoint.base_url(),
         tenant: serde_json::to_string(endpoint.tenant_scope()).ok()?,
@@ -49,8 +51,8 @@ fn panel_editor<'a>(
         })
 }
 
-fn dictation_scope(app: &App) -> Option<Scope> {
-    let mut current = scope(app)?;
+fn dictation_scope(app: &App, current: Option<Scope>) -> Option<Scope> {
+    let mut current = current?;
     if let Some(target @ Composer::Panel { .. }) = app.voice.draft.scope.as_ref().map(|scope| &scope.composer) {
         let (_, directory) = panel_editor(app, target)?;
         current.project = directory.map(str::to_owned);
@@ -76,18 +78,38 @@ pub(crate) fn cancel(app: &mut App) {
     desktop_voice_ui::message::voice::cancel_dictation(&mut app.voice);
 }
 pub(crate) fn invalidate(app: &mut App) {
+    invalidate_with(app, crate::app::gateway_client_endpoint);
+}
+
+fn invalidate_with(app: &mut App, read_endpoint: impl FnOnce() -> GatewayEndpoint) {
     desktop_voice_ui::message::voice::invalidate_screen(&mut app.voice);
-    super::settings::voice::invalidate(app);
-    super::voice_recordings::invalidate(app);
-    let current = scope(app);
-    let endpoint = crate::app::gateway_client_endpoint();
+    // Once recordings are loaded, only a scoped retry depends on gateway identity.
+    let check_recordings =
+        !app.voice.recordings.initialized || app.voice.recordings.scope.is_some();
+    if !check_recordings && !super::settings::voice::visible(app) {
+        app.voice.recordings.stop();
+    }
+    if !check_recordings
+        && !app.voice.settings.has_endpoint()
+        && !app.voice.chat_active()
+        && app.voice.draft.scope.is_none()
+    {
+        return;
+    }
+
+    let endpoint = read_endpoint();
+    super::settings::voice::invalidate(app, &endpoint);
+    let current = scope_for_endpoint(app, &endpoint);
+    if check_recordings {
+        super::voice_recordings::invalidate(app, &endpoint, current.clone());
+    }
     if desktop_voice_ui::message::voice::conversation_changed(&app.voice, &current, &endpoint) {
         end_conversation(app);
     }
     if app.voice.draft.scope.is_none() {
         return;
     }
-    let current = dictation_scope(app);
+    let current = dictation_scope(app, current);
     if desktop_voice_ui::message::voice::draft_changed(&app.voice, &current, &endpoint) {
         cancel(app);
     } else if app.voice.draft.scope.is_some() {
@@ -113,11 +135,11 @@ fn fail(app: &mut App, message: String) -> Task<Message> {
 }
 fn capture_message(event: desktop_voice_ui::message::voice::CaptureEvent) -> Message {
     use desktop_voice_ui::message::voice::CaptureEvent;
-    Message::Voice(match event {
+    Message::Voice(Box::new(match event {
         CaptureEvent::Started(g, r) => Event::Started(g, r),
         CaptureEvent::Tick(g) => Event::Tick(g),
         CaptureEvent::Transcribed(g, r) => Event::Transcribed(g, r),
-    })
+    }))
 }
 fn capture_step(
     app: &mut App,
@@ -172,7 +194,8 @@ pub(in crate::app) fn start_dictation(app: &mut App, panel: Option<Composer>) ->
         Ok(preferences) => preferences,
         Err(error) => return fail(app, error),
     };
-    let Some(mut scope) = scope(app) else {
+    let endpoint = crate::app::gateway_client_endpoint();
+    let Some(mut scope) = scope_for_endpoint(app, &endpoint) else {
         return fail(app, "无法确定当前听写草稿。".into());
     };
     let (cursor, text) = if let Some(target) = panel {
@@ -190,8 +213,14 @@ pub(in crate::app) fn start_dictation(app: &mut App, panel: Option<Composer>) ->
         (runtime.input_editor.cursor(), runtime.input_editor.text())
     };
     desktop_voice_ui::message::voice::start_capture(
-        &mut app.voice, preferences, scope, crate::app::gateway_client_endpoint(), cursor, text,
-    ).map(capture_message)
+        &mut app.voice,
+        preferences,
+        scope,
+        endpoint,
+        cursor,
+        text,
+    )
+    .map(capture_message)
 }
 
 fn paste_dictation(app: &mut App, scope: Option<&Scope>, text: String, restore_cursor: bool) {
@@ -219,10 +248,10 @@ pub(crate) fn start_chat(app: &mut App, start_muted: bool) -> Task<Message> {
     if preferences.engine == crate::app::voice::preferences::VoiceEngine::Local {
         return local_chat::start(app, preferences, start_muted);
     }
-    let Some(scope) = scope(app) else {
+    let endpoint = crate::app::gateway_client_endpoint();
+    let Some(scope) = scope_for_endpoint(app, &endpoint) else {
         return fail(app, "请先选择聊天会话。".into());
     };
-    let endpoint = crate::app::gateway_client_endpoint();
     if scope.session_id().is_none() {
         return fail(app, "云端语音聊天需要已建立的聊天会话。".into());
     }
@@ -314,7 +343,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             capture_step(app, step)
         }
         Event::Completed(generation, result) => {
-            let current_scope = dictation_scope(app);
+            let current_scope = dictation_scope(app, scope(app));
             let current = dictation_text(app, current_scope.as_ref());
             let result = desktop_voice_ui::message::voice::complete(
                 &mut app.voice,
@@ -341,7 +370,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Apply => {
             if let Some(text) = app.voice.draft.pending.take() {
-                let current = dictation_scope(app);
+                let current = dictation_scope(app, scope(app));
                 paste_dictation(app, current.as_ref(), text, false);
             }
             cancel(app);

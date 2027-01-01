@@ -40,7 +40,7 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
                 return Task::none();
             };
             iced::clipboard::read().and_then(move |content| {
-                Task::done(Message::Editor(EditorMessage::ClipboardContentForTab(tab_id.clone(), content)))
+                Task::done(Message::Editor(Box::new(EditorMessage::ClipboardContentForTab(tab_id.clone(), content))))
             })
         }
         EditorMessage::ClipboardContentForTab(tab_id, content)
@@ -63,7 +63,7 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
                 iced::clipboard::write(server.manual_command()),
                 crate::app::message::after(
                     std::time::Duration::from_secs(2),
-                    Message::Editor(EditorMessage::ClearCopiedLspCommand(state.lsp_copy_generation)),
+                    Message::Editor(Box::new(EditorMessage::ClearCopiedLspCommand(state.lsp_copy_generation))),
                 ),
             ])
         }
@@ -81,7 +81,7 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
             }
             app.preview_state.installing_lsp = Some(server);
             Task::perform(crate::app::lsp::install::install(server), |result| {
-                Message::Editor(EditorMessage::LspInstalled(result))
+                Message::Editor(Box::new(EditorMessage::LspInstalled(result)))
             })
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -118,8 +118,8 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
                 kind,
             ).map(|event| match event {
                 desktop_editor::message::editor::Event::Preview(event) =>
-                    Message::Preview(crate::app::message::PreviewMessage::EditorEvent(event)),
-                desktop_editor::message::editor::Event::Message(message) => Message::Editor(message),
+                    Message::Preview(Box::new(crate::app::message::PreviewMessage::EditorEvent(event))),
+                desktop_editor::message::editor::Event::Message(message) => Message::Editor(Box::new(message)),
             })
         }
 
@@ -133,7 +133,7 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
             let generation = app.preview_state.editor_metrics_preview.schedule_commit();
             crate::app::message::after(
                 std::time::Duration::from_millis(200),
-                Message::Editor(EditorMessage::CommitMetricsDue(generation)),
+                Message::Editor(Box::new(EditorMessage::CommitMetricsDue(generation))),
             )
         }
         EditorMessage::LineHeightPreview(height) => {
@@ -141,7 +141,7 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
             let generation = app.preview_state.editor_metrics_preview.schedule_commit();
             crate::app::message::after(
                 std::time::Duration::from_millis(200),
-                Message::Editor(EditorMessage::CommitMetricsDue(generation)),
+                Message::Editor(Box::new(EditorMessage::CommitMetricsDue(generation))),
             )
         }
         EditorMessage::CommitMetrics => metrics::commit(app, None),
@@ -221,8 +221,8 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
                 editor, &mut app.preview_state.editor_popover, &mut app.preview_state.show_preview_settings, message,
             ).map(|event| match event {
                 desktop_editor::message::editor::Event::Preview(event) =>
-                    Message::Preview(crate::app::message::PreviewMessage::EditorEvent(event)),
-                desktop_editor::message::editor::Event::Message(message) => Message::Editor(message),
+                    Message::Preview(Box::new(crate::app::message::PreviewMessage::EditorEvent(event))),
+                desktop_editor::message::editor::Event::Message(message) => Message::Editor(Box::new(message)),
             })
         }
     }

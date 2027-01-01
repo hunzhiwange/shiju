@@ -9,7 +9,7 @@ use super::{
 };
 use crate::app::components::system_settings::task_settings::{catalog, properties, releases};
 use crate::app::message::{TaskBoardMessage, ViewMessage};
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 use chrono::{Datelike, Local, Months, NaiveDate, NaiveTime, TimeZone};
 use desktop_settings_shell::SystemTab;
 use desktop_task_board::creation::{Event, Field, INPUT_ID, ScheduleDraft};
@@ -205,7 +205,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                             ids.push(module.definition.id.clone());
                         }
                     }
-                    if app.navigation_tabs.project_path.as_deref() == state.project_path.as_deref()
+                    if app.resource_tabs.boards.project(&app.navigation_tabs).as_deref() == state.project_path.as_deref()
                     {
                         board.task_modules.clone_from(&modules);
                         board.task_modules_generation = next_agent_scheduler_status_generation();
@@ -511,7 +511,7 @@ fn parse_date(date: Option<&str>) -> Option<NaiveDate> {
 }
 
 fn pick_project(app: &mut App, path: String) -> Task<Message> {
-    if app.navigation_tabs.project_path.as_ref() != Some(&path)
+    if app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() != Some(&path)
         && !app.workspace_state.recent_projects.contains(&path)
     {
         return Task::none();
@@ -525,8 +525,9 @@ fn pick_project(app: &mut App, path: String) -> Task<Message> {
         }
         return Task::none();
     }
+    board.import.clear_project_values(&mut board.task_board_import_editor);
     state.project_path = Some(path.clone());
-    state.settings = Some(if app.navigation_tabs.project_path.as_ref() == Some(&path) {
+    state.settings = Some(if app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() == Some(&path) {
         board.task_board_settings.clone()
     } else {
         desktop_workspace::projects::project_board_settings(
@@ -572,7 +573,7 @@ fn pick_project(app: &mut App, path: String) -> Task<Message> {
     load
 }
 
-fn load_project(app: &mut App, path: String) -> Task<Message> {
+pub(super) fn load_project(app: &mut App, path: String) -> Task<Message> {
     let state = &mut app.task_board.create;
     let generation = next_agent_scheduler_status_generation();
     state.project_request = generation;
@@ -881,7 +882,7 @@ pub(super) fn submit(app: &mut App, confirm_ai: bool) -> Task<Message> {
     )
 }
 
-fn retry_request(
+pub(super) fn retry_request(
     request: AgentSchedulerCreateTaskRequest,
     previous: Option<&AgentSchedulerCreateTaskRequest>,
 ) -> AgentSchedulerCreateTaskRequest {
@@ -915,7 +916,7 @@ fn finish(
         return Task::batch([open, feedback]);
     }
 
-    let current = app.navigation_tabs.project_path.as_ref() == Some(&project);
+    let current = app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() == Some(&project);
     let refresh_parent = current
         && board.create.parent_id.as_ref().is_some_and(|parent| {
             board.task_board_viewing_logs.as_ref().is_some_and(|task| &task.id == parent)
@@ -992,11 +993,15 @@ fn open_created_task(
     project_path: String,
     task: desktop_task_model::Task,
 ) -> Task<Message> {
-    let refresh = if app.navigation_tabs.screen == Screen::TaskBoard
-        && app.navigation_tabs.project_path.as_ref() == Some(&project_path)
+    let refresh = if app.task_board_active()
+        && app.resource_tabs.boards.project(&app.navigation_tabs).as_ref() == Some(&project_path)
     {
         app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
         sync_task_board_gateway_snapshot(project_path.clone())
+    } else if let Some(switch) =
+        crate::app::resource_tabs::board::switch_project(app, &project_path)
+    {
+        switch
     } else {
         super::open_tab(app, project_path.clone())
     };

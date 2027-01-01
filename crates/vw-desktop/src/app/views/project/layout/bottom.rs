@@ -2,7 +2,7 @@ use crate::app::{App, Message, message, components::terminal_panel};
 use desktop_workspace::views::project::layout::bottom as domain;
 pub fn bottom_panel(app: &App) -> iced::Element<'_, Message> {
     let visible = crate::app::terminal::dock_visible(app);
-    let drag = Message::Terminal(message::TerminalMessage::DragStarted);
+    let drag = Message::Terminal(Box::new(message::TerminalMessage::DragStarted));
     #[cfg(not(target_arch = "wasm32"))]
     let drag = if app.terminal.is_resource_tab_visible() {
         Message::TerminalGroup(crate::app::terminal::dock_group(app), Box::new(drag))

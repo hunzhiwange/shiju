@@ -79,6 +79,7 @@ pub fn build_node_editor_modal<'a, M: Clone + 'static>(
 }
 
 pub fn build_embedded_text_editor<'a, F>(
+    i18n: desktop_i18n::I18n,
     content: &'a text_editor::Content,
     placeholder: &'static str,
     map_message: F,
@@ -87,6 +88,16 @@ pub fn build_embedded_text_editor<'a, F>(
 where
     F: Fn(text_editor::Action) -> WorkflowMessage + 'static + Copy,
 {
+    let editor = embedded_editor(content, placeholder, map_message, height);
+    desktop_ui_controls::selectable_text::with_text_area_menu(i18n, content, editor)
+}
+
+pub(super) fn embedded_editor<'a>(
+    content: &'a text_editor::Content,
+    placeholder: &'static str,
+    map_message: impl Fn(text_editor::Action) -> WorkflowMessage + 'static,
+    height: f32,
+) -> Element<'a, Message> {
     repeatable_text_editor(content)
         .placeholder(placeholder)
         .on_action(map_message)
@@ -149,16 +160,18 @@ fn build_node_description_section(
     i18n: desktop_i18n::I18n,
     editor: &super::state::WorkflowNodeEditorDraft,
 ) -> Element<'_, Message> {
-    repeatable_text_editor(&editor.description_editor)
-        .placeholder(i18n.__("补充这个节点在工作流中的作用与约束"))
-        .on_action(|action| {
-            WorkflowMessage::NodeEditorDescriptionAction(action)
-        })
-        .padding(SETTINGS_CONTROL_PADDING)
-        .size(SETTINGS_CONTROL_TEXT_SIZE)
-        .height(Length::Fixed(78.0))
-        .style(settings_text_editor_style)
-        .into()
+    desktop_ui_controls::selectable_text::with_text_area_menu(
+        i18n, &editor.description_editor,
+        repeatable_text_editor(&editor.description_editor)
+            .placeholder(i18n.__("补充这个节点在工作流中的作用与约束"))
+            .on_action(|action| {
+                WorkflowMessage::NodeEditorDescriptionAction(action)
+            })
+            .padding(SETTINGS_CONTROL_PADDING)
+            .size(SETTINGS_CONTROL_TEXT_SIZE)
+            .height(Length::Fixed(78.0))
+            .style(settings_text_editor_style),
+    )
 }
 
 fn build_node_connection_hint(i18n: desktop_i18n::I18n) -> Element<'static, Message> {
@@ -235,7 +248,8 @@ pub fn build_node_advanced_dsl_section<'a>(
     state: &'a WorkflowState,
     editor: &'a super::state::WorkflowNodeEditorDraft,
 ) -> Element<'a, Message> {
-    let editor = text_editor(&editor.raw_data_editor)
+    let raw_data = &editor.raw_data_editor;
+    let editor = text_editor(raw_data)
         .id(iced::widget::Id::new(NODE_EDITOR_DSL_EDITOR_ID))
         .placeholder(i18n.__("输入节点 data 的 YAML，支持各类型特有字段"))
         .on_action(WorkflowMessage::NodeEditorDataAction)
@@ -261,6 +275,7 @@ pub fn build_node_advanced_dsl_section<'a>(
             }
         },
         TextEditorContextMenuMessages {
+            editor: raw_data,
             close: WorkflowMessage::NodeEditorDslCloseContextMenu,
             undo: Some(WorkflowMessage::NodeEditorDslUndo),
             redo: Some(WorkflowMessage::NodeEditorDslRedo),

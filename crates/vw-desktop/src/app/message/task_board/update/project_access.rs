@@ -106,7 +106,7 @@ fn add_member(editor: &mut WorkProjectAccessEditor, owner: &UserId) -> bool {
 
 fn request(app: &mut App, save: bool) -> Task<Message> {
     let endpoint = crate::app::config::gateway_client_endpoint();
-    let active_path = app.navigation_tabs.project_path.clone();
+    let active_path = app.resource_tabs.boards.project(&app.navigation_tabs).clone();
     let Some(state) = state(app) else { return Task::none() };
     let (Some(editor), Some(snapshot)) = (&mut state.access_editor, &mut state.snapshot) else {
         return Task::none();

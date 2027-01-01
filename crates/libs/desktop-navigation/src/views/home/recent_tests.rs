@@ -116,16 +116,17 @@ fn recent_project_name_skips_empty_edits_and_uses_meta() {
     let mut app = super::super::tests::Fixture::default();
     app.recent_projects = vec!["/test/path".to_string()];
     app.recent_projects_edits = vec!["".to_string()];
-    app.recent_projects_meta = vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
-        path: "/test/path".to_string(),
-        name: "Meta Name".to_string(),
-        task_board_settings: None,
-        session_auto_refresh: true,
-        session_refresh_interval_seconds: 60,
-        icon: None,
-        icon_color: None,
-        worktree_start_command: None,
-    }];
+    app.recent_projects_meta =
+        vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
+            path: "/test/path".to_string(),
+            name: "Meta Name".to_string(),
+            task_board_settings: None,
+            session_auto_refresh: true,
+            session_refresh_interval_seconds: 60,
+            icon: None,
+            icon_color: None,
+            worktree_start_command: None,
+        }];
     let name = super::recent_project_name(&app.state(), 0, "/test/path");
     assert_eq!(name, "Meta Name");
 }
@@ -135,16 +136,17 @@ fn recent_project_name_skips_whitespace_edits_and_uses_meta() {
     let mut app = super::super::tests::Fixture::default();
     app.recent_projects = vec!["/test/path".to_string()];
     app.recent_projects_edits = vec!["   ".to_string()];
-    app.recent_projects_meta = vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
-        path: "/test/path".to_string(),
-        name: "Meta Name".to_string(),
-        task_board_settings: None,
-        session_auto_refresh: true,
-        session_refresh_interval_seconds: 60,
-        icon: None,
-        icon_color: None,
-        worktree_start_command: None,
-    }];
+    app.recent_projects_meta =
+        vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
+            path: "/test/path".to_string(),
+            name: "Meta Name".to_string(),
+            task_board_settings: None,
+            session_auto_refresh: true,
+            session_refresh_interval_seconds: 60,
+            icon: None,
+            icon_color: None,
+            worktree_start_command: None,
+        }];
     let name = super::recent_project_name(&app.state(), 0, "/test/path");
     assert_eq!(name, "Meta Name");
 }
@@ -165,16 +167,17 @@ fn recent_project_name_falls_back_to_path_when_meta_name_empty() {
     let mut app = super::super::tests::Fixture::default();
     app.recent_projects = vec!["/test/path".to_string()];
     app.recent_projects_edits = vec!["".to_string()];
-    app.recent_projects_meta = vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
-        path: "/test/path".to_string(),
-        name: "".to_string(),
-        task_board_settings: None,
-        session_auto_refresh: true,
-        session_refresh_interval_seconds: 60,
-        icon: None,
-        icon_color: None,
-        worktree_start_command: None,
-    }];
+    app.recent_projects_meta =
+        vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
+            path: "/test/path".to_string(),
+            name: "".to_string(),
+            task_board_settings: None,
+            session_auto_refresh: true,
+            session_refresh_interval_seconds: 60,
+            icon: None,
+            icon_color: None,
+            worktree_start_command: None,
+        }];
     let name = super::recent_project_name(&app.state(), 0, "/test/path");
     assert!(!name.is_empty());
     assert_eq!(name, "path");
@@ -185,16 +188,17 @@ fn recent_project_name_uses_edits_over_meta() {
     let mut app = super::super::tests::Fixture::default();
     app.recent_projects = vec!["/test/path".to_string()];
     app.recent_projects_edits = vec!["Edit Name".to_string()];
-    app.recent_projects_meta = vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
-        path: "/test/path".to_string(),
-        name: "Meta Name".to_string(),
-        task_board_settings: None,
-        session_auto_refresh: true,
-        session_refresh_interval_seconds: 60,
-        icon: None,
-        icon_color: None,
-        worktree_start_command: None,
-    }];
+    app.recent_projects_meta =
+        vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
+            path: "/test/path".to_string(),
+            name: "Meta Name".to_string(),
+            task_board_settings: None,
+            session_auto_refresh: true,
+            session_refresh_interval_seconds: 60,
+            icon: None,
+            icon_color: None,
+            worktree_start_command: None,
+        }];
     let name = super::recent_project_name(&app.state(), 0, "/test/path");
     assert_eq!(name, "Edit Name");
 }
@@ -231,10 +235,7 @@ fn recent_project_name_multiple_projects_finds_correct_meta_by_path() {
 
 #[test]
 fn render_body_empty_projects_does_not_panic() {
-    let app = super::super::tests::Fixture {
-        recent_projects: vec![],
-        ..Default::default()
-    };
+    let app = super::super::tests::Fixture { recent_projects: vec![], ..Default::default() };
     let _ = super::render_body(&app.state());
 }
 
@@ -285,16 +286,17 @@ fn render_body_with_custom_icon_and_color_does_not_panic() {
     let mut app = super::super::tests::Fixture::default();
     app.recent_projects = vec!["/test/project".to_string()];
     app.recent_projects_edits = vec!["".to_string()];
-    app.recent_projects_meta = vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
-        path: "/test/project".to_string(),
-        name: "Custom".to_string(),
-        task_board_settings: None,
-        session_auto_refresh: true,
-        session_refresh_interval_seconds: 60,
-        icon: Some("some_icon".to_string()),
-        icon_color: Some("#FF5500".to_string()),
-        worktree_start_command: None,
-    }];
+    app.recent_projects_meta =
+        vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
+            path: "/test/project".to_string(),
+            name: "Custom".to_string(),
+            task_board_settings: None,
+            session_auto_refresh: true,
+            session_refresh_interval_seconds: 60,
+            icon: Some("some_icon".to_string()),
+            icon_color: Some("#FF5500".to_string()),
+            worktree_start_command: None,
+        }];
     let _ = super::render_body(&app.state());
 }
 
@@ -323,16 +325,17 @@ fn recent_project_name_returns_trimmed_edit_name() {
 fn recent_project_name_returns_trimmed_matching_meta_name_without_edit_slot() {
     let mut app = super::super::tests::Fixture::default();
     app.recent_projects_edits.clear();
-    app.recent_projects_meta = vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
-        path: "/tmp/meta-project".to_string(),
-        name: "  Meta Project  ".to_string(),
-        task_board_settings: None,
-        session_auto_refresh: true,
-        session_refresh_interval_seconds: 60,
-        icon: None,
-        icon_color: None,
-        worktree_start_command: None,
-    }];
+    app.recent_projects_meta =
+        vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
+            path: "/tmp/meta-project".to_string(),
+            name: "  Meta Project  ".to_string(),
+            task_board_settings: None,
+            session_auto_refresh: true,
+            session_refresh_interval_seconds: 60,
+            icon: None,
+            icon_color: None,
+            worktree_start_command: None,
+        }];
 
     assert_eq!(super::recent_project_name(&app.state(), 4, "/tmp/meta-project"), "Meta Project");
 }
@@ -341,34 +344,70 @@ fn recent_project_name_returns_trimmed_matching_meta_name_without_edit_slot() {
 fn recent_project_name_ignores_meta_for_other_paths_when_edit_slot_is_missing() {
     let mut app = super::super::tests::Fixture::default();
     app.recent_projects_edits.clear();
-    app.recent_projects_meta = vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
-        path: "/tmp/other-project".to_string(),
-        name: "Other Project".to_string(),
-        task_board_settings: None,
-        session_auto_refresh: true,
-        session_refresh_interval_seconds: 60,
-        icon: None,
-        icon_color: None,
-        worktree_start_command: None,
-    }];
+    app.recent_projects_meta =
+        vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
+            path: "/tmp/other-project".to_string(),
+            name: "Other Project".to_string(),
+            task_board_settings: None,
+            session_auto_refresh: true,
+            session_refresh_interval_seconds: 60,
+            icon: None,
+            icon_color: None,
+            worktree_start_command: None,
+        }];
 
-    assert_eq!(super::recent_project_name(&app.state(), 3, "/tmp/current-project"), "current-project");
+    assert_eq!(
+        super::recent_project_name(&app.state(), 3, "/tmp/current-project"),
+        "current-project"
+    );
 }
 
 #[test]
 fn render_body_ignores_invalid_custom_color_and_blank_icon() {
     let mut app = super::super::tests::Fixture::default();
     app.recent_projects = vec!["/tmp/fallback-accent".to_string()];
-    app.recent_projects_meta = vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
-        path: "/tmp/fallback-accent".to_string(),
-        name: "Fallback Accent".to_string(),
-        task_board_settings: None,
-        session_auto_refresh: true,
-        session_refresh_interval_seconds: 60,
-        icon: Some("   ".to_string()),
-        icon_color: Some("not-a-color".to_string()),
-        worktree_start_command: None,
-    }];
+    app.recent_projects_meta =
+        vec![desktop_workspace::project_message::edit_meta::RecentProjectMeta {
+            path: "/tmp/fallback-accent".to_string(),
+            name: "Fallback Accent".to_string(),
+            task_board_settings: None,
+            session_auto_refresh: true,
+            session_refresh_interval_seconds: 60,
+            icon: Some("   ".to_string()),
+            icon_color: Some("not-a-color".to_string()),
+            worktree_start_command: None,
+        }];
 
     std::hint::black_box(super::render_body(&app.state()));
+}
+
+#[test]
+fn render_body_with_glass_builds_cards_and_elevated_context_menu_across_themes() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+    use iced::{Background, Point, Theme};
+
+    let mut app = super::super::tests::Fixture::default();
+    app.recent_projects = vec!["/tmp/shiju-workspace".to_string()];
+    app.recent_projects_edits = vec!["识矩中文工作区".to_string()];
+    app.project_path = Some("/tmp/shiju-workspace".to_string());
+    let menu = ("/tmp/shiju-workspace".to_string(), Point::new(120.0, 180.0));
+
+    for theme in [Theme::Dark, Theme::Light] {
+        for mode in [
+            VisualQualityMode::Ultra,
+            VisualQualityMode::Balanced,
+            VisualQualityMode::ReducedTransparency,
+        ] {
+            let tokens = resolve_glass_tokens(&theme, None, mode, false, false);
+            let mut state = app.state();
+            state.project_menu = Some(&menu);
+            std::hint::black_box(super::render_body_with_glass(&state, Some(&tokens)));
+
+            let menu_style = super::project_menu_glass_style(&tokens);
+            assert_eq!(menu_style.border.width, 1.0);
+            assert!(menu_style.border.radius.top_left >= 12.0);
+            assert!(matches!(menu_style.background, Some(Background::Gradient(_))));
+            assert_eq!(menu_style.shadow, tokens.shadow_elevated);
+        }
+    }
 }

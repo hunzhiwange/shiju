@@ -6,8 +6,9 @@ license = "MIT"
 [lib]
 doctest = false
 [dependencies]
+desktop-assets = { path = "../desktop-assets" }
 desktop-editor = { path = "../desktop-editor" }
-iced = { version = "0.14", features = ["advanced"] }
+iced = { version = "0.14", features = ["advanced", "svg"] }
 config-ui = { path = "../config-ui" }
 desktop-i18n = { path = "../desktop-i18n" }
 desktop-ui-controls = { path = "../desktop-ui-controls" }
@@ -27,10 +28,9 @@ desktop-terminal = { path = "../desktop-terminal" }
 iced_runtime = "0.14"
 desktop-editor = { path = "../desktop-editor" }
 desktop-chat-view = { path = "../desktop-chat-view" }
-desktop-assets = { path = "../desktop-assets" }
 iced-code-editor = { git = "https://github.com/doyouhaobaby/iced-code-editor.git", tag = "v0.8.2" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
-image = "0.25"
+image = { workspace = true }
 
 tempfile = "3"
 desktop-theme = { path = "../desktop-theme", features = ["test-support"] }

@@ -51,10 +51,10 @@ fn voice_task_07_composer_preserves_edit_then_applies_explicitly() {
 fn voice_task_07_escape_invalidates_before_late_completion() {
     let mut app = app_with_draft();
     let generation = app.voice.draft.generation;
-    let _ = app.update(Message::View(crate::app::message::ViewMessage::GlobalKeyPressed(
+    let _ = app.update(Message::View(Box::new(crate::app::message::ViewMessage::GlobalKeyPressed(
         iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
         iced::keyboard::Modifiers::empty(),
-    )));
+    ))));
     assert_eq!(app.voice.draft.phase, Phase::Idle);
     let _ = update(&mut app, Event::Completed(generation, Ok("迟到".into())));
     assert_eq!(app.current_session_runtime_ref().unwrap().input_editor.text(), "前后");

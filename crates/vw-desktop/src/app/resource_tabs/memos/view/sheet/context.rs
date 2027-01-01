@@ -1,8 +1,12 @@
 use super::*;
-use crate::app::components::system_settings_common::settings_modal_card_style;
 use desktop_ui_controls::overlays::PointBelowOverlay;
+use desktop_ui_controls::system_settings_common::select::menu_card_style;
 use iced::Point;
 use iced::widget::mouse_area;
+
+pub(super) fn is_open(state: &Editor) -> bool {
+    state.table.context.is_some() && state.table.panel.is_none() && state.confirmation.is_none()
+}
 
 fn item(kind: Icon, label: &'static str, action: Option<Action>, branch: bool) -> View<'static> {
     let mut line =
@@ -113,7 +117,7 @@ fn submenu(
     } else {
         body
     };
-    container(body.spacing(2)).width(232).padding(6).style(settings_modal_card_style).into()
+    container(body.spacing(2)).width(232).padding(6).style(menu_card_style).into()
 }
 
 fn panel(
@@ -152,8 +156,11 @@ fn panel(
         mouse_area(item(Icon::Eraser, i18n.__("清空内容"), Some(Action::ClearCells), false))
             .on_enter(send(Action::CellMenu(Some(CellMenu::Main)))),
     ]
+    .extend(desktop_ui_controls::text_editor_context_menu::NoteTarget::ALL.map(|target| {
+        item(Icon::Plus, target.label(i18n), Some(Action::AddCellsToNote(target)), false)
+    }))
     .spacing(4);
-    let card = container(main).width(246).padding(7).style(settings_modal_card_style);
+    let card = container(main).width(246).padding(7).style(menu_card_style);
     let x = if point.x + 478.0 > width && point.x >= 232.0 { -232.0 } else { 246.0 };
     let y = if menu == CellMenu::Delete { 84.0 } else { 116.0 };
     PointBelowOverlay::new(card, submenu(sheet, state, insert_count, i18n, menu, false))
@@ -171,8 +178,7 @@ pub(super) fn wrap(
     i18n: I18n,
     width: f32,
 ) -> View<'static> {
-    let context =
-        state.table.context.filter(|_| state.table.panel.is_none() && state.confirmation.is_none());
+    let context = state.table.context.filter(|_| is_open(state));
     let (anchor, content) = match context {
         Some((point, menu)) => (point, panel(sheet, state, insert_count, i18n, point, menu, width)),
         None => (Point::ORIGIN, Space::new().into()),
@@ -181,8 +187,7 @@ pub(super) fn wrap(
         .show(context.is_some())
         .global_anchor(anchor)
         .within_window()
-        .close_on_target_click(true)
-        .capture_keyboard()
+        .context_menu()
         .on_close(send(Action::CellMenu(None)))
         .into()
 }

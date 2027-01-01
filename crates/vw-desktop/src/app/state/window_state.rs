@@ -33,9 +33,20 @@ pub(crate) struct MainWindowState {
     pub(crate) windows_title_bar: desktop_platform::windows_title_bar::Insets,
 
     pub(crate) navigation_tabs: desktop_navigation::panel::tabs::State,
+    project_id: Option<String>,
+    project_is_git_repo: bool,
+    project_updated_at_ms: Option<u64>,
     pub(crate) navigation_mode: desktop_navigation::panel::workspace_mode::State,
     pub(crate) navigation_workspace: desktop_navigation::panel::work_workspace::State,
     pub(crate) navigation_sidebar: desktop_navigation::panel::work_sidebar::State,
+    pub(crate) sidebar_projection: std::cell::RefCell<
+        Option<std::sync::Arc<crate::app::views::project::WorkSidebarModel>>,
+    >,
+    pub(crate) agent_sessions_projection: std::cell::RefCell<
+        Option<std::sync::Arc<Vec<crate::app::session::AgentChildSession>>>,
+    >,
+    pub(crate) agent_session_key_projection: std::cell::RefCell<(Option<String>, usize)>,
+    pub(crate) projection_revision: u64,
     pub(crate) navigation_panels: desktop_navigation::panel::settings::State,
     pub(crate) main_tabs: crate::app::main_tabs::State,
     pub(crate) page_history: crate::app::page_history::State,
@@ -136,9 +147,16 @@ impl MainWindowState {
             windows_title_bar: Default::default(),
 
             navigation_tabs: desktop_navigation::app_init::tabs(),
+            project_id: None,
+            project_is_git_repo: false,
+            project_updated_at_ms: None,
             navigation_mode: desktop_navigation::app_init::workspace_mode(&cfg),
             navigation_workspace: desktop_navigation::app_init::work_workspace_from_config(&cfg),
             navigation_sidebar: desktop_navigation::app_init::sidebar(&cfg),
+            sidebar_projection: Default::default(),
+            agent_sessions_projection: Default::default(),
+            agent_session_key_projection: Default::default(),
+            projection_revision: 0,
             navigation_panels: desktop_navigation::app_init::panels(&cfg),
             main_tabs: Default::default(),
             page_history: Default::default(),
@@ -247,12 +265,40 @@ impl MainWindowState {
         #[cfg(windows)]
         std::mem::swap(&mut self.windows_title_bar, &mut app.windows_title_bar);
 
+        crate::app::resource_tabs::board::runtime::leave(app);
         std::mem::swap(&mut self.navigation_tabs, &mut app.navigation_tabs);
+        std::mem::swap(&mut self.project_id, &mut app.workspace_state.project_id);
+        std::mem::swap(&mut self.project_is_git_repo, &mut app.workspace_state.project_is_git_repo);
+        std::mem::swap(
+            &mut self.project_updated_at_ms,
+            &mut app.workspace_state.project_updated_at_ms,
+        );
         std::mem::swap(&mut self.navigation_mode, &mut app.navigation_mode);
         std::mem::swap(&mut self.navigation_workspace, &mut app.navigation_workspace);
         std::mem::swap(&mut self.navigation_sidebar, &mut app.navigation_sidebar);
+        std::mem::swap(&mut self.sidebar_projection, &mut app.session_ui_projection.sidebar);
+        std::mem::swap(
+            &mut self.agent_sessions_projection,
+            &mut app.session_ui_projection.agent_sessions,
+        );
+        std::mem::swap(
+            &mut self.agent_session_key_projection,
+            &mut app.session_ui_projection.agent_session_key,
+        );
+        std::mem::swap(
+            &mut self.projection_revision,
+            &mut app.main_windows.active_projection_revision,
+        );
         std::mem::swap(&mut self.navigation_panels, &mut app.navigation_panels);
+        // The window owns the editor and attachments, but unsent chat runtimes
+        // share one slot. Exchange only that slot when changing window context.
+        if let Some(id) = app.main_tabs.active_chat {
+            crate::app::resource_tabs::chat::swap_runtime(app, id);
+        }
         std::mem::swap(&mut self.main_tabs, &mut app.main_tabs);
+        if let Some(id) = app.main_tabs.active_chat {
+            crate::app::resource_tabs::chat::swap_runtime(app, id);
+        }
         std::mem::swap(&mut self.page_history, &mut app.page_history);
         std::mem::swap(&mut self.layout_drag, &mut app.layout_drag);
         std::mem::swap(&mut self.popover_visibility, &mut app.popover_visibility);
@@ -319,6 +365,7 @@ impl MainWindowState {
             swap(&mut self.terminal_ssh, &mut app.terminal_ssh);
             swap(&mut self.cli_workbench, &mut app.cli_workbench);
         }
+        crate::app::resource_tabs::board::runtime::sync(app);
     }
 }
 
@@ -341,12 +388,39 @@ pub(crate) struct MainWindows {
     inactive: BTreeMap<iced::window::Id, MainWindowState>,
     ordered_ids: Vec<iced::window::Id>,
     active_id: Option<iced::window::Id>,
+    redraw_requests: Vec<iced::window::Id>,
     background_update_depth: usize,
+    shared_projection_revision: u64,
+    active_projection_revision: u64,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) recovery: crate::app::desktop_lifecycle::WindowRecovery,
 }
 
 impl MainWindows {
+    pub(crate) fn bump_shared_projection_revision(&mut self) {
+        self.shared_projection_revision = self.shared_projection_revision.wrapping_add(1);
+        self.active_projection_revision = self.shared_projection_revision;
+    }
+
+    pub(crate) fn request_redraw(&mut self, id: iced::window::Id) {
+        if !self.redraw_requests.contains(&id) {
+            self.redraw_requests.push(id);
+        }
+    }
+
+    pub(crate) fn take_redraw_requests(&mut self) -> Vec<iced::window::Id> {
+        std::mem::take(&mut self.redraw_requests)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn has_redraw_requests(&self) -> bool {
+        !self.redraw_requests.is_empty()
+    }
+
+    pub(crate) fn request_all_redraws(&mut self) {
+        self.redraw_requests.clone_from(&self.ordered_ids);
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn inactive_mut(&mut self) -> impl Iterator<Item = &mut MainWindowState> {
         self.inactive.values_mut()
@@ -408,6 +482,7 @@ impl MainWindows {
     }
 
     pub(crate) fn remove(&mut self, id: iced::window::Id) -> Option<MainWindowState> {
+        self.redraw_requests.retain(|candidate| *candidate != id);
         if let Some(pos) = self.ordered_ids.iter().position(|candidate| *candidate == id) {
             self.ordered_ids.remove(pos);
         }
@@ -419,6 +494,22 @@ impl MainWindows {
 }
 
 impl App {
+    pub(crate) fn request_window_redraw(&mut self) {
+        if let Some(id) = self.main_windows.active_id().or(self.main_window_id) {
+            self.main_windows.request_redraw(id);
+        }
+    }
+
+    pub(crate) fn request_session_redraw(&mut self, session: &str) {
+        for index in 0..self.main_windows.len() {
+            let id = self.main_windows.ordered_ids()[index];
+            if self.window_snapshot(id).and_then(|window| window.active_session_id) == Some(session)
+            {
+                self.main_windows.request_redraw(id);
+            }
+        }
+    }
+
     pub(crate) fn register_primary_window(&mut self, id: iced::window::Id) {
         self.main_windows.register_primary(id);
         self.main_window_id = Some(id);
@@ -460,10 +551,16 @@ impl App {
         }
         self.main_windows.active_id = Some(target_id);
         self.main_window_id = Some(target_id);
-        if !self.main_windows.is_background_update() {
+        if self.main_windows.active_projection_revision
+            != self.main_windows.shared_projection_revision
+        {
             self.session_ui_projection.prepare(
                 desktop_session::session::ui_projection::ProjectionChange::All,
             );
+            self.main_windows.active_projection_revision =
+                self.main_windows.shared_projection_revision;
+        }
+        if !self.main_windows.is_background_update() {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 crate::app::workbench_projects::close_workspace_picker(self);

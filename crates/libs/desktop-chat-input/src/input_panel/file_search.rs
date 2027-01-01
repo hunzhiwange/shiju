@@ -94,6 +94,7 @@ use desktop_session::message::chat::input::popovers::MentionChoice;
 pub struct MenuRow {
     pub icon: Option<Icon>,
     pub label: String,
+    pub detail: Option<String>,
     pub choice: Option<MentionChoice>,
 }
 
@@ -111,12 +112,20 @@ pub fn mention_overlay<M: Clone + 'static>(
             list = list.push(text(item.label).size(12).style(file_search_query_text_style));
             continue;
         };
+        let mut lines = column![text(item.label).size(13)].spacing(2).width(Length::Fill);
+        if let Some(detail) = item.detail {
+            lines = lines.push(
+                text(detail)
+                    .size(11)
+                    .style(desktop_ui_controls::system_settings_common::settings_muted_text_style),
+            );
+        }
         let content = row![
             svg::Svg::<Theme>::new(assets::get_icon(icon))
-                .width(14)
-                .height(14)
+                .width(16)
+                .height(16)
                 .style(file_search_icon_style),
-            text(item.label).size(13).width(Length::Fill)
+            lines,
         ]
         .spacing(8)
         .align_y(iced::alignment::Vertical::Center);

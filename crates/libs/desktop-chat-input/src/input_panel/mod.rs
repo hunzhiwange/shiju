@@ -15,6 +15,7 @@ pub fn session_lock_tooltip<'a, Message: Clone + 'a>(content: impl Into<iced::El
     } else { content.into() }
 }
 pub mod model_views;
+pub mod agent_models;
 pub mod execution_model_picker;
 #[cfg(test)]
 mod execution_model_picker_tests;

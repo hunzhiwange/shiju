@@ -120,7 +120,7 @@ fn model_toggle_button_resolves_provider_model_and_bare_model_names() {
 }
 
 #[tokio::test]
-async fn model_toggle_keeps_one_line_and_reserves_the_chevron_at_narrow_widths() {
+async fn model_toggle_keeps_one_icon_and_one_line_at_narrow_widths() {
     use iced::advanced::renderer::Headless;
     use iced::advanced::{Layout, layout, widget::Tree};
     use iced::{Font, Pixels, Size};
@@ -129,14 +129,20 @@ async fn model_toggle_keeps_one_line_and_reserves_the_chevron_at_narrow_widths()
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
             .expect("renderer");
-    let mut toggle = model_views::model_toggle_button(
+    let (icon, label) = model_views::model_toggle_content(
         i18n(),
         &[],
         false,
         "xiaomi/Xiaomi MiMo-V2.6-Pro Extended\nPreview",
-        false,
+    );
+    let mut toggle = model_views::composer_model_button(
+        Some("主智能体".to_owned()),
+        icon.into(),
+        label,
         Some("极高"),
-        std::convert::identity::<Action>,
+        false,
+        false,
+        Action::ToggleModelPopover,
     );
     let mut tree = Tree::new(toggle.as_widget());
     let mut layout_at = |width| {
@@ -154,12 +160,13 @@ async fn model_toggle_keeps_one_line_and_reserves_the_chevron_at_narrow_widths()
 
     let height_wrapper = Layout::new(&narrow).children().next().expect("button content");
     let row = height_wrapper.children().next().expect("model row");
-    let label = row.children().nth(1).expect("label and chevron");
-    let mut layers = label.children();
-    let name = layers.next().unwrap().children().next().unwrap().bounds();
-    let chevron = layers.next().unwrap().children().next().unwrap().bounds();
-    assert_eq!(chevron.width, 11.0);
-    assert!(name.x + name.width < chevron.x);
+    let mut items = row.children();
+    let icon = items.next().expect("provider icon").bounds();
+    let name = items.next().expect("model name").bounds();
+    let level = items.next().expect("reasoning level").bounds();
+    assert!(items.next().is_none());
+    assert!(icon.width > 0.0 && icon.x + icon.width < name.x);
+    assert!(name.width > 0.0 && name.x + name.width <= level.x);
 }
 
 #[test]

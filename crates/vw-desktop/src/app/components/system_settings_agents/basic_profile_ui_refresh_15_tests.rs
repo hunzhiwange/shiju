@@ -261,16 +261,15 @@ async fn ui_refresh_15_host_tabs_and_errors() {
                     assert!(label.x >= 0.0 && label.x + label.width <= width as f32);
                     assert!(matches!(
                         page.click(&mut renderer, label.center()).as_slice(),
-                        [Message::View(ViewMessage::OpenAgentManagement(Some(actual)))]
-                        if *actual == tab
-                    ));
+                        [Message::View(__inner)]
+                        if matches!(__inner.as_ref(), ViewMessage::OpenAgentManagement(Some(actual)) if *actual == tab)));
                 }
             }
         }
     }
 
     for tab in AgentManagementPage::ALL {
-        let _ = app.update(Message::View(ViewMessage::OpenAgentManagement(Some(tab))));
+        let _ = app.update(Message::View(Box::new(ViewMessage::OpenAgentManagement(Some(tab)))));
         assert_eq!(app.navigation_tabs.screen, Screen::AgentManagement(tab));
         let mut page = Scene::new(super::management_view(&app, tab), &mut renderer, 640, 840);
         page.screenshot(
@@ -346,7 +345,7 @@ async fn agent_profile_modal_preserves_catalog_scroll() {
         assert!(before.2.y > 0.0);
         let messages = scene.click(&mut renderer, geometry.label("新增智能体").center());
         cache = scene.ui.into_cache();
-        assert!(matches!(messages.as_slice(), [Message::Settings(S::Agents(A::AddAgentOpened))]));
+        assert!(matches!(messages.as_slice(), [Message::Settings(__inner)] if matches!(__inner.as_ref(), S::Agents(A::AddAgentOpened))));
         before
     };
     let _ = update(&mut app, S::Agents(A::AddAgentOpened));
@@ -363,8 +362,8 @@ async fn agent_profile_modal_preserves_catalog_scroll() {
         assert!((geometry.inputs[0].1.center().x - size.width / 2.0).abs() < 1.0);
         assert!(matches!(
             scene.click(&mut renderer, geometry.label("下一步").center()).as_slice(),
-            [Message::Settings(S::Agents(A::AddAgentRequested))]
-        ));
+            [Message::Settings(__inner)]
+         if matches!(__inner.as_ref(), S::Agents(A::AddAgentRequested))));
         scene.screenshot(&mut renderer, &Theme::Light, mouse::Cursor::Unavailable, "new-agent");
         cache = scene.ui.into_cache();
     }

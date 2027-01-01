@@ -12,7 +12,7 @@ pub(crate) fn focus_active_terminal(app: &mut App) -> Task<Message> {
     if focused {
         app.focus_area = crate::app::FocusArea::Terminal;
     }
-    let tasks = vec![task.map(Message::Terminal)];
+    let tasks = vec![task.map(|msg| Message::Terminal(Box::new(msg)))];
     for effect in effects {
         if let desktop_terminal::updates::Effect::Focus = effect {
             for tab in crate::app::message::preview::tab::all_documents_mut(&mut app.navigation_tabs) {

@@ -122,13 +122,13 @@ pub fn source_selector(
     .into()
 }
 
-fn skill_header(app: &ViewInput<'_>) -> Element<'static, Message> {
+fn skill_header(app: &ViewInput<'_>, selected: PublicSkillTab) -> Element<'static, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let state = &app.expert_hub.public_market;
-    let local = state.tab == PublicSkillTab::LocalSkills;
+    let local = selected == PublicSkillTab::LocalSkills;
     let tabs = row(public_tab_specs()
         .iter()
-        .map(|(label, tab)| tab_button(i18n, label, *tab, state.tab == *tab))
+        .map(|(label, tab)| tab_button(i18n, label, *tab, selected == *tab))
         .collect::<Vec<_>>())
         .spacing(6)
         .width(Length::Fill)
@@ -597,9 +597,18 @@ pub fn view<'a, M: Clone + 'static>(
     map: impl Fn(Message) -> M + Copy + 'static,
     local_skills: impl FnOnce() -> Element<'a, M>,
 ) -> Element<'a, M> {
+    view_at(app, app.expert_hub.public_market.tab, map, local_skills)
+}
+
+pub(super) fn view_at<'a, M: Clone + 'static>(
+    app: &ViewInput<'a>,
+    selected: PublicSkillTab,
+    map: impl Fn(Message) -> M + Copy + 'static,
+    local_skills: impl FnOnce() -> Element<'a, M>,
+) -> Element<'a, M> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let state = &app.expert_hub.public_market;
-    let content = match (state.tab, &state.sources) {
+    let content = match (selected, &state.sources) {
         (PublicSkillTab::LocalSkills, _) => local_skills(),
         (_, LoadState::Idle | LoadState::Loading { .. }) => loading_view().map(map),
         (_, LoadState::Error(error)) => error_view(i18n, &error.render(i18n)).map(map),
@@ -612,7 +621,7 @@ pub fn view<'a, M: Clone + 'static>(
         (PublicSkillTab::SkillHub, LoadState::Loaded(_)) => market_content(i18n, state).map(map),
         (PublicSkillTab::Suites, LoadState::Loaded(_)) => suites_content(i18n, state).map(map),
     };
-    let body = column![skill_header(app).map(map), content]
+    let body = column![skill_header(app, selected).map(map), content]
         .spacing(18)
         .padding([0, 7])
         .width(Length::Fill);

@@ -90,9 +90,9 @@ async fn window_mode_saves_dirty_tabs_only_when_window_loses_focus() {
 
     let main = iced::window::Id::unique();
     app.main_window_id = Some(main);
-    let _ = app.update(Message::View(ViewMessage::WindowUnfocused(iced::window::Id::unique())));
+    let _ = app.update(Message::View(Box::new(ViewMessage::WindowUnfocused(iced::window::Id::unique()))));
     assert!(document(&mut app, second).saving.is_none());
-    let _ = app.update(Message::View(ViewMessage::WindowUnfocused(main)));
+    let _ = app.update(Message::View(Box::new(ViewMessage::WindowUnfocused(main))));
     assert!(document(&mut app, first).saving == Some(SaveKind::Automatic));
     assert!(document(&mut app, second).saving == Some(SaveKind::Automatic));
     assert!(document(&mut app, clean).saving.is_none());

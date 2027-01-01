@@ -1,4 +1,4 @@
-use iced::widget::{Container, Space, column, container, row};
+use iced::widget::{Container, Space, Stack, column, container, row};
 use iced::{Alignment, Element, Length, Padding};
 
 use super::composer::{COMPOSER_HORIZONTAL_PADDING, Composer, Toolbar};
@@ -30,6 +30,7 @@ pub struct Surface<'a, Message> {
     pub file_search: Element<'a, Message>,
     pub slash_palette: Element<'a, Message>,
     pub show_file_search: bool,
+    pub picking_mention_model: bool,
     pub show_slash_palette: bool,
     pub dragging: bool,
     pub input_drop_hovered: bool,
@@ -54,9 +55,16 @@ pub fn view<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     use desktop_ui_controls::overlays::AboveOverlay;
     composer.appearance.hovered = parts.input_drop_hovered && parts.dragging;
-    let composer = composer.view_with_body(|body| {
+    let ambient_glow = composer
+        .appearance
+        .glass
+        .as_ref()
+        .filter(|tokens| super::composer::composer_has_ambient_glow(tokens))
+        .map(|tokens| (tokens.clone(), composer.appearance.ambient_phase));
+    let composer = composer.view_with_body_glow(ambient_glow.is_none(), |body| {
         let body = AboveOverlay::new(body, parts.file_search)
             .show(parts.show_file_search)
+            .block_background_events(parts.picking_mention_model)
             .gap(6.0)
             .on_close(messages.close_file_search);
         let body = AboveOverlay::new(body, parts.slash_palette)
@@ -91,17 +99,23 @@ pub fn view<'a, Message: Clone + 'a>(
         None => Space::new().into(),
     };
 
+    let composer_group: Element<'_, Message> = {
+        let content = column![header, composer]
+            .spacing(if companion_visible { 0 } else { 6 })
+            .width(Length::Fill);
+        if let Some((tokens, ambient_phase)) = ambient_glow {
+            let glow_layer = super::composer::ambient_glow_overlay(&tokens, ambient_phase);
+            Stack::new().push(content).push_under(glow_layer).into()
+        } else {
+            content.into()
+        }
+    };
+
     let mut panel = column![].spacing(8).width(Length::Fill);
     if let Some(voice) = parts.voice {
         panel = panel.push(voice);
     }
-    panel = panel.push(
-        column![
-            subagent_summary,
-            column![header, composer].spacing(if companion_visible { 0 } else { 6 }),
-        ]
-        .width(Length::Fill),
-    );
+    panel = panel.push(column![subagent_summary, composer_group].width(Length::Fill));
     desktop_chat_view::panel::conversation_reading_column(
         panel,
         desktop_chat_view::panel::CONVERSATION_GUTTER,
@@ -110,8 +124,8 @@ pub fn view<'a, Message: Clone + 'a>(
 }
 
 pub struct Controls<'a, Message> {
-    pub agent_tab_btn: Element<'a, Message>,
-    pub skills_tab_btn: Option<Element<'a, Message>>,
+    pub compact: bool,
+    pub skills_tab_btn: Element<'a, Message>,
     pub workflow_btn: Option<Element<'a, Message>>,
     pub model_btn: Element<'a, Message>,
     pub usage_btn: Element<'a, Message>,
@@ -119,7 +133,7 @@ pub struct Controls<'a, Message> {
     pub voice_btn: Option<Element<'a, Message>>,
     pub send: Element<'a, Message>,
     pub tools_tab_btn: Option<Element<'a, Message>>,
-    pub acp_btn: Option<Element<'a, Message>>,
+    pub change_employee_btn: Option<Element<'a, Message>>,
     pub pool_btn: Option<Element<'a, Message>>,
     pub cancel: Option<Element<'a, Message>>,
     pub mobile_model_content: Element<'a, Message>,
@@ -136,7 +150,7 @@ pub fn controls<'a, Message: Clone + 'a>(
     use desktop_ui_controls::overlays::AboveOverlay;
     use iced::widget::container;
     let Controls {
-        agent_tab_btn,
+        compact,
         skills_tab_btn,
         workflow_btn,
         model_btn,
@@ -145,24 +159,22 @@ pub fn controls<'a, Message: Clone + 'a>(
         voice_btn,
         send,
         tools_tab_btn,
-        acp_btn,
+        change_employee_btn,
         pool_btn,
         cancel,
         mobile_model_content,
     } = parts;
     if mobile {
-        let mut options = iced::widget::row![agent_tab_btn]
-            .extend(skills_tab_btn)
-            .spacing(8)
-            .align_y(iced::Alignment::Center);
-        for control in [tools_tab_btn, acp_btn, workflow_btn].into_iter().flatten() {
+        let mut options =
+            iced::widget::row![skills_tab_btn].spacing(8).align_y(iced::Alignment::Center);
+        for control in [tools_tab_btn, change_employee_btn, workflow_btn].into_iter().flatten() {
             options = options.push(control);
         }
         options = options.push(usage_btn);
         let menu =
             container(column![options.wrap(), mobile_model_content].spacing(8).width(Length::Fill))
                 .padding(7)
-                .width(Length::Fixed(334.0))
+                .width(Length::Fixed(554.0))
                 .style(super::surface_styles::popover_style);
         let icon = super::icons::icon_svg(desktop_assets::assets::Icon::Sliders, 14.0)
             .style(|theme: &iced::Theme, _| iced::widget::svg::Style {
@@ -183,12 +195,11 @@ pub fn controls<'a, Message: Clone + 'a>(
         };
         Toolbar::Mobile(super::panel::mobile_controls(toggle, attachment, pool_btn, cancel, send))
     } else {
-        let combined = skills_tab_btn.is_none();
         let toolbar = super::send_controls::bottom_bar(
-            Some(agent_tab_btn),
+            None,
             tools_tab_btn,
-            skills_tab_btn,
-            acp_btn,
+            Some(skills_tab_btn),
+            change_employee_btn,
             workflow_btn,
             model_btn,
             usage_btn,
@@ -199,7 +210,7 @@ pub fn controls<'a, Message: Clone + 'a>(
             Some(send),
             task_mode_enabled,
         );
-        if combined { toolbar.compact() } else { toolbar }
+        if compact { toolbar.compact() } else { toolbar }
     }
 }
 

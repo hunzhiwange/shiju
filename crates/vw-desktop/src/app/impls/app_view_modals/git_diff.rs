@@ -6,7 +6,7 @@ pub(crate) fn with_git_diff_comment<'a>(app: &'a App, root: Element<'a, Message>
 }
 pub(crate) fn with_git_diff_overlays<'a>(app: &'a App, root: Element<'a, Message>) -> Element<'a, Message> {
     #[cfg(not(target_arch = "wasm32"))]
-    if app.navigation_tabs.screen == crate::app::Screen::GitWorkbench {
+    if crate::app::git_workbench::visible(app) {
         return if app.navigation_panels.show_system_settings {
             root
         } else {

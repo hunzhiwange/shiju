@@ -48,6 +48,7 @@ fn build_task_logs_panel<'a>(app: PanelView<'a>, size: Size) -> Element<'a, Mess
             })
         },
         TextEditorContextMenuMessages {
+            editor: app.task_board_logs_editor,
             undo: None,
             redo: None,
             close: Message::TaskBoard(TaskBoardMessage::LogsViewerCloseContextMenu),

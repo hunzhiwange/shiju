@@ -3,8 +3,8 @@ use super::{AgentsMessage, SettingsMessage};
 use iced::Task;
 use desktop_settings_agents::{agents_update as domain, agents_update_message::{Message as Local, SettingsMessage as LocalSettings, Effect, ToastKind}};
 fn event(message: Local) -> Message { match message {
- Local::Settings(LocalSettings::Agents(message)) => Message::Settings(SettingsMessage::Agents(message)),
- Local::ConfigSaved { tag, result } => Message::Settings(SettingsMessage::AgentConfigSaved { tag, result }),
+ Local::Settings(LocalSettings::Agents(message)) => Message::Settings(Box::new(SettingsMessage::Agents(message))),
+ Local::ConfigSaved { tag, result } => Message::Settings(Box::new(SettingsMessage::AgentConfigSaved { tag, result })),
 } }
 fn effects(app: &mut App, effects: Vec<Effect>, task: Task<Local>) -> Task<Message> {
  let endpoint = crate::app::config::gateway_client_endpoint();
@@ -29,7 +29,7 @@ fn effects(app: &mut App, effects: Vec<Effect>, task: Task<Local>) -> Task<Messa
  Effect::OpenDigitalEmployees => {
  app.navigation_panels.show_system_settings = false;
  app.navigation_panels.show_settings = false;
- Task::done(Message::DigitalEmployees(crate::app::digital_employees::Event::Open))
+ Task::done(Message::DigitalEmployees(Box::new(crate::app::digital_employees::Event::Open)))
  }
  #[cfg(target_arch = "wasm32")]
  Effect::OpenDigitalEmployees => Task::none(),

@@ -31,6 +31,7 @@ fn local_build_copies_require_a_packaging_checkout() {
         "target/release/bundle/osx/ShiJu.app",
         "target/rust-slot-2/aarch64-apple-darwin/dist/bundle/osx/ShiJu.app",
         "dist/macos/dmg-stage/ShiJu.app",
+        "dist/macos-dev/local/ShiJu.app",
     ] {
         assert!(is_packaging_copy(&checkout.join(artifact)));
         assert!(!is_packaging_copy(&fixture.path().join(artifact)));

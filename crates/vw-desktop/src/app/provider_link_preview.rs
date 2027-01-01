@@ -11,9 +11,9 @@ pub(crate) fn overlay<'a>(
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let Some(link) = pending() else { return base };
-    let close = Message::Settings(SettingsMessage::General(
+    let close = Message::Settings(Box::new(SettingsMessage::General(
         GeneralSettingsMessage::ProviderLinkRejected(link.id),
-    ));
+    )));
     desktop_navigation::view_layout::link_preview::provider(
         base,
         &link.url,

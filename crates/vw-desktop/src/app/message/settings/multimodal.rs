@@ -26,9 +26,9 @@ pub(super) fn refresh_media_catalog(app: &mut App) -> Task<Message> {
                 model.id.strip_prefix("catalog:").map(str::to_owned)
             }).collect())
         },
-        move |result| Message::Settings(SettingsMessage::Multimodal(
+        move |result| Message::Settings(Box::new(SettingsMessage::Multimodal(
             MultimodalMessage::EmbeddingModelsLoaded { request, result },
-        )),
+        ))),
     );
     let media = Task::perform(
         async move {
@@ -47,10 +47,10 @@ pub(super) fn refresh_media_catalog(app: &mut App) -> Task<Message> {
             Ok((catalog, defaults))
         },
         move |result| {
-            Message::Settings(SettingsMessage::Multimodal(MultimodalMessage::MediaCatalogLoaded {
+            Message::Settings(Box::new(SettingsMessage::Multimodal(MultimodalMessage::MediaCatalogLoaded {
                 request,
                 result,
-            }))
+            })))
         },
     );
     Task::batch([media, embeddings])
@@ -102,9 +102,9 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 "embedding_model": if model.is_empty() { "text-embedding-3-small" } else { model.as_str() }
             }});
             Task::perform(patch_full_agent_config_async(patch), move |result| {
-                Message::Settings(SettingsMessage::Multimodal(
+                Message::Settings(Box::new(SettingsMessage::Multimodal(
                     MultimodalMessage::EmbeddingModelSaved { request, model: model.clone(), result },
-                ))
+                )))
             })
         }
         MultimodalMessage::EmbeddingModelSaved { request, model, result } => {
@@ -152,14 +152,14 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                         .await
                 },
                 move |result| {
-                    Message::Settings(SettingsMessage::Multimodal(
+                    Message::Settings(Box::new(SettingsMessage::Multimodal(
                         MultimodalMessage::MediaModelSaved {
                             request,
                             operation,
                             model: model.clone(),
                             result,
                         },
-                    ))
+                    )))
                 },
             )
         }

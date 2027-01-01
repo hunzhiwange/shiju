@@ -21,6 +21,34 @@ fn cursor_position_inclusive(cursor: mouse::Cursor, bounds: Rectangle) -> Option
     ))
 }
 
+fn drag_position(
+    dragging: &mut bool,
+    event: &Event,
+    bounds: Rectangle,
+    cursor: mouse::Cursor,
+) -> Option<Point> {
+    match event {
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+            let point = cursor_position_inclusive(cursor, bounds)?;
+            *dragging = true;
+            Some(point)
+        }
+        Event::Mouse(mouse::Event::CursorMoved { .. }) if *dragging => {
+            cursor_position_inclusive(cursor, bounds)
+        }
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if *dragging => {
+            *dragging = false;
+            // Press and release can arrive before the view has received the new color.
+            cursor_position_inclusive(cursor, bounds)
+        }
+        Event::Window(window::Event::Unfocused) => {
+            *dragging = false;
+            None
+        }
+        _ => None,
+    }
+}
+
 fn saturation_value_at(hsv: Hsv, position: Point, bounds: Rectangle) -> Hsv {
     let s = (position.x / bounds.width.max(f32::EPSILON)).clamp(0.0, 1.0);
     let v = 1.0 - (position.y / bounds.height.max(f32::EPSILON)).clamp(0.0, 1.0);
@@ -59,29 +87,8 @@ impl Program<Message> for SaturationValuePicker {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<Action<Message>> {
-        let cursor_position = cursor_position_inclusive(cursor, bounds)?;
-
-        match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                state.is_dragging = true;
-                let new_hsv = saturation_value_at(self.hsv, cursor_position, bounds);
-                return Some(Action::publish((self.on_change)(new_hsv)));
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if state.is_dragging {
-                    state.is_dragging = false;
-                    return Some(Action::publish((self.on_change)(self.hsv)));
-                }
-            }
-            Event::Mouse(mouse::Event::CursorMoved { .. })
-                if state.is_dragging => {
-                    let new_hsv = saturation_value_at(self.hsv, cursor_position, bounds);
-                    return Some(Action::publish((self.on_change)(new_hsv)));
-                }
-            _ => {}
-        }
-
-        None
+        let point = drag_position(&mut state.is_dragging, event, bounds, cursor)?;
+        Some(Action::publish((self.on_change)(saturation_value_at(self.hsv, point, bounds))).and_capture())
     }
 }
 
@@ -212,33 +219,9 @@ impl Program<Message> for HuePicker {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<Action<Message>> {
-        let cursor_position = cursor_position_inclusive(cursor, bounds)?;
-
-        match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                state.is_dragging = true;
-                let h = (cursor_position.x / bounds.width).clamp(0.0, 1.0) * 360.0;
-
-                let new_hsv = Hsv { h, ..self.hsv };
-                return Some(Action::publish((self.on_change)(new_hsv)));
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if state.is_dragging {
-                    state.is_dragging = false;
-                    return Some(Action::publish((self.on_change)(self.hsv)));
-                }
-            }
-            Event::Mouse(mouse::Event::CursorMoved { .. })
-                if state.is_dragging => {
-                    let h = (cursor_position.x / bounds.width).clamp(0.0, 1.0) * 360.0;
-
-                    let new_hsv = Hsv { h, ..self.hsv };
-                    return Some(Action::publish((self.on_change)(new_hsv)));
-                }
-            _ => {}
-        }
-
-        None
+        let point = drag_position(&mut state.is_dragging, event, bounds, cursor)?;
+        let fraction = (point.x / bounds.width.max(f32::EPSILON)).clamp(0.0, 1.0);
+        Some(Action::publish((self.on_change)(Hsv { h: fraction * 360.0, ..self.hsv })).and_capture())
     }
 }
 
@@ -275,32 +258,9 @@ impl Program<Message> for AlphaPicker {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<Action<Message>> {
-        let cursor_position = cursor_position_inclusive(cursor, bounds)?;
-
-        match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                state.is_dragging = true;
-                let v = (cursor_position.x / bounds.width).clamp(0.0, 1.0);
-                Some(Action::publish((self.on_change)(v)))
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if state.is_dragging {
-                    state.is_dragging = false;
-                    Some(Action::publish((self.on_change)(self.alpha)))
-                } else {
-                    None
-                }
-            }
-            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
-                if state.is_dragging {
-                    let v = (cursor_position.x / bounds.width).clamp(0.0, 1.0);
-                    Some(Action::publish((self.on_change)(v)))
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        }
+        let point = drag_position(&mut state.is_dragging, event, bounds, cursor)?;
+        let fraction = (point.x / bounds.width.max(f32::EPSILON)).clamp(0.0, 1.0);
+        Some(Action::publish((self.on_change)(fraction)).and_capture())
     }
 }
 

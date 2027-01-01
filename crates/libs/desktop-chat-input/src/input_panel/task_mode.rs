@@ -1,26 +1,17 @@
-
-use iced::widget::scrollable;
-use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::svg;
-use iced::widget::{Space, button, column, container, row, text, text_input};
-use iced::{Alignment, Element, Length, Theme};
-
-use desktop_assets::assets::Icon;
-use super::icons::{acp_agent_icon, icon_svg};
-use super::styles::{
-    popover_style, selectable_list_button_style, selector_chevron_color, selector_label_font,
-    selector_pill_button_style, selector_text_color,
-};
-use desktop_ui_controls::overlays::AboveOverlay;
-use desktop_settings_providers::state::ProviderModelsSummary;
+use super::agent_models::Agents;
+use super::execution_model_picker as picker;
+use desktop_chat_tools::tool_selector::{AgentChoice, AgentPresentation};
 use desktop_session::message::chat::input::task_mode::TaskPicker;
 pub use desktop_session::message::chat::native::{NativeReply, NativeScope};
-use super::execution_model_picker as picker;
+use desktop_settings_providers::state::ProviderModelsSummary;
+use iced::widget::{Space, column, row, text_input};
+use iced::{Alignment, Element, Length, Theme};
 use vw_api_acp_model::acp_model_source::AcpModelSourceCapability;
 pub const PICKER_ID: &str = "chat-task-model";
 #[derive(Debug, Clone)]
 pub enum PickerEvent {
     Action(picker::Action),
+    SearchAgents(String),
     Sources(NativeScope, u64, Result<Vec<AcpModelSourceCapability>, ()>),
     Loaded(NativeReply),
 }
@@ -42,11 +33,15 @@ mod native_tests;
 
 #[derive(Debug, Clone)]
 pub enum Message {
- PriorityChanged(String), Picker(picker::Action),
- ExecutorChanged(Option<String>),
- ToggleExecutorPopover, CloseExecutorPopover,
- None, Copy(String), Append(String), OpenUrl(String),
- Selection { session_id: String, message_idx: usize, text_idx: usize, text: Option<String> },
+    PriorityChanged(String),
+    Picker(picker::Action),
+    ExecutorChanged(Option<String>),
+    SearchAgents(String),
+    None,
+    Copy(String),
+    Append(String),
+    OpenUrl(String),
+    Selection { session_id: String, message_idx: usize, text_idx: usize, text: Option<String> },
 }
 impl desktop_chat_view::message_view::markdown_selection::SelectionMessage for Message {
  fn none() -> Self { Self::None }
@@ -63,7 +58,6 @@ pub struct Input<'a> {
  pub default_model: Option<&'a str>,
  pub providers: &'a [ProviderModelsSummary],
  pub agents: &'a [String],
- pub expanded: bool,
  pub picker: Option<&'a TaskPicker>,
 }
 use vw_api_chat_identity::ReasoningEffortDto;
@@ -74,10 +68,6 @@ use desktop_ui_controls::system_settings_common::{
     settings_field_label, settings_section_content,
     settings_text_input_style,
 };
-
-const ACP_SELECTOR_MAX_HEIGHT: f32 = 240.0;
-const ACP_SELECTOR_SCROLLBAR_WIDTH: f32 = 4.0;
-const ACP_SELECTOR_LIST_RIGHT_PADDING: f32 = 7.0;
 
 pub fn task_mode_form<'a>(
     input: Input<'a>,
@@ -110,9 +100,34 @@ pub fn task_mode_form<'a>(
 
     let fallback = TaskPicker::default();
     let state = input.picker.unwrap_or(&fallback);
-    let context = picker_context(input.providers, input.default_model, task_mode_executor.as_deref(), state.sources.as_deref());
+    let sources = state.sources.as_deref().or_else(|| {
+        (state.open && state.loading.is_none()).then_some(&[] as &[AcpModelSourceCapability])
+    });
+    let context = picker_context(
+        input.providers,
+        input.default_model,
+        task_mode_executor.as_deref(),
+        sources,
+    );
     let picker = picker::Picker::for_task(state, task_mode_model, task_mode_reasoning_effort);
-    let model_control = picker.view(context, i18n, PICKER_ID).map(Message::Picker);
+    let missing = task_mode_executor.as_ref().filter(|current| !input.agents.contains(current));
+    let choices =
+        std::iter::once(None).chain(input.agents.iter().chain(missing).map(Some)).map(|backend| {
+            AgentChoice {
+                key: backend.cloned().unwrap_or_else(|| "main".into()),
+                label: backend.cloned().unwrap_or_else(|| i18n.__("识矩原生").into()),
+                presentation: AgentPresentation { backend: backend.cloned(), ..Default::default() },
+                selected: task_mode_executor.as_ref() == backend,
+                on_pick: Some(Message::ExecutorChanged(backend.cloned())),
+            }
+        });
+    let model_control = picker.view_with_agents(
+        context,
+        i18n,
+        PICKER_ID,
+        Some(Agents::new(choices).search(&state.agent_query, Message::SearchAgents)),
+        Message::Picker,
+    );
 
     let model_row = row![
         settings_field_label(input.i18n.__("大模型")),
@@ -122,145 +137,7 @@ pub fn task_mode_form<'a>(
     .align_y(Alignment::Center)
     .spacing(10);
 
-
-    let effective_acp_agent = task_mode_executor.clone();
-    let selected_for_default = effective_acp_agent.is_none();
-    let selected_for_popover = effective_acp_agent.clone();
-    let label = effective_acp_agent
-        .as_deref()
-        .unwrap_or_else(|| input.i18n.__("ACP 智能体"))
-        .to_string();
-    let highlight_toggle = input.expanded || effective_acp_agent.is_some();
-
-    let executor_toggle = button(
-        row![
-            acp_agent_icon(
-                effective_acp_agent
-                    .as_deref()
-                    .unwrap_or_else(
-                        || input.i18n.__("ACP 智能体")
-                    ),
-                14.0
-            ),
-            text(label).size(13).font(selector_label_font()).style(move |theme: &Theme| {
-                iced::widget::text::Style {
-                    color: Some(selector_text_color(theme, highlight_toggle)),
-                }
-            }),
-            icon_svg(Icon::ChevronDown, 14.0).style(move |theme: &Theme, _| svg::Style {
-                color: Some(selector_chevron_color(theme, highlight_toggle)),
-            })
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-    )
-    .style(move |theme: &Theme, status| selector_pill_button_style(theme, status, highlight_toggle))
-    .padding([6, 12])
-    .height(38)
-    .on_press(Message::ToggleExecutorPopover);
-
-    let executor_pop_content: Element<'_, Message> = {
-        let mut executor_list = column![].spacing(4);
-
-        let default_check: Element<'_, Message> = if selected_for_default {
-            icon_svg(Icon::Check, 14.0).into()
-        } else {
-            Space::new().width(Length::Fixed(14.0)).into()
-        };
-
-        let default_btn = button(
-            row![
-                acp_agent_icon("ACP 智能体", 14.0),
-                text(input.i18n.__("ACP 智能体")).size(13),
-                Space::new().width(Length::Fill),
-                default_check
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        )
-        .padding([6, 10])
-        .height(36)
-        .width(Length::Fill)
-        .style(move |theme: &Theme, status: iced::widget::button::Status| {
-            selectable_list_button_style(theme, status, selected_for_default)
-        })
-        .on_press(Message::ExecutorChanged(None));
-
-        executor_list = executor_list.push(default_btn);
-
-        for agent in input.agents.iter().cloned() {
-            let selected = selected_for_popover.as_ref() == Some(&agent);
-            let check: Element<'_, Message> = if selected {
-                icon_svg(Icon::Check, 14.0).into()
-            } else {
-                Space::new().width(Length::Fixed(14.0)).into()
-            };
-
-            let agent_for_press = agent.clone();
-
-            let select_btn = button(
-                row![
-                    acp_agent_icon(&agent, 14.0),
-                    text(agent).size(13),
-                    Space::new().width(Length::Fill),
-                    check
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )
-            .padding([6, 10])
-            .height(36)
-            .width(Length::Fill)
-            .style(move |theme: &Theme, status: iced::widget::button::Status| {
-                selectable_list_button_style(theme, status, selected)
-            })
-            .on_press(Message::ExecutorChanged(Some(
-                agent_for_press,
-            )));
-
-            executor_list = executor_list.push(select_btn);
-        }
-
-        container(
-            scrollable(container(executor_list).padding(iced::Padding {
-                top: 0.0,
-                right: ACP_SELECTOR_LIST_RIGHT_PADDING,
-                bottom: 0.0,
-                left: 7.0,
-            }))
-            .id(iced::widget::Id::new("input_panel_task_mode_executor_scroll"))
-            .direction(Direction::Vertical(
-                Scrollbar::new()
-                    .width(ACP_SELECTOR_SCROLLBAR_WIDTH)
-                    .scroller_width(ACP_SELECTOR_SCROLLBAR_WIDTH),
-            ))
-            .height(Length::Shrink),
-        )
-        .style(popover_style)
-        .max_height(ACP_SELECTOR_MAX_HEIGHT)
-        .padding(8)
-        .width(Length::Fixed(180.0))
-        .into()
-    };
-
-    let executor_btn: Element<'_, Message> =
-        AboveOverlay::new(executor_toggle, executor_pop_content)
-            .show(input.expanded)
-            .block_background_events(true)
-            .gap(6.0)
-            .on_close(Message::CloseExecutorPopover)
-            .into();
-
-    let executor_row = row![
-        settings_field_label(input.i18n.__("ACP 智能体")),
-        Space::new().width(Length::Fill),
-        executor_btn
-    ]
-    .align_y(Alignment::Center);
-
-    let form = column![priority_row, model_row, executor_row]
-        .spacing(6)
-        .width(Length::Fill);
+    let form = column![priority_row, model_row].spacing(6).width(Length::Fill);
 
     settings_section_content(form).padding([12, 0]).into()
 }

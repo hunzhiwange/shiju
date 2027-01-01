@@ -48,12 +48,12 @@ fn hovered_code_sidebar_survives_its_project_popups() {
     app.navigation_panels.show_settings = false;
     app.workspace_state.hovered_recent_project = Some(path.clone());
 
-    let _ = app.update(Message::WorkbenchProjects(Event::WorkspacePickerChanged(true)));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::WorkspacePickerChanged(true))));
     let _ = handle(&mut app, ProjectMessage::RecentOverlayClosed);
     assert!(workbench_projects::workspace_picker_open_at(&app, false));
     assert_eq!(app.workspace_state.hovered_recent_project.as_ref(), Some(&path));
 
-    let _ = app.update(Message::WorkbenchProjects(Event::WorkspacePickerChanged(false)));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::WorkspacePickerChanged(false))));
     let _ = handle(&mut app, ProjectMessage::ProjectToolsMenuToggled(path.clone()));
     let _ = handle(&mut app, ProjectMessage::RecentOverlayClosed);
     assert_eq!(app.workspace_state.project_tools_menu_path.as_ref(), Some(&path));
@@ -62,6 +62,26 @@ fn hovered_code_sidebar_survives_its_project_popups() {
     let _ = handle(&mut app, ProjectMessage::ProjectToolsMenuClosed);
     let _ = handle(&mut app, ProjectMessage::RecentOverlayClosed);
     assert!(app.workspace_state.hovered_recent_project.is_none());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn rail_picker_shares_project_search_without_opening_the_title_dropdown() {
+    use crate::app::project_order::ProjectList;
+    use crate::app::workbench_projects::{self, Event};
+    use crate::app::Message;
+
+    let (mut app, _) = App::new();
+    let list = ProjectList::WorkspacePicker;
+    let _ = handle(&mut app, ProjectMessage::CodeProjectsMenuChanged(true));
+    assert!(workbench_projects::workspace_picker_open(&app));
+    assert!(!workbench_projects::workspace_picker_open_at(&app, false));
+    let _ = app.update(Message::WorkbenchProjects(Box::new(Event::SearchOpened(list))));
+    assert!(app.workbench_projects.search(list).is_some());
+
+    let _ = handle(&mut app, ProjectMessage::CodeProjectsMenuChanged(false));
+    assert!(!workbench_projects::workspace_picker_open(&app));
+    assert!(app.workbench_projects.search(list).is_none());
 }
 
 #[test]

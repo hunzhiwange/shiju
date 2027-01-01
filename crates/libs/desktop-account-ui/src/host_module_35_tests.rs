@@ -492,6 +492,54 @@ fn backspace_after_end(ui: &mut Ui<'_>, renderer: &mut Renderer, input: Rectangl
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn account_popup_uses_window_palette_inside_classic_taskbar() {
+    if !isolated("account_popup_uses_window_palette_inside_classic_taskbar") {
+        return;
+    }
+    let mut app = fixture();
+    app.account.menu_open = true;
+    app.account.manual_input = ManualSkeyInput::new(SKEY);
+    let mut renderer = renderer().await;
+    let size = Size::new(420, 450);
+    let taskbar = Theme::custom(
+        "QQ 2009 Taskbar",
+        iced::theme::Palette {
+            background: iced::Color::from_rgb8(24, 136, 226),
+            text: iced::Color::WHITE,
+            primary: iced::Color::from_rgb8(15, 124, 214),
+            ..Theme::Light.palette()
+        },
+    );
+    for theme in [Theme::Light, Theme::Dark] {
+        let account = crate::view::view_with_popup_theme(
+            &app.account,
+            app.desktop_locale,
+            Some(theme.clone()),
+        );
+        let trigger = iced::widget::themer(Some(taskbar.clone()), account);
+        let scene_element = iced::widget::container(trigger)
+            .align_bottom(iced::Fill)
+            .align_right(iced::Fill);
+        let mut ui = scene(scene_element.into(), &mut renderer, size);
+        let input = geometry(&mut ui, &renderer).input(&masked(SKEY));
+        let pixels = capture(
+            &mut ui,
+            &mut renderer,
+            &theme,
+            size,
+            &format!("account-popup-{theme}"),
+            mouse::Cursor::Unavailable,
+        );
+        // The gap between the divider and secure input is filled by the popup.
+        let x = input.center_x() as usize;
+        let y = (input.y - 4.0) as usize;
+        let offset = (y * size.width as usize + x) * 4;
+        let expected = theme.extended_palette().background.base.color.into_rgba8();
+        assert!(pixels[offset..offset + 4].iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn ui_refresh_31_login_menu_preserves_account_actions() {
     if !isolated("ui_refresh_31_login_menu_preserves_account_actions") {
         return;

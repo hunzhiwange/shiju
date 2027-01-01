@@ -499,6 +499,7 @@ pub fn build_start_variable_card<'a>(
             build_editor_field_validated(
                 i18n.__("默认值"),
                 build_embedded_text_editor(
+                    i18n,
                     &start_variable_editor.default_value_editor,
                     i18n.__("请输入"),
                     WorkflowMessage::NodeEditorStartVariableEditorDefaultAction,

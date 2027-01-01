@@ -4,18 +4,18 @@ use desktop_task_board::work_views::{
 use vw_api_agent_scheduler::AgentSchedulerProjectActivityPage;
 
 use super::{
-    App, Message, Screen, TaskBoardMessage, next_agent_scheduler_status_generation,
+    App, Message, TaskBoardMessage, next_agent_scheduler_status_generation,
     resolve_task_board_scheduler_scope, task_board_project_matches,
 };
 
 const PAGE_SIZE: usize = 30;
 
 pub(super) fn load(app: &mut App, append: bool) -> iced::Task<Message> {
-    if app.navigation_tabs.screen != Screen::TaskBoard {
+    if !app.task_board_active() {
         return iced::Task::none();
     }
     let (Some(project_path), Some(project)) =
-        (app.navigation_tabs.project_path.clone(), app.task_board.work_project.as_mut())
+        (app.resource_tabs.boards.project(&app.navigation_tabs).clone(), app.task_board.work_project.as_mut())
     else {
         return iced::Task::none();
     };

@@ -20,7 +20,7 @@ pub(super) fn update(state: &mut Workbench, event: ProjectMessage) -> Task<Messa
     let Message::Project(event) = crate::app::components::file_tree::map_message(event) else {
         return Task::none();
     };
-    let Ok(event) = FindMessage::try_from(event) else {
+    let Ok(event) = FindMessage::try_from(*event) else {
         return Task::none();
     };
     let root = state.files.root.clone();

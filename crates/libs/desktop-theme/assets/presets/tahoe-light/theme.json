@@ -12,14 +12,38 @@
   },
   "assets": {
     "cover": "cover.webp",
-    "background": "background.webp"
+    "background": "background.webp",
+    "sidebar_bg": "sidebar_bg.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
   },
   "appearance": {
     "panel_bg": "#ffffff",
+    "panel_border": "#d6e4f2",
     "input_bg": "#f7fbff",
+    "input_border": "#cde0f2",
+    "input_text": "#1c2a3a",
     "button_bg": "#2f6fed",
     "button_text": "#f8fafc",
     "radius_px": 14,
-    "panel_alpha": 184
+    "panel_alpha": 196,
+    "chat_header_alpha": 178,
+    "chat_body_alpha": 188,
+    "chat_input_alpha": 210,
+    "glass_style": "liquid",
+    "blur_radius_px": 28,
+    "specular_intensity": 88,
+    "hairline_alpha": 8,
+    "ambient_glow": "subtle",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 190,
+    "topbar_alpha": 178,
+    "modal_alpha": 232,
+    "sidebar_fade_px": 42,
+    "chrome_density": "minimal"
+  },
+  "icons": {
+    "family": "feather",
+    "stroke_style": "thin",
+    "tint_mode": "adaptive_glass"
   }
 }

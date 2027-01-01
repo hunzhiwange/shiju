@@ -25,7 +25,7 @@ pub(super) fn employee_stream(params: &EmployeeStream) -> desktop_session::agent
         params.endpoint.clone(),
         params.credential.clone(),
         params.target.clone(),
-    ).map(|event| Message::Chat(event.into())).boxed()
+    ).map(|event| Message::Chat(Box::new(event.into()))).boxed()
 }
 
 pub(super) fn agent_stream(
@@ -37,7 +37,7 @@ pub(super) fn agent_stream(
         crate::app::config::config_access(),
         crate::app::config::gateway_client_endpoint(),
     )
-    .map(|event| Message::Chat(event.into()));
+    .map(|event| Message::Chat(Box::new(event.into())));
     #[cfg(not(target_arch = "wasm32"))]
     {
         stream.boxed()

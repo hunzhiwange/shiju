@@ -15,17 +15,15 @@ pub(crate) fn panel(app: &App) -> Option<&ChangePanel> {
     app.session_state.changes.panel(&changes::context(app)?)
 }
 
-pub(crate) fn has_git(app: &App, ctx: &ChangeContext) -> bool {
-    let Some(repo) = crate::app::components::git_panel::git_repo_path_for_app(app) else {
-        return false;
-    };
+pub(crate) fn repo_matches_context(repo: Option<&str>, ctx: &ChangeContext) -> bool {
+    let Some(repo) = repo else { return false };
     ctx.directory
         .as_deref()
-        .is_none_or(|dir| std::path::Path::new(dir) == std::path::Path::new(&repo))
+        .is_none_or(|dir| std::path::Path::new(dir) == std::path::Path::new(repo))
 }
 
 pub(crate) fn message(epoch: u64, action: ChangeAction) -> Message {
-    Message::Chat(ChatMessage::ChangeCard(CardAction::Panel { epoch, action }))
+    Message::Chat(Box::new(ChatMessage::ChangeCard(CardAction::Panel { epoch, action })))
 }
 
 pub(crate) fn open(
@@ -106,6 +104,7 @@ pub(crate) fn sync(app: &mut App, ctx: &ChangeContext) -> Task<Message> {
         files.iter().map(|(_, path)| path.as_str()),
     )
     .into_iter()
+    .filter(|dir| !panel.collapsed_directories.contains(dir))
     .collect();
     reveal(app)
 }
@@ -141,7 +140,8 @@ pub(crate) fn action(app: &mut App, epoch: u64, action: ChangeAction) -> Task<Me
             return load(app, &ctx);
         }
         ChangeAction::Git => {
-            if has_git(app, &ctx) {
+            let repo = crate::app::components::git_panel::git_repo_path_for_app(app);
+            if repo_matches_context(repo.as_deref(), &ctx) {
                 app.session_state.changes.close_panel();
                 return super::Source::Inline.after_mutation(app);
             }
@@ -158,9 +158,12 @@ pub(crate) fn action(app: &mut App, epoch: u64, action: ChangeAction) -> Task<Me
         }
         ChangeAction::Filter(filter) => state.panel_mut(&ctx).unwrap().filter = filter,
         ChangeAction::Directory(dir) => {
-            let dirs = &mut state.panel_mut(&ctx).unwrap().directories;
-            if !dirs.remove(&dir) {
-                dirs.insert(dir);
+            let panel = state.panel_mut(&ctx).unwrap();
+            if panel.directories.remove(&dir) {
+                panel.collapsed_directories.insert(dir);
+            } else {
+                panel.collapsed_directories.remove(&dir);
+                panel.directories.insert(dir);
             }
         }
         ChangeAction::TreeFile(ref id) | ChangeAction::File(ref id) => {
@@ -184,9 +187,10 @@ pub(crate) fn action(app: &mut App, epoch: u64, action: ChangeAction) -> Task<Me
             if matches!(action, ChangeAction::File(_)) {
                 panel.filter.clear();
             }
-            panel
-                .directories
-                .extend(desktop_file_tree::tree_list::change_list_expand_keys([path.as_str()]));
+            for dir in desktop_file_tree::tree_list::change_list_expand_keys([path.as_str()]) {
+                panel.collapsed_directories.remove(&dir);
+                panel.directories.insert(dir);
+            }
             panel.focused_path = Some(path);
             super::effects::show_changes(app);
             return reveal(app);

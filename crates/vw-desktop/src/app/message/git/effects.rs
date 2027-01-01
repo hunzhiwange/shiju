@@ -19,7 +19,7 @@ pub(super) fn update(
         editor_theme: app.effective_editor_theme(),
         font_size: app.preview_state.current_font_size,
         line_height: app.preview_state.current_line_height,
-        language: crate::app::i18n::editor::language(app.general_settings.desktop_locale),
+        locale: app.general_settings.desktop_locale,
         context_path: source.context_path(app),
         animate: source.is_inline() && !app.file_manager.file_manager_changes_refreshing
             && !app.file_manager.file_manager_file_tree_refreshing,
@@ -98,7 +98,7 @@ fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Message> {
             }
             crate::app::message::after(
                 std::time::Duration::from_millis(180),
-                Message::View(crate::app::message::ViewMessage::FullscreenLayoutSettled),
+                Message::View(Box::new(crate::app::message::ViewMessage::FullscreenLayoutSettled)),
             )
         }
         Effect::Preview(full_path) => {
@@ -114,12 +114,12 @@ fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Message> {
                 }
                 return task;
             }
-            Task::done(Message::Preview(crate::app::message::PreviewMessage::Open(full_path)))
+            Task::done(Message::Preview(Box::new(crate::app::message::PreviewMessage::Open(full_path))))
         }
         Effect::CopyFile(path) => Task::done(Message::CopyFile(path)),
         Effect::CopyCode(text) => Task::done(Message::CopyCode(text)),
         Effect::AppendChat(text) => {
-            Task::done(Message::Chat(crate::app::message::ChatMessage::AppendText(text)))
+            Task::done(Message::Chat(Box::new(crate::app::message::ChatMessage::AppendText(text))))
         }
         Effect::Discard(action) => {
             let path = if matches!(&action, desktop_git_ui::message_git::diff::DiscardAction::File(_)) {
@@ -231,11 +231,7 @@ fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Message> {
             let was_manual_refresh = app.file_manager.file_manager_changes_refreshing;
             app.file_manager.file_manager_changes_refreshing = false;
             let save_task = if app.file_manager.file_manager_show_changes {
-                for key in crate::app::components::file_tree::change_list_expand_keys(
-                    app.git.git_changed_files.iter().map(String::as_str),
-                ) {
-                    app.ensure_file_tree_dir_expanded(key);
-                }
+                app.expand_change_dirs_by_default();
                 shared::persist_file_tree_expanded(app)
             } else {
                 Task::none()

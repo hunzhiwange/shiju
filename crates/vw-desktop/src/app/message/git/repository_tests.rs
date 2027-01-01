@@ -25,7 +25,7 @@ async fn history_preview_uses_committed_snapshot_including_deleted_files() {
     let mut stream = iced_runtime::task::into_stream(task).unwrap();
     while let Some(action) = stream.next().await {
         if let iced_runtime::Action::Output(crate::app::Message::Preview(message)) = action {
-            let _ = crate::app::message::preview::update(&mut app, message);
+            let _ = crate::app::message::preview::update(&mut app, *message);
         }
     }
     assert!(!app.git.show_git_copy_modal);

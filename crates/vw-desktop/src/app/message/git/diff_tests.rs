@@ -46,9 +46,8 @@ async fn preview_and_copy_file_join_project_path_when_available() {
     assert!(app.git.git_diff_file_menu.is_none());
     assert!(matches!(
         preview.as_slice(),
-        [Message::Preview(crate::app::message::PreviewMessage::Open(path))]
-            if path == "/workspace/repo/src/lib.rs"
-    ));
+        [Message::Preview(__inner)]
+            if matches!(__inner.as_ref(), crate::app::message::PreviewMessage::Open(path) if path == "/workspace/repo/src/lib.rs")));
 
     let copied = collect_task_messages(update(
         &mut app,
@@ -326,6 +325,12 @@ async fn session_changes_readonly_flow() {
     assert_eq!(panel.turn(), Some("old"));
     assert_eq!(panel.focused_path.as_deref(), Some(PATH));
     let epoch = panel.epoch;
+    assert!(panel.directories.contains("chg:文档"));
+    let _ = super::diff::action(&mut app, epoch, ChangeAction::Directory("chg:文档".into()));
+    let refresh = super::diff::action(&mut app, epoch, ChangeAction::Refresh);
+    apply_change_response(&mut app, refresh).await;
+    assert!(!super::diff::panel(&app).unwrap().directories.contains("chg:文档"));
+
     let switch = stream::update(
         &mut app,
         ChatMessage::ChangeCard(CardAction::Panel { epoch, action: ChangeAction::Session }),
@@ -355,7 +360,13 @@ async fn session_changes_readonly_flow() {
     assert!(!app.git.git_commit_in_progress);
     assert_eq!(before, fingerprint());
     for (endpoint, hover) in
-        [("summary", false), ("details", true), ("details", false), ("details", false)]
+        [
+            ("summary", false),
+            ("details", true),
+            ("details", false),
+            ("details", false),
+            ("details", false),
+        ]
     {
         let (method, uri) = requests.try_recv().unwrap();
         assert_eq!(method, axum::http::Method::GET);
@@ -377,8 +388,10 @@ async fn apply_change_response(app: &mut App, task: iced::Task<Message>) {
             .await
             .unwrap();
     assert_eq!(messages.len(), 1);
-    let Message::Chat(reply @ ChatMessage::SessionChangesLoaded(_)) = messages.pop().unwrap()
-    else {
+    let Message::Chat(chat) = messages.pop().unwrap() else {
+        panic!("expected a change reply");
+    };
+    let reply @ ChatMessage::SessionChangesLoaded(_) = *chat else {
         panic!("expected a change reply");
     };
     let _ = stream::update(app, reply);

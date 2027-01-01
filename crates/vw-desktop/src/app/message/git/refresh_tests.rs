@@ -102,7 +102,10 @@ fn changed_files_ready_updates_files_and_clears_selection() {
 }
 
 #[test]
-fn changed_files_ready_expands_change_list_dirs_when_showing_changes() {
+fn changed_files_ready_expands_new_dirs_and_preserves_manual_collapse() {
+    use crate::app::message::project::ProjectMessage;
+    use crate::app::Message;
+
     let (mut app, _task) = crate::app::App::new();
     app.git.git_changed_files_repo_path = Some("/repo".to_string());
     app.file_manager.file_manager_show_changes = true;
@@ -119,6 +122,21 @@ fn changed_files_ready_expands_change_list_dirs_when_showing_changes() {
     assert!(app.workspace_state.file_tree_expanded.contains(&"chg:src".to_string()));
     assert!(app.workspace_state.file_tree_expanded.contains(&"chg:src/nested".to_string()));
     assert!(!app.workspace_state.file_tree_expanded.contains(&"src".to_string()));
+
+    let _ = app.update(Message::Project(Box::new(ProjectMessage::ToggleTreeDir(
+        "chg:src/nested".into(),
+    ))));
+    let _ = super::refresh::update(
+        &mut app,
+        GitMessage::ChangedFilesReady {
+            repo_path: Some("/repo".into()),
+            files: vec!["src/nested/lib.rs".into(), "src/new/file.rs".into()],
+        },
+    );
+
+    assert!(app.is_file_tree_dir_expanded("chg:src"));
+    assert!(!app.is_file_tree_dir_expanded("chg:src/nested"));
+    assert!(app.is_file_tree_dir_expanded("chg:src/new"));
 }
 
 #[test]

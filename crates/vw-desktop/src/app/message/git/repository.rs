@@ -99,12 +99,12 @@ pub(super) fn update(app: &mut App, source: Source, message: GitMessage) -> Task
                     ));
                     continue;
                 }
-                Task::done(Message::Preview(crate::app::message::PreviewMessage::OpenSnapshot {
+                Task::done(Message::Preview(Box::new(crate::app::message::PreviewMessage::OpenSnapshot {
                     key,
                     path,
                     title,
                     content,
-                }))
+                })))
             }
             Effect::Toast { success, message } => app.show_message_toast(
                 if success {

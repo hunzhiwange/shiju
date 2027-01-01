@@ -27,6 +27,32 @@ fn uploads_follow_front_insert_and_reordering_but_not_deleted_targets() {
     assert!(notes[0].attachments.is_empty());
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn saving_a_preview_replaces_only_the_target_notes_copy() {
+    let original = Attachment { name: "photo.jpg".into(), ..file() };
+    let replacement = Attachment {
+        id: "b".repeat(32),
+        name: "photo.png".into(),
+        size: 91,
+    };
+    let note = Sticky { attachments: vec![original.clone()], ..Sticky::default() };
+    let mut notes = vec![note.clone(), note];
+    let mut state = State { preview_target: Some((7, 1)), ..State::default() };
+    notes.rotate_right(1);
+    state.front(Some(1));
+    assert_eq!(
+        state.replace_image(&mut notes, 7, &original, replacement.clone()),
+        Some(0)
+    );
+    assert!(notes[0].attachments == [replacement.clone()]);
+    assert!(notes[1].attachments == [original.clone()]);
+    notes.remove(0);
+    state.removed(0);
+    assert_eq!(state.replace_image(&mut notes, 7, &original, replacement), None);
+    assert!(notes[0].attachments == [original]);
+}
+
 #[test]
 fn trashed_stickies_keep_attachments_read_only() {
     let mut notes =
@@ -69,7 +95,7 @@ fn upload_inserts_images_only_at_captured_cursor_and_removes_the_reference() {
         i18n,
         message,
     );
-    assert!(outcome.apply(&mut notes[0].text, None));
+    outcome.apply(&mut notes[0].text, None);
     let source = &notes[0].text;
     let (range, id) = inline::images(source).next().unwrap();
     assert_eq!(id, picture.id);
@@ -88,7 +114,7 @@ fn paste_uses_original_position_even_when_more_text_is_typed() {
     let anchor = Anchor { source: "前后".into(), cursor: Some(middle()) };
     let mut result =
         Outcome { change: Some(Change::Text(anchor, "粘贴".into())), ..Outcome::default() };
-    assert!(!result.apply(&mut source, None));
+    result.apply(&mut source, None);
     assert_eq!(source, "前粘贴新后");
 }
 

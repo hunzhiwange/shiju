@@ -18,6 +18,7 @@ fn mixed_copy_escapes_text_and_embeds_only_selected_images_in_order() {
         ("second".into(), b"GIF89a".to_vec()),
     ]);
     let html = rich_text(&selected, &data).unwrap();
+    assert_eq!(plain_text(&selected).unwrap(), "一<&\n\n二\n\n尾");
     assert!(html.contains("一&lt;&amp;<br>"));
     assert!(html.contains("<br>二<br>"));
     assert!(html.contains("<br>尾"));

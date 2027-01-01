@@ -40,6 +40,7 @@ pub(super) struct State {
     menu: Option<(usize, String)>,
     uploads: Vec<Upload>,
     images: std::collections::HashMap<String, Option<image::Handle>>,
+    preview_target: Option<(u64, usize)>,
 }
 
 struct Upload {
@@ -96,6 +97,13 @@ impl State {
 
     pub(super) fn removed(&mut self, index: usize) {
         self.menu = None;
+        if let Some((_, target)) = &mut self.preview_target {
+            if *target == index {
+                self.preview_target = None;
+            } else if *target > index {
+                *target -= 1;
+            }
+        }
         self.uploads.retain_mut(|job| {
             if job.index == index {
                 return false;
@@ -109,13 +117,36 @@ impl State {
 
     pub(super) fn front(&mut self, from: Option<usize>) {
         self.menu = None;
-        for job in &mut self.uploads {
-            if Some(job.index) == from {
-                job.index = 0;
-            } else if from.is_none_or(|i| job.index < i) {
-                job.index += 1;
+        let indices = self
+            .uploads
+            .iter_mut()
+            .map(|job| &mut job.index)
+            .chain(self.preview_target.iter_mut().map(|(_, index)| index));
+        for index in indices {
+            if Some(*index) == from {
+                *index = 0;
+            } else if from.is_none_or(|i| *index < i) {
+                *index += 1;
             }
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn replace_image<N: Note>(
+        &mut self,
+        notes: &mut [N],
+        target: u64,
+        old: &Attachment,
+        replacement: Attachment,
+    ) -> Option<usize> {
+        let (current, index) = self.preview_target?;
+        if current != target {
+            return None;
+        }
+        let note = notes.get_mut(index).filter(|note| note.editable())?;
+        let file = note.files().iter_mut().find(|file| **file == *old)?;
+        *file = replacement;
+        Some(index)
     }
 
     pub(super) fn wrap<'a>(
@@ -176,11 +207,37 @@ impl State {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn remap_image_link(old: &str, replacement: &str) -> (String, String) {
+    (format!("{}{old}", inline::PREFIX), format!("{}{replacement}", inline::PREFIX))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn remap_image_in_editor(
+    editor: Option<&mut text_editor::Content>,
+    toolbar: &mut super::note_markdown::Toolbar,
+    old: &str,
+    replacement: &str,
+) {
+    toolbar.history.remap_ascii_text(old, replacement);
+    if let Some(editor) = editor {
+        let source = editor.text();
+        if source.contains(old) {
+            let cursor = editor.cursor();
+            *editor = text_editor::Content::with_text(&source.replace(old, replacement));
+            editor.move_to(cursor);
+            toolbar.close();
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Outcome {
     pub changed: Option<usize>,
     change: Option<Change>,
     pub task: Task<Message>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub preview: Option<crate::app::chat_image_preview::Event>,
     pub error: Option<String>,
     pub downloaded: bool,
 }
@@ -268,15 +325,18 @@ impl State {
             Action::Open(index, id, preview, window) => {
                 self.menu = None;
                 let Some(note) = notes.get_mut(index) else { return out };
+                let target = note.editable().then(rand::random::<u64>);
                 if preview
-                    && let Some(message) = crate::app::chat_image_preview::open_note(
+                    && let Some(event) = crate::app::chat_image_preview::open_note(
                         N::KIND,
                         &inline::preview_files(note),
                         &id,
                         window,
+                        target,
                     )
                 {
-                    out.task = Task::done(message);
+                    self.preview_target = target.map(|target| (target, index));
+                    out.preview = Some(event);
                 } else if let Some(file) = note.files().iter().find(|f| f.id == id).cloned() {
                     out.task =
                         Task::perform(native::open(N::KIND, file, preview, i18n), move |result| {

@@ -3,6 +3,9 @@ use crate::app::chat_image_preview::storage::{copy_image, decode_bitmap, image_f
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::collections::HashMap;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 const READ: &str = "无法读取附件";
 const WRITE: &str = "复制失败：系统剪贴板不可用或访问被拒绝";
 const SIZE: &str = "媒体输入或产物超出大小限制";
@@ -50,9 +53,23 @@ fn write(selected: SelectedContent, data: HashMap<String, Vec<u8>>) -> Result<()
         return copy_image(&bitmap.into_rgba8());
     }
     let html = rich_text(&selected, &data)?;
-    arboard::Clipboard::new()
-        .and_then(|mut c| c.set_html(html, Some(selected.text)))
-        .map_err(|_| WRITE)
+    let text = plain_text(&selected)?;
+    #[cfg(target_os = "macos")]
+    return macos::write(&selected, &data, &html, &text);
+
+    #[cfg(not(target_os = "macos"))]
+    arboard::Clipboard::new().and_then(|mut c| c.set_html(html, Some(text))).map_err(|_| WRITE)
+}
+
+fn plain_text(selected: &SelectedContent) -> Result<String, &'static str> {
+    let mut text = String::new();
+    let mut offset = 0;
+    for (range, _) in &selected.images {
+        text.push_str(selected.text.get(offset..range.start).ok_or(READ)?);
+        offset = range.end;
+    }
+    text.push_str(selected.text.get(offset..).ok_or(READ)?);
+    Ok(text)
 }
 
 fn escape(output: &mut String, value: &str) {

@@ -33,7 +33,7 @@ fn rich_line(
         if url.starts_with("~/") || std::path::Path::new(&url).is_absolute() {
             crate::app::message::preview::open_markdown_path(url)
         } else {
-            Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url))
+            Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(url)))
         }
     })
 }

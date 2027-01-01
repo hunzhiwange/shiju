@@ -1,20 +1,24 @@
 use super::gallery::palette_hex_from_theme;
-use super::update::{
-    ThemeChromeField, ThemeColorPickerTarget, ThemePaletteField, ThemesMessage,
-};
+use super::update::{ThemeChromeField, ThemeColorPickerTarget, ThemePaletteField, ThemesMessage};
 
-
-use super::state::{ThemeEditorTab, ThemesSettingsMode};
+use super::state::{ThemeEditorTab, ThemeGlassPreset, ThemesSettingsMode};
 use desktop_theme::{
-    ThemeAssetSources, ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex, ThemeStore,
-    builtin_overlay_slug, current_themes_root, ensure_bundled_presets, export_theme_dir_to_pack,
-    import_theme_pack_into_store, list_bundled_preset_ids, save_builtin_overlay,
-    set_test_themes_root, to_iced_theme,
+    AmbientGlowStyle, ChromeDensity, GlassStyle, IconStrokeStyle, IconTintMode, ThemeAssetSources,
+    ThemeAssets, ThemeChrome, ThemeDefinition, ThemeIconSource, ThemeIcons, ThemePaletteHex,
+    ThemeStore, WindowBackdropPreference, builtin_overlay_slug, current_themes_root,
+    ensure_bundled_presets, export_theme_dir_to_pack, import_theme_pack_into_store,
+    list_bundled_preset_ids, save_builtin_overlay, set_test_themes_root, to_iced_theme,
 };
 use iced::Theme;
 
 fn test_app() -> App {
-    App { themes_settings: Default::default(), app_theme: Theme::Light, active_custom_theme_id: None, active_theme_skin: None, active_toast: None }
+    App {
+        themes_settings: Default::default(),
+        app_theme: Theme::Light,
+        active_custom_theme_id: None,
+        active_theme_skin: None,
+        active_toast: None,
+    }
 }
 
 fn sample_custom_theme() -> ThemeDefinition {
@@ -32,16 +36,31 @@ fn sample_custom_theme() -> ThemeDefinition {
         },
         assets: ThemeAssets::default(),
         chrome: ThemeChrome::default(),
+        icons: ThemeIcons::default(),
     }
 }
 
 fn with_temp_themes_root<T>(f: impl FnOnce(&ThemeStore) -> T) -> T {
+    struct TempThemesRootGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Drop for TempThemesRootGuard {
+        fn drop(&mut self) {
+            desktop_assets::assets::clear_active_icon_overrides();
+            desktop_theme::clear_frosted_memory_cache();
+            set_test_themes_root(None);
+        }
+    }
+
+    let lock = crate::APPEARANCE_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    desktop_assets::assets::clear_active_icon_overrides();
+    desktop_theme::clear_frosted_memory_cache();
     let temp = tempfile::tempdir().expect("tempdir");
     let store = ThemeStore::new(temp.path());
     set_test_themes_root(Some(temp.path().to_path_buf()));
-    let result = f(&store);
-    set_test_themes_root(None);
-    result
+    let _guard = TempThemesRootGuard { _lock: lock };
+    f(&store)
 }
 
 #[test]
@@ -87,16 +106,20 @@ fn duplicate_custom_copies_assets_and_avoids_original_id_on_rename() {
             name: "Mint Night copy".into(),
         };
         let _ = update(&mut app, SettingsMessage::Themes(duplicate));
-        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::DraftNameChanged(
-            original.name.clone(),
-        )));
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftNameChanged(original.name.clone())),
+        );
         let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::SaveDraft));
         let copy = store.load("mint-night-2").unwrap();
         assert_eq!(copy.tagline, original.tagline);
         assert_eq!(copy.assets, original.assets);
         let background = copy.assets.background.unwrap();
         std::fs::remove_file(store.theme_asset_path(&original.id, &background)).unwrap();
-        assert_eq!(std::fs::read(store.theme_asset_path(&copy.id, &background)).unwrap(), minimal_png_bytes());
+        assert_eq!(
+            std::fs::read(store.theme_asset_path(&copy.id, &background)).unwrap(),
+            minimal_png_bytes()
+        );
     });
 }
 
@@ -912,9 +935,8 @@ fn themes_edit_builtin_save_and_restore_overlay() {
             SettingsMessage::Themes(ThemesMessage::RestoreBuiltinDefault(builtin_name.clone())),
         );
 
-        let overlay_dir = root
-            .join("overlays")
-            .join(desktop_theme::builtin_overlay_slug(&builtin_name));
+        let overlay_dir =
+            root.join("overlays").join(desktop_theme::builtin_overlay_slug(&builtin_name));
         assert!(!overlay_dir.exists(), "restore must remove overlay directory");
         assert_eq!(app.app_theme, Theme::Dark);
         assert_eq!(app.app_theme.palette(), Theme::Dark.palette());
@@ -986,7 +1008,8 @@ fn themes_editor_manual_hex_input_updates_draft() {
 #[test]
 fn themes_gallery_page_clamps_on_refresh_after_shrink() {
     with_temp_themes_root(|store| {
-        for index in 0..6 {
+        let page_size = super::gallery::GALLERY_PAGE_SIZE;
+        for index in 0..page_size {
             let mut theme = sample_custom_theme();
             theme.id = format!("extra-{index}");
             theme.name = format!("Extra {index}");
@@ -995,23 +1018,19 @@ fn themes_gallery_page_clamps_on_refresh_after_shrink() {
 
         let mut app = test_app();
         let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::Refresh));
-        let total = app.themes_settings.entries.len();
-        assert!(
-            total > super::gallery::GALLERY_PAGE_SIZE,
-            "expected more than one page, got {total}"
-        );
+        let total = super::gallery::gallery_card_count(&app.themes_settings.entries);
+        assert!(total > page_size, "expected more than one page, got {total}");
 
-        let page_size = super::gallery::GALLERY_PAGE_SIZE;
         let last_page = (total - 1) / page_size;
         app.themes_settings.page_index = last_page;
         assert!(app.themes_settings.page_index > 0);
 
-        for index in 0..6 {
+        for index in 0..page_size {
             store.delete(&format!("extra-{index}")).expect("delete");
         }
         let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::Refresh));
 
-        let remaining = app.themes_settings.entries.len();
+        let remaining = super::gallery::gallery_card_count(&app.themes_settings.entries);
         let max_page = remaining.div_ceil(page_size).saturating_sub(1);
         assert!(
             app.themes_settings.page_index <= max_page,
@@ -1032,7 +1051,7 @@ fn themes_gallery_next_prev_page_clamps() {
         let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::GalleryPrevPage));
         assert_eq!(app.themes_settings.page_index, 0);
 
-        let total = app.themes_settings.entries.len();
+        let total = super::gallery::gallery_card_count(&app.themes_settings.entries);
         let page_size = super::gallery::GALLERY_PAGE_SIZE;
         let max_page = total.div_ceil(page_size).saturating_sub(1);
         app.themes_settings.page_index = max_page;
@@ -1047,6 +1066,328 @@ fn themes_gallery_next_prev_page_clamps() {
     });
 }
 
+const VALID_CUSTOM_SVG: &[u8] =
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>"##;
+
+#[test]
+fn themes_editor_saves_glass_lighting_and_blend_textures() {
+    with_temp_themes_root(|store| {
+        let fixtures = tempfile::tempdir().expect("fixtures");
+        let sidebar_src = fixtures.path().join("sidebar.png");
+        let rim_src = fixtures.path().join("rim.png");
+        std::fs::write(&sidebar_src, minimal_png_bytes()).expect("write sidebar");
+        std::fs::write(&rim_src, minimal_png_bytes()).expect("write rim");
+
+        let mut app = test_app();
+        let initial_rev = app.themes_settings.frosted_cache_revision;
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::NewThemeRequested));
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftNameChanged("Obsidian Studio".to_string())),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::ApplyGlassPreset(
+                ThemeGlassPreset::ObsidianGlass,
+            )),
+        );
+        let _ =
+            update(&mut app, SettingsMessage::Themes(ThemesMessage::DraftBlurRadiusChanged(30)));
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftSpecularIntensityChanged(86)),
+        );
+        let _ =
+            update(&mut app, SettingsMessage::Themes(ThemesMessage::DraftHairlineAlphaChanged(11)));
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftAmbientGlowChanged(
+                AmbientGlowStyle::Aurora,
+            )),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftWindowBackdropChanged(
+                WindowBackdropPreference::LiquidGlass,
+            )),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftChromeDensityChanged(
+                ChromeDensity::Minimal,
+            )),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftSidebarAlphaChanged(Some(212))),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftTopbarAlphaChanged(Some(204))),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftModalAlphaChanged(Some(242))),
+        );
+        let _ =
+            update(&mut app, SettingsMessage::Themes(ThemesMessage::DraftSidebarFadePxChanged(44)));
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::SidebarBgPicked(Some(
+                sidebar_src.to_string_lossy().into_owned(),
+            ))),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::ComposerRimTexturePicked(Some(
+                rim_src.to_string_lossy().into_owned(),
+            ))),
+        );
+
+        let draft_id = app.themes_settings.draft.as_ref().expect("draft").id.clone();
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::SaveDraft));
+
+        assert_eq!(app.themes_settings.mode, ThemesSettingsMode::List);
+        assert!(app.themes_settings.frosted_cache_revision > initial_rev);
+
+        let loaded = store.load(&draft_id).expect("saved glass theme");
+        assert_eq!(loaded.chrome.glass_style, Some(GlassStyle::Obsidian));
+        assert_eq!(loaded.chrome.blur_radius_px, Some(30));
+        assert_eq!(loaded.chrome.specular_intensity, Some(86));
+        assert_eq!(loaded.chrome.hairline_alpha, Some(11));
+        assert_eq!(loaded.chrome.ambient_glow, Some(AmbientGlowStyle::Aurora));
+        assert_eq!(loaded.chrome.window_backdrop, Some(WindowBackdropPreference::LiquidGlass));
+        assert_eq!(loaded.chrome.chrome_density, Some(ChromeDensity::Minimal));
+        assert_eq!(loaded.chrome.sidebar_alpha, Some(212));
+        assert_eq!(loaded.chrome.topbar_alpha, Some(204));
+        assert_eq!(loaded.chrome.modal_alpha, Some(242));
+        assert_eq!(loaded.chrome.sidebar_fade_px, Some(44));
+        assert_eq!(loaded.assets.sidebar_bg.as_deref(), Some("sidebar_bg.png"));
+        assert_eq!(loaded.assets.composer_rim_texture.as_deref(), Some("composer_rim_texture.png"));
+        assert!(store.theme_asset_path(&draft_id, "sidebar_bg.png").is_file());
+        assert!(store.theme_asset_path(&draft_id, "composer_rim_texture.png").is_file());
+
+        let _ =
+            update(&mut app, SettingsMessage::Themes(ThemesMessage::ApplyCustom(draft_id.clone())));
+        let skin = app.active_theme_skin.as_ref().expect("active skin");
+        assert!(skin.sidebar_bg_path.as_ref().is_some_and(|p| p.is_file()));
+        assert!(skin.composer_rim_texture_path.as_ref().is_some_and(|p| p.is_file()));
+        assert_eq!(skin.chrome.glass_style, Some(GlassStyle::Obsidian));
+    });
+}
+
+#[test]
+fn themes_editor_icon_workshop_assigns_named_icon_and_resets() {
+    with_temp_themes_root(|store| {
+        let mut app = test_app();
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::NewThemeRequested));
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftNameChanged("Icon Craft".to_string())),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::EditorTabSelected(ThemeEditorTab::Icons)),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftIconFamilyChanged(Some(
+                "shiju-glass".to_string(),
+            ))),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftIconStrokeStyleChanged(Some(
+                IconStrokeStyle::Thin,
+            ))),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftIconTintModeChanged(Some(
+                IconTintMode::AdaptiveGlass,
+            ))),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::IconSlotSelected("composer.send".to_string())),
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::IconPickerFamilyChanged("feather".to_string())),
+        );
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::IconPickerNextPage));
+        assert_eq!(app.themes_settings.draft.as_ref().expect("draft").icon_picker_page, 1);
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::IconSearchQueryChanged("send".to_string())),
+        );
+        assert_eq!(
+            app.themes_settings.draft.as_ref().expect("draft").icon_picker_page,
+            0,
+            "changing search query must reset page to 0"
+        );
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::AssignBuiltInSlotIcon {
+                slot: "composer.send".to_string(),
+                family: "feather".to_string(),
+                name: "send".to_string(),
+            }),
+        );
+
+        let draft_id = app.themes_settings.draft.as_ref().expect("draft").id.clone();
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::SaveDraft));
+
+        let loaded = store.load(&draft_id).expect("saved icon theme");
+        assert_eq!(loaded.icons.family.as_deref(), Some("shiju-glass"));
+        assert_eq!(loaded.icons.stroke_style, Some(IconStrokeStyle::Thin));
+        assert_eq!(loaded.icons.tint_mode, Some(IconTintMode::AdaptiveGlass));
+        assert_eq!(
+            loaded.icons.overrides.get("composer.send"),
+            Some(&ThemeIconSource::named("feather", "send"))
+        );
+
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::EditCustom(draft_id)));
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::ResetSlotIcon("composer.send".to_string())),
+        );
+        assert!(
+            !app.themes_settings
+                .draft
+                .as_ref()
+                .expect("draft")
+                .icon_overrides
+                .contains_key("composer.send")
+        );
+    });
+}
+
+#[test]
+fn themes_editor_uploads_valid_custom_svg_and_rejects_malicious_svg() {
+    with_temp_themes_root(|store| {
+        let fixtures = tempfile::tempdir().expect("fixtures");
+        let valid_svg = fixtures.path().join("custom_send.svg");
+        let malicious_svg = fixtures.path().join("xss.svg");
+        let wrong_ext = fixtures.path().join("not_svg.png");
+        std::fs::write(&valid_svg, VALID_CUSTOM_SVG).expect("write valid svg");
+        std::fs::write(
+            &malicious_svg,
+            b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>",
+        )
+        .expect("write malicious svg");
+        std::fs::write(&wrong_ext, minimal_png_bytes()).expect("write png");
+
+        let mut app = test_app();
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::NewThemeRequested));
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::DraftNameChanged("Custom SVG".to_string())),
+        );
+
+        // Reject malicious SVG
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::CustomSlotSvgPicked {
+                slot: "composer.send".to_string(),
+                path: Some(malicious_svg.to_string_lossy().into_owned()),
+            }),
+        );
+        let draft = app.themes_settings.draft.as_ref().expect("draft");
+        assert!(draft.icon_picker_error.is_some(), "malicious svg must set picker error");
+        assert!(draft.icon_overrides.is_empty(), "malicious svg must not mutate overrides");
+        assert!(app.themes_settings.error.is_some());
+
+        // Reject non-svg extension
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::CustomSlotSvgPicked {
+                slot: "composer.send".to_string(),
+                path: Some(wrong_ext.to_string_lossy().into_owned()),
+            }),
+        );
+        assert!(app.themes_settings.draft.as_ref().expect("draft").icon_overrides.is_empty());
+
+        // Accept valid SVG and persist to icons/<slot>.svg
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::CustomSlotSvgPicked {
+                slot: "composer.send".to_string(),
+                path: Some(valid_svg.to_string_lossy().into_owned()),
+            }),
+        );
+        let draft = app.themes_settings.draft.as_ref().expect("draft");
+        assert!(draft.icon_picker_error.is_none());
+        assert_eq!(
+            draft.icon_overrides.get("composer.send"),
+            Some(&ThemeIconSource::asset("icons/composer.send.svg"))
+        );
+
+        let draft_id = draft.id.clone();
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::SaveDraft));
+
+        let loaded = store.load(&draft_id).expect("saved custom svg theme");
+        assert_eq!(
+            loaded.icons.overrides.get("composer.send"),
+            Some(&ThemeIconSource::asset("icons/composer.send.svg"))
+        );
+        let icon_file = store
+            .theme_icon_asset_path(&draft_id, "icons/composer.send.svg")
+            .expect("safe icon path");
+        assert!(icon_file.is_file());
+        assert_eq!(std::fs::read(&icon_file).expect("read saved icon"), VALID_CUSTOM_SVG);
+
+        // Export to .shijutheme pack and re-import to verify full roundtrip
+        let export_dir = tempfile::tempdir().expect("export dir");
+        let pack_path = export_dir.path().join("custom-svg.shijutheme");
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::ExportPackPicked {
+                theme_id: draft_id.clone(),
+                path: Some(pack_path.to_string_lossy().into_owned()),
+            }),
+        );
+        assert!(pack_path.is_file());
+        let imported_store = ThemeStore::new(export_dir.path().join("reimported"));
+        let reimported =
+            import_theme_pack_into_store(&pack_path, &imported_store).expect("reimport pack");
+        assert_eq!(
+            reimported.icons.overrides.get("composer.send"),
+            Some(&ThemeIconSource::asset("icons/composer.send.svg"))
+        );
+    });
+}
+
+#[test]
+fn themes_apply_and_save_syncs_active_icon_overrides() {
+    with_temp_themes_root(|store| {
+        let mut definition = sample_custom_theme();
+        definition.id = "feather-sync".to_string();
+        definition.name = "Feather Sync".to_string();
+        definition.icons.family = Some("feather".to_string());
+        definition
+            .icons
+            .overrides
+            .insert("composer.send".to_string(), ThemeIconSource::named("feather", "send"));
+        store.save(&definition).expect("save feather theme");
+
+        let mut app = test_app();
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::ApplyCustom("feather-sync".to_string())),
+        );
+        let active = desktop_assets::assets::active_icon_overrides();
+        assert_eq!(active.family(), Some("feather"));
+        assert!(active.slot_handles().contains_key(&desktop_assets::assets::Icon::ArrowUp));
+
+        let _ = update(
+            &mut app,
+            SettingsMessage::Themes(ThemesMessage::ApplyBuiltin(Theme::Light.to_string())),
+        );
+        assert!(desktop_assets::assets::active_icon_overrides().is_empty());
+    });
+}
+
 struct App {
     themes_settings: super::state::ThemesSettingsState,
     app_theme: Theme,
@@ -1055,21 +1396,48 @@ struct App {
     active_toast: Option<Toast>,
 }
 #[derive(Debug)]
-struct Toast { message: String }
-enum SettingsMessage { Themes(ThemesMessage) }
+struct Toast {
+    message: String,
+}
+enum SettingsMessage {
+    Themes(ThemesMessage),
+}
 fn update(app: &mut App, message: SettingsMessage) -> iced::Task<ThemesMessage> {
     let SettingsMessage::Themes(message) = message;
     let mut inputs = super::update::Update {
-        themes_settings: &mut app.themes_settings, app_theme: &mut app.app_theme,
+        themes_settings: &mut app.themes_settings,
+        app_theme: &mut app.app_theme,
         active_custom_theme_id: &mut app.active_custom_theme_id,
-        active_theme_skin: &mut app.active_theme_skin, effects: Vec::new(),
+        active_theme_skin: &mut app.active_theme_skin,
+        effects: Vec::new(),
     };
     let task = super::update::update(&mut inputs, message);
     for effect in inputs.effects {
         if let super::update::Effect::Toast(_, source, arguments) = effect {
-            app.active_toast = Some(Toast { message: desktop_i18n::format::Message::new(source, arguments)
-                .render(desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese)).expect("valid toast template") });
+            app.active_toast = Some(Toast {
+                message: desktop_i18n::format::Message::new(source, arguments)
+                    .render(desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese))
+                    .expect("valid toast template"),
+            });
         }
     }
     task
+}
+
+#[test]
+fn sampled_color_only_applies_to_the_open_picker_target() {
+    let mut app = test_app();
+    let target = ThemeColorPickerTarget::Palette(ThemePaletteField::Primary);
+    let other = ThemeColorPickerTarget::Palette(ThemePaletteField::Text);
+    for message in [
+        ThemesMessage::NewThemeRequested,
+        ThemesMessage::ColorPickerToggled(target),
+        ThemesMessage::ScreenColorSelected(target, "#123456".into()),
+        ThemesMessage::ScreenColorSelected(other, "#abcdef".into()),
+        ThemesMessage::ColorPickerClosed,
+        ThemesMessage::ScreenColorSelected(target, "#ffffff".into()),
+    ] {
+        let _ = update(&mut app, SettingsMessage::Themes(message));
+    }
+    assert_eq!(app.themes_settings.draft.as_ref().unwrap().primary, "#123456");
 }

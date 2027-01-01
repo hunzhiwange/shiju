@@ -1,0 +1,50 @@
+{
+  "id": "crossfire-dark",
+  "name": "穿越火线 潜伏夜袭",
+  "tagline": "夜幕战术货轮火光、暗金防弹装甲与潜伏者护眼界面，硬核沉浸的火线暗夜桌面。",
+  "palette": {
+    "background": "#111317",
+    "text": "#f2ede4",
+    "primary": "#f07c28",
+    "success": "#45bd6e",
+    "warning": "#f2ac38",
+    "danger": "#f05848"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp"
+  },
+  "appearance": {
+    "panel_bg": "#15181e",
+    "panel_border": "#4a392c",
+    "input_bg": "#191c24",
+    "input_border": "#5c4330",
+    "input_text": "#f2ede4",
+    "button_bg": "#bf4a12",
+    "button_text": "#ffffff",
+    "radius_px": 4,
+    "panel_alpha": 216,
+    "chat_header_alpha": 138,
+    "chat_body_alpha": 216,
+    "chat_input_alpha": 224,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 58,
+    "hairline_alpha": 12,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 174,
+    "topbar_alpha": 214,
+    "modal_alpha": 242,
+    "sidebar_fade_px": 24,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

@@ -86,6 +86,14 @@ pub fn parse_stdin_event(line: &str) -> Option<UserEvent> {
         ["find"] => Some(UserEvent::PageFind(PageFindEvent::OpenFromHost)),
         ["raise"] => Some(UserEvent::SetAlwaysOnTop(true)),
         ["lower"] => Some(UserEvent::SetAlwaysOnTop(false)),
+        #[cfg(target_os = "macos")]
+        ["browser-group", pids @ ..] => {
+            let group = pids
+                .iter()
+                .map(|pid| pid.parse::<i32>().ok().filter(|pid| *pid > 0))
+                .collect::<Option<Vec<_>>>()?;
+            Some(UserEvent::SetBrowserGroup(group))
+        }
         ["show"] => Some(UserEvent::Show),
         ["hide"] => Some(UserEvent::Hide),
         ["close"] => Some(UserEvent::Close),

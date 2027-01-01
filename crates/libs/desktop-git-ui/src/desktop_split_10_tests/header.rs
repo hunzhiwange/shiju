@@ -7,6 +7,7 @@ fn app<'a>() -> header::Input<'a> {
         git_worktree_options: &[],
         selected_git_worktree_directory: &None,
         git_worktree_menu_open: false,
+        has_repo: false,
         show_git_diff_summary: false,
         show_git_filter_options: false,
         git_diff_fullscreen: false,
@@ -59,7 +60,7 @@ fn header_icon_tip_helpers_reflect_summary_and_fullscreen_state() {
 fn view_builds_with_default_branch_and_no_worktree_picker() {
     let app = app();
 
-    let _element = header::view::<()>(&app, vec!["src/lib.rs".to_string()]);
+    let _element = header::view::<()>(&app, None, None);
 }
 
 #[test]
@@ -71,6 +72,7 @@ fn view_builds_with_long_branch_fullscreen_and_open_worktree_menu() {
     app.show_git_diff_summary = true;
     app.show_git_filter_options = true;
     app.git_worktree_menu_open = true;
+    app.has_repo = true;
     let selected_git_worktree_directory = Some("/repo/wt-two".to_string());
     app.selected_git_worktree_directory = &selected_git_worktree_directory;
     let options = [
@@ -83,12 +85,13 @@ fn view_builds_with_long_branch_fullscreen_and_open_worktree_menu() {
     ];
     app.git_worktree_options = &options;
 
-    let _element = header::view::<()>(&app, vec!["src/lib.rs".to_string(), "src/main.rs".to_string()]);
+    let _element = header::view::<()>(&app, None, None);
 }
 
 #[test]
 fn view_builds_worktree_picker_without_matching_selected_directory_or_branch() {
     let mut app = app();
+    app.has_repo = true;
     let selected_git_worktree_directory = Some("/repo/missing".to_string());
     app.selected_git_worktree_directory = &selected_git_worktree_directory;
     let options = [
@@ -97,5 +100,5 @@ fn view_builds_worktree_picker_without_matching_selected_directory_or_branch() {
     ];
     app.git_worktree_options = &options;
 
-    let _element = header::view::<()>(&app, Vec::new());
+    let _element = header::view::<()>(&app, None, None);
 }

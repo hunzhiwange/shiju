@@ -2,6 +2,20 @@ use super::parse_shortcut;
 use muda::accelerator::{Code, Modifiers};
 
 #[test]
+fn native_menu_callback_routes_tabs_actions_and_quit() {
+    use super::{Event, NativeMenuAction, QUIT_MENU_ID, menu_event, window_tab_menu_id};
+
+    assert!(matches!(menu_event(QUIT_MENU_ID), Some(Event::Quit)));
+    assert!(matches!(
+        menu_event(&window_tab_menu_id("chat.1")),
+        Some(Event::TabSelected(id)) if id == "chat.1"
+    ));
+    let action = NativeMenuAction::FileNewWindow;
+    assert!(matches!(menu_event(action.id()), Some(Event::Action(actual)) if actual == action));
+    assert!(menu_event("unknown").is_none());
+}
+
+#[test]
 fn mini_companion_menu_subscription_allows_runtime_shutdown() {
     use iced::futures::StreamExt;
     use std::time::{Duration, Instant};

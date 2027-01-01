@@ -62,6 +62,7 @@ struct LocalizedTray {
     check_update: MenuItem,
     quit: MenuItem,
     status: MenuItem,
+    locale: config_ui::DesktopLocale,
     shutting_down: bool,
     background: bool,
 }
@@ -100,12 +101,16 @@ impl ChatMenu {
                 self.rows.push((chat, item));
             }
         }
+        // Chat menus only refresh while running. Their availability changes
+        // independently of the application's foreground/background state.
+        self.menu.set_enabled(!self.rows.is_empty());
     }
 }
 
 pub fn refresh_tray_locale(locale: config_ui::DesktopLocale) {
     TRAY.with(|slot| {
-        if let Some(tray) = slot.borrow().as_ref() {
+        if let Some(tray) = slot.borrow_mut().as_mut() {
+            tray.locale = locale;
             let i18n = desktop_i18n::I18n::new(locale);
             tray.show.set_text(i18n.__("显示主窗口"));
             tray.new_chat.set_text(i18n.__("新建聊天"));
@@ -128,6 +133,12 @@ pub fn refresh_tray_state(
 ) {
     TRAY.with(|slot| {
         if let Some(tray) = slot.borrow_mut().as_mut() {
+            if (tray.locale, tray.shutting_down, tray.background)
+                == (locale, shutting_down, background)
+            {
+                return;
+            }
+            tray.locale = locale;
             tray.shutting_down = shutting_down;
             tray.background = background;
             tray.status.set_text(tray_status_label(locale, shutting_down, background));
@@ -406,6 +417,7 @@ pub fn ensure_tray(locale: config_ui::DesktopLocale) -> Result<(), String> {
             check_update,
             quit,
             status,
+            locale,
             shutting_down: false,
             background: false,
         });

@@ -62,6 +62,7 @@ pub fn fields<'a>(
     if enabled {
         editor = editor.on_action(move |action| event(Field::Declaration(action)));
     }
+    let editor = desktop_ui_controls::selectable_text::with_config_editor_menu(i18n, &draft.declaration, editor);
     fields = fields.push(editor);
     if !v2 {
         if draft.has_saved_key {

@@ -34,6 +34,7 @@ pub fn fields<'a>(
     if enabled {
         editor = editor.on_action(move |action| event(Field::Toml(action)));
     }
+    let editor = desktop_ui_controls::selectable_text::with_config_editor_menu(i18n, &draft.toml, editor);
     let heading = help.group(
         i18n.__("Grok Build 配置 · config.toml"),
         i18n.__("编辑 models.default 和它指向的模型表。保存时由执行端校验。"),

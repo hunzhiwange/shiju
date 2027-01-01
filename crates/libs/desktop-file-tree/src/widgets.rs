@@ -305,17 +305,6 @@ where
             }
         }
 
-        if let Event::Mouse(mouse::Event::ButtonPressed(button)) = event
-            && matches!(button, mouse::Button::Right)
-            && !self.tracks_window_cursor
-            && let Some(pos) = cursor.position()
-            && hit
-        {
-            let bounds = layout.bounds();
-            let local = Point::new(pos.x - bounds.x, pos.y - bounds.y);
-            shell.publish((self.on_right_click)(local));
-        }
-
         let mut suppress_release = false;
         if let Event::Mouse(mouse::Event::ButtonReleased(button)) = event
             && matches!(button, mouse::Button::Left)
@@ -353,6 +342,19 @@ where
                 viewport,
             );
         }
+        if let Event::Mouse(mouse::Event::ButtonPressed(button)) = event
+            && matches!(button, mouse::Button::Right)
+            && !shell.is_event_captured()
+            && !self.tracks_window_cursor
+            && let Some(pos) = cursor.position()
+            && hit
+        {
+            let bounds = layout.bounds();
+            let local = Point::new(pos.x - bounds.x, pos.y - bounds.y);
+            shell.publish((self.on_right_click)(local));
+            shell.capture_event();
+        }
+
         if hit
             && !shell.is_event_captured()
             && let Event::Window(iced::window::Event::FileDropped(path)) = event

@@ -197,6 +197,8 @@ mod note_files;
 mod note_store;
 #[path = "memos.rs"]
 mod memos;
+#[path = "browser_data.rs"]
+mod browser_data;
 #[path = "stickies.rs"]
 mod stickies;
 

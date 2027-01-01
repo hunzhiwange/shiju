@@ -513,6 +513,8 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
         client_route("GET", "/v1/desktop/preferences", "desktop preferences"),
         client_route("POST", "/v1/desktop/note-files", "upload personal note attachment"),
         client_route("GET", "/v1/desktop/note-files", "download personal note attachment"),
+        client_route("GET", "/v1/desktop/browser-data", "personal browser data"),
+        client_route("PUT", "/v1/desktop/browser-data", "save personal browser data"),
         client_route("GET", "/v1/desktop/memos", "personal memos"),
         client_route("POST", "/v1/desktop/memos", "create personal text memo"),
         client_route("PUT", "/v1/desktop/memos", "save personal memos"),

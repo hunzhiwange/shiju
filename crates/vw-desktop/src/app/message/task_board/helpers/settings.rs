@@ -9,7 +9,7 @@ pub(crate) fn save_settings(app: &mut crate::app::App) {
         },
     };
 
-    if let Some(path) = &app.navigation_tabs.project_path {
+    if let Some(path) = app.resource_tabs.boards.project(&app.navigation_tabs) {
         let path = path.clone();
         if let Some(m) = app.workspace_state.recent_projects_meta.iter_mut().find(|m| m.path == path) {
             m.task_board_settings = Some(app.task_board.task_board_settings.clone());
@@ -51,14 +51,14 @@ pub(crate) fn schedule_scheduler_tick(app: &crate::app::App) -> iced::Task<crate
     let delay = std::time::Duration::from_secs(scheduler_tick_interval_secs(app));
     crate::app::message::after(
         delay,
-        crate::app::Message::TaskBoard(TaskBoardMessage::ExecutionTick),
+        crate::app::Message::TaskBoard(Box::new(TaskBoardMessage::ExecutionTick)),
     )
 }
 
 pub(crate) fn schedule_auto_merge_tick() -> iced::Task<crate::app::Message> {
     crate::app::message::after(
         std::time::Duration::from_secs(TASK_AUTO_MERGE_TICK_INTERVAL_SECS),
-        crate::app::Message::TaskBoard(TaskBoardMessage::AutoMergeTick),
+        crate::app::Message::TaskBoard(Box::new(TaskBoardMessage::AutoMergeTick)),
     )
 }
 
@@ -92,7 +92,7 @@ pub(crate) fn schedule_auto_promote_tick_with_deadline(
     );
     crate::app::message::after(
         std::time::Duration::from_secs(interval_secs),
-        crate::app::Message::TaskBoard(TaskBoardMessage::PromotePoolTasksTick),
+        crate::app::Message::TaskBoard(Box::new(TaskBoardMessage::PromotePoolTasksTick)),
     )
 }
 #[cfg(test)]

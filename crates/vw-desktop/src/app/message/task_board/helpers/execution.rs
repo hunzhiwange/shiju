@@ -40,16 +40,10 @@ async fn resolve_task_board_project_id_with_client(
     client: &vw_gateway_client::GatewayClient,
     project_path: &str,
 ) -> Result<vw_api_transport::ProjectId, String> {
-    let response = gateway_project::GatewayProjectClient::new(client.transport().clone())
-        .project_resolve(
-            client.endpoint().tenant_scope(),
-            &vw_api_project::ResolveProjectRequest {
-                directory: project_path.to_string(),
-                create_if_missing: false,
-            },
-        )
-        .await?;
-    Ok(response.project.id)
+    gateway_project::GatewayProjectClient::new(client.transport().clone())
+        .git_resolve_existing(client.endpoint().tenant_scope(), project_path, None)
+        .await
+        .map(|checkout| checkout.project_id)
 }
 
 pub(crate) async fn resolve_task_board_scheduler_scope(
@@ -103,12 +97,12 @@ pub(crate) fn sync_agent_scheduler_logs_for_project_path(
     iced::Task::perform(
         load_agent_scheduler_logs_for_project_path(project_path, task_id),
         move |result| {
-            crate::app::Message::TaskBoard(TaskBoardMessage::AgentSchedulerLogsLoaded {
+            crate::app::Message::TaskBoard(Box::new(TaskBoardMessage::AgentSchedulerLogsLoaded {
                 project_path: result_project_path.clone(),
                 generation,
                 requested_task_id: Some(requested_task_id.clone()),
                 result,
-            })
+            }))
         },
     )
 }
@@ -135,12 +129,12 @@ pub(crate) fn sync_agent_scheduler_logs(
     iced::Task::perform(
         async move { load_agent_scheduler_logs(project_id, task_id).await },
         move |result| {
-            crate::app::Message::TaskBoard(TaskBoardMessage::AgentSchedulerLogsLoaded {
+            crate::app::Message::TaskBoard(Box::new(TaskBoardMessage::AgentSchedulerLogsLoaded {
                 project_path: result_project_path.clone(),
                 generation,
                 requested_task_id: None,
                 result,
-            })
+            }))
         },
     )
 }
@@ -151,10 +145,10 @@ pub(crate) fn schedule_agent_scheduler_command_in_flight_status_sync(
 ) -> iced::Task<crate::app::Message> {
     crate::app::message::after(
         std::time::Duration::from_secs(AGENT_SCHEDULER_COMMAND_IN_FLIGHT_SYNC_DELAY_SECS),
-        crate::app::Message::TaskBoard(TaskBoardMessage::AgentSchedulerCommandInFlightStatusTick {
+        crate::app::Message::TaskBoard(Box::new(TaskBoardMessage::AgentSchedulerCommandInFlightStatusTick {
             project_path,
             task_id,
-        }),
+        })),
     )
 }
 
@@ -166,11 +160,11 @@ pub(crate) fn sync_task_board_gateway_snapshot(
     iced::Task::perform(
         async move { load_task_board_snapshot(&project_path).await },
         move |result| {
-            crate::app::Message::TaskBoard(TaskBoardMessage::AgentSchedulerStatusLoaded {
+            crate::app::Message::TaskBoard(Box::new(TaskBoardMessage::AgentSchedulerStatusLoaded {
                 project_path: result_project_path.clone(),
                 generation,
                 result,
-            })
+            }))
         },
     )
 }
@@ -291,11 +285,11 @@ pub(crate) fn send_agent_scheduler_command(
                 .await
         },
         move |result| {
-            crate::app::Message::TaskBoard(TaskBoardMessage::AgentSchedulerStatusLoaded {
+            crate::app::Message::TaskBoard(Box::new(TaskBoardMessage::AgentSchedulerStatusLoaded {
                 project_path: result_project_path.clone(),
                 generation,
                 result,
-            })
+            }))
         },
     )
 }
@@ -386,10 +380,10 @@ pub(crate) fn schedule_worktree_pool_maintenance(
             })
         },
         move |result| {
-            Message::TaskBoard(TaskBoardMessage::WorktreePoolMaintained {
+            Message::TaskBoard(Box::new(TaskBoardMessage::WorktreePoolMaintained {
                 project_path: result_project_path.clone(),
                 result,
-            })
+            }))
         },
     )
 }
@@ -400,7 +394,7 @@ pub(crate) fn maybe_schedule_worktree_snapshot_refresh(
 ) -> iced::Task<crate::app::Message> {
     use crate::app::Message;
 
-    let project_path = app.navigation_tabs.project_path.clone();
+    let project_path = app.resource_tabs.boards.project(&app.navigation_tabs).clone();
     if !snapshot_state(app).request(project_path.as_deref(), force, now_ms()) {
         return iced::Task::none();
     }
@@ -421,10 +415,10 @@ pub(crate) fn maybe_schedule_worktree_snapshot_refresh(
             Ok(Some(worktree_snapshot_from_gateway(snapshot)))
         },
         move |result| {
-            Message::TaskBoard(TaskBoardMessage::WorktreeSnapshotLoaded {
+            Message::TaskBoard(Box::new(TaskBoardMessage::WorktreeSnapshotLoaded {
                 project_path: result_project_path.clone(),
                 result,
-            })
+            }))
         },
     )
 }
@@ -440,7 +434,7 @@ pub(crate) fn recycle_assigned_task_worktree_for_removal(
     app: &crate::app::App,
     task_id: &str,
 ) -> iced::Task<crate::app::Message> {
-    let Some(project_path) = &app.navigation_tabs.project_path else {
+    let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs) else {
         return iced::Task::none();
     };
     recycle_worktree_for_project_removal(project_path, task_id)
@@ -456,11 +450,11 @@ fn recycle_worktree_for_project_removal(
     iced::Task::perform(
         recycle_task_worktree_via_gateway(path, task_id.clone(), None),
         move |(task_id, result)| {
-            crate::app::Message::TaskBoard(TaskBoardMessage::TaskRemovalWorktreeRecycled {
+            crate::app::Message::TaskBoard(Box::new(TaskBoardMessage::TaskRemovalWorktreeRecycled {
                 project_path: result_project_path.clone(),
                 task_id,
                 result,
-            })
+            }))
         },
     )
 }
@@ -469,7 +463,7 @@ pub(crate) fn recycle_assigned_task_worktrees_for_removal(
     app: &crate::app::App,
     task_ids: &[String],
 ) -> iced::Task<crate::app::Message> {
-    let Some(project_path) = &app.navigation_tabs.project_path else {
+    let Some(project_path) = app.resource_tabs.boards.project(&app.navigation_tabs) else {
         return iced::Task::none();
     };
     recycle_worktrees_for_project_removal(project_path, task_ids)

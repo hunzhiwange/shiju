@@ -17,7 +17,7 @@ fn new_draft() -> App {
     app
 }
 fn editor(app: &mut App, action: text_editor::Action) {
-    let _ = app.update(Message::Chat(ChatMessage::InputEditorAction(action)));
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::InputEditorAction(action))));
 }
 #[cfg(target_os = "macos")]
 #[test]
@@ -26,7 +26,7 @@ fn voice_task_07_new_draft_start_preserves_keyboard_editor_without_creating_sess
     editor(&mut app, text_editor::Action::Edit(text_editor::Edit::Insert('前')));
     editor(&mut app, text_editor::Action::Edit(text_editor::Edit::Insert('后')));
     editor(&mut app, text_editor::Action::Move(text_editor::Motion::Left));
-    let task = app.update(Message::Voice(Event::Start));
+    let task = app.update(Message::Voice(Box::new(Event::Start)));
     assert_eq!(
         app.voice.draft.phase,
         Phase::Recording,
@@ -41,7 +41,7 @@ fn voice_task_07_new_draft_start_preserves_keyboard_editor_without_creating_sess
 }
 
 fn recognize(app: &mut App) -> u64 {
-    let task = app.update(Message::Voice(Event::Start));
+    let task = app.update(Message::Voice(Box::new(Event::Start)));
     assert_eq!(app.voice.draft.phase, Phase::Recording);
     drop(task);
     let generation = app.voice.draft.generation;
@@ -49,7 +49,7 @@ fn recognize(app: &mut App) -> u64 {
     generation
 }
 fn complete(app: &mut App, generation: u64, text: &str) {
-    let _ = app.update(Message::Voice(Event::Completed(generation, Ok(text.into()))));
+    let _ = app.update(Message::Voice(Box::new(Event::Completed(generation, Ok(text.into())))));
 }
 fn keyboard(app: &mut App, text: &str) {
     for c in text.chars() {
@@ -76,7 +76,7 @@ fn voice_task_07_new_draft_first_send_uses_original_session_creation_chain() {
     let generation = recognize(&mut app);
     complete(&mut app, generation, "首条听写");
     assert!(app.session_state.active_session_id.is_none());
-    let task = app.update(Message::Chat(ChatMessage::SendPressed));
+    let task = app.update(Message::Chat(Box::new(ChatMessage::SendPressed)));
     assert!(app.session_state.active_session_id.is_some());
     assert!(iced_runtime::task::into_stream(task).is_some());
     assert_eq!(app.chat_view.chat[0].role, crate::app::models::ChatRole::User);
@@ -91,7 +91,7 @@ fn voice_task_07_new_draft_first_send_invalidates_inflight_dictation() {
     keyboard(&mut app, "键盘首条");
     let generation = recognize(&mut app);
     let token = app.voice.native_cancel.clone().unwrap();
-    let _ = app.update(Message::Chat(ChatMessage::SendPressed));
+    let _ = app.update(Message::Chat(Box::new(ChatMessage::SendPressed)));
     assert!(app.session_state.active_session_id.is_some());
     assert!(token.is_cancelled());
     complete(&mut app, generation, "迟到识别");
@@ -106,7 +106,7 @@ fn voice_task_07_new_draft_cancel_rejects_late_recognition() {
     keyboard(&mut app, "键盘草稿");
     let generation = recognize(&mut app);
     let token = app.voice.native_cancel.clone().unwrap();
-    let _ = app.update(Message::Voice(Event::Cancel));
+    let _ = app.update(Message::Voice(Box::new(Event::Cancel)));
     assert!(token.is_cancelled());
     complete(&mut app, generation, "迟到");
     assert_eq!(app.current_session_runtime_ref().unwrap().input_editor.text(), "键盘草稿");
@@ -122,7 +122,7 @@ fn voice_task_07_new_draft_edit_then_undo_requires_explicit_apply() {
     complete(&mut app, generation, "识别");
     assert_eq!(app.current_session_runtime_ref().unwrap().input_editor.text(), "原稿");
     assert_eq!(app.voice.draft.pending.as_deref(), Some("识别"));
-    let _ = app.update(Message::Voice(Event::Apply));
+    let _ = app.update(Message::Voice(Box::new(Event::Apply)));
     assert_eq!(app.current_session_runtime_ref().unwrap().input_editor.text(), "原稿识别");
     assert_eq!(app.session_state.input_editor.text(), "原稿识别");
     assert!(app.session_state.active_session_id.is_none());
@@ -133,12 +133,12 @@ fn voice_task_07_new_draft_reopen_same_project_rejects_old_generation() {
     let generation = recognize(&mut app);
     let original = scope(&app).unwrap();
     let token = app.voice.native_cancel.clone().unwrap();
-    let _ = app.update(Message::Project(
+    let _ = app.update(Message::Project(Box::new(
         crate::app::message::project::ProjectMessage::ProjectCreateSessionPicked {
             project_path: "/voice-new-draft".into(),
             directory: "/voice-new-draft".into(),
         },
-    ));
+    )));
     assert!(app.session_state.active_session_id.is_none());
     assert!(original != scope(&app).unwrap());
     assert!(token.is_cancelled());
@@ -156,12 +156,12 @@ fn voice_task_07_new_draft_session_navigation_cancels_before_async_history_load(
     keyboard(&mut app, "原稿");
     let generation = recognize(&mut app);
     let token = app.voice.native_cancel.clone().unwrap();
-    let _ = app.update(Message::Project(
+    let _ = app.update(Message::Project(Box::new(
         crate::app::message::project::ProjectMessage::OpenProjectSessionPressed(
             "/voice-new-draft".into(),
             "existing-session".into(),
         ),
-    ));
+    )));
     assert!(token.is_cancelled());
     complete(&mut app, generation, "迟到");
     assert_eq!(app.current_session_runtime_ref().unwrap().input_editor.text(), "原稿");
@@ -172,11 +172,11 @@ fn voice_task_07_new_draft_project_switch_cancels_and_preserves_current_editor()
     let mut app = new_draft();
     let generation = recognize(&mut app);
     let token = app.voice.native_cancel.clone().unwrap();
-    let _ = app.update(Message::Project(
+    let _ = app.update(Message::Project(Box::new(
         crate::app::message::project::ProjectMessage::OpenRecentPressed(
             "/another-voice-project".into(),
         ),
-    ));
+    )));
     assert!(token.is_cancelled());
     let current = app.current_session_runtime_mut().input_editor.text();
     complete(&mut app, generation, "迟到");

@@ -10,7 +10,7 @@ use vw_gateway_client::GatewayClient;
 pub use desktop_voice_ui::components::voice_chat::Stage;
 pub use desktop_voice_ui::message::voice_local_chat::{State, Stop, Event};
 fn message(event: Event) -> Message {
-    Message::Voice(VoiceEvent::Local(event))
+    Message::Voice(Box::new(VoiceEvent::Local(event)))
 }
 fn ready_to_send(app: &App) -> Result<(), &'static str> {
     use desktop_voice_ui::message::voice_local_chat::{Readiness, ready};
@@ -203,9 +203,8 @@ fn send_request(app: &mut App, input: String, caption: String) -> Task<Message> 
             let stream_id = app.session_state.agent_stream_id;
             return Task::perform(
                 async move {
-                    crate::app::message::project::helpers::resolve_gateway_project(&path)
+                    crate::app::message::project::helpers::resolve_gateway_project_id(&path)
                         .await
-                        .map(|project| project.id.0)
                 },
                 move |result| message(Event::DraftProjectResolved(
                     call, round, stream_id, input.clone(), result,

@@ -16,7 +16,7 @@ fn owner(app: &App) -> Option<Owner> {
 }
 
 fn dispatch(app: &mut App, outcome: Outcome) -> Task<Message> {
-    let wrap = |event| Message::Voice(Event::Screen(event));
+    let wrap = |event| Message::Voice(Box::new(Event::Screen(event)));
     match outcome {
         Outcome::None => Task::none(),
         Outcome::Error(error) => super::feedback(app, crate::app::state::ToastKind::Error, error),

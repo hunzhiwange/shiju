@@ -115,7 +115,7 @@ pub(crate) fn update(app: &mut App, event: WorktreeSettingsMessage) -> Task<Mess
         return Task::perform(
             async move { desktop_settings_workspace::worktrees::save_policy(&client?, policy).await },
             move |result| {
-                Message::ProjectWorktrees(Saved { identity: current.clone(), generation, result })
+                Message::ProjectWorktrees(Box::new(Saved { identity: current.clone(), generation, result }))
             },
         );
     }
@@ -123,7 +123,7 @@ pub(crate) fn update(app: &mut App, event: WorktreeSettingsMessage) -> Task<Mess
         return Task::perform(
             async move { desktop_settings_workspace::worktrees::load_policy(&client?).await },
             move |result| {
-                Message::ProjectWorktrees(Loaded { identity: current.clone(), generation, result })
+                Message::ProjectWorktrees(Box::new(Loaded { identity: current.clone(), generation, result }))
             },
         );
     }

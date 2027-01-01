@@ -81,17 +81,17 @@ fn dismiss_preview_transient_ui_clears_git_file_menu() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn refresh_git_panel_data_task_emits_all_refresh_messages() {
+async fn refresh_git_panel_data_skips_worktree_enumeration() {
     let messages = collect_task_messages(controller::refresh_task().map(Message::Git)).await;
 
-    assert_eq!(messages.len(), 4);
+    assert_eq!(messages.len(), 3);
     assert!(
         messages
             .iter()
             .any(|message| matches!(message, Message::Git(GitMessage::RefreshRepository)))
     );
     assert!(
-        messages
+        !messages
             .iter()
             .any(|message| matches!(message, Message::Git(GitMessage::RefreshWorktreeOptions)))
     );

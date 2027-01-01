@@ -104,7 +104,7 @@ fn business_skill_version_actions_use_server_upgrade_flag_and_immutable_version_
         direction: SkillVersionDirection::Upgrade,
     };
 
-    let task = app.update(Message::SkillHub(SkillHubMessage::ChangeSkillVersion(target.clone())));
+    let task = app.update(Message::SkillHub(Box::new(SkillHubMessage::ChangeSkillVersion(target.clone()))));
     assert_eq!(task.units(), 1);
     let active = app.expert_hub.action.as_ref().expect("version action should be busy");
     assert_eq!(active.skill_id, 7);
@@ -112,18 +112,18 @@ fn business_skill_version_actions_use_server_upgrade_flag_and_immutable_version_
     let generation = active.generation;
 
     let duplicate =
-        app.update(Message::SkillHub(SkillHubMessage::ChangeSkillVersion(target.clone())));
+        app.update(Message::SkillHub(Box::new(SkillHubMessage::ChangeSkillVersion(target.clone()))));
     assert_eq!(duplicate.units(), 0);
     assert_eq!(app.expert_hub.action.as_ref().unwrap().generation, generation);
 
     let account_id = app.expert_hub.account_id.clone().unwrap();
-    let sync = app.update(Message::SkillHub(SkillHubMessage::SkillActionFinished {
+    let sync = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillActionFinished {
         generation,
         account_id: account_id.clone(),
         skill_id: 7,
         action: SkillActionKind::Version(target),
         result: Ok(()),
-    }));
+    })));
     assert_eq!(sync.units(), 2, "progress toast plus cache sync");
     assert!(app.expert_hub.action.is_none());
     assert_eq!(app.toast_state.active_toast.as_ref().map(|toast| toast.kind), Some(ToastKind::Info));
@@ -133,12 +133,12 @@ fn business_skill_version_actions_use_server_upgrade_flag_and_immutable_version_
         }
         ref state => panic!("unexpected cache sync state: {state:?}"),
     };
-    let refresh = app.update(Message::SkillHub(SkillHubMessage::SkillCacheSyncFinished {
+    let refresh = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillCacheSyncFinished {
         generation: cache_sync_generation,
         account_id,
         skill_id: 7,
         result: Ok(SkillCacheSyncReport { fetch_exit_code: 0, rebuild_exit_code: 0 }),
-    }));
+    })));
     assert!(refresh.units() >= 4, "toast plus three scoped refreshes");
     assert_eq!(app.toast_state.active_toast.as_ref().map(|toast| toast.kind), Some(ToastKind::Success));
     assert!(matches!(app.expert_hub.marketplace, LoadState::Loading { .. }));
@@ -170,32 +170,32 @@ fn business_skill_version_actions_ignore_late_results_and_preserve_loaded_state_
     let second =
         SkillVersionAction { version_id: 42, target_version: "1.2.0".to_string(), ..first.clone() };
 
-    let _ = app.update(Message::SkillHub(SkillHubMessage::ChangeSkillVersion(first.clone())));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::ChangeSkillVersion(first.clone()))));
     let stale_generation = app.expert_hub.action.as_ref().unwrap().generation;
     app.expert_hub.action = None;
-    let _ = app.update(Message::SkillHub(SkillHubMessage::ChangeSkillVersion(second.clone())));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::ChangeSkillVersion(second.clone()))));
     let current_generation = app.expert_hub.action.as_ref().unwrap().generation;
     let account_id = app.expert_hub.account_id.clone().unwrap();
 
-    let stale = app.update(Message::SkillHub(SkillHubMessage::SkillActionFinished {
+    let stale = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillActionFinished {
         generation: stale_generation,
         account_id: account_id.clone(),
         skill_id: 7,
         action: SkillActionKind::Version(first),
         result: Ok(()),
-    }));
+    })));
     assert_eq!(stale.units(), 0);
     assert_eq!(app.expert_hub.action.as_ref().unwrap().generation, current_generation);
     assert!(matches!(app.expert_hub.marketplace, LoadState::Loaded(_)));
     assert!(matches!(app.expert_hub.installed, LoadState::Loaded(_)));
 
-    let failed = app.update(Message::SkillHub(SkillHubMessage::SkillActionFinished {
+    let failed = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillActionFinished {
         generation: current_generation,
         account_id,
         skill_id: 7,
         action: SkillActionKind::Version(second),
         result: Err("fixture failure".into()),
-    }));
+    })));
     assert_eq!(failed.units(), 1);
     assert!(app.expert_hub.action.is_none());
     assert_eq!(app.toast_state.active_toast.as_ref().map(|toast| toast.kind), Some(ToastKind::Error));
@@ -221,17 +221,17 @@ fn version_switch_preserves_server_success_when_cache_sync_fails() {
         target_version: "1.2.0".to_string(),
         direction: SkillVersionDirection::Upgrade,
     };
-    let _ = app.update(Message::SkillHub(SkillHubMessage::ChangeSkillVersion(target.clone())));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::ChangeSkillVersion(target.clone()))));
     let action_generation = app.expert_hub.action.as_ref().unwrap().generation;
     let account_id = app.expert_hub.account_id.clone().unwrap();
 
-    let sync = app.update(Message::SkillHub(SkillHubMessage::SkillActionFinished {
+    let sync = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillActionFinished {
         generation: action_generation,
         account_id: account_id.clone(),
         skill_id: 7,
         action: SkillActionKind::Version(target),
         result: Ok(()),
-    }));
+    })));
     assert_eq!(sync.units(), 2, "progress toast plus cache sync");
     assert!(app.expert_hub.action.is_none());
     let (sync_generation, sync_skill_id) = match app.expert_hub.cache_sync {
@@ -240,12 +240,12 @@ fn version_switch_preserves_server_success_when_cache_sync_fails() {
     };
     assert_eq!(sync_skill_id, 7);
 
-    let warning = app.update(Message::SkillHub(SkillHubMessage::SkillCacheSyncFinished {
+    let warning = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillCacheSyncFinished {
         generation: sync_generation,
         account_id,
         skill_id: 7,
         result: Err("fixture cache failure".into()),
-    }));
+    })));
     assert_eq!(warning.units(), 1);
     assert_eq!(app.expert_hub.cache_sync.pending_retry_skill_id(), Some(7));
     assert_eq!(app.toast_state.active_toast.as_ref().map(|toast| toast.kind), Some(ToastKind::Warning));
@@ -253,7 +253,7 @@ fn version_switch_preserves_server_success_when_cache_sync_fails() {
     assert!(matches!(app.expert_hub.marketplace, LoadState::Loaded(_)));
     assert!(matches!(app.expert_hub.installed, LoadState::Loaded(_)));
 
-    let retry = app.update(Message::SkillHub(SkillHubMessage::RetrySkillCacheSync));
+    let retry = app.update(Message::SkillHub(Box::new(SkillHubMessage::RetrySkillCacheSync)));
     assert_eq!(retry.units(), 2);
     assert!(matches!(app.expert_hub.cache_sync, SkillCacheSyncState::Syncing { skill_id: 7, .. }));
 }
@@ -266,10 +266,10 @@ fn expert_hub_navigation_follows_project_add_and_reuses_single_tab() {
     );
 
     let (mut app, _) = App::new();
-    let _ = app.update(Message::SkillHub(SkillHubMessage::Open));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::Open)));
     let _ =
-        app.update(Message::SkillHub(SkillHubMessage::SelectSection(ExpertHubSection::Connectors)));
-    let _ = app.update(Message::SkillHub(SkillHubMessage::Open));
+        app.update(Message::SkillHub(Box::new(SkillHubMessage::SelectSection(ExpertHubSection::Connectors))));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::Open)));
 
     let tabs = app.navigation_tabs.open_tabs.iter().filter(|tab| tab.id == "expert_hub").collect::<Vec<_>>();
     assert_eq!(tabs.len(), 1);
@@ -284,10 +284,10 @@ fn expert_hub_navigation_follows_project_add_and_reuses_single_tab() {
 fn assert_skill_hub_routes_tabs_search_pages_and_account_changes() {
     let (mut app, _) = App::new();
 
-    let _task = app.update(Message::SkillHub(SkillHubMessage::Open));
+    let _task = app.update(Message::SkillHub(Box::new(SkillHubMessage::Open)));
     assert_eq!(app.expert_hub.section, ExpertHubSection::Skills);
     assert!(matches!(app.expert_hub.marketplace, LoadState::Idle));
-    let _task = app.update(Message::SkillHub(SkillHubMessage::OpenShijuSkills));
+    let _task = app.update(Message::SkillHub(Box::new(SkillHubMessage::OpenShijuSkills)));
     assert_eq!(app.navigation_tabs.screen, Screen::ShijuSkills);
     assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some("shiju_skills"));
     let tabs = app.navigation_tabs.open_tabs.iter().filter(|tab| tab.id == "shiju_skills").collect::<Vec<_>>();
@@ -298,24 +298,24 @@ fn assert_skill_hub_routes_tabs_search_pages_and_account_changes() {
     assert_eq!(app.expert_hub.request_generation, 0);
 
     app.account.replace_repository(repository_with_account("account-secret", "company-1"));
-    let _task = app.update(Message::SkillHub(SkillHubMessage::Retry));
+    let _task = app.update(Message::SkillHub(Box::new(SkillHubMessage::Retry)));
     let marketplace_generation = app.expert_hub.request_generation;
     assert!(matches!(
         app.expert_hub.marketplace,
         LoadState::Loading { generation } if generation == marketplace_generation
     ));
 
-    let _task = app.update(Message::SkillHub(SkillHubMessage::SearchDraftChanged(
+    let _task = app.update(Message::SkillHub(Box::new(SkillHubMessage::SearchDraftChanged(
         "  视觉 & 分析  ".to_string(),
-    )));
+    ))));
     assert_eq!(app.expert_hub.request_generation, marketplace_generation);
-    let _task = app.update(Message::SkillHub(SkillHubMessage::SearchSubmitted));
+    let _task = app.update(Message::SkillHub(Box::new(SkillHubMessage::SearchSubmitted)));
     assert_eq!(app.expert_hub.submitted_search, "视觉 & 分析");
 
     for tab in [SkillTab::Installed, SkillTab::System, SkillTab::Mine] {
         let previous_generation = app.expert_hub.request_generation;
         let previous_installed_generation = app.expert_hub.installed_request_generation;
-        let _task = app.update(Message::SkillHub(SkillHubMessage::SelectSkillTab(tab)));
+        let _task = app.update(Message::SkillHub(Box::new(SkillHubMessage::SelectSkillTab(tab))));
         match tab {
             SkillTab::Installed => {
                 assert_eq!(app.expert_hub.request_generation, previous_generation);
@@ -336,27 +336,27 @@ fn assert_skill_hub_routes_tabs_search_pages_and_account_changes() {
         }
     }
 
-    let _task = app.update(Message::SkillHub(SkillHubMessage::PreviousPage));
+    let _task = app.update(Message::SkillHub(Box::new(SkillHubMessage::PreviousPage)));
     assert_eq!(app.expert_hub.mine_page, 1);
     let generation_at_first_page = app.expert_hub.request_generation;
-    let _task = app.update(Message::SkillHub(SkillHubMessage::NextPage));
+    let _task = app.update(Message::SkillHub(Box::new(SkillHubMessage::NextPage)));
     assert_eq!(app.expert_hub.mine_page, 2);
     assert!(app.expert_hub.request_generation > generation_at_first_page);
 
     let current_generation = app.expert_hub.request_generation;
     let account_id = app.expert_hub.account_id.clone().unwrap();
-    let _task = app.update(Message::SkillHub(SkillHubMessage::MineLoaded {
+    let _task = app.update(Message::SkillHub(Box::new(SkillHubMessage::MineLoaded {
         generation: current_generation.wrapping_sub(1),
         account_id: account_id.clone(),
         result: Ok(Page { items: Vec::new(), page: 99, page_size: 20, total: 0 }),
-    }));
+    })));
     assert!(matches!(app.expert_hub.mine, LoadState::Loading { .. }));
 
-    let _task = app.update(Message::SkillHub(SkillHubMessage::MineLoaded {
+    let _task = app.update(Message::SkillHub(Box::new(SkillHubMessage::MineLoaded {
         generation: current_generation,
         account_id,
         result: Ok(Page { items: Vec::new(), page: 2, page_size: 20, total: 0 }),
-    }));
+    })));
     assert!(matches!(app.expert_hub.mine, LoadState::Loaded(Page { page: 2, .. })));
 }
 
@@ -463,54 +463,54 @@ fn skill_detail_install_uninstall_and_download_complete_user_flow() {
         has_more: false,
     });
 
-    let _detail_tasks = app.update(Message::SkillHub(SkillHubMessage::OpenSkillDetail(7)));
+    let _detail_tasks = app.update(Message::SkillHub(Box::new(SkillHubMessage::OpenSkillDetail(7))));
     let detail = app.expert_hub.detail.as_ref().expect("detail should open");
     let detail_generation = detail.generation;
     let account_id = app.expert_hub.account_id.clone().unwrap();
     assert!(matches!(detail.detail, LoadState::Loading { .. }));
     assert!(matches!(detail.versions, LoadState::Loading { .. }));
 
-    let _ = app.update(Message::SkillHub(SkillHubMessage::SkillDetailLoaded {
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillDetailLoaded {
         generation: detail_generation,
         account_id: account_id.clone(),
         skill_id: 7,
         result: Ok(skill_detail(7)),
-    }));
+    })));
     let versions = vec![skill_version(7)];
-    let _ = app.update(Message::SkillHub(SkillHubMessage::SkillVersionsLoaded {
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillVersionsLoaded {
         generation: detail_generation,
         account_id: account_id.clone(),
         skill_id: 7,
         result: Ok(versions),
-    }));
+    })));
     let detail = app.expert_hub.detail.as_ref().unwrap();
     assert!(matches!(detail.detail, LoadState::Loaded(_)));
     assert!(matches!(detail.versions, LoadState::Loaded(_)));
 
-    let _first_install = app.update(Message::SkillHub(SkillHubMessage::InstallSkill(7)));
+    let _first_install = app.update(Message::SkillHub(Box::new(SkillHubMessage::InstallSkill(7))));
     let action_generation = app.expert_hub.action.as_ref().unwrap().generation;
-    let _duplicate_install = app.update(Message::SkillHub(SkillHubMessage::InstallSkill(7)));
+    let _duplicate_install = app.update(Message::SkillHub(Box::new(SkillHubMessage::InstallSkill(7))));
     assert_eq!(app.expert_hub.action.as_ref().unwrap().generation, action_generation);
 
-    let _refresh = app.update(Message::SkillHub(SkillHubMessage::SkillActionFinished {
+    let _refresh = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillActionFinished {
         generation: action_generation,
         account_id: account_id.clone(),
         skill_id: 7,
         action: SkillActionKind::Install,
         result: Ok(()),
-    }));
+    })));
     assert!(app.expert_hub.action.is_none());
     assert_eq!(app.toast_state.active_toast.as_ref().map(|toast| toast.kind), Some(ToastKind::Info));
     let cache_sync_generation = match app.expert_hub.cache_sync {
         SkillCacheSyncState::Syncing { generation, skill_id: 7, .. } => generation,
         ref state => panic!("unexpected cache sync state: {state:?}"),
     };
-    let _ = app.update(Message::SkillHub(SkillHubMessage::SkillCacheSyncFinished {
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillCacheSyncFinished {
         generation: cache_sync_generation,
         account_id: account_id.clone(),
         skill_id: 7,
         result: Ok(SkillCacheSyncReport { fetch_exit_code: 0, rebuild_exit_code: 0 }),
-    }));
+    })));
     assert_eq!(app.toast_state.active_toast.as_ref().map(|toast| toast.kind), Some(ToastKind::Success));
     assert!(matches!(app.expert_hub.marketplace, LoadState::Loading { .. }));
 
@@ -519,15 +519,15 @@ fn skill_detail_install_uninstall_and_download_complete_user_flow() {
         next_cursor: None,
         has_more: false,
     });
-    let _ = app.update(Message::SkillHub(SkillHubMessage::UninstallSkill(7)));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::UninstallSkill(7))));
     let uninstall_generation = app.expert_hub.action.as_ref().unwrap().generation;
-    let _ = app.update(Message::SkillHub(SkillHubMessage::SkillActionFinished {
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::SkillActionFinished {
         generation: uninstall_generation,
         account_id,
         skill_id: 7,
         action: SkillActionKind::Uninstall,
         result: Err("fixture failure".into()),
-    }));
+    })));
     assert!(matches!(app.expert_hub.marketplace, LoadState::Loaded(_)));
     assert_eq!(app.toast_state.active_toast.as_ref().map(|toast| toast.kind), Some(ToastKind::Error));
 
@@ -552,7 +552,7 @@ fn install_guide_routes_current_package_copy_download_and_direct_install() {
     app.account.replace_repository(repository_with_account("account-secret", "company-1"));
     app.account.menu_open = true;
 
-    let _load = app.update(Message::SkillHub(SkillHubMessage::OpenInstallGuide));
+    let _load = app.update(Message::SkillHub(Box::new(SkillHubMessage::OpenInstallGuide)));
 
     assert!(!app.account.menu_open);
     assert_eq!(app.navigation_tabs.screen, Screen::ShijuSkills);
@@ -566,12 +566,12 @@ fn install_guide_routes_current_package_copy_download_and_direct_install() {
         LoadState::Loading { generation: active } if active == generation
     ));
     let account_id = app.expert_hub.account_id.clone().unwrap();
-    let _ = app.update(Message::SkillHub(SkillHubMessage::AgentPackageLoaded {
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::AgentPackageLoaded {
         generation,
         account_id: account_id.clone(),
         copy_after_load: false,
         result: Ok(shiju_release()),
-    }));
+    })));
     assert!(matches!(app.expert_hub.install_guide.agent_package, LoadState::Loaded(_)));
     let install_text = agent_install_text(
         crate::app::i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
@@ -588,7 +588,7 @@ fn install_guide_routes_current_package_copy_download_and_direct_install() {
     .unwrap();
     assert_eq!(opened.len(), 1);
 
-    let _direct = app.update(Message::SkillHub(SkillHubMessage::DirectInstallShiju));
+    let _direct = app.update(Message::SkillHub(Box::new(SkillHubMessage::DirectInstallShiju)));
     assert!(matches!(
         app.expert_hub.install_guide.direct_install,
         ShijuDirectInstallState::Fetching { .. }
@@ -601,9 +601,9 @@ fn project_scope_requires_open_project() {
     app.expert_hub.install_guide.open = true;
     app.workspace_state.recent_projects.clear();
 
-    let _ = app.update(Message::SkillHub(SkillHubMessage::SelectShijuInstallScope(
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::SelectShijuInstallScope(
         SkillInstallScope::Project,
-    )));
+    ))));
 
     assert_eq!(app.expert_hub.install_guide.install_scope, SkillInstallScope::Global);
     let error = app.toast_state.active_toast.as_ref().expect("missing project should show an error");
@@ -612,9 +612,9 @@ fn project_scope_requires_open_project() {
 
     let project = tempfile::tempdir().expect("project fixture");
     app.navigation_tabs.project_path = Some(project.path().to_string_lossy().into_owned());
-    let _ = app.update(Message::SkillHub(SkillHubMessage::SelectShijuInstallScope(
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::SelectShijuInstallScope(
         SkillInstallScope::Project,
-    )));
+    ))));
 
     assert_eq!(app.expert_hub.install_guide.install_scope, SkillInstallScope::Project);
 }
@@ -626,15 +626,15 @@ fn project_scope_uses_selected_install_project_and_can_switch_projects() {
     app.workspace_state.recent_projects = vec!["/repo/first".to_string(), "/repo/second".to_string()];
     app.expert_hub.install_guide.selected_project_path = Some("/repo/first".to_string());
 
-    let _ = app.update(Message::SkillHub(SkillHubMessage::SelectShijuInstallScope(
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::SelectShijuInstallScope(
         SkillInstallScope::Project,
-    )));
+    ))));
     assert_eq!(app.expert_hub.install_guide.install_scope, SkillInstallScope::Project);
 
     let previous_generation = app.expert_hub.install_guide.installation_generation;
-    let _ = app.update(Message::SkillHub(SkillHubMessage::SelectShijuInstallProject(
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::SelectShijuInstallProject(
         "/repo/second".to_string(),
-    )));
+    ))));
 
     assert_eq!(app.expert_hub.install_guide.selected_project_path.as_deref(), Some("/repo/second"));
     assert!(app.expert_hub.install_guide.installation_generation > previous_generation);
@@ -653,20 +653,20 @@ fn manual_shiju_key_sync_requires_active_account() {
     app.expert_hub.install_guide.open = true;
     app.expert_hub.install_guide.set_installations(installations);
 
-    let _ = app.update(Message::SkillHub(SkillHubMessage::SyncShijuKey));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::SyncShijuKey)));
 
     let warning = app.toast_state.active_toast.as_ref().expect("missing account should show a warning");
     assert_eq!(warning.kind, ToastKind::Warning);
     assert!(warning.message.contains("登录识矩账户"));
     assert!(!app.expert_hub.install_guide.login_sync_in_progress);
 
-    let _ = app.update(Message::SkillHub(SkillHubMessage::ShijuKeySyncFinished {
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::ShijuKeySyncFinished {
         generation: 1,
         account_id: "missing".to_string(),
         selections: selections.to_vec(),
         requested_by_user: true,
         result: Err("credential-secret".into()),
-    }));
+    })));
     let warning = app.toast_state.active_toast.as_ref().expect("stale sync result should be ignored");
     assert_eq!(warning.kind, ToastKind::Warning);
     assert!(!warning.message.contains("credential-secret"));
@@ -674,14 +674,14 @@ fn manual_shiju_key_sync_requires_active_account() {
 
     app.account.replace_repository(repository_with_account("account-secret", "company-1"));
     app.toast_state.active_toast = None;
-    let task = app.update(Message::SkillHub(SkillHubMessage::SyncShijuKey));
+    let task = app.update(Message::SkillHub(Box::new(SkillHubMessage::SyncShijuKey)));
     assert_eq!(task.units(), 1);
     assert!(app.toast_state.active_toast.is_none());
     assert!(app.expert_hub.install_guide.login_sync_in_progress);
     let sync = app.expert_hub.install_guide.login_sync.clone().unwrap();
     let account_id = app.account.active_account().unwrap().id().to_string();
 
-    let _ = app.update(Message::SkillHub(SkillHubMessage::ShijuKeySyncFinished {
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::ShijuKeySyncFinished {
         generation: sync.generation,
         account_id,
         selections: sync.selections,
@@ -692,7 +692,7 @@ fn manual_shiju_key_sync_requires_active_account() {
                 outcome: ShijuKeySyncOutcome::Updated,
             }],
         }),
-    }));
+    })));
     assert!(!app.expert_hub.install_guide.login_sync_in_progress);
 }
 
@@ -715,7 +715,7 @@ fn direct_install_success_schedules_key_sync() {
     app.expert_hub.install_guide.direct_install =
         ShijuDirectInstallState::Installing { generation, package_id };
 
-    let task = app.update(Message::SkillHub(SkillHubMessage::ShijuInstallFinished {
+    let task = app.update(Message::SkillHub(Box::new(SkillHubMessage::ShijuInstallFinished {
         generation,
         account_id,
         package_id,
@@ -726,14 +726,14 @@ fn direct_install_success_schedules_key_sync() {
                 version: Some("3.0.3".to_string()),
             }],
         }),
-    }));
+    })));
 
     assert_eq!(task.units(), 2);
     assert!(app.expert_hub.install_guide.is_installed);
     assert_eq!(app.toast_state.active_toast.as_ref().map(|toast| toast.kind), Some(ToastKind::Success));
 
     let sync = app.expert_hub.install_guide.login_sync.clone().unwrap();
-    let _ = app.update(Message::SkillHub(SkillHubMessage::ShijuKeySyncFinished {
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::ShijuKeySyncFinished {
         generation: sync.generation,
         account_id: app.expert_hub.account_id.clone().unwrap(),
         selections: sync.selections,
@@ -744,7 +744,7 @@ fn direct_install_success_schedules_key_sync() {
                 outcome: ShijuKeySyncOutcome::Updated,
             }],
         }),
-    }));
+    })));
     let success = app.toast_state.active_toast.as_ref().expect("sync completion should show success");
     assert_eq!(success.kind, ToastKind::Success);
     assert!(!success.message.contains("account-secret"));
@@ -763,39 +763,39 @@ fn install_guide_uninstall_completion_updates_local_status_and_ignores_stale_res
     app.expert_hub.install_guide.open = true;
     app.expert_hub.install_guide.set_installations(installations);
 
-    let _ = app.update(Message::SkillHub(SkillHubMessage::UninstallShiju));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::UninstallShiju)));
     assert!(app.expert_hub.install_guide.uninstall_confirmation_open);
     assert!(!matches!(
         app.expert_hub.install_guide.direct_install,
         ShijuDirectInstallState::Uninstalling { .. }
     ));
-    let _ = app.update(Message::SkillHub(SkillHubMessage::CancelShijuUninstall));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::CancelShijuUninstall)));
     assert!(!app.expert_hub.install_guide.uninstall_confirmation_open);
 
-    let _ = app.update(Message::SkillHub(SkillHubMessage::UninstallShiju));
-    let _ = app.update(Message::SkillHub(SkillHubMessage::ConfirmShijuUninstall));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::UninstallShiju)));
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::ConfirmShijuUninstall)));
     assert!(!app.expert_hub.install_guide.uninstall_confirmation_open);
     let generation = match app.expert_hub.install_guide.direct_install {
         ShijuDirectInstallState::Uninstalling { generation } => generation,
         ref other => panic!("expected uninstalling state, got {other:?}"),
     };
     let operation_selections = app.expert_hub.install_guide.direct_selections.clone();
-    let _ = app.update(Message::SkillHub(SkillHubMessage::ShijuUninstallFinished {
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::ShijuUninstallFinished {
         generation: generation.wrapping_sub(1),
         selections: operation_selections.clone(),
         result: Ok(ShijuUninstallReport {
             targets: vec![ShijuTargetUninstall { destination: destination.clone(), removed: true }],
         }),
-    }));
+    })));
     assert!(app.expert_hub.install_guide.is_installed);
 
-    let _ = app.update(Message::SkillHub(SkillHubMessage::ShijuUninstallFinished {
+    let _ = app.update(Message::SkillHub(Box::new(SkillHubMessage::ShijuUninstallFinished {
         generation,
         selections: operation_selections,
         result: Ok(ShijuUninstallReport {
             targets: vec![ShijuTargetUninstall { destination, removed: true }],
         }),
-    }));
+    })));
     assert!(!app.expert_hub.install_guide.is_installed);
     assert!(app.expert_hub.install_guide.installed_version.is_none());
     assert!(matches!(app.expert_hub.install_guide.direct_install, ShijuDirectInstallState::Idle));

@@ -5,7 +5,7 @@ use crate::app::{
 };
 use iced::Element;
 fn msg(event: OnboardingEvent) -> Message {
-    Message::Voice(Event::Onboarding(event))
+    Message::Voice(Box::new(Event::Onboarding(event)))
 }
 pub(crate) fn with_onboarding<'a>(
     app: &'a App,

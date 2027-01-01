@@ -7,9 +7,9 @@ pub(crate) fn message(event: Event) -> Message {
             crate::app::components::text_editor_context_menu::text_context_message(effect)
         }
         Event::TextContext(None) => Message::None,
-        event => Message::Settings(crate::app::message::settings::SettingsMessage::AppsCatalog(
+        event => Message::Settings(Box::new(crate::app::message::settings::SettingsMessage::AppsCatalog(
             crate::app::message::settings::AppsCatalogMessage::ExternalSessions(event),
-        )),
+        ))),
     }
 }
 pub(crate) fn view(state: &State, i18n: crate::app::i18n::I18n) -> Element<'_, Message> {

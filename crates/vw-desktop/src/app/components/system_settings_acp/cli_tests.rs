@@ -101,9 +101,10 @@ async fn native_cli_dialog_routes_all_products_to_gateway_host() {
     let mut state = State::default();
     for entry in products {
         let card = domain::event(CardEvent::ManageNativeCli(Some(entry.id)));
-        let Message::Settings(SettingsMessage::AppsCatalog(AppsCatalogMessage::NativeCli(event))) =
-            card
-        else {
+        let Message::Settings(settings) = card else {
+            panic!("missing settings route")
+        };
+        let SettingsMessage::AppsCatalog(AppsCatalogMessage::NativeCli(event)) = *settings else {
             panic!("missing settings route")
         };
         let task = state.handle(event, Some(client.clone()), &mut None, &mut false);

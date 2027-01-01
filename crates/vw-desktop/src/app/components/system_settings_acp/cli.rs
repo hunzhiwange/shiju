@@ -83,7 +83,7 @@ pub(crate) enum Event {
 }
 
 pub(crate) fn message(event: Event) -> Message {
-    Message::Settings(SettingsMessage::AppsCatalog(AppsCatalogMessage::NativeCli(event)))
+    Message::Settings(Box::new(SettingsMessage::AppsCatalog(AppsCatalogMessage::NativeCli(event))))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

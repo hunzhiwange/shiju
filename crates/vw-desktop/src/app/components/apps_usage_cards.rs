@@ -19,7 +19,7 @@ fn map_view(event: desktop_usage::apps_usage_cards::ViewMessage) -> Message {
             super::apps_usage_settings::send(super::apps_usage_settings::Event::Open(app, id))
         }
         desktop_usage::apps_usage_cards::ViewMessage::OpenUrl(url) => {
-            Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url))
+            Message::View(Box::new(crate::app::message::ViewMessage::OpenUrlExternal(url)))
         }
     }
 }

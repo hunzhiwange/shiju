@@ -7,5 +7,5 @@ pub fn build_drag_preview_layer(app: &App) -> iced::Element<'_, Message> {
         cursor_position: app.cursor_position,
         window_size: app.window_size,
     })
-    .map(Message::TaskBoard)
+    .map(|msg| Message::TaskBoard(Box::new(msg)))
 }

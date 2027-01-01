@@ -215,11 +215,10 @@ async fn ui_refresh_34_import_errors_are_visible() {
         let submit = labels(&mut ui, &renderer).bounds(i18n.__("导入任务")).center();
         let messages = click(&mut ui, &mut renderer, submit);
         drop(ui);
-        let [message @ Message::TaskBoard(TaskBoardMessage::ImportTasksSubmitted)] =
-            messages.as_slice()
-        else {
+        let [message @ Message::TaskBoard(board)] = messages.as_slice() else {
             panic!("expected one import submission");
         };
+        assert!(matches!(board.as_ref(), TaskBoardMessage::ImportTasksSubmitted));
         let _ = app.update(message.clone());
         assert!(app.task_board.task_board_create_modal_open);
         assert_eq!(app.task_board.task_board_import_editor.text().trim_end(), content);
@@ -233,8 +232,8 @@ async fn ui_refresh_34_import_errors_are_visible() {
         assert!(feedback.height > 0.0 && feedback.y + feedback.height < submit.y);
         assert!(matches!(
             click(&mut ui, &mut renderer, submit).as_slice(),
-            [Message::TaskBoard(TaskBoardMessage::ImportTasksSubmitted)]
-        ));
+            [Message::TaskBoard(__inner)]
+         if matches!(__inner.as_ref(), TaskBoardMessage::ImportTasksSubmitted)));
         capture(&mut ui, &mut renderer, &Theme::Dark, size, kind, mouse::Cursor::Unavailable);
     }
 }

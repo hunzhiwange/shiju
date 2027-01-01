@@ -1,9 +1,10 @@
 use crate::app::message::TaskBoardMessage;
 use crate::app::state::TaskBoardDetailTab;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 use iced::Length;
 use iced::widget::{responsive, row};
 mod board;
+pub(in crate::app) use board::parked_display;
 mod color_menu;
 pub(in crate::app) mod comment_scroll;
 mod common;
@@ -90,7 +91,7 @@ fn agent_choices(
 fn configure_composer_agent(close: Message) -> Message {
     Message::Batch(vec![
         close,
-        Message::View(crate::app::message::ViewMessage::OpenAgentManagement(None)),
+        Message::View(Box::new(crate::app::message::ViewMessage::OpenAgentManagement(None))),
     ])
 }
 
@@ -130,7 +131,7 @@ fn page(app: &App, width: f32) -> iced::Element<'_, Message> {
                 } else if let Some(task) = full_detail {
                     detail::view(app, task)
                 } else if let Some(project) = app.task_board.work_project.as_ref()
-                    && let Some(path) = app.navigation_tabs.project_path.as_deref()
+                    && let Some(path) = app.board_project().as_deref()
                 {
                     project::view(app, path, project.tab, show_sidebar)
                 } else {
@@ -144,13 +145,13 @@ fn page(app: &App, width: f32) -> iced::Element<'_, Message> {
             drag: Box::new(|| drag::build_drag_preview_layer(app)),
             detail: Box::new(move || detail::execution_sessions::view(app, width)),
             settings: Box::new(|| modals::build_task_settings_modal(app)),
-            context_closed: Message::TaskBoard(TaskBoardMessage::ContextMenuClosed),
-            close_logs: Message::TaskBoard(if show_detail {
+            context_closed: Message::TaskBoard(Box::new(TaskBoardMessage::ContextMenuClosed)),
+            close_logs: Message::TaskBoard(Box::new(if show_detail {
                 TaskBoardMessage::SelectDetailTab(TaskBoardDetailTab::Basic)
             } else {
                 TaskBoardMessage::CloseTaskLogs
-            }),
-            close_settings: Message::TaskBoard(TaskBoardMessage::CloseSettingsModal),
+            })),
+            close_settings: Message::TaskBoard(Box::new(TaskBoardMessage::CloseSettingsModal)),
         },
     )
 }
@@ -159,7 +160,7 @@ pub(in crate::app) fn with_work_log_modal<'a>(
     app: &'a App,
     base: iced::Element<'a, Message>,
 ) -> iced::Element<'a, Message> {
-    if app.navigation_tabs.screen == Screen::TaskBoard
+    if app.task_board_active()
         && !app.navigation_panels.show_system_settings
         && !app.task_board.task_board_create_modal_open
         && !app.task_board.task_board_settings_modal_open
@@ -187,7 +188,7 @@ pub(in crate::app) fn with_create_modal<'a>(
     app: &'a App,
     base: iced::Element<'a, Message>,
 ) -> iced::Element<'a, Message> {
-    if app.navigation_tabs.screen != Screen::TaskBoard
+    if !app.task_board_active()
         || app.navigation_panels.show_system_settings
         || !app.task_board.task_board_create_modal_open
         || app.task_board.task_board_settings_modal_open

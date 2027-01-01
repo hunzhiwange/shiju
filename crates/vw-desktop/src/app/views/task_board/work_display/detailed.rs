@@ -22,20 +22,28 @@ const MIN_DETAIL_WIDTH: f32 = 334.0;
 
 pub(in crate::app::views::task_board) fn view<'a>(
     app: &'a App,
+    board: &'a desktop_task_board::state::State,
+    project: &'a str,
+    focused: bool,
     projects: Vec<(&'a str, String, Vec<&'a Task>)>,
 ) -> Element<'a, Message> {
-    let board = &app.task_board;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let selected = board.task_board_viewing_logs.as_ref().filter(|_| board.work_detail_inline);
     if projects.is_empty() && selected.is_none() {
         return centered_note(i18n.__("暂无任务"));
     }
 
-    let project = app.navigation_tabs.project_path.as_deref().unwrap_or_default();
     let awaiting_detail = projects.iter().any(|(path, _, _)| *path == project);
-    let list = move |position| task_list(app, i18n, project, &projects, selected, position);
+    let list = move |position| task_list(app, board, i18n, project, &projects, selected, position);
     let detail = move || match selected {
-        Some(task) => detail::view(app, task),
+        Some(task) if focused => detail::view(app, task),
+        Some(task) => container(
+            column![text(task_title(task)).size(16), text(task.prompt.as_str()).size(14),]
+                .spacing(12),
+        )
+        .padding(16)
+        .clip(true)
+        .into(),
         None if awaiting_detail => centered_note(i18n.__("正在加载任务…")),
         None => centered_note(i18n.__("请选择任务")),
     };
@@ -82,13 +90,13 @@ pub(in crate::app::views::task_board) fn view<'a>(
 
 fn task_list<'a>(
     app: &App,
+    board: &desktop_task_board::state::State,
     i18n: I18n,
     project: &str,
     projects: &[(&str, String, Vec<&Task>)],
     selected: Option<&Task>,
     position: tooltip::Position,
 ) -> Element<'a, Message> {
-    let board = &app.task_board;
     let content = if projects.is_empty() {
         centered_note(i18n.__("暂无任务"))
     } else {

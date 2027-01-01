@@ -78,7 +78,7 @@ fn choice_control<'a>(
         } else {
             Value::SingleSelect(choice.id)
         };
-        Message::TaskBoard(on_select(Some(value)))
+        Message::TaskBoard(Box::new(on_select(Some(value))))
     })
     .placeholder(placeholder)
     .width(Length::Fill)
@@ -102,7 +102,7 @@ fn choice_control<'a>(
         let remove = enabled.then(|| {
             let mut next = multi.to_vec();
             next.remove(index);
-            Message::TaskBoard(change((!next.is_empty()).then_some(Value::MultiSelect(next))))
+            Message::TaskBoard(Box::new(change((!next.is_empty()).then_some(Value::MultiSelect(next)))))
         });
         button(chip).padding([5, 8]).style(rounded_action_btn_style).on_press_maybe(remove).into()
     });
@@ -128,7 +128,7 @@ fn list_control<'a>(
         _ => (i18n.__("输入文本"), Value::TextList),
     };
     let change = std::rc::Rc::new(move |items: Vec<String>| {
-        Message::TaskBoard(change((!items.is_empty()).then(|| wrap(items))))
+        Message::TaskBoard(Box::new(change((!items.is_empty()).then(|| wrap(items)))))
     });
     let mut fields = column![].width(Length::Fill).spacing(5);
     for (index, item) in items.iter().enumerate() {
@@ -193,7 +193,7 @@ fn control<'a>(
                 _ => None,
             };
             settings_select([true, false], selected, move |checked| {
-                Message::TaskBoard(change(Some(Value::Checkbox(checked))))
+                Message::TaskBoard(Box::new(change(Some(Value::Checkbox(checked)))))
             })
             .format_labels(move |checked| {
                 i18n.__(if *checked { "已勾选" } else { "未勾选" }).to_owned()
@@ -228,7 +228,7 @@ fn control<'a>(
             if enabled {
                 input
                     .on_input(move |value| {
-                        Message::TaskBoard(change((!value.is_empty()).then(|| wrap(value))))
+                        Message::TaskBoard(Box::new(change((!value.is_empty()).then(|| wrap(value)))))
                     })
                     .into()
             } else {
@@ -246,7 +246,7 @@ fn clear<'a>(
     button(text(i18n.__("清空")).size(12))
         .padding([6, 10])
         .style(rounded_action_btn_style)
-        .on_press_maybe(enabled.then_some(Message::TaskBoard(message)))
+        .on_press_maybe(enabled.then_some(Message::TaskBoard(Box::new(message))))
 }
 
 pub(super) fn task_editor<'a>(
@@ -296,10 +296,10 @@ pub(super) fn task_editor<'a>(
             .padding([6, 10])
             .style(primary_action_btn_style)
             .on_press_maybe((enabled && pending.is_some() && value != stored).then(|| {
-                Message::TaskBoard(TaskBoardMessage::SaveEditingTaskProperty {
+                Message::TaskBoard(Box::new(TaskBoardMessage::SaveEditingTaskProperty {
                     task_id: task.id.clone(),
                     field_id: property.id.clone(),
-                })
+                }))
             }));
         fields = fields.push(
             column![

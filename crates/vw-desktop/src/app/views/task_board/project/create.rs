@@ -157,7 +157,7 @@ fn editor<'a>(
 }
 
 fn event(message: Event) -> Message {
-    Message::WorkbenchProjects(message)
+    Message::WorkbenchProjects(Box::new(message))
 }
 
 fn change(value: WorkProjectPropertyChange) -> Message {

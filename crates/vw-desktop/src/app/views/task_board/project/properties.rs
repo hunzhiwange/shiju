@@ -132,9 +132,9 @@ pub(super) fn view<'a>(
         i18n.__(workflow.label()),
         false,
     );
-    let open_workflow = Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(
+    let open_workflow = Message::WorkflowManager(Box::new(WorkflowManagerMessage::ProjectDrawer(
         ProjectWorkflowDrawerEvent::Open(path.to_owned()),
-    ));
+    )));
     let value =
         row![container(value).width(Length::Fill), property_rows::mark(Icon::ChevronRight),]
             .spacing(4)

@@ -587,7 +587,7 @@ features = [
 
 [workspace.package]
 # Inherited by release packages only. Internal crates pin their own versions.
-version = "0.9.12"
+version = "0.9.13"
 
 [profile.dev]
 opt-level = 0

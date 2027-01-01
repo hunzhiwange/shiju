@@ -1,0 +1,51 @@
+{
+  "id": "windows-xp-classic-dark",
+  "name": "Windows XP 经典暗石板",
+  "tagline": "深石板灰立体边框、炭灰金属标题栏与低眩光工程灰底，沉稳怀旧的 Windows 经典暗色桌面。",
+  "palette": {
+    "background": "#1c1e22",
+    "text": "#eceae4",
+    "primary": "#4b83bd",
+    "success": "#4db86a",
+    "warning": "#e6a845",
+    "danger": "#e86458"
+  },
+  "assets": {
+    "cover": "cover.webp",
+    "background": "background.webp",
+    "chat_header": "chat_header.webp",
+    "composer_rim_texture": "composer_rim_texture.webp",
+    "sidebar_bg": "sidebar_bg.webp"
+  },
+  "appearance": {
+    "panel_bg": "#22252a",
+    "panel_border": "#4a505c",
+    "input_bg": "#17191d",
+    "input_border": "#525866",
+    "input_text": "#eceae4",
+    "button_bg": "#2c5b94",
+    "button_text": "#ffffff",
+    "radius_px": 2,
+    "panel_alpha": 228,
+    "chat_header_alpha": 164,
+    "chat_body_alpha": 222,
+    "chat_input_alpha": 234,
+    "chat_header_image_fit": "fill",
+    "glass_style": "liquid",
+    "blur_radius_px": 0,
+    "specular_intensity": 38,
+    "hairline_alpha": 18,
+    "ambient_glow": "none",
+    "window_backdrop": "liquid_glass",
+    "sidebar_alpha": 208,
+    "topbar_alpha": 232,
+    "modal_alpha": 246,
+    "sidebar_fade_px": 16,
+    "chrome_density": "compact"
+  },
+  "icons": {
+    "family": "bootstrap",
+    "stroke_style": "regular",
+    "tint_mode": "accent"
+  }
+}

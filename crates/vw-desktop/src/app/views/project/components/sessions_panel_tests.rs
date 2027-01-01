@@ -339,8 +339,8 @@ async fn code_mode_session_list_groups_without_indent_and_persists_collapsed_sta
     }
     assert!(matches!(
         messages.as_slice(),
-        [Message::View(message::ViewMessage::CodeTaskGroupToggled(TaskStatusGroup::Pinned))]
-    ));
+        [Message::View(__inner)]
+     if matches!(__inner.as_ref(), message::ViewMessage::CodeTaskGroupToggled(TaskStatusGroup::Pinned))));
     drop(list);
 
     let _ = crate::app::message::view::update(

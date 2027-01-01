@@ -2,6 +2,7 @@ mod new_session;
 mod projects_list;
 pub(crate) mod session_row;
 pub(in crate::app::views::project) mod sessions_panel;
+pub(crate) use sessions_panel::header_menu;
 
 pub use new_session::new_session_picker_layer;
 #[cfg(all(test, not(target_arch = "wasm32")))]

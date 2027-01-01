@@ -424,12 +424,14 @@ fn attachment_chip(
 pub enum PreviewEvent {
     Chip(Message),
     FileMenu(desktop_chat_tools::card_input::FileMenuRequest),
+    PlayVideo(String),
 }
 
 pub fn attachment_preview_strip(
     i18n: I18n,
     items: Vec<AttachmentDisplayItem>,
     display: impl Fn(&str, usize) -> Option<ImageHandle>,
+    video: impl Fn(&str) -> bool,
 ) -> Element<'static, PreviewEvent> {
     if items.is_empty() {
         return Space::new().height(Length::Fixed(0.0)).into();
@@ -439,7 +441,16 @@ pub fn attachment_preview_strip(
     for (index, item) in items.into_iter().enumerate() {
         let handle = item.preview_path().and_then(|path| display(path, index));
         let target = LinkTarget::parse(&item.path);
-        let chip = attachment_chip(i18n, item, index, None, handle).map(PreviewEvent::Chip);
+        let chip = if video(&item.path) {
+            let name = truncate_attachment_name_middle(item.name(), ATTACHMENT_NAME_MAX_CHARS);
+            button(text(format!("{} {name}", i18n.__("播放"))).size(12))
+                .padding([5, 8])
+                .style(chip_close_style)
+                .on_press(PreviewEvent::PlayVideo(item.path))
+                .into()
+        } else {
+            attachment_chip(i18n, item, index, None, handle).map(PreviewEvent::Chip)
+        };
         chips = chips.push(match target {
             Some(LinkTarget::File(path)) => desktop_chat_tools::card_input::file_menu_area(
                 chip, path, PreviewEvent::FileMenu,

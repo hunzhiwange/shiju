@@ -10,14 +10,15 @@ use vw_api_acp_model::acp_model_source::{
 use vw_api_chat_identity::ReasoningEffortDto;
 
 use super::acp_options::{model_source_description, model_source_label, model_source_switch};
+use super::agent_models::Agents;
 use super::icons::{icon_svg, provider_logo_handle, themed_svg_handle};
 use super::model_views::{
     CatalogAction, CatalogBrowser, ModelSettingsAction, composer_model_button, model_picker_panel,
 };
 use super::reasoning_message;
 use super::reasoning_selector::{
-    localized_reasoning_effort_label, model_reasoning_effort_options, reasoning_effort_control,
-    reasoning_effort_options,
+    model_reasoning_effort_options, reasoning_effort_control, reasoning_effort_options,
+    selected_effort_label,
 };
 use super::surface_styles::BOTTOM_BAR_ICON_SIZE;
 
@@ -30,6 +31,22 @@ pub use native::{NativeAction, NativeRequest};
 pub use desktop_session::message::chat::native::{NativeReply, NativeScope};
 pub fn control_id(picker: &str, target: &str) -> Id {
     focus::id(picker, target)
+}
+
+pub(super) fn picker_scope<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    Focus::scope(content)
+}
+
+fn effort_key(key: iced::keyboard::key::Named, index: usize, count: usize) -> Option<usize> {
+    use iced::keyboard::key::Named;
+    let last = count.checked_sub(1)?;
+    match key {
+        Named::ArrowUp | Named::ArrowRight => Some((index + 1).min(last)),
+        Named::ArrowDown | Named::ArrowLeft => Some(index.saturating_sub(1)),
+        Named::Home => Some(0),
+        Named::End => Some(last),
+        _ => None,
+    }
 }
 
 pub(super) fn focusable_trigger<'a, M: Clone + 'a>(
@@ -324,11 +341,15 @@ impl Picker {
                 return focus::unfocus(focus::id(id, "trigger"));
             }
             Action::Search(query) => {
+                let changed = self.query != query;
                 self.query = query;
-                return operation::snap_to(
-                    focus::id(id, "scroll"),
-                    operation::RelativeOffset::START,
-                );
+                if changed {
+                    return operation::snap_to(
+                        focus::id(id, "scroll"),
+                        operation::RelativeOffset::START,
+                    );
+                }
+                return Task::none();
             }
             Action::ToggleProvider(provider) => {
                 if !self.collapsed.remove(&provider) {
@@ -383,7 +404,7 @@ impl Picker {
             || self.source(context) == Some(AcpModelSource::CliLocal)
         {
             "search"
-        } else if self.efforts(context).len() > 1 {
+        } else if self.efforts(context).len() > 2 {
             "reasoning"
         } else if matches!(context.agent, Agent::ShiJu { .. }) {
             "default"
@@ -400,22 +421,57 @@ impl Picker {
         self.native.cancel_load();
     }
 
-    pub fn session_view(&self, i18n: I18n, id: &str, editable: bool) -> Element<'static, Action> {
+    pub fn session_view<M: Clone + 'static>(
+        &self,
+        i18n: I18n,
+        id: &str,
+        editable: bool,
+        agents: Agents<M>,
+        emit: impl Fn(Action) -> M + 'static,
+    ) -> Element<'static, M> {
         let toggle = if self.open { Action::Close } else { Action::Open };
-        let trigger = super::model_views::native_model_button(self, i18n, false, self.open, toggle.clone());
-        let trigger = Focus::target(trigger, focus::id(id, "trigger"), move |key| {
-            focus::activate(key).then(|| toggle.clone())
+        let trigger = super::model_views::native_model_button(
+            self,
+            agents.badge(),
+            i18n,
+            false,
+            self.open,
+            emit(toggle.clone()),
+        );
+        let trigger = focusable_trigger(trigger, focus::id(id, "trigger"), emit(toggle));
+        let close = emit(Action::Close);
+        let panel = self.open.then(|| {
+            let models = self.native_popover(i18n, id, editable, None, None, |action| action);
+            agents.panel(i18n, id, models.map(emit))
         });
-        let panel = self.open.then(|| self.native_popover(i18n, id, editable, None, |action| action));
-        super::composer::Picker::new(panel, Action::Close).align_right().view(trigger)
+        super::composer::Picker::new(panel, close).align_right().view(trigger)
     }
 
     pub fn view(&self, context: Context<'_>, i18n: I18n, id: &str) -> Element<'static, Action> {
+        self.view_with_agents(context, i18n, id, None, |action| action)
+    }
+
+    pub fn view_with_agents<M: Clone + 'static>(
+        &self,
+        context: Context<'_>,
+        i18n: I18n,
+        id: &str,
+        agents: Option<Agents<M>>,
+        emit: impl Fn(Action) -> M + 'static,
+    ) -> Element<'static, M> {
+        let badge = agents.as_ref().and_then(Agents::badge);
         let efforts = self.efforts(context);
         let current = self.reasoning_effort.filter(|effort| efforts.contains(&Some(*effort)));
         let toggle = if self.open { Action::Close } else { Action::Open };
         let trigger = if self.source(context) == Some(AcpModelSource::CliLocal) {
-            super::model_views::native_model_button(self, i18n, false, self.open, toggle.clone())
+            super::model_views::native_model_button(
+                self,
+                badge,
+                i18n,
+                false,
+                self.open,
+                emit(toggle.clone()),
+            )
         } else {
             let (model_label, icon) = match self.model.as_ref() {
                 Some(selection) => {
@@ -453,15 +509,33 @@ impl Picker {
                     ),
                 },
             };
-            let label =
-                (efforts.len() > 1).then(|| localized_reasoning_effort_label(i18n, current));
-            composer_model_button(icon.into(), model_label, label, self.open, toggle.clone())
+            let label = (efforts.len() > 1).then(|| selected_effort_label(i18n, &efforts, current));
+            composer_model_button(
+                badge.map(|agent| agent.label),
+                icon.into(),
+                model_label,
+                label,
+                false,
+                self.open,
+                emit(toggle.clone()),
+            )
         };
-        let trigger = Focus::target(trigger, focus::id(id, "trigger"), move |key| {
-            focus::activate(key).then(|| toggle.clone())
+        let trigger = focusable_trigger(trigger, focus::id(id, "trigger"), emit(toggle));
+        let close = emit(Action::Close);
+        let panel = self.open.then(|| {
+            let models = self.panel(context, i18n, id, &efforts, current).map(emit);
+            match agents {
+                Some(agents) => agents.panel(i18n, id, models),
+                None => Focus::scope(
+                    container(models)
+                        .style(super::styles::popover_style)
+                        .width(320)
+                        .height(500)
+                        .into(),
+                ),
+            }
         });
-        let panel = self.open.then(|| self.panel(context, i18n, id, &efforts, current));
-        super::composer::Picker::new(panel, Action::Close).align_right().view(trigger)
+        super::composer::Picker::new(panel, close).align_right().view(trigger)
     }
 
     fn panel(
@@ -472,7 +546,6 @@ impl Picker {
         efforts: &[Option<ReasoningEffortDto>],
         current: Option<ReasoningEffortDto>,
     ) -> Element<'static, Action> {
-        use iced::keyboard::key::Named;
         let reasoning = (efforts.len() > 1).then(|| {
             let effective = self
                 .model
@@ -484,17 +557,14 @@ impl Picker {
                 });
             let control = reasoning_effort_control(i18n, Some(id), effective, efforts, current)
                 .map(|reasoning_message::Message::Selected(value)| Action::Reasoning(value));
-            let efforts = efforts.to_vec();
+            let items = super::reasoning_selector::reasoning_effort_items(efforts, current);
+            if items.len() <= 1 {
+                return control;
+            }
             Focus::target(control, focus::id(id, "reasoning"), move |key| {
-                let index = efforts.iter().position(|effort| *effort == current).unwrap_or(0);
-                let next = match key {
-                    Named::ArrowUp | Named::ArrowRight => (index + 1).min(efforts.len() - 1),
-                    Named::ArrowDown | Named::ArrowLeft => index.saturating_sub(1),
-                    Named::Home => 0,
-                    Named::End => efforts.len() - 1,
-                    _ => return None,
-                };
-                Some(Action::Reasoning(efforts[next]))
+                let index = items.iter().position(|item| item.selected).unwrap_or(0);
+                let next = effort_key(key, index, items.len())?;
+                Some(Action::Reasoning(items[next].value))
             })
         });
         let mut controls = Vec::new();
@@ -536,7 +606,7 @@ impl Picker {
         if self.source(context) == Some(AcpModelSource::CliLocal)
             && context.source_supported(AcpModelSource::CliLocal)
         {
-            return self.native_popover(i18n, id, true, source_switch, |action| action);
+            return self.native_popover(i18n, id, true, source_switch, None, |action| action);
         }
         if self.invalid_model {
             controls.push(status(i18n.__("所选模型不可用或已禁用")));
@@ -561,7 +631,7 @@ impl Picker {
             scroll_id: focus::id(id, "scroll"),
             focus_prefix: Some(id),
         });
-        Focus::scope(model_picker_panel(
+        model_picker_panel(
             i18n,
             catalog,
             None,
@@ -570,7 +640,7 @@ impl Picker {
             source_switch,
             |provider, model| context.model_allowed(provider, model),
             Action::from,
-        ))
+        )
     }
 }
 

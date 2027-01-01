@@ -179,6 +179,8 @@ use iced_runtime::user_interface::{Cache, UserInterface};
 #[derive(Debug, Clone, PartialEq)]
 enum Form {
     Picker(Action),
+    Agent(String),
+    SearchAgents(String),
     Confirm,
     Cancel,
 }
@@ -202,6 +204,7 @@ struct LayoutProbe {
     focus: Option<Id>,
     controls: Vec<(Id, Rectangle)>,
     text: Vec<String>,
+    labels: Vec<(String, Rectangle)>,
 }
 
 impl Operation for LayoutProbe {
@@ -214,7 +217,8 @@ impl Operation for LayoutProbe {
         }
     }
 
-    fn text(&mut self, _: Option<&Id>, _: Rectangle, value: &str) {
+    fn text(&mut self, _: Option<&Id>, bounds: Rectangle, value: &str) {
+        self.labels.push((value.to_owned(), bounds));
         self.text.push(value.to_owned());
     }
 
@@ -369,6 +373,59 @@ async fn acp_native_08_execution_model_picker_focus_order_and_modal_event_captur
 async fn renderer() -> iced::Renderer {
     use iced::advanced::renderer::Headless;
     iced::Renderer::new(iced::Font::DEFAULT, 14.0.into(), Some("tiny-skia")).await.unwrap()
+}
+
+#[tokio::test]
+async fn split_picker_keeps_agent_search_and_model_selection_independent() {
+    use super::agent_models::Agents;
+    use desktop_chat_tools::tool_selector::AgentChoice;
+    let providers = [provider()];
+    let context = codex(Catalog::Ready(&providers));
+    let mut picker = Picker::default();
+    apply(&mut picker, context, Action::Open);
+    apply(&mut picker, context, Action::Search("basic".into()));
+    let mut renderer = renderer().await;
+    let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::English);
+    for (width, locked) in [(420.0, false), (680.0, false), (680.0, true)] {
+        let agents = Agents::new(["current", "reviewer", "writer"].map(|key| AgentChoice {
+            key: key.into(),
+            label: key.into(),
+            presentation: Default::default(),
+            selected: key == "current",
+            on_pick: Some(Form::Agent(key.into())),
+        }))
+        .search("review", Form::SearchAgents)
+        .locked(locked);
+        let view = picker.view_with_agents(context, i18n, ID, Some(agents), Form::Picker);
+        let mut ui =
+            UserInterface::build(view, Size::new(width, 600.0), Cache::new(), &mut renderer);
+        let mut probe = LayoutProbe::default();
+        ui.operate(&renderer, &mut probe);
+        let bounds =
+            |key| probe.controls.iter().find(|(name, _)| *name == id(key)).map(|(_, b)| *b);
+        let model = bounds("model:shiju/basic").unwrap();
+        assert!(bounds("model:shiju/team/reasoning").is_none());
+        assert!(bounds("agent:writer").is_none());
+        assert!(model.x + model.width <= width);
+        if locked {
+            assert!(bounds("agent:reviewer").is_none());
+            continue;
+        }
+        let agent = bounds("agent:reviewer").unwrap();
+        assert!(agent.x + agent.width < model.x);
+        let point = agent.center();
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        assert!(deliver(&mut ui, &mut renderer, press, point).is_empty());
+        assert_eq!(
+            deliver(&mut ui, &mut renderer, release, point),
+            [Form::Agent("reviewer".into())]
+        );
+        assert_eq!(
+            deliver(&mut ui, &mut renderer, key(Named::Escape), point),
+            [Form::Picker(Action::Close)]
+        );
+    }
 }
 
 #[tokio::test]
@@ -584,6 +641,40 @@ fn acp_native_08_read_only_and_relinked_choices() {
 }
 
 #[tokio::test]
+async fn native_picker_shows_unavailable_presets_without_a_focus_target() {
+    let context = codex(Catalog::Ready(&[]));
+    let mut catalog = native_catalog();
+    let AcpNativeKind::Select(choices) = &mut catalog.options[0].kind else { panic!() };
+    choices.push(AcpNativeChoice {
+        id: "unavailable".into(),
+        name: "Unavailable model".into(),
+        unavailable: true,
+        description: None,
+        group: None,
+    });
+    let mut picker = open_native(context, catalog);
+    let mut renderer = renderer().await;
+    let mut ui = UserInterface::build(
+        view(&picker, context),
+        Size::new(680.0, 720.0),
+        Cache::new(),
+        &mut renderer,
+    );
+    let mut probe = LayoutProbe::default();
+    ui.operate(&renderer, &mut probe);
+    assert!(probe.text.iter().any(|label| label == "Unavailable model"));
+    assert!(probe.controls.iter().any(|(control, _)| *control == id("native:0:0")));
+    assert!(!probe.controls.iter().any(|(control, _)| *control == id("native:0:1")));
+    drop(ui);
+    let entry = AcpNativeEntry {
+        address: AcpNativeAddress::Model,
+        value: AcpNativeValue::Select("unavailable".into()),
+    };
+    apply(&mut picker, context, Action::Native(NativeAction::Select(entry)));
+    assert!(picker.take_native_request().is_none());
+}
+
+#[tokio::test]
 async fn acp_native_08_click_search_keyboard_refresh_and_scroll() {
     let context = codex(Catalog::Ready(&[]));
     let mut catalog = native_catalog();
@@ -643,9 +734,10 @@ async fn acp_native_08_click_search_keyboard_refresh_and_scroll() {
     let mut filtered = LayoutProbe::default();
     ui.operate(&renderer, &mut filtered);
     assert!(!filtered.controls.iter().any(|(control, _)| *control == id("native:0:0")));
-    focus_task(&mut ui, &renderer, iced::widget::operation::focus(id("native:1:1"))).await;
+    assert!(!filtered.controls.iter().any(|(control, _)| *control == id("native:1:1")));
+    focus_task(&mut ui, &renderer, iced::widget::operation::focus(id("reasoning"))).await;
     assert_eq!(
-        deliver(&mut ui, &mut renderer, key(Named::Enter), point),
+        deliver(&mut ui, &mut renderer, key(Named::ArrowRight), point),
         [Form::Picker(Action::Native(NativeAction::Select(AcpNativeEntry {
             address: AcpNativeAddress::Config("level".into()),
             value: AcpNativeValue::Select("high".into()),
@@ -656,4 +748,229 @@ async fn acp_native_08_click_search_keyboard_refresh_and_scroll() {
         deliver(&mut ui, &mut renderer, key(Named::Enter), point),
         [Form::Picker(Action::Native(NativeAction::Retry))]
     );
+}
+
+#[tokio::test]
+async fn native_effort_uses_the_shared_slider_and_preserves_wire_ids() {
+    let context = codex(Catalog::Ready(&[]));
+    let mut renderer = renderer().await;
+    let mut catalog = native_catalog();
+    let effort = &mut catalog.options[1];
+    effort.current = Some(AcpNativeValue::Select("high".into()));
+    effort.kind = AcpNativeKind::Select(
+        ["Ultra", "high", "low", "max"]
+            .into_iter()
+            .map(|id| AcpNativeChoice {
+                id: id.into(),
+                name: id.into(),
+                description: None,
+                group: None,
+                unavailable: id == "max",
+            })
+            .collect(),
+    );
+    for locked in [false, true] {
+        catalog.options[1].read_only = locked.then_some(AcpNativeReadOnly::Policy);
+        let picker = open_native(context, catalog.clone());
+        let mut ui = UserInterface::build(
+            view(&picker, context),
+            Size::new(680.0, 720.0),
+            Cache::new(),
+            &mut renderer,
+        );
+        let mut probe = LayoutProbe::default();
+        ui.operate(&renderer, &mut probe);
+        assert!(probe.text.iter().any(|label| label == "Reasoning effort"));
+        assert!(!probe.text.iter().any(|label| label == "Ultra"));
+        let target = id("reasoning");
+        let bounds = probe.controls.iter().find(|(control, _)| *control == target);
+        if locked {
+            assert!(bounds.is_none());
+            continue;
+        }
+        let bounds = bounds.unwrap().1;
+        let search = probe.controls.iter().find(|(control, _)| *control == id("search")).unwrap().1;
+        assert!(bounds.y + bounds.height <= search.y);
+        focus_task(&mut ui, &renderer, iced::widget::operation::focus(target)).await;
+        let select = |value: &str| {
+            [Form::Picker(Action::Native(NativeAction::Select(AcpNativeEntry {
+                address: AcpNativeAddress::Config("level".into()),
+                value: AcpNativeValue::Select(value.into()),
+            })))]
+        };
+        assert_eq!(
+            deliver(&mut ui, &mut renderer, key(Named::ArrowRight), bounds.center()),
+            select("Ultra")
+        );
+        let reset = Point::new(bounds.x + bounds.width - 22.0, bounds.y + 20.0);
+        let mut click = |event| deliver(&mut ui, &mut renderer, Event::Mouse(event), reset);
+        assert!(click(mouse::Event::ButtonPressed(mouse::Button::Left)).is_empty());
+        assert_eq!(click(mouse::Event::ButtonReleased(mouse::Button::Left)), select("low"));
+    }
+}
+
+#[tokio::test]
+async fn native_effort_keeps_unordered_modes_in_the_option_list() {
+    let context = codex(Catalog::Ready(&[]));
+    let mut catalog = native_catalog();
+    let AcpNativeKind::Select(levels) = &mut catalog.options[1].kind else { panic!() };
+    levels[1].id = "auto".into();
+    levels[1].name = "Adaptive".into();
+    let picker = open_native(context, catalog);
+    let mut renderer = renderer().await;
+    let mut ui = UserInterface::build(
+        view(&picker, context),
+        Size::new(680.0, 720.0),
+        Cache::new(),
+        &mut renderer,
+    );
+    let mut probe = LayoutProbe::default();
+    ui.operate(&renderer, &mut probe);
+    assert!(!probe.controls.iter().any(|(control, _)| *control == id("reasoning")));
+    assert!(probe.controls.iter().any(|(control, _)| *control == id("native:1:1")));
+}
+
+#[tokio::test]
+async fn native_mode_footer_keeps_typed_values_and_disables_unavailable_ultracode() {
+    let context = codex(Catalog::Ready(&[]));
+    let mut catalog = native_catalog();
+    let mut ultra = catalog.options[2].clone();
+    ultra.address = AcpNativeAddress::Config("ultracode".into());
+    ultra.category = Some("ultracode".into());
+    ultra.current = Some(AcpNativeValue::Boolean(false));
+    ultra.read_only = Some(AcpNativeReadOnly::UnsupportedType);
+    catalog.options.push(ultra);
+    let mut picker = open_native(context, catalog);
+    let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::English);
+    assert_eq!(picker.native_summary(i18n).1.as_deref(), Some("低 · Fast"));
+    apply(&mut picker, context, Action::Search("no-matching-model".into()));
+    let mut renderer = renderer().await;
+    let mut ui = UserInterface::build(
+        view(&picker, context),
+        Size::new(680.0, 720.0),
+        Cache::new(),
+        &mut renderer,
+    );
+    let mut probe = LayoutProbe::default();
+    ui.operate(&renderer, &mut probe);
+    for label in ["Standard", "Fast", "Ultrafast", "Ultracode"] {
+        assert!(probe.text.iter().any(|s| s == label));
+    }
+    assert!(!probe.controls.iter().any(|(control, _)| *control == id("native:3:ultracode")));
+    assert!(!probe.controls.iter().any(|(control, _)| *control == id("native:2:speed:2")));
+    let target = id("native:2:speed:0");
+    let point = probe.controls.iter().find(|(control, _)| *control == target).unwrap().1.center();
+    focus_task(&mut ui, &renderer, iced::widget::operation::focus(target)).await;
+    assert_eq!(
+        deliver(&mut ui, &mut renderer, key(Named::Enter), point),
+        [Form::Picker(Action::Native(NativeAction::Select(AcpNativeEntry {
+            address: AcpNativeAddress::Config("fast".into()),
+            value: AcpNativeValue::Boolean(false),
+        })))]
+    );
+}
+
+#[tokio::test]
+async fn native_speed_segments_offer_direct_selection_and_keep_the_original_tier_id() {
+    let context = codex(Catalog::Ready(&[]));
+    let mut renderer = renderer().await;
+    for (current, target, next, unavailable) in [
+        ("standard", 2, "ultrafast", false),
+        ("ultrafast", 1, "priority", false),
+        ("priority", 0, "standard", true),
+    ] {
+        let mut catalog = native_catalog();
+        let speed = &mut catalog.options[2];
+        speed.address = AcpNativeAddress::Config("fast-mode".into());
+        speed.current = Some(AcpNativeValue::Select(current.into()));
+        speed.kind = AcpNativeKind::Select(
+            ["ultrafast", "standard", "priority"]
+                .into_iter()
+                .map(|id| AcpNativeChoice {
+                    id: id.into(),
+                    name: id.into(),
+                    description: None,
+                    group: None,
+                    unavailable: unavailable && id == "ultrafast",
+                })
+                .collect(),
+        );
+        let picker = open_native(context, catalog);
+        let mut ui = UserInterface::build(
+            view(&picker, context),
+            Size::new(680.0, 720.0),
+            Cache::new(),
+            &mut renderer,
+        );
+        let mut probe = LayoutProbe::default();
+        ui.operate(&renderer, &mut probe);
+        for (tier, label) in ["Standard", "Fast", "Ultrafast"].iter().enumerate() {
+            assert!(probe.text.iter().any(|s| s == *label));
+            let control = id(&format!("native:2:speed:{tier}"));
+            let active = ["standard", "priority", "ultrafast"][tier] == current;
+            assert_eq!(
+                probe.controls.iter().any(|(other, _)| *other == control),
+                !active && !(unavailable && tier == 2)
+            );
+        }
+        let control = id(&format!("native:2:speed:{target}"));
+        let speed = probe.controls.iter().find(|(key, _)| *key == control).unwrap().1;
+        focus_task(&mut ui, &renderer, iced::widget::operation::focus(control)).await;
+        assert_eq!(
+            deliver(&mut ui, &mut renderer, key(Named::Enter), speed.center()),
+            [Form::Picker(Action::Native(NativeAction::Select(AcpNativeEntry {
+                address: AcpNativeAddress::Config("fast-mode".into()),
+                value: AcpNativeValue::Select(next.into()),
+            })))]
+        );
+    }
+}
+
+#[tokio::test]
+async fn native_speed_confirmation_keeps_model_rows_and_footer_in_place() {
+    let context = codex(Catalog::Ready(&[]));
+    let mut catalog = native_catalog();
+    catalog.options[2].current = Some(AcpNativeValue::Boolean(false));
+    let mut picker = open_native(context, catalog.clone());
+    let mut renderer = renderer().await;
+    let mut cache = Cache::new();
+    let mut expected = None;
+    let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::English);
+    let anchor = picker.native_button_summary(i18n, true);
+    for phase in 0..3 {
+        let mut ui = UserInterface::build(
+            view(&picker, context),
+            Size::new(680.0, 720.0),
+            cache,
+            &mut renderer,
+        );
+        let mut probe = LayoutProbe::default();
+        ui.operate(&renderer, &mut probe);
+        assert_eq!(picker.native_button_summary(i18n, true), anchor);
+        let bounds = |name: &str| probe.labels.iter().find(|(s, _)| s.contains(name)).unwrap().1;
+        let positions = [bounds("模型甲"), bounds("Standard"), bounds("Fast")];
+        assert_eq!(*expected.get_or_insert(positions), positions);
+        if phase == 0 {
+            let point = positions[2].center();
+            let mut click = |event| deliver(&mut ui, &mut renderer, Event::Mouse(event), point);
+            assert!(click(mouse::Event::ButtonPressed(mouse::Button::Left)).is_empty());
+            let messages = click(mouse::Event::ButtonReleased(mouse::Button::Left));
+            let [Form::Picker(action)] = messages.as_slice() else { panic!("{messages:?}") };
+            apply(&mut picker, context, action.clone());
+            assert!(picker.native_pending());
+        } else if phase == 1 {
+            assert!(!probe.text.iter().any(|s| s == i18n.__("加载中…")));
+            assert!(!probe.controls.iter().any(|(control, _)| *control == id("native:2:speed:1")));
+            let request = picker.take_native_request().unwrap();
+            catalog.options[2].current = Some(AcpNativeValue::Boolean(true));
+            assert!(picker.apply_native_response(
+                request.generation,
+                AcpNativeResponse::Catalog(catalog.clone())
+            ));
+        } else {
+            assert!(probe.controls.iter().any(|(control, _)| *control == id("native:2:speed:0")));
+            assert_eq!(picker.native_summary(i18n).1.as_deref(), Some("低 · Fast"));
+        }
+        cache = ui.into_cache();
+    }
 }

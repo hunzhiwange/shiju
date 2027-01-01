@@ -32,9 +32,7 @@ pub enum SettingsRoute<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     ProvidersRefresh(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     ModelsRefresh(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     PluginInstallEffect(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
-    SkillsConfigChanged(
-        SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>,
-    ),
+    SkillsConfigChanged(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     SkillsProjectSelected(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     DialogueFlowPermissionRefresh(
         SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>,
@@ -62,23 +60,23 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
     pub fn route(self) -> SettingsRoute<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
-    SettingsMessage::ComputerControl(event) => SettingsRoute::ComputerControl(event),
+            SettingsMessage::ComputerControl(event) => SettingsRoute::ComputerControl(event),
             #[cfg(not(target_arch = "wasm32"))]
-    SettingsMessage::Voice(event) => SettingsRoute::Voice(event),
-            SettingsMessage::ArchivedChats(message)  => SettingsRoute::ArchivedChats(message),
-            SettingsMessage::AppsCatalog(message)  => SettingsRoute::AppsCatalog(message),
-            SettingsMessage::AppProviderEffect(effect)  => SettingsRoute::AppProviderEffect(effect),
-            SettingsMessage::AppProviderEdit(message)  => SettingsRoute::AppProviderEdit(message),
-            SettingsMessage::AppProviders(message)  => SettingsRoute::AppProviders(message),
+            SettingsMessage::Voice(event) => SettingsRoute::Voice(event),
+            SettingsMessage::ArchivedChats(message) => SettingsRoute::ArchivedChats(message),
+            SettingsMessage::AppsCatalog(message) => SettingsRoute::AppsCatalog(message),
+            SettingsMessage::AppProviderEffect(effect) => SettingsRoute::AppProviderEffect(effect),
+            SettingsMessage::AppProviderEdit(message) => SettingsRoute::AppProviderEdit(message),
+            SettingsMessage::AppProviders(message) => SettingsRoute::AppProviders(message),
             message @ (SettingsMessage::TabSelected(_)
-        | SettingsMessage::SystemTabSelected(_)
-        | SettingsMessage::SystemSearchTargetSelected(_)
-        | SettingsMessage::ModelConfigTab(_)
-        | SettingsMessage::AgentConfigTab(_)
-        | SettingsMessage::SystemTabQueryChanged(_)
-        | SettingsMessage::SystemHelpOpen(_)
-        | SettingsMessage::SystemHelpClose
-        | SettingsMessage::ToggleSettingsSidebar ) => SettingsRoute::TabSelected(message),
+            | SettingsMessage::SystemTabSelected(_)
+            | SettingsMessage::SystemSearchTargetSelected(_)
+            | SettingsMessage::ModelConfigTab(_)
+            | SettingsMessage::AgentConfigTab(_)
+            | SettingsMessage::SystemTabQueryChanged(_)
+            | SettingsMessage::SystemHelpOpen(_)
+            | SettingsMessage::SystemHelpClose
+            | SettingsMessage::ToggleSettingsSidebar) => SettingsRoute::TabSelected(message),
             message @ SettingsMessage::General(_) => SettingsRoute::General(message),
             message @ SettingsMessage::Hooks(_) => SettingsRoute::Hooks(message),
             message @ SettingsMessage::Browser(_) => SettingsRoute::Browser(message),
@@ -94,312 +92,331 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
             message @ SettingsMessage::Themes(_) => SettingsRoute::Themes(message),
             message @ SettingsMessage::Agents(_) => SettingsRoute::Agents(message),
             message @ SettingsMessage::QuickMessages(_) => SettingsRoute::QuickMessages(message),
-            SettingsMessage::AgentConfigSaved { tag, result } => SettingsRoute::AgentConfigSaved { tag, result },
+            SettingsMessage::AgentConfigSaved { tag, result } => {
+                SettingsRoute::AgentConfigSaved { tag, result }
+            }
             message @ (SettingsMessage::ProvidersRefresh
-        | SettingsMessage::ProvidersRefreshed(..)
-        | SettingsMessage::ProviderModelsSyncRemote
-        | SettingsMessage::ProviderModelsSyncTick
-        | SettingsMessage::ProviderModelsSyncDone(..)
-        | SettingsMessage::ProviderConnection(_)
-        | SettingsMessage::ProviderConnectOpen(_)
-        | SettingsMessage::ProviderConnectClose
-        | SettingsMessage::ProviderConnectApiKeyChanged(_)
-        | SettingsMessage::ProviderConnectSubmit
-        | SettingsMessage::ProviderConnectDone(..)
-        | SettingsMessage::ProviderDisconnectRequested(_)
-        | SettingsMessage::ProviderDisconnectCanceled
-        | SettingsMessage::ProviderDisconnectConfirmed(_)
-        | SettingsMessage::ProviderDisconnect(_)
-        | SettingsMessage::ProviderDisconnectDone(..)
-        | SettingsMessage::CustomProviderOpen
-        | SettingsMessage::CustomProviderEditOpen(_)
-        | SettingsMessage::CustomProviderEditLoaded(..)
-        | SettingsMessage::CustomProviderClose
-        | SettingsMessage::CustomProviderTabSelected(_)
-        | SettingsMessage::CustomProviderIdChanged(_)
-        | SettingsMessage::CustomProviderNameChanged(_)
-        | SettingsMessage::CustomProviderBaseUrlChanged(_)
-        | SettingsMessage::CustomProviderProtocolToggled(..)
-        | SettingsMessage::CustomProviderApiKeyChanged(_)
-        | SettingsMessage::CustomProviderHeaderAdd
-        | SettingsMessage::CustomProviderHeaderRemove(_)
-        | SettingsMessage::CustomProviderHeaderKeyChanged(_, _)
-        | SettingsMessage::CustomProviderHeaderValueChanged(_, _)
-        | SettingsMessage::CustomProviderModelOpen(_)
-        | SettingsMessage::CustomProviderModelClose
-        | SettingsMessage::CustomProviderModelTabSelected(_)
-        | SettingsMessage::CustomProviderModelModalIdChanged(_)
-        | SettingsMessage::CustomProviderModelModalNameChanged(_)
-        | SettingsMessage::CustomProviderModelModalFamilyChanged(_)
-        | SettingsMessage::CustomProviderModelContextTargetChanged(_)
-        | SettingsMessage::CustomProviderModelsContextTargetChanged(_)
-        | SettingsMessage::CustomProviderModelModalContextLimitChanged(_)
-        | SettingsMessage::CustomProviderModelModalInputLimitChanged(_)
-        | SettingsMessage::CustomProviderModelModalOutputLimitChanged(_)
-        | SettingsMessage::CustomProviderModelModalReasoningChanged(_)
-        | SettingsMessage::CustomProviderModelModalReasoningEffortToggled(_, _)
-        | SettingsMessage::CustomProviderModelModalToolCallChanged(_)
-        | SettingsMessage::CustomProviderModelModalTemperatureChanged(_)
-        | SettingsMessage::CustomProviderModelModalAttachmentChanged(_)
-        | SettingsMessage::CustomProviderModelModalInterleavedChanged(_)
-        | SettingsMessage::CustomProviderModelModalInputModalityToggled(_, _)
-        | SettingsMessage::CustomProviderModelModalOutputModalityToggled(_, _)
-        | SettingsMessage::CustomProviderModelShrinkContext
-        | SettingsMessage::CustomProviderModelsShrinkContext
-        | SettingsMessage::CustomProviderModelModalSave
-        | SettingsMessage::CustomProviderModelRemove(_)
-        | SettingsMessage::CustomProviderModelEnabledToggled(_, _)
-        | SettingsMessage::CustomProviderModelFilterSelected(_)
-        | SettingsMessage::CustomProviderModelsDiscover
-        | SettingsMessage::CustomProviderModelsDiscovered { .. }
-        | SettingsMessage::CustomProviderSave
-        | SettingsMessage::CustomProviderSaveDone(..)
-        | SettingsMessage::PopularProviderRemove(_)
-        | SettingsMessage::PopularProvidersSaved(_)
-        | SettingsMessage::ProviderCatalogOpen
-        | SettingsMessage::ProviderCatalogClose
-        | SettingsMessage::ProviderCatalogQueryChanged(_)
-        | SettingsMessage::ProviderCatalogLoaded(..)
-        | SettingsMessage::ProviderCatalogAddToPopular(_) ) => SettingsRoute::ProvidersRefresh(message),
+            | SettingsMessage::ProvidersRefreshed(..)
+            | SettingsMessage::ProviderModelsSyncRemote
+            | SettingsMessage::ProviderModelsSyncTick
+            | SettingsMessage::ProviderModelsSyncDone(..)
+            | SettingsMessage::ProviderConnection(_)
+            | SettingsMessage::ProviderConnectOpen(_)
+            | SettingsMessage::ProviderConnectClose
+            | SettingsMessage::ProviderConnectApiKeyChanged(_)
+            | SettingsMessage::ProviderConnectSubmit
+            | SettingsMessage::ProviderConnectDone(..)
+            | SettingsMessage::ProviderDisconnectRequested(_)
+            | SettingsMessage::ProviderDisconnectCanceled
+            | SettingsMessage::ProviderDisconnectConfirmed(_)
+            | SettingsMessage::ProviderDisconnect(_)
+            | SettingsMessage::ProviderDisconnectDone(..)
+            | SettingsMessage::CustomProviderOpen
+            | SettingsMessage::CustomProviderEditOpen(_)
+            | SettingsMessage::CustomProviderEditLoaded(..)
+            | SettingsMessage::CustomProviderClose
+            | SettingsMessage::CustomProviderTabSelected(_)
+            | SettingsMessage::CustomProviderIdChanged(_)
+            | SettingsMessage::CustomProviderNameChanged(_)
+            | SettingsMessage::CustomProviderBaseUrlChanged(_)
+            | SettingsMessage::CustomProviderProtocolToggled(..)
+            | SettingsMessage::CustomProviderApiKeyChanged(_)
+            | SettingsMessage::CustomProviderHeaderAdd
+            | SettingsMessage::CustomProviderHeaderRemove(_)
+            | SettingsMessage::CustomProviderHeaderKeyChanged(_, _)
+            | SettingsMessage::CustomProviderHeaderValueChanged(_, _)
+            | SettingsMessage::CustomProviderModelOpen(_)
+            | SettingsMessage::CustomProviderModelClose
+            | SettingsMessage::CustomProviderModelTabSelected(_)
+            | SettingsMessage::CustomProviderModelModalIdChanged(_)
+            | SettingsMessage::CustomProviderModelModalNameChanged(_)
+            | SettingsMessage::CustomProviderModelModalFamilyChanged(_)
+            | SettingsMessage::CustomProviderModelContextTargetChanged(_)
+            | SettingsMessage::CustomProviderModelsContextTargetChanged(_)
+            | SettingsMessage::CustomProviderModelModalContextLimitChanged(_)
+            | SettingsMessage::CustomProviderModelModalInputLimitChanged(_)
+            | SettingsMessage::CustomProviderModelModalOutputLimitChanged(_)
+            | SettingsMessage::CustomProviderModelModalReasoningChanged(_)
+            | SettingsMessage::CustomProviderModelModalReasoningEffortToggled(_, _)
+            | SettingsMessage::CustomProviderModelModalToolCallChanged(_)
+            | SettingsMessage::CustomProviderModelModalTemperatureChanged(_)
+            | SettingsMessage::CustomProviderModelModalAttachmentChanged(_)
+            | SettingsMessage::CustomProviderModelModalInterleavedChanged(_)
+            | SettingsMessage::CustomProviderModelModalInputModalityToggled(_, _)
+            | SettingsMessage::CustomProviderModelModalOutputModalityToggled(_, _)
+            | SettingsMessage::CustomProviderModelShrinkContext
+            | SettingsMessage::CustomProviderModelResetLimits
+            | SettingsMessage::CustomProviderModelsShrinkContext
+            | SettingsMessage::CustomProviderModelModalSave
+            | SettingsMessage::CustomProviderModelRemove(_)
+            | SettingsMessage::CustomProviderModelEnabledToggled(_, _)
+            | SettingsMessage::CustomProviderModelFilterSelected(_)
+            | SettingsMessage::CustomProviderModelsDiscover
+            | SettingsMessage::CustomProviderModelsDiscovered { .. }
+            | SettingsMessage::CustomProviderSave
+            | SettingsMessage::CustomProviderSaveDone(..)
+            | SettingsMessage::PopularProviderRemove(_)
+            | SettingsMessage::PopularProvidersSaved(_)
+            | SettingsMessage::ProviderCatalogOpen
+            | SettingsMessage::ProviderCatalogClose
+            | SettingsMessage::ProviderCatalogQueryChanged(_)
+            | SettingsMessage::ProviderCatalogLoaded(..)
+            | SettingsMessage::ProviderCatalogAddToPopular(_)) => {
+                SettingsRoute::ProvidersRefresh(message)
+            }
             message @ (SettingsMessage::ModelsRefresh
-        | SettingsMessage::ModelsRefreshed(_, _)
-        | SettingsMessage::ModelsSetAll(_)
-        | SettingsMessage::ProviderModelsSetAll(_, _)
-        | SettingsMessage::ProviderModelsReset(_)
-        | SettingsMessage::ProviderModelsResetCompleted(_, _, _)
-        | SettingsMessage::ProviderModelsExpansionToggled(_)
-        | SettingsMessage::ModelStatusesSaved(_, _)
-        | SettingsMessage::ModelQueryChanged(_)
-        | SettingsMessage::ModelCapabilityFilterSelected(_)
-        | SettingsMessage::ModelToggle(_, _, _)
-        | SettingsMessage::ModelDetailOpen(_, _)
-        | SettingsMessage::ModelDetailClose
-        | SettingsMessage::ModelDetailToggleRaw ) => SettingsRoute::ModelsRefresh(message),
+            | SettingsMessage::ModelsRefreshed(_, _)
+            | SettingsMessage::ModelsSetAll(_)
+            | SettingsMessage::ProviderModelsSetAll(_, _)
+            | SettingsMessage::ProviderModelsReset(_)
+            | SettingsMessage::ProviderModelsResetCompleted(_, _, _)
+            | SettingsMessage::ProviderModelsExpansionToggled(_)
+            | SettingsMessage::ModelStatusesSaved(_, _)
+            | SettingsMessage::ModelQueryChanged(_)
+            | SettingsMessage::ModelCapabilityFilterSelected(_)
+            | SettingsMessage::ModelToggle(_, _, _)
+            | SettingsMessage::ModelDetailOpen(_, _)
+            | SettingsMessage::ModelDetailClose
+            | SettingsMessage::ModelDetailToggleRaw) => SettingsRoute::ModelsRefresh(message),
             message @ (SettingsMessage::PluginInstallEffect(_)
-        | SettingsMessage::PluginsInstallOpen
-        | SettingsMessage::PluginsUpdateOpen(_)
-        | SettingsMessage::PluginsInstallSourceChanged(_)
-        | SettingsMessage::PluginsInstallPrepare
-        | SettingsMessage::PluginsInstallPrepared { .. }
-        | SettingsMessage::PluginsInstallConfirm
-        | SettingsMessage::PluginsInstallCompleted { .. }
-        | SettingsMessage::PluginsInstallClose
-        | SettingsMessage::PluginsPreviewDiscarded(_) ) => SettingsRoute::PluginInstallEffect(message),
+            | SettingsMessage::PluginsInstallOpen
+            | SettingsMessage::PluginsUpdateOpen(_)
+            | SettingsMessage::PluginsInstallSourceChanged(_)
+            | SettingsMessage::PluginsInstallPrepare
+            | SettingsMessage::PluginsInstallPrepared { .. }
+            | SettingsMessage::PluginsInstallConfirm
+            | SettingsMessage::PluginsInstallCompleted { .. }
+            | SettingsMessage::PluginsInstallClose
+            | SettingsMessage::PluginsPreviewDiscarded(_)) => {
+                SettingsRoute::PluginInstallEffect(message)
+            }
             message @ (SettingsMessage::SkillsProjectAutoLoadToggled(_)
-        | SettingsMessage::SkillsSave ) => SettingsRoute::SkillsConfigChanged(message),
+            | SettingsMessage::SkillsSave) => SettingsRoute::SkillsConfigChanged(message),
             message @ (SettingsMessage::SkillsProjectSelected(_)
-        | SettingsMessage::SkillsRefresh
-        | SettingsMessage::SkillsLoaded(_)
-        | SettingsMessage::PluginsRefresh
-        | SettingsMessage::PluginsLoaded(_)
-        | SettingsMessage::PluginsSelected(_)
-        | SettingsMessage::PluginsSetEnabledRequested { .. }
-        | SettingsMessage::PluginsSetEnabledCompleted { .. }
-        | SettingsMessage::PluginsDeleteRequested(_)
-        | SettingsMessage::PluginsDeleteCompleted { .. }
-        | SettingsMessage::SkillsSync(_)
-        | SettingsMessage::SkillsTabChanged(_)
-        | SettingsMessage::SkillsDetailClosed
-        | SettingsMessage::SkillsDetailRequested(_)
-        | SettingsMessage::SkillsDetailLoaded { .. }
-        | SettingsMessage::SkillsQueryChanged(_)
-        | SettingsMessage::SkillsDirectoryScopeChanged(_)
-        | SettingsMessage::SkillsImportZip
-        | SettingsMessage::SkillsImportFolder
-        | SettingsMessage::SkillsLocalImportCompleted { .. }
-        | SettingsMessage::SkillsCreateNewRequested
-        | SettingsMessage::SkillsCreateNewCompleted(_)
-        | SettingsMessage::SkillsCopyInstallCommand
-        | SettingsMessage::SkillsInstallBuiltInRequested(_)
-        | SettingsMessage::SkillsInstallBuiltInCompleted(_)
-        | SettingsMessage::SkillsSetEnabledRequested { .. }
-        | SettingsMessage::SkillsSetEnabledCompleted { .. }
-        | SettingsMessage::SkillsDeleteRequested(_)
-        | SettingsMessage::SkillsDeleteCompleted { .. }
-        | SettingsMessage::SkillsHelpOpen
-        | SettingsMessage::SkillsHelpClose ) => SettingsRoute::SkillsProjectSelected(message),
+            | SettingsMessage::SkillsRefresh
+            | SettingsMessage::SkillsLoaded(_)
+            | SettingsMessage::PluginsRefresh
+            | SettingsMessage::PluginsLoaded(_)
+            | SettingsMessage::PluginsSelected(_)
+            | SettingsMessage::PluginsSetEnabledRequested { .. }
+            | SettingsMessage::PluginsSetEnabledCompleted { .. }
+            | SettingsMessage::PluginsDeleteRequested(_)
+            | SettingsMessage::PluginsDeleteCompleted { .. }
+            | SettingsMessage::SkillsSync(_)
+            | SettingsMessage::SkillsTabChanged(_)
+            | SettingsMessage::SkillsDetailClosed
+            | SettingsMessage::SkillsDetailRequested(_)
+            | SettingsMessage::SkillsDetailLoaded { .. }
+            | SettingsMessage::SkillsQueryChanged(_)
+            | SettingsMessage::SkillsDirectoryScopeChanged(_)
+            | SettingsMessage::SkillsImportZip
+            | SettingsMessage::SkillsImportFolder
+            | SettingsMessage::SkillsLocalImportCompleted { .. }
+            | SettingsMessage::SkillsCreateNewRequested
+            | SettingsMessage::SkillsCreateNewCompleted(_)
+            | SettingsMessage::SkillsCopyInstallCommand
+            | SettingsMessage::SkillsInstallBuiltInRequested(_)
+            | SettingsMessage::SkillsInstallBuiltInCompleted(_)
+            | SettingsMessage::SkillsSetEnabledRequested { .. }
+            | SettingsMessage::SkillsSetEnabledCompleted { .. }
+            | SettingsMessage::SkillsDeleteRequested(_)
+            | SettingsMessage::SkillsDeleteCompleted { .. }
+            | SettingsMessage::SkillsHelpOpen
+            | SettingsMessage::SkillsHelpClose) => SettingsRoute::SkillsProjectSelected(message),
             message @ (SettingsMessage::DialogueFlowPermissionRefresh
-        | SettingsMessage::DialogueFlowPermissionLoaded(_)
-        | SettingsMessage::DialogueFlowPermissionReset
-        | SettingsMessage::DialogueFlowUiSettingsLoaded(..)
-        | SettingsMessage::DialogueFlowUiSettingsSave
-        | SettingsMessage::DialogueFlowUiSettingsSaved(_)
-        | SettingsMessage::DialogueFlowShowReasoningSummaryToggled(_)
-        | SettingsMessage::DialogueFlowExpandShellToolSectionToggled(_)
-        | SettingsMessage::DialogueFlowExpandEditToolSectionToggled(_) ) => SettingsRoute::DialogueFlowPermissionRefresh(message),
+            | SettingsMessage::DialogueFlowPermissionLoaded(_)
+            | SettingsMessage::DialogueFlowPermissionReset
+            | SettingsMessage::DialogueFlowUiSettingsLoaded(..)
+            | SettingsMessage::DialogueFlowUiSettingsSave
+            | SettingsMessage::DialogueFlowUiSettingsSaved(_)
+            | SettingsMessage::DialogueFlowShowReasoningSummaryToggled(_)
+            | SettingsMessage::DialogueFlowExpandShellToolSectionToggled(_)
+            | SettingsMessage::DialogueFlowExpandEditToolSectionToggled(_)) => {
+                SettingsRoute::DialogueFlowPermissionRefresh(message)
+            }
             message @ (SettingsMessage::RecentProjectQueryChanged(_)
-        | SettingsMessage::RecentProjectDeleteRequested(_)
-        | SettingsMessage::RecentProjectDeleteCanceled
-        | SettingsMessage::RecentProjectDeleteConfirmed(_)
-        | SettingsMessage::ProjectEnableWorktreeToggled(_, _)
-        | SettingsMessage::ProjectWorktreeSaved(_) ) => SettingsRoute::RecentProjectQueryChanged(message),
-            message @ (SettingsMessage::SessionDelete(_) | SettingsMessage::SessionCopy(_) ) => SettingsRoute::SessionDelete(message),
-            SettingsMessage::CronHistory(event)  => SettingsRoute::CronHistory(event),
+            | SettingsMessage::RecentProjectDeleteRequested(_)
+            | SettingsMessage::RecentProjectDeleteCanceled
+            | SettingsMessage::RecentProjectDeleteConfirmed(_)
+            | SettingsMessage::ProjectEnableWorktreeToggled(_, _)
+            | SettingsMessage::ProjectWorktreeSaved(_)) => {
+                SettingsRoute::RecentProjectQueryChanged(message)
+            }
+            message @ (SettingsMessage::SessionDelete(_) | SettingsMessage::SessionCopy(_)) => {
+                SettingsRoute::SessionDelete(message)
+            }
+            SettingsMessage::CronHistory(event) => SettingsRoute::CronHistory(event),
             message @ (SettingsMessage::CronFullAccessConfirm { .. }
-        | SettingsMessage::CronFullAccessCancel { .. }
-        | SettingsMessage::CronPickerOpen { .. }
-        | SettingsMessage::CronPickerNavigate(_)
-        | SettingsMessage::CronPickerDate(_)
-        | SettingsMessage::CronPickerTime { .. }
-        | SettingsMessage::CronPickerConfirm
-        | SettingsMessage::CronPickerCancel
-        | SettingsMessage::CronScheduleDraftChanged { .. }
-        | SettingsMessage::CronSchedulePreview { .. }
-        | SettingsMessage::CronSchedulePreviewLoaded { .. }
-        | SettingsMessage::CronEnabledToggled(_)
-        | SettingsMessage::CronMaxRunHistoryChanged(_)
-        | SettingsMessage::CronTabSelected(_)
-        | SettingsMessage::CronTemplatesToggled(_)
-        | SettingsMessage::CronEditorTabSelected { .. }
-        | SettingsMessage::CronEditorPickerChanged { .. }
-        | SettingsMessage::CronEditorSkillToggled { .. }
-        | SettingsMessage::CronAddFromConversation
-        | SettingsMessage::CronWorkspaceResolved { .. }
-        | SettingsMessage::CronComposerCatalogLoaded { .. }
-        | SettingsMessage::CronTemplateSelected(_)
-        | SettingsMessage::CronList(_)
-        | SettingsMessage::CronListFilterChanged(_)
-        | SettingsMessage::CronBatchModeToggled(_)
-        | SettingsMessage::CronJobsRefresh
-        | SettingsMessage::CronJobsLoaded(_)
-        | SettingsMessage::CronJobSelectionToggled(_, _)
-        | SettingsMessage::CronJobsSelectAllToggled(_)
-        | SettingsMessage::CronJobRunsOpen(_)
-        | SettingsMessage::CronJobRunsLoaded(_, _)
-        | SettingsMessage::CronJobRunsEditorAction(_)
-        | SettingsMessage::CronJobRunsClose
-        | SettingsMessage::CronJobEditStarted(_)
-        | SettingsMessage::CronJobEditCanceled
-        | SettingsMessage::CronJobEditNameChanged(_)
-        | SettingsMessage::CronJobEditJobTypeChanged(_)
-        | SettingsMessage::CronJobEditScheduleKindChanged(_)
-        | SettingsMessage::CronJobEditScheduleChanged(_)
-        | SettingsMessage::CronJobEditFrequencyChanged(_)
-        | SettingsMessage::CronJobEditAtChanged(_)
-        | SettingsMessage::CronJobEditEveryMsChanged(_)
-        | SettingsMessage::CronJobEditCommandChanged(_)
-        | SettingsMessage::CronJobEditCommandEditorAction(_)
-        | SettingsMessage::CronJobEditPromptChanged(_)
-        | SettingsMessage::CronJobEditPromptEditorAction(_)
-        | SettingsMessage::CronJobEditAgentChanged(_)
-        | SettingsMessage::CronJobEditProjectPathChanged(_)
-        | SettingsMessage::CronJobEditModelProviderChanged(_)
-        | SettingsMessage::CronJobEditModelChanged(_)
-        | SettingsMessage::CronJobEditWakeToggled(_)
-        | SettingsMessage::CronJobEditFullAccessToggled(_)
-        | SettingsMessage::CronJobEditDeliveryEnabledToggled(_)
-        | SettingsMessage::CronJobEditDeliveryWeComSelected(_)
-        | SettingsMessage::CronJobEditDeliveryWeComInstanceSelected(_)
-        | SettingsMessage::CronJobEditDeliveryWebhookChanged(_)
-        | SettingsMessage::CronJobEditDeliveryBestEffortToggled(_)
-        | SettingsMessage::CronJobEditDeleteAfterRunToggled(_)
-        | SettingsMessage::CronJobEditSave
-        | SettingsMessage::CronJobEnabledChanged(_, _)
-        | SettingsMessage::CronJobDelete(_)
-        | SettingsMessage::CronSelectedJobsEnable
-        | SettingsMessage::CronSelectedJobsDisable
-        | SettingsMessage::CronSelectedJobsDelete
-        | SettingsMessage::CronAddNameChanged(_)
-        | SettingsMessage::CronAddJobTypeChanged(_)
-        | SettingsMessage::CronAddScheduleKindChanged(_)
-        | SettingsMessage::CronAddScheduleChanged(_)
-        | SettingsMessage::CronAddFrequencyChanged(_)
-        | SettingsMessage::CronAddAtChanged(_)
-        | SettingsMessage::CronAddEveryMsChanged(_)
-        | SettingsMessage::CronAddCommandChanged(_)
-        | SettingsMessage::CronAddCommandEditorAction(_)
-        | SettingsMessage::CronAddPromptChanged(_)
-        | SettingsMessage::CronAddPromptEditorAction(_)
-        | SettingsMessage::CronAddSessionTargetChanged(_)
-        | SettingsMessage::CronAddAgentChanged(_)
-        | SettingsMessage::CronAddProjectPathChanged(_)
-        | SettingsMessage::CronAddModelProviderChanged(_)
-        | SettingsMessage::CronAddModelChanged(_)
-        | SettingsMessage::CronAddWakeToggled(_)
-        | SettingsMessage::CronAddFullAccessToggled(_)
-        | SettingsMessage::CronAddDeliveryEnabledToggled(_)
-        | SettingsMessage::CronAddDeliveryWeComSelected(_)
-        | SettingsMessage::CronAddDeliveryWeComInstanceSelected(_)
-        | SettingsMessage::CronAddDeliveryWebhookChanged(_)
-        | SettingsMessage::CronAddDeliveryBestEffortToggled(_)
-        | SettingsMessage::CronAddDeleteAfterRunToggled(_)
-        | SettingsMessage::CronAddSubmit
-        | SettingsMessage::CronEditorSaveCompleted { .. }
-        | SettingsMessage::CronJobMutationCompleted(_)
-        | SettingsMessage::CronSave
-        | SettingsMessage::CronHelpOpen
-        | SettingsMessage::CronHelpClose ) => SettingsRoute::CronFullAccessConfirm(message),
+            | SettingsMessage::CronFullAccessCancel { .. }
+            | SettingsMessage::CronPickerOpen { .. }
+            | SettingsMessage::CronPickerNavigate(_)
+            | SettingsMessage::CronPickerDate(_)
+            | SettingsMessage::CronPickerTime { .. }
+            | SettingsMessage::CronPickerConfirm
+            | SettingsMessage::CronPickerCancel
+            | SettingsMessage::CronScheduleDraftChanged { .. }
+            | SettingsMessage::CronSchedulePreview { .. }
+            | SettingsMessage::CronSchedulePreviewLoaded { .. }
+            | SettingsMessage::CronEnabledToggled(_)
+            | SettingsMessage::CronMaxRunHistoryChanged(_)
+            | SettingsMessage::CronTabSelected(_)
+            | SettingsMessage::CronTemplatesToggled(_)
+            | SettingsMessage::CronEditorTabSelected { .. }
+            | SettingsMessage::CronEditorPickerChanged { .. }
+            | SettingsMessage::CronEditorSkillToggled { .. }
+            | SettingsMessage::CronAddFromConversation
+            | SettingsMessage::CronWorkspaceResolved { .. }
+            | SettingsMessage::CronComposerCatalogLoaded { .. }
+            | SettingsMessage::CronTemplateSelected(_)
+            | SettingsMessage::CronList(_)
+            | SettingsMessage::CronListFilterChanged(_)
+            | SettingsMessage::CronBatchModeToggled(_)
+            | SettingsMessage::CronJobsRefresh
+            | SettingsMessage::CronJobsLoaded(_)
+            | SettingsMessage::CronJobSelectionToggled(_, _)
+            | SettingsMessage::CronJobsSelectAllToggled(_)
+            | SettingsMessage::CronJobRunsOpen(_)
+            | SettingsMessage::CronJobRunsLoaded(_, _)
+            | SettingsMessage::CronJobRunsEditorAction(_)
+            | SettingsMessage::CronJobRunsClose
+            | SettingsMessage::CronJobEditStarted(_)
+            | SettingsMessage::CronJobEditCanceled
+            | SettingsMessage::CronJobEditNameChanged(_)
+            | SettingsMessage::CronJobEditJobTypeChanged(_)
+            | SettingsMessage::CronJobEditScheduleKindChanged(_)
+            | SettingsMessage::CronJobEditScheduleChanged(_)
+            | SettingsMessage::CronJobEditFrequencyChanged(_)
+            | SettingsMessage::CronJobEditAtChanged(_)
+            | SettingsMessage::CronJobEditEveryMsChanged(_)
+            | SettingsMessage::CronJobEditCommandChanged(_)
+            | SettingsMessage::CronJobEditCommandEditorAction(_)
+            | SettingsMessage::CronJobEditPromptChanged(_)
+            | SettingsMessage::CronJobEditPromptEditorAction(_)
+            | SettingsMessage::CronJobEditAgentChanged(_)
+            | SettingsMessage::CronJobEditProjectPathChanged(_)
+            | SettingsMessage::CronJobEditModelProviderChanged(_)
+            | SettingsMessage::CronJobEditModelChanged(_)
+            | SettingsMessage::CronJobEditWakeToggled(_)
+            | SettingsMessage::CronJobEditFullAccessToggled(_)
+            | SettingsMessage::CronJobEditDeliveryEnabledToggled(_)
+            | SettingsMessage::CronJobEditDeliveryWeComSelected(_)
+            | SettingsMessage::CronJobEditDeliveryWeComInstanceSelected(_)
+            | SettingsMessage::CronJobEditDeliveryWebhookChanged(_)
+            | SettingsMessage::CronJobEditDeliveryBestEffortToggled(_)
+            | SettingsMessage::CronJobEditDeleteAfterRunToggled(_)
+            | SettingsMessage::CronJobEditSave
+            | SettingsMessage::CronJobEnabledChanged(_, _)
+            | SettingsMessage::CronJobDelete(_)
+            | SettingsMessage::CronSelectedJobsEnable
+            | SettingsMessage::CronSelectedJobsDisable
+            | SettingsMessage::CronSelectedJobsDelete
+            | SettingsMessage::CronAddNameChanged(_)
+            | SettingsMessage::CronAddJobTypeChanged(_)
+            | SettingsMessage::CronAddScheduleKindChanged(_)
+            | SettingsMessage::CronAddScheduleChanged(_)
+            | SettingsMessage::CronAddFrequencyChanged(_)
+            | SettingsMessage::CronAddAtChanged(_)
+            | SettingsMessage::CronAddEveryMsChanged(_)
+            | SettingsMessage::CronAddCommandChanged(_)
+            | SettingsMessage::CronAddCommandEditorAction(_)
+            | SettingsMessage::CronAddPromptChanged(_)
+            | SettingsMessage::CronAddPromptEditorAction(_)
+            | SettingsMessage::CronAddSessionTargetChanged(_)
+            | SettingsMessage::CronAddAgentChanged(_)
+            | SettingsMessage::CronAddProjectPathChanged(_)
+            | SettingsMessage::CronAddModelProviderChanged(_)
+            | SettingsMessage::CronAddModelChanged(_)
+            | SettingsMessage::CronAddWakeToggled(_)
+            | SettingsMessage::CronAddFullAccessToggled(_)
+            | SettingsMessage::CronAddDeliveryEnabledToggled(_)
+            | SettingsMessage::CronAddDeliveryWeComSelected(_)
+            | SettingsMessage::CronAddDeliveryWeComInstanceSelected(_)
+            | SettingsMessage::CronAddDeliveryWebhookChanged(_)
+            | SettingsMessage::CronAddDeliveryBestEffortToggled(_)
+            | SettingsMessage::CronAddDeleteAfterRunToggled(_)
+            | SettingsMessage::CronAddSubmit
+            | SettingsMessage::CronEditorSaveCompleted { .. }
+            | SettingsMessage::CronJobMutationCompleted(_)
+            | SettingsMessage::CronSave
+            | SettingsMessage::CronHelpOpen
+            | SettingsMessage::CronHelpClose) => SettingsRoute::CronFullAccessConfirm(message),
             message @ (SettingsMessage::SchedulerEnabledToggled(_)
-        | SettingsMessage::SchedulerMaxTasksChanged(_)
-        | SettingsMessage::SchedulerMaxConcurrentChanged(_)
-        | SettingsMessage::SchedulerSave
-        | SettingsMessage::SchedulerHelpOpen
-        | SettingsMessage::SchedulerHelpClose ) => SettingsRoute::SchedulerEnabledToggled(message),
+            | SettingsMessage::SchedulerMaxTasksChanged(_)
+            | SettingsMessage::SchedulerMaxConcurrentChanged(_)
+            | SettingsMessage::SchedulerSave
+            | SettingsMessage::SchedulerHelpOpen
+            | SettingsMessage::SchedulerHelpClose) => {
+                SettingsRoute::SchedulerEnabledToggled(message)
+            }
             message @ (SettingsMessage::SecurityBashSecurityEnabledToggled(_)
-        | SettingsMessage::SecurityBashPolicyCheckToggled(_, _)
-        | SettingsMessage::SecurityBashValidatorCheckToggled(_, _)
-        | SettingsMessage::SecurityPolicyExpanded(_)
-        | SettingsMessage::SecurityValidatorsExpanded(_)
-        | SettingsMessage::SecurityTabSelected(_)
-        | SettingsMessage::SecurityListDraftChanged(_, _)
-        | SettingsMessage::SecurityListAdd(_)
-        | SettingsMessage::SecurityListRemoveRequested(_, _)
-        | SettingsMessage::SecurityListRemoveConfirmed(_, _)
-        | SettingsMessage::SecurityListRemoveCanceled
-        | SettingsMessage::SecurityDockerImageChanged(_)
-        | SettingsMessage::SecurityDockerReadOnlyChanged(_)
-        | SettingsMessage::SecurityDockerMountChanged(_)
-        | SettingsMessage::SecurityDockerMemoryLimitChanged(_)
-        | SettingsMessage::SecurityDockerCpuLimitChanged(_)
-        | SettingsMessage::SecuritySandboxEnabledChanged(_)
-        | SettingsMessage::SecurityResourcesMaxMemoryMbChanged(_)
-        | SettingsMessage::SecurityResourcesMaxCpuTimeSecondsChanged(_)
-        | SettingsMessage::SecurityResourcesMaxSubprocessesChanged(_)
-        | SettingsMessage::SecurityResourcesMemoryMonitoringToggled(_)
-        | SettingsMessage::SecurityAuditEnabledToggled(_)
-        | SettingsMessage::SecurityAuditLogOpen
-        | SettingsMessage::SecurityAuditLogOpened(_)
-        | SettingsMessage::SecurityAuditLogPathChanged(_)
-        | SettingsMessage::SecurityAuditMaxSizeMbChanged(_)
-        | SettingsMessage::SecurityAuditSignEventsToggled(_)
-        | SettingsMessage::SecuritySave
-        | SettingsMessage::SecurityHelpOpen
-        | SettingsMessage::SecurityHelpClose ) => SettingsRoute::SecurityBashSecurityEnabledToggled(message),
+            | SettingsMessage::SecurityBashPolicyCheckToggled(_, _)
+            | SettingsMessage::SecurityBashValidatorCheckToggled(_, _)
+            | SettingsMessage::SecurityPolicyExpanded(_)
+            | SettingsMessage::SecurityValidatorsExpanded(_)
+            | SettingsMessage::SecurityTabSelected(_)
+            | SettingsMessage::SecurityListDraftChanged(_, _)
+            | SettingsMessage::SecurityListAdd(_)
+            | SettingsMessage::SecurityListRemoveRequested(_, _)
+            | SettingsMessage::SecurityListRemoveConfirmed(_, _)
+            | SettingsMessage::SecurityListRemoveCanceled
+            | SettingsMessage::SecurityDockerImageChanged(_)
+            | SettingsMessage::SecurityDockerReadOnlyChanged(_)
+            | SettingsMessage::SecurityDockerMountChanged(_)
+            | SettingsMessage::SecurityDockerMemoryLimitChanged(_)
+            | SettingsMessage::SecurityDockerCpuLimitChanged(_)
+            | SettingsMessage::SecuritySandboxEnabledChanged(_)
+            | SettingsMessage::SecurityResourcesMaxMemoryMbChanged(_)
+            | SettingsMessage::SecurityResourcesMaxCpuTimeSecondsChanged(_)
+            | SettingsMessage::SecurityResourcesMaxSubprocessesChanged(_)
+            | SettingsMessage::SecurityResourcesMemoryMonitoringToggled(_)
+            | SettingsMessage::SecurityAuditEnabledToggled(_)
+            | SettingsMessage::SecurityAuditLogOpen
+            | SettingsMessage::SecurityAuditLogOpened(_)
+            | SettingsMessage::SecurityAuditLogPathChanged(_)
+            | SettingsMessage::SecurityAuditMaxSizeMbChanged(_)
+            | SettingsMessage::SecurityAuditSignEventsToggled(_)
+            | SettingsMessage::SecuritySave
+            | SettingsMessage::SecurityHelpOpen
+            | SettingsMessage::SecurityHelpClose) => {
+                SettingsRoute::SecurityBashSecurityEnabledToggled(message)
+            }
             message @ (SettingsMessage::AutonomyTabSelected(_)
-        | SettingsMessage::AutonomyLevelChanged(_)
-        | SettingsMessage::AutonomyWorkspaceOnlyToggled(_)
-        | SettingsMessage::AutonomyListDraftChanged(_, _)
-        | SettingsMessage::AutonomyListAdd(_)
-        | SettingsMessage::AutonomyListSuggestionsToggled(_)
-        | SettingsMessage::AutonomyToolQueryChanged(_)
-        | SettingsMessage::AutonomyToolApprovalChanged(_, _)
-        | SettingsMessage::AutonomySuggestedItemAdded(_, _)
-        | SettingsMessage::AutonomyListRemoveRequested(_, _)
-        | SettingsMessage::AutonomyListRemoveConfirmed(_, _)
-        | SettingsMessage::AutonomyListRemoveCanceled
-        | SettingsMessage::AutonomyRequireApprovalForMediumRiskToggled(_)
-        | SettingsMessage::AutonomyBlockHighRiskCommandsToggled(_)
-        | SettingsMessage::AutonomyShellRedirectPolicyChanged(_)
-        | SettingsMessage::AutonomySave
-        | SettingsMessage::AutonomyHelpOpen
-        | SettingsMessage::AutonomyHelpClose ) => SettingsRoute::AutonomyTabSelected(message),
+            | SettingsMessage::AutonomyLevelChanged(_)
+            | SettingsMessage::AutonomyWorkspaceOnlyToggled(_)
+            | SettingsMessage::AutonomyListDraftChanged(_, _)
+            | SettingsMessage::AutonomyListAdd(_)
+            | SettingsMessage::AutonomyListSuggestionsToggled(_)
+            | SettingsMessage::AutonomyToolQueryChanged(_)
+            | SettingsMessage::AutonomyToolApprovalChanged(_, _)
+            | SettingsMessage::AutonomySuggestedItemAdded(_, _)
+            | SettingsMessage::AutonomyListRemoveRequested(_, _)
+            | SettingsMessage::AutonomyListRemoveConfirmed(_, _)
+            | SettingsMessage::AutonomyListRemoveCanceled
+            | SettingsMessage::AutonomyRequireApprovalForMediumRiskToggled(_)
+            | SettingsMessage::AutonomyBlockHighRiskCommandsToggled(_)
+            | SettingsMessage::AutonomyShellRedirectPolicyChanged(_)
+            | SettingsMessage::AutonomySave
+            | SettingsMessage::AutonomyHelpOpen
+            | SettingsMessage::AutonomyHelpClose) => SettingsRoute::AutonomyTabSelected(message),
             message @ (SettingsMessage::ObservabilityBackendChanged(_)
-        | SettingsMessage::ObservabilityRuntimeTraceModeChanged(_)
-        | SettingsMessage::ObservabilityRuntimeTracePathChanged(_)
-        | SettingsMessage::ObservabilityRuntimeTraceMaxEntriesChanged(_)
-        | SettingsMessage::ObservabilityHelpOpen
-        | SettingsMessage::ObservabilityHelpClose ) => SettingsRoute::ObservabilityBackendChanged(message),
+            | SettingsMessage::ObservabilityRuntimeTraceModeChanged(_)
+            | SettingsMessage::ObservabilityRuntimeTracePathChanged(_)
+            | SettingsMessage::ObservabilityRuntimeTraceMaxEntriesChanged(_)
+            | SettingsMessage::ObservabilityHelpOpen
+            | SettingsMessage::ObservabilityHelpClose) => {
+                SettingsRoute::ObservabilityBackendChanged(message)
+            }
             message @ (SettingsMessage::ProxyEnabledToggled(_)
-        | SettingsMessage::ProxyScopeTextChanged(_)
-        | SettingsMessage::ProxyHttpChanged(_)
-        | SettingsMessage::ProxyHttpsChanged(_)
-        | SettingsMessage::ProxyAllChanged(_)
-        | SettingsMessage::ProxyNoProxyChanged(_)
-        | SettingsMessage::ProxyNoProxyEdited(_)
-        | SettingsMessage::ProxyServicesChanged(_)
-        | SettingsMessage::ProxyServicesEdited(_)
-        | SettingsMessage::ProxyHelpOpen
-        | SettingsMessage::ProxyHelpClose ) => SettingsRoute::ProxyEnabledToggled(message),
+            | SettingsMessage::ProxyScopeTextChanged(_)
+            | SettingsMessage::ProxyHttpChanged(_)
+            | SettingsMessage::ProxyHttpsChanged(_)
+            | SettingsMessage::ProxyAllChanged(_)
+            | SettingsMessage::ProxyNoProxyChanged(_)
+            | SettingsMessage::ProxyNoProxyEdited(_)
+            | SettingsMessage::ProxyServicesChanged(_)
+            | SettingsMessage::ProxyServicesEdited(_)
+            | SettingsMessage::ProxyHelpOpen
+            | SettingsMessage::ProxyHelpClose) => SettingsRoute::ProxyEnabledToggled(message),
         }
     }
 }

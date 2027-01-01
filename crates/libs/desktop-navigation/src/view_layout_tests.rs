@@ -174,3 +174,131 @@ fn desktop_gettext_navigation_catalog_copy() {
         }
     }
 }
+
+#[test]
+fn window_style_with_backdrop_returns_transparent_background_when_enabled() {
+    use iced::theme::Base;
+    use iced::{Color, Theme};
+
+    for theme in [Theme::Dark, Theme::Light] {
+        let transparent = crate::window_lifecycle::window_style_with_backdrop(&theme, true);
+        let opaque = crate::window_lifecycle::window_style_with_backdrop(&theme, false);
+        let legacy = crate::window_lifecycle::window_style(&theme);
+
+        assert_eq!(transparent.background_color, Color::TRANSPARENT);
+        assert_eq!(transparent.text_color, theme.base().text_color);
+        assert_eq!(opaque.background_color, theme.base().background_color);
+        assert_eq!(legacy.background_color, opaque.background_color);
+    }
+}
+
+#[test]
+fn error_modal_glass_styles_use_elevated_surface_and_dimmed_backdrop() {
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+    use iced::{Background, Color, Theme};
+
+    let dark_tokens =
+        resolve_glass_tokens(&Theme::Dark, None, VisualQualityMode::Balanced, false, false);
+    let light_tokens =
+        resolve_glass_tokens(&Theme::Light, None, VisualQualityMode::Balanced, false, false);
+
+    let dark_card = super::error_modal_card_style(&Theme::Dark);
+    let light_card = super::error_modal_card_style(&Theme::Light);
+    assert!(matches!(dark_card.background, Some(Background::Gradient(_))));
+    assert!(matches!(light_card.background, Some(Background::Gradient(_))));
+    assert_eq!(dark_card.border.width, 1.0);
+    assert_eq!(dark_card.border.color, dark_tokens.hairline);
+    assert_eq!(dark_card.shadow, dark_tokens.shadow_elevated);
+    assert_eq!(light_card.shadow, light_tokens.shadow_elevated);
+
+    let Some(Background::Color(dark_scrim)) =
+        super::error_modal_backdrop_style(&Theme::Dark).background
+    else {
+        panic!("expected dark backdrop scrim color");
+    };
+    let Some(Background::Color(light_scrim)) =
+        super::error_modal_backdrop_style(&Theme::Light).background
+    else {
+        panic!("expected light backdrop scrim color");
+    };
+    assert!(dark_scrim.a > light_scrim.a);
+    assert!(light_scrim.a > 0.0);
+
+    let mut specular_tokens = dark_tokens;
+    specular_tokens.specular_top = Color::WHITE.scale_alpha(0.32);
+    let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
+    let modal = super::with_error_with_glass(
+        iced::widget::Space::new().into(),
+        i18n,
+        "network timeout".to_string(),
+        (),
+        Some(&specular_tokens),
+    );
+    assert_eq!(modal.as_widget().children().len(), 2);
+}
+
+#[test]
+fn with_frosted_wallpaper_prioritizes_frosted_handle_and_applies_canvas_scrim() {
+    use iced::Color;
+    use iced::widget::Space;
+    use iced::widget::image::Handle as ImageHandle;
+
+    let original: iced::Element<'_, ()> = Space::new().into();
+    let tag = original.as_widget().tag();
+    let unchanged = super::with_frosted_wallpaper(original, None, None, Some(Color::BLACK));
+    assert_eq!(unchanged.as_widget().tag(), tag);
+
+    let raw_path = std::path::PathBuf::from("/tmp/raw.png");
+    let frosted = ImageHandle::from_rgba(1, 1, vec![0, 0, 0, 255]);
+
+    let without_scrim = super::with_frosted_wallpaper::<()>(
+        Space::new().into(),
+        Some(&raw_path),
+        Some(frosted.clone()),
+        None,
+    );
+    assert_eq!(without_scrim.as_widget().children().len(), 2);
+
+    let dark_canvas = Color::from_rgb8(9, 9, 11);
+    let light_canvas = Color::from_rgb8(246, 247, 250);
+    let with_scrim = super::with_frosted_wallpaper::<()>(
+        Space::new().into(),
+        Some(&raw_path),
+        Some(frosted),
+        Some(dark_canvas),
+    );
+    assert_eq!(with_scrim.as_widget().children().len(), 3);
+
+    let dark_frosted = super::wallpaper_scrim_color(dark_canvas, true);
+    let dark_raw = super::wallpaper_scrim_color(dark_canvas, false);
+    let light_frosted = super::wallpaper_scrim_color(light_canvas, true);
+    let light_raw = super::wallpaper_scrim_color(light_canvas, false);
+
+    assert!((0.18..=0.72).contains(&dark_frosted.a));
+    assert!((0.18..=0.72).contains(&light_frosted.a));
+    assert!(dark_raw.a > dark_frosted.a);
+    assert!(light_raw.a > light_frosted.a);
+}
+
+#[test]
+fn about_modal_glass_view_builds_elevated_surface_with_specular_tokens() {
+    use crate::components::about_modal;
+    use desktop_ui_controls::glass::{VisualQualityMode, resolve_glass_tokens};
+    use iced::{Background, Color, Theme};
+
+    let mut tokens =
+        resolve_glass_tokens(&Theme::Dark, None, VisualQualityMode::Ultra, false, false);
+    tokens.specular_top = Color::WHITE.scale_alpha(0.32);
+
+    let style = about_modal::about_modal_card_glass_style(&tokens);
+    assert!(matches!(style.background, Some(Background::Gradient(_))));
+    assert_eq!(style.border.radius.top_left, 24.0);
+    assert_eq!(style.shadow, tokens.shadow_elevated);
+
+    let input = about_modal::Input {
+        desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
+        last_copied_code_hash: None,
+    };
+    let modal = about_modal::view_with_glass(&input, Some(&tokens));
+    assert_eq!(modal.as_widget().children().len(), 2);
+}

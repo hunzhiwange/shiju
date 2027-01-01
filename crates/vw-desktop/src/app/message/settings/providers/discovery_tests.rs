@@ -26,9 +26,9 @@ impl Run {
         let (tx, rx) = mpsc::channel();
         fixture.runtime.spawn(async move {
             while let Some(action) = stream.next().await {
-                if let iced_runtime::Action::Output(Message::Settings(
-                    SettingsMessage::AppProviders(ListMessage::ModelCatalog(event)),
-                )) = action
+                if let iced_runtime::Action::Output(Message::Settings(settings)) = action
+                    && let SettingsMessage::AppProviders(ListMessage::ModelCatalog(event)) =
+                        *settings
                 {
                     let _ = tx.send(event);
                 }

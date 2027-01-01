@@ -79,11 +79,15 @@ async fn shiju_model_failures_retry_after_ten_seconds_and_ignore_superseded_atte
             panic!("expected a retry message");
         };
         assert!(matches!(
-            message,
-            Message::Account(AccountMessage::ResetModels { generation: value }) if value == generation
+            &message,
+            Message::Account(account)
+                if matches!(
+                    account.as_ref(),
+                    AccountMessage::ResetModels { generation: value } if *value == generation
+                )
         ));
         let Message::Account(message) = message else { unreachable!() };
-        assert_eq!(crate::app::message::account::update(&mut app, message).units(), 0);
+        assert_eq!(crate::app::message::account::update(&mut app, *message).units(), 0);
     }
     assert_eq!(configured(&mut app, generation, Err("gateway starting".into())).units(), 0);
 }

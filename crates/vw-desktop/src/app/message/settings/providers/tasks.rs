@@ -22,7 +22,7 @@ pub fn refresh_task(directory: Option<String>) -> iced::Task<Message> {
         config::gateway_client_endpoint(), super::models::access(), directory,
     ).map(|event| match event {
         Effect::Settings(Local::ProvidersRefreshed(directory, result)) => {
-            Message::Settings(SettingsMessage::ProvidersRefreshed(directory, result))
+            Message::Settings(Box::new(SettingsMessage::ProvidersRefreshed(directory, result)))
         }
         _ => unreachable!("provider refresh result"),
     })

@@ -104,7 +104,7 @@ pub(crate) fn set_worktree_enabled(app: &mut App, path: String, enabled: bool) -
             .desktop_system_settings_patch(&patch)
             .await
         },
-        |result| Message::Settings(SettingsMessage::ProjectWorktreeSaved(result)),
+        |result| Message::Settings(Box::new(SettingsMessage::ProjectWorktreeSaved(result))),
     ));
     start_worktree_save(app)
 }

@@ -152,7 +152,7 @@ fn apply(app: &mut App, messages: Vec<Message>) {
     else {
         panic!("expected a settings message");
     };
-    let _ = settings::update(app, message);
+    let _ = settings::update(app, *message);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -175,9 +175,8 @@ async fn ui_refresh_10_layout_and_interaction() {
         let messages = scene.click(&mut renderer, label.center());
         assert!(matches!(
             messages.as_slice(),
-            [Message::Settings(SettingsMessage::ModelConfigTab(ModelConfigTabMessage::Selected(tab)))]
-                if *tab == descriptor.tab
-        ));
+            [Message::Settings(__inner)]
+                if matches!(__inner.as_ref(), SettingsMessage::ModelConfigTab(ModelConfigTabMessage::Selected(tab)) if *tab == descriptor.tab)));
         drop(scene);
         apply(&mut app, messages);
         assert_eq!(app.model_settings.active_tab, descriptor.tab);
@@ -222,7 +221,7 @@ async fn settings_tabs_core_appearance_models() {
                     ModelConfigTab::Multimodal
                 ))
             ));
-            apply(app, vec![Message::Settings(message)]);
+            apply(app, vec![Message::Settings(Box::new(message))]);
             assert_eq!(app.model_settings.active_tab, ModelConfigTab::Multimodal);
             assert!(scene.labels(view(app)).contains(content));
         },

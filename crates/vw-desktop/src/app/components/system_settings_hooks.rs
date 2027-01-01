@@ -22,7 +22,7 @@ pub(super) fn map_message(message: desktop_settings_runtime::Message) -> Message
  use crate::app::message::settings::SettingsMessage as Global;
  match message {
  Local::None => Message::None, Local::CopyCode(text) => Message::CopyCode(text),
- Local::Settings(message) => Message::Settings(match message {
+ Local::Settings(message) => Message::Settings(Box::new(match message {
 S::Hooks(value) => Global::Hooks(value),
 S::Multimodal(value) => Global::Multimodal(value),
 S::ObservabilityBackendChanged(value) => Global::ObservabilityBackendChanged(value),
@@ -31,7 +31,7 @@ S::ObservabilityRuntimeTracePathChanged(value) => Global::ObservabilityRuntimeTr
 S::ObservabilityRuntimeTraceMaxEntriesChanged(value) => Global::ObservabilityRuntimeTraceMaxEntriesChanged(value),
 S::ObservabilityHelpOpen => Global::ObservabilityHelpOpen,
 S::ObservabilityHelpClose => Global::ObservabilityHelpClose,
- }),
+ })),
  }
 }
 pub(super) fn render_help<'a>(title: &'a str, description: std::borrow::Cow<'a, str>, color: Option<iced::Color>, i18n: desktop_i18n::I18n) -> Element<'a, desktop_settings_runtime::Message> {

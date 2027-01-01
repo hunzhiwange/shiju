@@ -31,7 +31,7 @@ async fn settings_tabs_capabilities_appearance_mcp() {
                 tab,
                 SettingsMessage::Mcp(McpMessage::TabSelected(McpSettingsTab::Json))
             ));
-            let _ = app.update(Message::Settings(tab));
+            let _ = app.update(Message::Settings(Box::new(tab)));
             assert_eq!(app.mcp_settings.active_tab, McpSettingsTab::Json);
             let labels = scene.labels(view(app));
             assert!(!labels.contains(tr(locale, "当前没有全局 MCP 服务器。")));

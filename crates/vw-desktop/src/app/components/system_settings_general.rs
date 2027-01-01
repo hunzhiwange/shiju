@@ -19,6 +19,10 @@ fn inputs(app: &App) -> domain::View<'_, Shell> {
         close_to_tray: app.lifecycle.close_to_tray,
         task_completion_notification: app.general_settings.task_completion_notification,
         notification_supported: crate::app::desktop_notification::SUPPORTED,
+        visual_quality_mode: app.appearance.visual_quality_mode,
+        window_backdrop_mode: app.appearance.window_backdrop_mode,
+        ambient_glow_enabled: app.appearance.ambient_glow_enabled,
+        native_backdrop_supported: desktop_platform::window_backdrop::supports_native_backdrop(),
         general_settings_tab: app.general_settings.general_settings_tab,
     }
 }
@@ -35,42 +39,50 @@ pub fn view(app: &App) -> Element<'_, Message> {
 fn map_message(action: domain::Action<Shell>) -> Message {
     use domain::Action as A;
     match action {
-        A::AppThemeSelected(v) => Message::View(message::ViewMessage::AppThemeSelected(v)),
-        A::ShellSelected(v) => Message::Terminal(message::TerminalMessage::ShellSelected(v)),
+        A::ShellSelected(v) => Message::Terminal(Box::new(message::TerminalMessage::ShellSelected(v))),
         A::TerminalSystemTheme => {
-            Message::Terminal(message::TerminalMessage::ThemeSelected(TerminalTheme::System))
+            Message::Terminal(Box::new(message::TerminalMessage::ThemeSelected(TerminalTheme::System)))
         }
-        A::FontSelected(v) => Message::Terminal(message::TerminalMessage::FontSelected(v)),
-        A::FontSizePreview(v) => Message::Terminal(message::TerminalMessage::FontSizePreview(v)),
+        A::FontSelected(v) => Message::Terminal(Box::new(message::TerminalMessage::FontSelected(v))),
+        A::FontSizePreview(v) => Message::Terminal(Box::new(message::TerminalMessage::FontSizePreview(v))),
         A::FontSizePreviewCommit => {
-            Message::Terminal(message::TerminalMessage::FontSizePreviewCommit)
+            Message::Terminal(Box::new(message::TerminalMessage::FontSizePreviewCommit))
         }
-        A::LocaleSelected(v) => Message::Settings(message::SettingsMessage::General(
+        A::LocaleSelected(v) => Message::Settings(Box::new(message::SettingsMessage::General(
             message::GeneralSettingsMessage::LocaleSelected(v),
-        )),
-        A::TimezoneSelected(v) => Message::Settings(message::SettingsMessage::General(
+        ))),
+        A::TimezoneSelected(v) => Message::Settings(Box::new(message::SettingsMessage::General(
             message::GeneralSettingsMessage::TimezoneSelected(v),
-        )),
-        A::LaunchAtLoginToggled(v) => Message::Settings(message::SettingsMessage::General(
+        ))),
+        A::LaunchAtLoginToggled(v) => Message::Settings(Box::new(message::SettingsMessage::General(
             message::GeneralSettingsMessage::LaunchAtLoginToggled(v),
-        )),
-        A::ShijuCloudToggled(v) => Message::Settings(message::SettingsMessage::General(
+        ))),
+        A::ShijuCloudToggled(v) => Message::Settings(Box::new(message::SettingsMessage::General(
             message::GeneralSettingsMessage::ShijuCloudToggled(v),
-        )),
-        A::CloseToTrayToggled(v) => Message::Settings(message::SettingsMessage::General(
+        ))),
+        A::CloseToTrayToggled(v) => Message::Settings(Box::new(message::SettingsMessage::General(
             message::GeneralSettingsMessage::CloseToTrayToggled(v),
-        )),
+        ))),
         A::TaskCompletionNotificationToggled(v) => {
-            Message::Settings(message::SettingsMessage::General(
+            Message::Settings(Box::new(message::SettingsMessage::General(
                 message::GeneralSettingsMessage::TaskCompletionNotificationToggled(v),
-            ))
+            )))
         }
-        A::TestTaskCompletionNotification => Message::Settings(message::SettingsMessage::General(
+        A::TestTaskCompletionNotification => Message::Settings(Box::new(message::SettingsMessage::General(
             message::GeneralSettingsMessage::TestTaskCompletionNotification,
-        )),
-        A::TabSelected(v) => Message::Settings(message::SettingsMessage::General(
+        ))),
+        A::VisualQualityModeSelected(v) => Message::Settings(Box::new(message::SettingsMessage::General(
+            message::GeneralSettingsMessage::VisualQualityModeSelected(v),
+        ))),
+        A::WindowBackdropModeSelected(v) => Message::Settings(Box::new(message::SettingsMessage::General(
+            message::GeneralSettingsMessage::WindowBackdropModeSelected(v),
+        ))),
+        A::AmbientGlowToggled(v) => Message::Settings(Box::new(message::SettingsMessage::General(
+            message::GeneralSettingsMessage::AmbientGlowToggled(v),
+        ))),
+        A::TabSelected(v) => Message::Settings(Box::new(message::SettingsMessage::General(
             message::GeneralSettingsMessage::TabSelected(v),
-        )),
+        ))),
     }
 }
 fn render_help<'a>(
@@ -84,10 +96,6 @@ fn render_help<'a>(
 #[cfg(test)]
 mod test_adapters {
     use super::*;
-    pub(super) fn app_theme_selected(theme: iced::Theme) -> Message {
-        map_message(domain::Action::AppThemeSelected(theme))
-    }
-
     pub(super) fn terminal_shell_selected(shell: Shell) -> Message {
         map_message(domain::Action::ShellSelected(shell))
     }

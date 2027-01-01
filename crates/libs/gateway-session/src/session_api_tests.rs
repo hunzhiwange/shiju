@@ -764,6 +764,7 @@ async fn session_api_routes_lifecycle_messages_ui_scope_and_title_calls() {
                 "s1",
                 Some("/repo"),
                 &GatewaySessionTitleGenerateBody {
+                    regenerate_if_title: None,
                     content: "hello world".to_string(),
                     preferred_model: Some("gpt".to_string()),
                     acp_agent: None,

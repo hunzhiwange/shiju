@@ -645,6 +645,76 @@ pub async fn session_title_generate<H: SessionHost>(
                 return Err(ApiError::conflict("session has no committed first response"));
             }
 
+            if let Some(expected) = body.regenerate_if_title {
+                if info.title != expected
+                    || info.time.archived.is_some()
+                    || !info.is_user_navigable()
+                {
+                    return Err(ApiError::conflict("session is no longer available for retitling"));
+                }
+                let id = session_id.clone();
+                let page = agent_database::run_isolated(move || {
+                    session_store::ui_store::load_session_message_page_scoped_for_tenant(
+                        &tenant,
+                        &id,
+                        Some(&info.project_id),
+                        None,
+                        32,
+                    )
+                })
+                .await
+                .map_err(|error| ApiError::internal(error.to_string()))?
+                .map_err(|error| ApiError::internal(error.to_string()))?;
+                let mut prompts: Vec<String> = page
+                    .records
+                    .iter()
+                    .rev()
+                    .filter(|record| record.message.role == session_ui_types::ChatRole::User)
+                    .map(|record| H::first_response_source(&record.message.content))
+                    .filter(|prompt| !prompt.is_empty())
+                    .take(3)
+                    .map(|prompt| prompt.chars().take(66).collect())
+                    .collect();
+                prompts.reverse();
+                let content = if prompts.is_empty() {
+                    let history = message::messages(&session_id, None)
+                        .await
+                        .map_err(|error| ApiError::internal(error.to_string()))?;
+                    legacy_successful_title_source::<H>(&history)
+                        .ok_or_else(|| ApiError::conflict("session has no usable title source"))?
+                } else {
+                    prompts.join("\n")
+                };
+                let title = H::generate_title(
+                    session_id.clone(),
+                    content,
+                    body.preferred_model,
+                    body.acp_agent,
+                )
+                .await
+                .map_err(ApiError::bad_request)?;
+                if title.trim().is_empty() {
+                    return Err(ApiError::conflict("empty generated title"));
+                }
+                // The lifecycle host reloads metadata under its write lock before this closure.
+                let mut applied = false;
+                let saved = H::update(&session_id, |current| {
+                    if current.title == expected
+                        && current.time.archived.is_none()
+                        && current.directory == info.directory
+                    {
+                        current.title = title;
+                        applied = true;
+                    }
+                })
+                .await
+                .map_err(session_api_error)?;
+                if !applied {
+                    return Err(ApiError::conflict("session changed while generating title"));
+                }
+                return Ok(Json(GatewaySessionTitleGenerateResponse { title: saved.title }));
+            }
+
             let committed = agent_database::run_isolated(move || {
                 H::has_committed_first_response(&tenant, &info.project_id, &info.id)
                     .map(|committed| committed.then_some(info.title))

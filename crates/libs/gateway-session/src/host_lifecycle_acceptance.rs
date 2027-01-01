@@ -92,6 +92,7 @@ pub async fn gateway_first_response_create_without_title_reserves_an_unpublished
         Query(query_for(project_path)),
         HeaderMap::new(),
         Json(GatewaySessionTitleGenerateBody {
+            regenerate_if_title: None,
             content: "must not be sent to a model".into(),
             preferred_model: Some("missing-provider/missing-model".into()),
             acp_agent: None,
@@ -742,11 +743,27 @@ pub async fn session_ops_cover_diff_summary_reset_and_title_errors<H: SessionHos
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].info.id(), user_id);
 
+    let stale = session_title_generate::<H>(
+        Path(info.id.clone()),
+        Query(query_for(project_path)),
+        HeaderMap::new(),
+        Json(GatewaySessionTitleGenerateBody {
+            regenerate_if_title: Some("stale title".to_string()),
+            content: "untrusted client text".to_string(),
+            preferred_model: Some("missing-provider/missing-model".to_string()),
+            acp_agent: None,
+        }),
+    )
+    .await
+    .expect_err("a manual rename must win over a stale regeneration");
+    assert_eq!(stale.status, axum::http::StatusCode::CONFLICT);
+
     let title_result = session_title_generate::<H>(
         Path(info.id),
         Query(query_for(project_path)),
         HeaderMap::new(),
         Json(GatewaySessionTitleGenerateBody {
+            regenerate_if_title: None,
             content: "".to_string(),
             preferred_model: None,
             acp_agent: None,

@@ -457,6 +457,9 @@ pub struct GatewaySessionScopeBody {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GatewaySessionTitleGenerateBody {
     pub content: String,
+    /// Explicitly regenerate and replace the title only while it still matches this value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regenerate_if_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preferred_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

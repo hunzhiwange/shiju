@@ -40,7 +40,8 @@ fn app_message_routes_to_apps_update() {
 
     let _task = update(&mut app, ViewMessage::OpenApps);
 
-    assert!(crate::app::resource_tabs::main_launcher_active(&app));
+    let id = crate::app::resource_tabs::active_promoted(&app).unwrap();
+    assert_eq!(crate::app::resource_tabs::active_launcher(&app), Some(id));
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -163,28 +163,28 @@ fn dropped_file_tabs_restore_their_editors_after_switching_home_and_project() {
     let first = "/tmp/first.md";
     let second = "/tmp/second.md";
     app.navigation_tabs.open_tabs.push(tab("project-a", Screen::Project, Some("/project-a")));
-    let _ = app.update(Message::View(ViewMessage::DroppedFilePath(first.into())));
+    let _ = app.update(Message::View(Box::new(ViewMessage::DroppedFilePath(first.into()))));
     let _ = app.update(Message::PreviewIoFinished {
         project_path: None,
         load_tab_id: None,
-        message: PreviewMessage::OpenLoaded {
+        message: Box::new(PreviewMessage::OpenLoaded {
             path: first.into(),
             content: "first file".into(),
             truncated: false,
-        },
+        }),
     });
-    let _ = app.update(Message::View(ViewMessage::DroppedFilePath(second.into())));
+    let _ = app.update(Message::View(Box::new(ViewMessage::DroppedFilePath(second.into()))));
     let _ = update(&mut app, ViewMessage::TabSelected("project-a".into()));
     assert!(app.navigation_tabs.preview_tabs.is_empty());
 
     let _ = app.update(Message::PreviewIoFinished {
         project_path: None,
         load_tab_id: None,
-        message: PreviewMessage::OpenLoaded {
+        message: Box::new(PreviewMessage::OpenLoaded {
             path: second.into(),
             content: "second file".into(),
             truncated: false,
-        },
+        }),
     });
     assert!(app.navigation_tabs.preview_tabs.is_empty());
     let _ = update(&mut app, ViewMessage::TabSelected("home".into()));
@@ -195,7 +195,7 @@ fn dropped_file_tabs_restore_their_editors_after_switching_home_and_project() {
     {
         assert_eq!(app.navigation_tabs.screen, Screen::Preview);
         assert_eq!(app.navigation_tabs.project_path, None);
-        let _ = app.update(Message::Preview(PreviewMessage::Select(path.into())));
+        let _ = app.update(Message::Preview(Box::new(PreviewMessage::Select(path.into()))));
         assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some(path));
         let editor =
             &app.navigation_tabs.preview_tabs.iter().find(|tab| tab.path == path).unwrap().editor;

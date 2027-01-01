@@ -28,7 +28,7 @@ fn view(app: &App) -> PetView<'_> {
     }
 }
 fn map(message: PetMessage) -> Message {
-    Message::View(match message {
+    Message::View(Box::new(match message {
         PetMessage::TaskPetWriteMessage => ViewMessage::TaskPetWriteMessage,
         PetMessage::TaskPetDockHover(value) => ViewMessage::TaskPetDockHover(value),
         PetMessage::TaskPetComposerChanged(value) => ViewMessage::TaskPetComposerChanged(value),
@@ -60,7 +60,7 @@ fn map(message: PetMessage) -> Message {
         PetMessage::TaskPetReplyClose => ViewMessage::TaskPetReplyClose,
         PetMessage::TaskPetHover(a) => ViewMessage::TaskPetHover(a),
         PetMessage::TaskPetHoverExited(id) => ViewMessage::TaskPetHoverExited(id),
-    })
+    }))
 }
 pub fn window(app: &App) -> iced::Element<'_, Message> {
     let dock = desktop_task_board::task_pet::window(view(app)).map(map);

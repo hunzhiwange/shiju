@@ -1,12 +1,12 @@
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer, text};
-use iced::widget::{TextInput, text_input};
+use iced::widget::{TextInput, text_editor, text_input};
 use iced::{
     Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, keyboard, mouse, window,
 };
 
 use super::markdown_selection::TextMenuOverlay;
-use crate::text_editor_context_menu::{InputAction, input_menu};
+use crate::text_editor_context_menu::{InputAction, editor_note_text, input_menu};
 
 pub fn with_text_input_menu<'a, Message: Clone + 'a>(
     input: TextInput<'a, Message>,
@@ -17,19 +17,57 @@ pub fn with_text_input_menu<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     Element::new(MenuInput {
         input: input.on_input(on_input).on_submit(on_submit.clone()).into(),
-        on_submit,
-        on_input,
+        field: Field::Single { value, on_input, on_submit },
         i18n,
-        value,
         menu: None,
     })
 }
 
+pub fn with_text_area_menu<'a, Message: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
+    content: &'a text_editor::Content,
+    input: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(MenuInput {
+        input: input.into(),
+        field: Field::Multi { content, selection_only: false },
+        i18n,
+        menu: None,
+    })
+}
+
+// Provider and connection declarations may include credentials. Only offer
+// explicitly selected text in these fields.
+pub fn with_config_editor_menu<'a, Message: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
+    content: &'a text_editor::Content,
+    input: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(MenuInput {
+        input: input.into(),
+        field: Field::Multi { content, selection_only: true },
+        i18n,
+        menu: None,
+    })
+}
+
+pub fn with_read_only_menu<'a, Message: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
+    value: std::borrow::Cow<'a, str>,
+    input: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(MenuInput { input: input.into(), field: Field::ReadOnly(value), i18n, menu: None })
+}
+
+enum Field<'a, Message> {
+    ReadOnly(std::borrow::Cow<'a, str>),
+    Single { value: &'a str, on_input: fn(String) -> Message, on_submit: Message },
+    Multi { content: &'a text_editor::Content, selection_only: bool },
+}
+
 struct MenuInput<'a, Message> {
     input: Element<'a, Message>,
-    value: &'a str,
-    on_input: fn(String) -> Message,
-    on_submit: Message,
+    field: Field<'a, Message>,
     i18n: desktop_i18n::I18n,
     menu: Option<Element<'static, InputAction>>,
 }
@@ -60,6 +98,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuInput<'_, Message>
 
     fn size(&self) -> Size<Length> {
         self.input.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.input.as_widget().size_hint()
     }
 
     fn layout(
@@ -110,11 +152,17 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuInput<'_, Message>
             && let Some(bounds) = layout.bounds().intersection(viewport)
             && let Some(position) = cursor.position_over(bounds)
         {
-            let editor = input.state.downcast_mut::<Editor>();
-            if !editor.is_focused() {
-                editor.focus();
-            }
-            let selected = editor.cursor().selection(&text_input::Value::new(self.value)).is_some();
+            let selected = match &self.field {
+                Field::Single { value, .. } => {
+                    let editor = input.state.downcast_mut::<Editor>();
+                    if !editor.is_focused() {
+                        editor.focus();
+                    }
+                    editor.cursor().selection(&text_input::Value::new(value)).is_some()
+                }
+                Field::ReadOnly(text) => !text.is_empty(),
+                Field::Multi { content, .. } => content.selection().is_some_and(|s| !s.is_empty()),
+            };
             state.request = Some((position - layout.position(), selected));
             state.menu_tree = None;
             self.menu = None;
@@ -132,10 +180,11 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuInput<'_, Message>
         if press
             && state.request.is_none()
             && !cursor.is_over(layout.bounds())
+            && let Field::Single { on_submit, .. } = &self.field
             && input.state.downcast_ref::<Editor>().is_focused()
         {
             input.state.downcast_mut::<Editor>().unfocus();
-            shell.publish(self.on_submit.clone());
+            shell.publish(on_submit.clone());
         }
         if matches!(
             event,
@@ -155,25 +204,60 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuInput<'_, Message>
         &'b mut self,
         tree: &'b mut Tree,
         layout: Layout<'b>,
-        _: &Renderer,
-        _: &Rectangle,
+        renderer: &Renderer,
+        viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         let state = tree.state.downcast_mut::<MenuState>();
-        let (offset, selected) = state.request?;
-        let menu = self.menu.get_or_insert_with(|| input_menu(self.i18n, selected));
+        let Some((offset, selected)) = state.request else {
+            return self.input.as_widget_mut().overlay(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                viewport,
+                translation,
+            );
+        };
+        let single = matches!(self.field, Field::Single { .. });
+        let allow_notes = selected
+            || matches!(
+                &self.field,
+                Field::Multi { content, selection_only: false } if !content.is_empty()
+            );
+        let menu =
+            self.menu.get_or_insert_with(|| input_menu(self.i18n, selected, single, allow_notes));
         let menu_tree = state.menu_tree.get_or_insert_with(|| Tree::new(&*menu));
-        let editor = tree.children[0].state.downcast_mut::<Editor>();
-        let value = self.value;
-        let on_input = self.on_input;
+        let input = &mut tree.children[0];
+        let field = &self.field;
         Some(overlay::Element::new(Box::new(TextMenuOverlay {
             content: menu,
             tree: menu_tree,
             anchor: layout.position() + offset + translation,
             request: &mut state.request,
             dispatch: Box::new(move |action, _, clipboard, shell| {
-                if let Some(changed) = edit(action, editor, value, clipboard) {
-                    shell.publish(on_input(changed));
+                let text = match field {
+                    Field::Single { on_input, value, .. } => {
+                        let editor = input.state.downcast_mut::<Editor>();
+                        if let Some(changed) = edit(action, editor, value, clipboard) {
+                            shell.publish(on_input(changed));
+                        }
+                        return;
+                    }
+                    Field::ReadOnly(text) => Some(text.to_string()),
+                    Field::Multi { content, selection_only: false }
+                        if matches!(action, InputAction::AddNote(_)) =>
+                    {
+                        Some(editor_note_text(content))
+                    }
+                    Field::Multi { content, .. } => content.selection(),
+                };
+                let Some(text) = text else { return };
+                match action {
+                    InputAction::Copy => {
+                        clipboard.write(iced::advanced::clipboard::Kind::Standard, text)
+                    }
+                    InputAction::AddNote(target) => target.submit(text),
+                    _ => unreachable!("only single-line inputs have editing actions"),
                 }
             }),
         })))
@@ -232,6 +316,11 @@ fn edit(
     let mut value = text_input::Value::new(name);
     let cursor = editor.cursor();
     match action {
+        InputAction::AddNote(target) => {
+            let (start, end) = cursor.selection(&value)?;
+            target.submit(value.select(start, end).to_string());
+            return None;
+        }
         InputAction::SelectAll => {
             editor.select_all();
             return None;

@@ -84,3 +84,44 @@ async fn sidebar_label_renders_multiline_titles_on_one_line_and_ellipsizes_to_fi
         assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel != &pixels[..4]));
     }
 }
+
+#[tokio::test]
+async fn overflow_tooltip_tracks_available_width_and_stays_above_label() {
+    use iced::advanced::{Shell, clipboard};
+
+    let renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let viewport = Rectangle::with_size(Size::new(640.0, 240.0));
+    let mut label: Element<'_, ()> =
+        SingleLineLabel::new("项目名称 example".into(), 16.0).overflow_tooltip(true).into();
+    let mut tree = widget::Tree::new(&label);
+    for (width, truncated) in [(300.0, false), (48.0, true), (300.0, false)] {
+        let limits = layout::Limits::new(Size::ZERO, Size::new(width, 60.0));
+        let node = label.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        let layout = Layout::with_offset(iced::Vector::new(0.0, 56.0), &node);
+        let position = iced::Point::new(12.0, 60.0);
+        label.as_widget_mut().update(
+            &mut tree,
+            &iced::Event::Mouse(mouse::Event::CursorMoved { position }),
+            layout,
+            mouse::Cursor::Available(position),
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut Vec::new()),
+            &viewport,
+        );
+        let overlay = label.as_widget_mut().overlay(
+            &mut tree,
+            layout,
+            &renderer,
+            &viewport,
+            iced::Vector::ZERO,
+        );
+        assert_eq!(overlay.is_some(), truncated);
+        if let Some(mut overlay) = overlay {
+            let bounds = overlay.as_overlay_mut().layout(&renderer, viewport.size()).bounds();
+            assert!(bounds.height > 0.0);
+            assert!(bounds.y + bounds.height <= layout.bounds().y - 8.0);
+        }
+    }
+}
